@@ -949,6 +949,41 @@ describe( 'removeNonTimePHPFormatChars', () => {
 		expect( removeNonTimePHPFormatChars( 'g:i a T' ) ).toBe( 'g:i a' );
 	} );
 
+	test.each( [
+		[ 'abbreviation', 'F j, Y g:i a (T)', 'g:i a' ],
+		[ 'square brackets', 'F j, Y g:i a [T]', 'g:i a' ],
+		[ 'identifier', 'F j, Y g:i a (e)', 'g:i a' ],
+		[ 'offset', 'F j, Y g:i a (P)', 'g:i a' ],
+		[ 'two of them', 'F j, Y g:i a (T, P)', 'g:i a' ],
+		[ 'with a divider', 'F j, Y g:i a (T | P)', 'g:i a' ],
+		[ 'spaces in the brackets', 'F j, Y g:i a ( T )', 'g:i a' ],
+		[ 'no space before them', 'F j, Y g:i a(T)', 'g:i a' ],
+		[ 'before the time', 'F j, Y (T) g:i a', 'g:i a' ],
+		[ 'at the start', '(T) g:i a', 'g:i a' ],
+		[ 'text after them', 'F j, Y H:i (T) \\U\\h\\r', 'H:i \\U\\h\\r' ],
+		[ 'escaped brackets', 'F j, Y g:i a \\(T\\)', 'g:i a' ],
+		[ 'escaped brackets by escaped text', 'F j, Y g:i a \\(T\\)\\h', 'g:i a\\h' ],
+		[ 'any space, as in PHP', 'F j, Y g:i a (T\u0085\uFEFF)', 'g:i a' ],
+		[ 'U+0085 before them', 'H:i\u0085(T)', 'H:i' ],
+		[ 'U+FEFF before them', 'H:i\uFEFF(T)', 'H:i' ],
+		[ 'U+180E before them', 'H:i\u180E(T)', 'H:i' ],
+	] )( 'drops the brackets around a timezone: %s', ( name, format, expected ) => {
+		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
+	} );
+
+	test.each( [
+		[ 'around the time', 'F j, Y (g:i a T)', '(g:i a)' ],
+		[ 'with text in them', 'g:i a (\\U\\T\\C P)', 'g:i a (\\U\\T\\C)' ],
+		[ 'without a timezone', 'H:i ()', 'H:i ()' ],
+		[ 'with only punctuation', 'H:i (---)', 'H:i (---)' ],
+		[ 'left open', 'H:i (T', 'H:i (' ],
+		[ 'with one left open in them', 'H:i (T[)', 'H:i ([)' ],
+		[ 'that do not match', 'H:i (T]', 'H:i (]' ],
+		[ 'closed before the first character', ') H:i', ') H:i' ],
+	] )( 'keeps other brackets: %s', ( name, format, expected ) => {
+		expect( removeNonTimePHPFormatChars( format ) ).toBe( expected );
+	} );
+
 	test( 'excludes boundary literals between date and time', () => {
 		expect(
 			removeNonTimePHPFormatChars( 'j. F Y \\u\\m H:i \\U\\h\\r' ),
@@ -1377,6 +1412,8 @@ describe( 'removeTimePHPFormatChars', () => {
 		[ 'comma before the middle time', 'F j, g:i a Y', 'F j, Y' ],
 		[ 'middle time with escaped words', 'j. F \\u\\m H:i \\U\\h\\r, Y', 'j. F, Y' ],
 		[ 'middle time with a timezone', 'F j g:i a T, Y', 'F j, Y' ],
+		[ 'middle time with a timezone in brackets', 'F j g:i a (T), Y', 'F j, Y' ],
+		[ 'timezone in brackets after the date', 'g:i a F j, Y (T)', 'F j, Y' ],
 		[ 'time in two places', 'l g a, F j H:i, Y', 'l, F j, Y' ],
 		[ 'middle time in japanese', 'Y年 H:i n月j日', 'Y年 n月j日' ],
 		[ 'french with an escaped accent', 'j F Y \\à G \\h i', 'j F Y' ],

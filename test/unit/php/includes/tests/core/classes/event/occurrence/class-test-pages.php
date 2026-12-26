@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
@@ -759,6 +760,392 @@ class Test_Pages extends Base {
 		$this->redirected = null;
 		$this->visit( $post_id, '20261214T200000' );
 		$this->assertSame( array( $target, 302 ), $this->redirected );
+	}
+
+	/**
+	 * A published series on Mondays at 19:00 UTC from January 5, 2099, moved to 20:00 from January 12, and then to
+	 * Tuesdays from February 2.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The post ID.
+	 */
+	protected function moved_series(): int {
+		$post_id = (int) $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO' ) ) )->post->ID;
+
+		$this->change_times( $post_id, '20:00' );
+		$this->assertTrue(
+			( new Event( $post_id ) )->rules()->change_from(
+				'2099-02-02',
+				array( $this->rule( '2099-02-03', 'FREQ=WEEKLY;BYDAY=TU', array( 'times' => array( '20:00' ) ) ) )
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Change the times of a series on Mondays from January 12, 2099.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The event post ID.
+	 * @param string ...$times The new times.
+	 *
+	 * @return void
+	 */
+	protected function change_times( int $post_id, string ...$times ): void {
+		$this->assertTrue(
+			( new Event( $post_id ) )->rules()->change_from(
+				'2099-01-12',
+				array( $this->rule( '2099-01-12', 'FREQ=WEEKLY;BYDAY=MO', array( 'times' => $times ) ) )
+			)
+		);
+	}
+
+	/**
+	 * A moved occurrence's calendar links keep their endpoint and query args, with plain permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::moved_to
+	 * @covers ::carried_to
+	 * @covers ::carried_from
+	 * @covers ::next_url
+	 * @covers ::path_vars
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence_keeps_the_endpoint(): void {
+		$post_id = $this->moved_series();
+		$plain   = get_permalink( $post_id );
+		$moved   = array(
+			array( '20990119', '20990119T200000' ),
+			array( '20990119T190000', '20990119T200000' ),
+			// To another day. The first time it had moved twice.
+			array( '20990202', '20990203T200000' ),
+			array( '20990202T190000', '20990203T200000' ),
+		);
+
+		foreach ( $moved as list( $key, $new_key ) ) {
+			$target = Occurrence_Pages::url( $plain, $new_key );
+
+			foreach ( array( 'ical', 'outlook', 'google-calendar', 'yahoo-calendar' ) as $slug ) {
+				$args = '&' . Calendar_Setup::QUERY_VAR . '=' . $slug . '&utm_source=mail';
+
+				$this->redirected = null;
+				$this->go_to( Occurrence_Pages::url( $plain, $key ) . $args );
+				Occurrence_Pages::get_instance()->resolve();
+
+				$this->assertSame( array( $target . $args, 302 ), $this->redirected, "{$key} {$slug}" );
+			}
+		}
+
+		$carried_from = static fn( string $day ): ?string => Utility::invoke_hidden_method(
+			Occurrence_Pages::get_instance(),
+			'carried_from',
+			array( new Event( $post_id ), $day )
+		)?->recurrence_id;
+
+		$this->assertSame( '20990203T200000', $carried_from( '20990202' ) );
+		$this->assertNull( $carried_from( '20990204' ), 'Nothing moved from this day.' );
+	}
+
+	/**
+	 * With pretty permalinks, a moved occurrence's calendar links keep their endpoint, and a removed one's are a 404.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::next_url
+	 * @covers ::not_found
+	 *
+	 * @return void
+	 */
+	public function test_calendar_links_with_pretty_permalinks(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$post_id  = $this->moved_series();
+
+		$this->set_permalink_structure( '/%postname%/' );
+		// Registered while permalinks were plain, so the event type gets its pretty link now.
+		get_post_type_object( Event::POST_TYPE )->add_rewrite_rules();
+		$instance->add_rewrite_rules();
+		Calendar_Setup::get_instance()->init_events( Event::POST_TYPE );
+		$GLOBALS['wp_rewrite']->flush_rules( false );
+
+		$plain    = get_permalink( $post_id );
+		$requests = array(
+			'20990119T190000/ical/',
+			'20990119/ical/',
+			'20990202/ical/',
+			'20990119T190000/outlook/',
+			'20990119T190000/google-calendar/',
+			'20990119T190000/yahoo-calendar/',
+			'20990119T190000/feed/',
+			'20990119T190000/',
+			'20990120T190000/ical/',
+			'20200101T190000/ical/',
+		);
+		$results  = array();
+
+		foreach ( $requests as $request ) {
+			$this->redirected = null;
+			$this->go_to( $plain . $request );
+			$instance->resolve();
+
+			$found = array( $this->redirected, is_404() );
+
+			if ( is_404() ) {
+				$found[] = redirect_canonical( $plain . $request, false );
+				remove_filter( 'redirect_canonical', '__return_false' );
+				$found[] = redirect_canonical( $plain . $request, false );
+			}
+
+			$results[ $request ] = $found;
+		}
+
+		$GLOBALS['wp_rewrite']->remove_permastruct( Event::POST_TYPE );
+		$this->set_permalink_structure( '' );
+
+		foreach ( $requests as $request ) {
+			$new_key  = array(
+				'20990119' => '20990119T200000',
+				'20990202' => '20990203T200000',
+			)[ substr( $request, 0, 8 ) ] ?? null;
+			$endpoint = substr( $request, (int) strpos( $request, '/' ) + 1 );
+			$expected = $new_key
+				? array( array( "{$plain}{$new_key}/{$endpoint}", 302 ), false )
+				// WordPress would redirect the 404 to the event without the filter that stops it.
+				: array( null, true, null, $plain );
+
+			$this->assertSame( $expected, $results[ $request ], $request );
+		}
+	}
+
+	/**
+	 * A removed occurrence's calendar link is a 404, since the next occurrence's download is a different one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::not_found
+	 *
+	 * @return void
+	 */
+	public function test_removed_occurrence_calendar_link(): void {
+		$post_id = $this->series();
+		$url     = Occurrence_Pages::url( get_permalink( $post_id ), '20261208T190000' )
+			. '&' . Calendar_Setup::QUERY_VAR . '=ical';
+
+		$this->go_to( $url );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNull( $this->redirected );
+		$this->assertTrue( is_404() );
+
+		// An array, which WordPress accepts for a query var, is a 404 too, without a PHP warning.
+		$this->go_to( str_replace( '=ical', '[]=ical', $url ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNull( $this->redirected );
+		$this->assertTrue( is_404() );
+	}
+
+	/**
+	 * A client that prefers `text/calendar` gets a removed occurrence's 404 on its page's URL too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::is_calendar_request
+	 *
+	 * @return void
+	 */
+	public function test_negotiated_calendar_request(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$post_id  = $this->moved_series();
+		$server   = $_SERVER;
+		$results  = array();
+
+		foreach ( array( 'text/html', 'text/calendar' ) as $type ) {
+			foreach ( array( '20990120T190000', '20990119T190000' ) as $key ) {
+				$this->redirected       = null;
+				$_SERVER['HTTP_ACCEPT'] = $type;
+				$this->visit( $post_id, $key );
+
+				$results[ $type ][ $key ] = array(
+					null !== $this->redirected,
+					is_404(),
+					Utility::invoke_hidden_method( $instance, 'is_calendar_request' ),
+				);
+			}
+		}
+
+		$_SERVER = $server;
+
+		$this->assertSame(
+			array(
+				'text/html'     => array(
+					'20990120T190000' => array( true, false, false ),
+					'20990119T190000' => array( true, false, false ),
+				),
+				'text/calendar' => array(
+					'20990120T190000' => array( false, true, true ),
+					'20990119T190000' => array( true, false, true ),
+				),
+			),
+			$results
+		);
+	}
+
+	/**
+	 * A calendar link for a time that was removed is a 404, even when its day still has another occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::carried_to
+	 *
+	 * @return void
+	 */
+	public function test_calendar_link_with_several_times_a_day(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$ical     = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$cases    = array(
+			'Both moved.'                     => array(
+				array( '19:30', '21:30' ),
+				'20990119T193000',
+				'20990119T213000',
+			),
+			'The first was removed.'          => array( array( '21:00' ), null, false ),
+			'One moved, and one was removed.' => array( array( '20:00' ), '20990119T200000', null ),
+		);
+
+		foreach ( $cases as $case => list( $times, $first, $second ) ) {
+			$both    = array( 'times' => array( '19:00', '21:00' ) );
+			$event   = $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO', $both ) ) );
+			$post_id = (int) $event->post->ID;
+			$plain   = get_permalink( $post_id );
+
+			$this->change_times( $post_id, ...$times );
+
+			$expected = array_filter(
+				array(
+					'20990119T190000' => $first,
+					'20990119T210000' => $second,
+				),
+				static fn( mixed $target ): bool => false !== $target
+			);
+
+			foreach ( $expected as $key => $target ) {
+				$this->redirected = null;
+				$this->go_to( Occurrence_Pages::url( $plain, $key ) . $ical );
+				$instance->resolve();
+
+				$this->assertSame(
+					$target ? Occurrence_Pages::url( $plain, $target ) . $ical : null,
+					$this->redirected[0] ?? null,
+					"{$case} {$key}"
+				);
+				$this->assertSame( ! $target, is_404(), "{$case} {$key}" );
+				$this->assertSame(
+					$target,
+					Utility::invoke_hidden_method(
+						$instance,
+						'carried_to',
+						array( new Event( $post_id ), $key )
+					)?->recurrence_id,
+					"{$case} {$key}"
+				);
+			}
+
+			// The page still goes to the day's first occurrence, which says which one it is.
+			$this->redirected = null;
+			$this->visit( $post_id, '20990119T180000' );
+
+			$day_first = Occurrence_Pages::url( $plain, '20990119T' . str_replace( ':', '', $times[0] ) . '00' );
+
+			$this->assertSame( array( $day_first, 302 ), $this->redirected, $case );
+
+			// So does a calendar link that names just the day.
+			$this->redirected = null;
+			$this->go_to( Occurrence_Pages::url( $plain, '20990119' ) . $ical );
+			$instance->resolve();
+			$this->assertSame( array( $day_first . $ical, 302 ), $this->redirected, $case );
+		}
+	}
+
+	/**
+	 * A date-only URL follows the occurrences that moved from its day, when they moved to one day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::send_elsewhere
+	 * @covers ::moved_to
+	 * @covers ::leads_to
+	 * @covers ::carried_to
+	 * @covers ::carried_from
+	 *
+	 * @return void
+	 */
+	public function test_date_only_url_follows_a_move(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$ical     = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$times    = array( 'times' => array( '19:00', '21:00' ) );
+		$tuesdays = $this->rule( '2099-01-13', 'FREQ=WEEKLY;BYDAY=TU', $times );
+		$event    = $this->event_with( array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO', $times ) ) );
+		$post_id  = (int) $event->post->ID;
+		$plain    = get_permalink( $post_id );
+		$follow   = function ( string $key, string $args = '' ) use ( $instance, $plain ): ?string {
+			$this->redirected = null;
+			$this->go_to( Occurrence_Pages::url( $plain, $key ) . $args );
+			$instance->resolve();
+
+			return $this->redirected[0] ?? null;
+		};
+
+		$this->assertTrue( $event->rules()->change_from( '2099-01-12', array( $tuesdays ) ) );
+
+		// Set here, so this doesn't rest on how a schedule change pairs its occurrences.
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				'20990119T210000' => '20990120T210000',
+				'20990119T190000' => '20990120T190000',
+			)
+		);
+
+		// Both moved to Tuesday, so its first, for the page, the download and an embed.
+		$first = Occurrence_Pages::url( $plain, '20990120T190000' );
+
+		$this->assertSame( $first, $follow( '20990119' ) );
+		$this->assertSame( $first . $ical, $follow( '20990119', $ical ) );
+		$this->assertSame(
+			'20990120T190000',
+			$instance->leads_to( new Event( $post_id ), '20990119' )?->recurrence_id
+		);
+
+		// Without the first since, the one that's left. The first's own calendar link has nowhere to go.
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				'20990119T190000' => '20990120T180000',
+				'20990119T210000' => '20990120T210000',
+				'20990126T190000' => '20990127T190000',
+				'20990126T210000' => '20990203T210000',
+			)
+		);
+
+		$this->assertSame( Occurrence_Pages::url( $plain, '20990120T210000' ), $follow( '20990119' ) );
+		$this->assertNull( $follow( '20990119T190000', $ical ) );
+		$this->assertTrue( is_404() );
+
+		// To different days, so neither.
+		$this->assertNull( $follow( '20990126', $ical ) );
+		$this->assertTrue( is_404() );
 	}
 
 	/**

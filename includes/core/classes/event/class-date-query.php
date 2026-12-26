@@ -357,8 +357,9 @@ final class Date_Query {
 		}
 
 		$occurrences = $wpdb->prepare(
-			'SELECT 1 FROM %i AS %i WHERE %i.post_id = %i.ID',
+			'SELECT 1 FROM %i AS %i WHERE %i.past_horizon = 0 AND %i.post_id = %i.ID',
 			Occurrence_Index::table(),
+			Occurrence_Index::ALIAS,
 			Occurrence_Index::ALIAS,
 			Occurrence_Index::ALIAS,
 			$wpdb->posts

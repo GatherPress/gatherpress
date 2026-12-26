@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
@@ -95,6 +96,7 @@ class Test_Setup extends Base {
 			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
 			Meta::class                      => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Occurrence_Index_Status::class   => array( 'set_object_terms', 'handle_terms_set' ),
 			Query::class                     => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
 			Reminder::class                  => array( Reminder::SWEEP_ACTION, 'sweep' ),
 			Repeat_Field::class              => array( 'rest_api_init', 'register' ),
@@ -2648,5 +2650,32 @@ class Test_Setup extends Base {
 		);
 		$unchanged    = $instance->filter_event_status_term( $unknown_term, Event::TAXONOMY_STATUS );
 		$this->assertSame( 'Scheduled', $unchanged->name );
+	}
+
+	/**
+	 * One occurrence's editor offers its event's statuses.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_offers_a_date_its_events_statuses(): void {
+		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override = $this->factory()->post->create(
+			array(
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_parent' => $series,
+			)
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- An override has no page to go to.
+		$GLOBALS['post'] = get_post( $override );
+
+		$settings = Setup::get_instance()->add_editor_settings( array() );
+
+		// Offered only to a post type that supports online events, which an override's own doesn't.
+		$this->assertArrayHasKey( 'moved-online', $settings['gatherpress']['config']['eventStatuses'] );
 	}
 }

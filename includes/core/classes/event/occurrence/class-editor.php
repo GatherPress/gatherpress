@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use stdClass;
@@ -466,6 +467,59 @@ final class Editor {
 				),
 			)
 		);
+
+		register_rest_field(
+			Overrides::POST_TYPE,
+			'gatherpress_status',
+			array(
+				'get_callback'    => array( $this, 'get_status' ),
+				'update_callback' => array( $this, 'update_status' ),
+				'schema'          => array(
+					'description' => __(
+						'The operational status of the occurrence, or an empty string to follow the event.',
+						'gatherpress'
+					),
+					// No `enum`: which statuses there are depends on the event's post type, so saving checks it.
+					'type'        => 'string',
+					'context'     => array( 'edit' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * The status an override sets for its occurrence, for the editor.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The override's REST data.
+	 *
+	 * @return string The status slug, or an empty string when the occurrence follows its event.
+	 */
+	public function get_status( array $data ): string {
+		return Status::own( get_post( (int) $data['id'] ) );
+	}
+
+	/**
+	 * Save the status the editor sends for an occurrence.
+	 *
+	 * The REST API has already checked that the user can edit the override.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed   $value    The status slug, or an empty string to follow the event.
+	 * @param WP_Post $override The override.
+	 *
+	 * @return bool|WP_Error True, or why the status wasn't saved.
+	 */
+	public function update_status( mixed $value, WP_Post $override ): bool|WP_Error {
+		return Status::set( $override, sanitize_key( (string) $value ) )
+			? true
+			: new WP_Error(
+				'gatherpress_status_not_saved',
+				__( 'The status of this occurrence could not be saved.', 'gatherpress' ),
+				array( 'status' => 400 )
+			);
 	}
 
 	/**
@@ -475,7 +529,7 @@ final class Editor {
 	 *
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
-	 * @return array<string, mixed>|null The event's ID, title, post type name, featured image ID and edit link,
+	 * @return array<string, mixed>|null The event's ID, title, post type name, status, featured image ID and edit link,
 	 *                                   and the occurrence's recurrence ID, label and URL, or null when the event no
 	 *                                   longer has the occurrence.
 	 */
@@ -487,8 +541,7 @@ final class Editor {
 			return null;
 		}
 
-		// The slug is the recurrence ID in lowercase.
-		$occurrence = ( new Event( $series->ID ) )->occurrences()->find( strtoupper( $override->post_name ) );
+		$occurrence = Occurrences::of_override( $override );
 
 		if ( ! $occurrence ) {
 			return null;
@@ -502,6 +555,7 @@ final class Editor {
 			// As saved, without the title filters' entities or "Protected:", since the panel shows it as text.
 			'title'          => $series->post_title,
 			'singular_name'  => Utility::post_type_label( 'singular_name', $series->post_type ),
+			'status'         => Status::of_series( $series->ID ),
 			'featured_media' => (int) get_post_meta( $series->ID, self::THUMBNAIL_KEY, true ),
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $occurrence->recurrence_id,
@@ -535,7 +589,8 @@ final class Editor {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response The `occurrences`, at most `LIMIT`, in occurrence order, each with its `override`
-	 *                          status: `publish`, `draft`, or null.
+	 *                          status: `publish`, `draft`, or null, and the `status_label` of an event
+	 *                          status it sets for itself, such as Postponed, or null.
 	 */
 	public function occurrences( WP_REST_Request $request ): WP_REST_Response {
 		$series_id   = (int) $request['post_id'];
@@ -544,15 +599,19 @@ final class Editor {
 		$matches     = self::upcoming_matches( $event, $search, self::searched_day( (string) $request['search'] ) );
 		$permalink   = (string) get_permalink( $series_id );
 		$overrides   = Overrides::get_instance();
+		$statuses    = Status::of_occurrences( $series_id );
 		$occurrences = array();
 
 		foreach ( array_slice( $matches, 0, self::LIMIT ) as $occurrence ) {
+			$own = $statuses[ strtolower( $occurrence->recurrence_id ) ] ?? null;
+
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => self::label( $occurrence ),
 				'url'           => Pages::url( $permalink, $occurrence->recurrence_id ),
 				'edit_link'     => self::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
+				'status_label'  => null === $own ? null : Event_Status::label( $own ),
 			);
 		}
 
@@ -953,7 +1012,7 @@ final class Editor {
 	 *
 	 * @return string The occurrence, with its time unless it lasts all day.
 	 */
-	protected static function label( Occurrence $occurrence ): string {
+	public static function label( Occurrence $occurrence ): string {
 		$format = $occurrence->is_all_day
 			? get_option( 'date_format' )
 			: sprintf(

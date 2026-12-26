@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Status as Event_Status;
 
 /**
  * Joins the occurrence index to lists that show each event once.
@@ -38,6 +39,9 @@ final class Query {
 	 * A `primary` list keeps every event, and joins the occurrence the event
 	 * shows by default: its next that hasn't ended, or its latest once all
 	 * have. An event without one keeps its row, without one joined.
+	 *
+	 * A next or earliest occurrence prefers one that isn't canceled, as `Occurrences::primary()` does. When the
+	 * index holds none within its horizon, an upcoming or primary list shows the one stored past it, if any goes ahead.
 	 *
 	 * @since TBD
 	 *
@@ -71,24 +75,34 @@ final class Query {
 		// Each list's date condition, and the matching occurrence it shows: the next upcoming, the latest past, for
 		// every event the earliest, which `$within` limits to its month or window, and for the primary one the
 		// next that hasn't ended, or else the latest.
-		$lists = array(
+		$active = $wpdb->prepare( 'CASE WHEN %i.status <> %s', $alias, Event_Status::STATUS_CANCELED );
+		$first  = "COALESCE( MIN( {$active} THEN {$occurrence} END ), MIN( {$occurrence} ) )";
+		$lists  = array(
 			'upcoming' => array(
 				$wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current ),
-				"MIN( {$occurrence} )",
+				$first,
 			),
 			'past'     => array(
 				$wpdb->prepare( ' AND %i.%i < %s', $alias, $column, $current ),
 				"MAX( {$occurrence} )",
 			),
-			'all'      => array( '', "MIN( {$occurrence} )" ),
+			'all'      => array( '', $first ),
 			'primary'  => array(
 				'',
-				$wpdb->prepare( 'COALESCE( MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
+				"COALESCE( MIN( {$active}"
+					. $wpdb->prepare( ' AND %i.%i >= %s', $alias, $column, $current )
+					. " THEN {$occurrence} END ), "
+					. $wpdb->prepare( 'MIN( CASE WHEN %i.%i >= %s THEN ', $alias, $column, $current )
 					. "{$occurrence} END ), MAX( {$occurrence} ) )",
 			),
 		);
 
 		list( $condition, $pick ) = $lists[ $type ];
+
+		// A month or window shows only occurrences within it.
+		if ( '' !== $within || ! in_array( $type, array( 'upcoming', 'primary' ), true ) ) {
+			$condition .= $wpdb->prepare( ' AND %i.past_horizon = 0', $alias );
+		}
 
 		// Every event's occurrence, picked in one pass over the index. A subquery per event instead runs again for each
 		// of the event's occurrences, which takes minutes on a site with long series.

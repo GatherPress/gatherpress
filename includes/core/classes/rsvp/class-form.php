@@ -15,9 +15,9 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -248,7 +248,7 @@ final class Form {
 		$event = new Event( $post_id );
 
 		// Prevent RSVPs to canceled events.
-		if ( ( new Event_Status( $post_id ) )->is_canceled() ) {
+		if ( ( new Rsvp( $post_id ) )->is_canceled() ) {
 			$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $post_id ) );
 			wp_die(
 				esc_html(
@@ -472,12 +472,12 @@ final class Form {
 		}
 
 		// A submission that succeeds after being sent back carries the earlier
-		// token, which has nothing left to show.
+		// token, which has nothing left to show. An open dropdown closes.
 		$redirect_url = add_query_arg(
 			array(
 				'gatherpress_rsvp_success' => 'true',
 			),
-			remove_query_arg( self::RETURN_QUERY_ARG, $referer )
+			remove_query_arg( array( self::RETURN_QUERY_ARG, Dropdown::OPEN_QUERY_ARG ), $referer )
 		);
 
 		if ( ! empty( $form_id ) ) {
@@ -606,7 +606,10 @@ final class Form {
 		return add_query_arg(
 			self::RETURN_QUERY_ARG,
 			$token,
-			remove_query_arg( array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success' ), $referer )
+			remove_query_arg(
+				array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success', Dropdown::OPEN_QUERY_ARG ),
+				$referer
+			)
 		);
 	}
 
@@ -801,12 +804,10 @@ final class Form {
 		// keep backslashes.
 		$comment_data = wp_slash( $this->prepare_comment_data( $post_id, $author, $email ) );
 
-		// Run WordPress-native comment filters so sites can honor
-		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
-		$comment_data = wp_filter_comment( $comment_data );
-
 		// The comment form's 15-second limit. It comes before the repeat
-		// check, so a repeat submission and its email wait too.
+		// check, so a repeat submission and its email wait too, and before
+		// the filters below, as in core, so everyone on a site that redacts
+		// IP addresses isn't limited as one person.
 		if ( $this->is_flood( $comment_data ) ) {
 			return array(
 				'success'    => false,
@@ -818,6 +819,10 @@ final class Form {
 				'error_code' => 429,
 			);
 		}
+
+		// Run WordPress-native comment filters so sites can honor
+		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
+		$comment_data = wp_filter_comment( $comment_data );
 
 		// A repeat submission gets the same answer as a first one, and the
 		// address gets an email with a link to the RSVP it already has.
@@ -844,7 +849,7 @@ final class Form {
 	 *
 	 * @since 0.37.2
 	 *
-	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
+	 * @param array<string, mixed> $comment_data The unfiltered comment data, slashed as wp_allow_comment() gets it.
 	 *
 	 * @return bool True when the submission comes too soon after the last one.
 	 */
@@ -910,7 +915,8 @@ final class Form {
 			return false;
 		}
 
-		$key  = 'gatherpress_rsvp_last_' . md5( $ip );
+		// Salted, since a plain hash of an IP address is easily reversed.
+		$key  = 'gatherpress_rsvp_last_' . wp_hash( $ip );
 		$last = (int) get_transient( $key );
 		$now  = time();
 
@@ -1032,6 +1038,13 @@ final class Form {
 			'join'  => '',
 			'where' => '',
 		) : $link->scope_sql( $post_id, $recurrence_id );
+
+		// One a schedule change moved or canceled is a record, so it doesn't stop a new RSVP.
+		$scope['where'] .= $wpdb->prepare(
+			' AND comment_approved NOT IN ( %s, %s )',
+			Schedule_Change::MOVED,
+			Schedule_Change::CANCELED
+		);
 
 		if ( $existing_user instanceof WP_User ) {
 			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}

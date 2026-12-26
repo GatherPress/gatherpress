@@ -344,7 +344,6 @@ final class Reminder {
 			|| ! $this->is_enabled()
 			|| ! ( new Rsvp( $post_id, $recurrence_id ) )->is_enabled()
 			|| $occurrence->is_canceled()
-			|| ( new Status( $post_id ) )->is_canceled()
 			|| ! Email::get_instance()->queue_reminder_email( $post_id, $start, $recurrence_id )
 		) {
 			return;

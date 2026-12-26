@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Rsvp;
@@ -615,6 +616,7 @@ class Test_Editor extends Base {
 				'post_type'      => Event::POST_TYPE,
 				'title'          => 'Weekly Huddle',
 				'singular_name'  => 'Event',
+				'status'         => 'scheduled',
 				'featured_media' => 42,
 				'edit_link'      => (string) get_edit_post_link( $series, 'raw' ),
 				'recurrence_id'  => self::FIRST,
@@ -723,6 +725,7 @@ class Test_Editor extends Base {
 				'url'           => Occurrence_Pages::url( (string) get_permalink( $series ), self::FIRST ),
 				'edit_link'     => Occurrence_Editor::link( $series, self::FIRST ),
 				'override'      => null,
+				'status_label'  => null,
 			),
 			$data['occurrences'][0]
 		);
@@ -1621,7 +1624,7 @@ class Test_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
@@ -1694,7 +1697,7 @@ class Test_Editor extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
@@ -1736,16 +1739,16 @@ class Test_Editor extends Base {
 	}
 
 	/**
-	 * Only an override that becomes published fills its occurrence's waiting list, not one created, moved or kept
-	 * published.
+	 * Only an override that is published or unpublished fills its occurrence's waiting list, not one created, moved or
+	 * kept published.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_publish
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
 	 *
 	 * @return void
 	 */
-	public function test_process_on_publish_only_when_published(): void {
+	public function test_process_on_status_change_only_when_it_changes(): void {
 		$series  = $this->series();
 		$waiting = static fn(): int => ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'];
 
@@ -1781,7 +1784,13 @@ class Test_Editor extends Base {
 			)
 		);
 
-		$this->assertSame( 1, $waiting(), 'Failed to assert a draft fills nothing.' );
+		$this->assertSame( 0, $waiting(), 'Failed to assert switching to a draft fills the free spot.' );
+
+		// Another one waits, and a spot is free again without a save of the event.
+		( new Rsvp( $series, self::FIRST ) )->save( $this->factory()->user->create(), 'attending' );
+		update_post_meta( $series, 'gatherpress_capacity', 3 );
+
+		$this->assertSame( 1, $waiting() );
 
 		$orphan = $this->factory()->post->create(
 			array(
@@ -1807,6 +1816,97 @@ class Test_Editor extends Base {
 		);
 
 		$this->assertSame( 0, $waiting(), 'Failed to assert publishing the override fills the free spot.' );
+	}
+
+	/**
+	 * A canceled occurrence that goes ahead again, since its changes become a draft, fills its free spots.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
+	 *
+	 * @dataProvider data_unpublishing_a_canceled_occurrence
+	 *
+	 * @param array<string, string> $params The REST request's parameters.
+	 *
+	 * @return void
+	 */
+	public function test_unpublishing_a_canceled_occurrence_fills_the_waiting_list( array $params ): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+		$users       = $this->factory()->user->create_many( 2 );
+		$status      = static fn(): string => ( new Rsvp( $series, self::FIRST ) )->get( $users[1] )['status'];
+		$request     = new WP_REST_Request( 'POST', '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override_id );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Occurrence_Editor::get_instance()->register_meta();
+		update_post_meta( $series, 'gatherpress_capacity', 1 );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'attending' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[1], 'attending' );
+		Occurrence_Status::set( get_post( $override_id ), 'canceled' );
+		( new Rsvp( $series, self::FIRST ) )->save( $users[0], 'not_attending' );
+
+		$this->assertSame( 'waiting_list', $status(), 'Nobody is promoted to a canceled occurrence.' );
+
+		$request->set_body_params( $params );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( Occurrence_Overrides::DRAFT, get_post_status( $override_id ) );
+		$this->assertSame( 'attending', $status(), 'Failed to assert the draft fills the free spot.' );
+	}
+
+	/**
+	 * The saves that switch a canceled occurrence to a draft.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{array<string, string>}> The REST request's parameters.
+	 */
+	public function data_unpublishing_a_canceled_occurrence(): array {
+		return array(
+			'still canceled in the draft' => array( array( 'status' => 'draft' ) ),
+			'no longer canceled'          => array(
+				array(
+					'status'             => 'draft',
+					'gatherpress_status' => '',
+				),
+			),
+		);
+	}
+
+	/**
+	 * Switching to a draft drops the occurrence's own capacity, so the spots the event's larger one frees are filled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Waiting_List::process_on_status_change
+	 *
+	 * @return void
+	 */
+	public function test_unpublishing_fills_to_the_events_capacity(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series );
+
+		update_post_meta( $series, 'gatherpress_capacity', 2 );
+		update_post_meta( $override_id, 'gatherpress_capacity', 1 );
+
+		foreach ( $this->factory()->user->create_many( 3 ) as $user_id ) {
+			( new Rsvp( $series, self::FIRST ) )->save( $user_id, 'attending' );
+		}
+
+		$this->assertSame( 2, ( new Rsvp( $series, self::FIRST ) )->responses()['waiting_list']['count'] );
+
+		wp_update_post(
+			array(
+				'ID'          => $override_id,
+				'post_status' => Occurrence_Overrides::DRAFT,
+			)
+		);
+
+		$responses = ( new Rsvp( $series, self::FIRST ) )->responses();
+
+		$this->assertSame( 2, $responses['attending']['count'], "Failed to assert the event's capacity is filled." );
+		$this->assertSame( 1, $responses['waiting_list']['count'] );
 	}
 
 	/**
@@ -3171,5 +3271,97 @@ class Test_Editor extends Base {
 
 			return $locked;
 		};
+	}
+
+	/**
+	 * The editor cancels an occurrence through the REST API, and reads its status and its event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 * @covers ::register_rest_field
+	 * @covers ::describe
+	 * @covers ::occurrences
+	 *
+	 * @return void
+	 */
+	public function test_status(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		rest_get_server();
+
+		$instance = Occurrence_Editor::get_instance();
+		$instance->register_rest_field();
+
+		$series   = $this->series();
+		$override = $this->override( $series );
+		$request  = new WP_REST_Request( 'POST', '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override );
+
+		$this->assertSame( '', $instance->get_status( array( 'id' => $override ) ), 'It follows its event.' );
+
+		$request->set_body_params( array( 'gatherpress_status' => 'canceled' ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'canceled', $response->get_data()['gatherpress_status'] );
+		$this->assertSame( 'scheduled', $instance->describe( array( 'id' => $override ) )['status'] );
+		$this->assertWPError( $instance->update_status( 'unknown', get_post( $override ) ) );
+
+		$list = new WP_REST_Request( 'GET', '/gatherpress/v1/event/occurrences' );
+		$list->set_param( 'post_id', $series );
+		$list->set_param( 'search', '' );
+
+		$this->assertSame(
+			array( 'Canceled', null ),
+			array_slice(
+				array_column( $instance->occurrences( $list )->get_data()['occurrences'], 'status_label' ),
+				0,
+				2
+			)
+		);
+
+		$request->set_body_params( array( 'gatherpress_status' => 'postponed' ) );
+		rest_get_server()->dispatch( $request );
+
+		$this->assertSame(
+			'Postponed',
+			$instance->occurrences( $list )->get_data()['occurrences'][0]['status_label'],
+			'Any status shows, not only a canceled one.'
+		);
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$request->set_body_params( array( 'gatherpress_status' => 'scheduled' ) );
+
+		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+	}
+
+	/**
+	 * An occurrence can be set to a status only its event's post type has, or back to following the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_status
+	 * @covers ::update_status
+	 *
+	 * @return void
+	 */
+	public function test_status_of_a_post_type_with_its_own(): void {
+		add_filter(
+			'gatherpress_event_statuses',
+			static fn( array $statuses, string $post_type ): array => Event::POST_TYPE === $post_type
+				? array( 'tentative' => array( 'label' => 'Tentative' ) ) + $statuses
+				: $statuses,
+			10,
+			2
+		);
+
+		$instance = Occurrence_Editor::get_instance();
+		$override = $this->override( $this->series() );
+
+		foreach ( array( '', 'tentative', 'scheduled', '' ) as $status ) {
+			$this->assertTrue( $instance->update_status( $status, get_post( $override ) ) );
+			$this->assertSame( $status, $instance->get_status( array( 'id' => $override ) ) );
+		}
 	}
 }

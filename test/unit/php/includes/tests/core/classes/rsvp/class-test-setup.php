@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Abilities;
+use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Cleanup;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Flag\Rest_Api as Flag_Rest_Api;
@@ -27,6 +28,7 @@ use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
+use GatherPress\Core\Rsvp\Schedule_Change_Email;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -81,6 +83,8 @@ class Test_Setup extends Base {
 
 		// Resolve RSVP defaults a test queued for shutdown, so the shared instance is left clean.
 		Setup::get_instance()->resolve_pending_rsvp_defaults();
+		// The same for spots a test freed by moderating an attendee.
+		Utility::set_and_get_hidden_property( Waiting_List::get_instance(), 'freed', array() );
 
 		parent::tear_down();
 	}
@@ -118,6 +122,18 @@ class Test_Setup extends Base {
 			$property->setValue( null, null );
 		}
 
+		// So is its mail type, which another test or plugin boot registered.
+		$mail_email = new ReflectionProperty( Schedule_Change_Email::class, 'instance' );
+		$mail_built = $mail_email->getValue();
+		$types      = Utility::get_hidden_property( Mailer::get_instance(), 'types' );
+
+		$mail_email->setValue( null, null );
+		Utility::set_and_get_hidden_property(
+			Mailer::get_instance(),
+			'types',
+			array_diff_key( $types, array( Schedule_Change_Email::TYPE => true ) )
+		);
+
 		try {
 			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
@@ -138,7 +154,15 @@ class Test_Setup extends Base {
 				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
 				'Rsvp\\Email must be instantiated so its mail type registers.'
 			);
+			$this->assertArrayHasKey(
+				Schedule_Change_Email::TYPE,
+				Utility::get_hidden_property( Mailer::get_instance(), 'types' ),
+				'Rsvp\\Schedule_Change_Email must be instantiated so its mail type registers.'
+			);
 		} finally {
+			$mail_email->setValue( null, $mail_built );
+			Utility::set_and_get_hidden_property( Mailer::get_instance(), 'types', $types );
+
 			// Put back every singleton the plugin booted, even after a failed assertion.
 			foreach ( $originals as $class_name => $original ) {
 				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
@@ -201,6 +225,12 @@ class Test_Setup extends Base {
 				'name'     => 'init',
 				'priority' => 11,
 				'callback' => array( $instance, 'maybe_disable_rsvp' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'transition_comment_status',
+				'priority' => 9,
+				'callback' => array( $instance, 'clear_responses_cache' ),
 			),
 			array(
 				'type'     => 'action',
@@ -819,6 +849,45 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * For a repeating event, the page that says RSVPs closed links to the RSVP's own occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refuse_after_closing
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_links_a_closed_occurrence_to_its_own_page(): void {
+		$first      = time() + DAY_IN_SECONDS;
+		$second     = gmdate( 'Ymd', $first + DAY_IN_SECONDS ) . 'T190000';
+		$post_id    = $this->create_repeating_event( gmdate( 'Y-m-d', $first ), 'FREQ=DAILY' );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
+		$token      = new Token( $comment_id );
+		$link_url   = '';
+
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, $second );
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '7*24' );
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		add_filter(
+			'wp_die_handler',
+			static function () use ( &$link_url ): callable {
+				return static function ( string $message, string $title, array $args ) use ( &$link_url ): void {
+					$link_url = $args['link_url'];
+
+					throw new WPDieException( esc_html( $message ) );
+				};
+			},
+			20
+		);
+
+		$this->assertStringStartsWith( 'RSVPs for this occurrence closed on ', $this->run_token_handler() );
+		$this->assertStringContainsString( $second, $link_url, 'Failed to assert the link opens the occurrence.' );
+		$this->assertStringNotContainsString( Rsvp_Block::CONFIRMED_QUERY_ARG, $link_url );
+	}
+
+	/**
 	 * The link of a confirmed RSVP opens the session without asking again.
 	 *
 	 * @since 0.37.2
@@ -899,6 +968,56 @@ class Test_Setup extends Base {
 			( new Token( $comment_id ) )->is_moderated(),
 			'Failed to assert the link works again once a moderator approves the RSVP.'
 		);
+	}
+
+	/**
+	 * The stored attendee list follows what a moderator does with an RSVP.
+	 *
+	 * Each count is read as a visitor, whose list is the stored one.
+	 *
+	 * @since TBD
+	 * @covers ::clear_responses_cache
+	 *
+	 * @return void
+	 */
+	public function test_clear_responses_cache(): void {
+		wp_set_current_user( 0 );
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp_id = (int) ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+		$count   = static fn(): int => ( new Rsvp( $post_id ) )->responses()['attending']['count'];
+
+		$this->assertSame( 1, $count(), 'Failed to assert the attendee is listed.' );
+
+		foreach ( array( 'hold', 'spam', 'trash' ) as $status ) {
+			wp_set_comment_status( $rsvp_id, $status );
+			$this->assertSame( 0, $count(), "Failed to assert {$status} takes the attendee off the list." );
+
+			wp_set_comment_status( $rsvp_id, 'approve' );
+			$this->assertSame( 1, $count(), "Failed to assert approving after {$status} lists the attendee." );
+		}
+
+		wp_delete_comment( $rsvp_id, true );
+		$this->assertSame( 0, $count(), 'Failed to assert deleting the RSVP takes the attendee off the list.' );
+	}
+
+	/**
+	 * A comment that is no RSVP leaves the stored attendee list alone.
+	 *
+	 * @since TBD
+	 * @covers ::clear_responses_cache
+	 *
+	 * @return void
+	 */
+	public function test_clear_responses_cache_skips_other_comments(): void {
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$generation = Cache::generation( $post_id );
+
+		wp_set_comment_status( $comment_id, 'spam' );
+
+		$this->assertSame( $generation, Cache::generation( $post_id ), 'Failed to assert the list is kept.' );
 	}
 
 	/**
@@ -2687,34 +2806,9 @@ class Test_Setup extends Base {
 	 * @return void
 	 */
 	public function test_get_token_landing_url_goes_to_the_occurrence_of_the_rsvp(): void {
-		Occurrence_Link::get_instance()->maybe_install();
-
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type'   => Event::POST_TYPE,
-				'post_status' => 'draft',
-			)
-		);
-
-		( new Event( $post_id ) )->rules()->replace(
-			array(
-				array(
-					'starts_on' => '2099-01-05',
-					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 60,
-				),
-			)
-		);
-		wp_update_post(
-			array(
-				'ID'          => $post_id,
-				'post_status' => 'publish',
-			)
-		);
-
+		$post_id    = $this->create_repeating_event( '2099-01-05', 'FREQ=WEEKLY;BYDAY=MO' );
 		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '1' );
+
 		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
 
 		$landing = Utility::invoke_hidden_method(
@@ -2801,6 +2895,47 @@ class Test_Setup extends Base {
 		update_post_meta( $post_id, 'gatherpress_capacity', $capacity );
 
 		$this->create_rsvp( $post_id, Status::ATTENDING, '1', $this->factory->user->create() );
+
+		return $post_id;
+	}
+
+	/**
+	 * Creates a published event that repeats at 19:00 UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $starts_on The first day, as Y-m-d.
+	 * @param string $rrule     The recurrence rule.
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_repeating_event( string $starts_on, string $rrule ): int {
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $starts_on,
+					'rrule'     => $rrule,
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
 
 		return $post_id;
 	}

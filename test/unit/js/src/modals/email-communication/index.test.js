@@ -694,6 +694,26 @@ describe( 'EventCommunicationModal for a change', () => {
 		confirm.mockRestore();
 	} );
 
+	it( 'sends a change to one occurrence for its event and date', async () => {
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+
+		mockChange = { ...change, keys: [ 'status' ], post_id: 4, recurrence_id: '20990112T190000' };
+		apiFetch.mockResolvedValue( { success: true } );
+
+		await renderModal();
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( apiFetch.mock.calls.at( -1 )[ 0 ].data ).toMatchObject( {
+			post_id: 4,
+			recurrence_id: '20990112T190000',
+			change: true,
+		} );
+
+		confirm.mockRestore();
+	} );
+
 	it( 'disables Send while the message is sending, and enables it after', async () => {
 		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
 		let finish;

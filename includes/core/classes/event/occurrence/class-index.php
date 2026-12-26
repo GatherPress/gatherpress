@@ -32,7 +32,9 @@ use WP_Post;
  * key through `Occurrences::find()`, so an occurrence past the horizon needs no row.
  * Rows hold occurrences only, never post content. Past rows are kept as history,
  * and future rows reach only as far as the horizon, so an open-ended series
- * never fills the table.
+ * never fills the table. One row past it, marked `past_horizon`, holds the next occurrence
+ * going ahead when every one within it is canceled, and only a list that shows
+ * each event once reads it.
  *
  * @since TBD
  */
@@ -600,6 +602,8 @@ final class Index {
 					datetime_end datetime NOT NULL default '0000-00-00 00:00:00',
 					datetime_end_gmt datetime NOT NULL default '0000-00-00 00:00:00',
 					timezone varchar(64) NOT NULL default '',
+					status varchar(200) NOT NULL default '',
+					past_horizon tinyint(1) unsigned NOT NULL default '0',
 					PRIMARY KEY  (post_id,recurrence_id,datetime_start_gmt),
 					KEY datetime_start_gmt (datetime_start_gmt),
 					KEY datetime_end_gmt (datetime_end_gmt)
@@ -616,7 +620,8 @@ final class Index {
 	 *
 	 * An event without rules is exactly its row in the events table, so one
 	 * statement copies all of them, building each key from its local start
-	 * with string functions that MySQL, MariaDB and SQLite share.
+	 * with string functions that MySQL, MariaDB and SQLite share. Their
+	 * statuses follow, since which of several an event shows is known only to PHP.
 	 *
 	 * @since TBD
 	 *
@@ -663,7 +668,7 @@ final class Index {
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
-		return false !== $copied;
+		return false !== $copied && Index_Status::write_all();
 	}
 
 	/**
@@ -790,13 +795,46 @@ final class Index {
 		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
 		$from  = $this->rebuild_from( $event );
 
-		$written = $this->delete_rows( $post_id, $from );
+		$written = Index_Rows::delete_past_horizon( $post_id ) && Index_Rows::delete( $post_id, $from );
 
 		if ( $first ) {
-			$written = $this->insert( $event, max( $first, $from ?? $first ), $this->rows_end( $data ) ) && $written;
+			$end     = $this->rows_end( $data );
+			$written = $this->insert( $event, max( $first, $from ?? $first ), $end ) && $written;
+			// Rows kept from before `$from` too, as a plugin can change which statuses there are.
+			$written = Index_Status::write( $post_id ) && $written;
+			$written = Index_Rows::insert_past_horizon( $event, $end ) && $written;
 		}
 
 		return $written;
+	}
+
+	/**
+	 * Write the status each of an event's occurrences shows, after one of them may have changed.
+	 *
+	 * A repeating event's rows are brought up to the horizon too. They end where
+	 * the last daily run left them, and an occurrence since then would be passed
+	 * when the next one going ahead past the horizon is stored.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return void
+	 */
+	public function refresh_statuses( int $post_id ): void {
+		if ( ! $this->is_writable() ) {
+			return;
+		}
+
+		$event   = new Event( $post_id );
+		$written = $event->rules()->all() ? $this->extend_rows( $post_id ) : Index_Status::write( $post_id );
+
+		if ( ! $written ) {
+			$this->invalidate();
+		}
+
+		// The lists' SQL doesn't name the occurrences canceled, so a cached result would still be found.
+		wp_cache_set_posts_last_changed();
 	}
 
 	/**
@@ -982,8 +1020,10 @@ final class Index {
 	/**
 	 * Add an event's occurrences from its last row up to the horizon.
 	 *
-	 * Rows past the horizon, left by a longer one, are deleted. An event
-	 * without rows is rebuilt.
+	 * Rows past the horizon, left by a longer one, are deleted, and the one
+	 * for the next occurrence going ahead is stored again if still needed. The
+	 * statuses are written again, which corrects any that two changes at once
+	 * left out of date. An event without rows is rebuilt.
 	 *
 	 * @since TBD
 	 *
@@ -1005,7 +1045,12 @@ final class Index {
 		// One read finds whether any occurrence follows, so a series that ended isn't read a month at a time every day.
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
-		return $this->delete_rows( $post_id, $end ) && ( ! $ahead || $this->insert( $event, $next, $end ) );
+		// The row past the horizon goes first, since the horizon may have reached its occurrence.
+		return Index_Rows::delete_past_horizon( $post_id )
+			&& Index_Rows::delete( $post_id, $end )
+			&& ( ! $ahead || $this->insert( $event, $next, $end ) )
+			&& Index_Status::write( $post_id )
+			&& Index_Rows::insert_past_horizon( $event, $end );
 	}
 
 	/**
@@ -1088,7 +1133,7 @@ final class Index {
 			return;
 		}
 
-		if ( ! $this->delete_rows( $post_id ) ) {
+		if ( ! Index_Rows::delete( $post_id ) ) {
 			$this->invalidate();
 		}
 	}
@@ -1152,29 +1197,6 @@ final class Index {
 	}
 
 	/**
-	 * Delete an event's rows, as `delete()` does, saying whether it worked.
-	 *
-	 * @since TBD
-	 *
-	 * @param int                    $post_id The event's post ID.
-	 * @param DateTimeImmutable|null $from    Delete only rows starting at or after this, if given.
-	 *
-	 * @return bool True if deleted, including when there was nothing to delete.
-	 */
-	protected function delete_rows( int $post_id, ?DateTimeImmutable $from = null ): bool {
-		global $wpdb;
-
-		$where = $wpdb->prepare( 'post_id = %d', $post_id );
-
-		if ( $from ) {
-			$where .= $wpdb->prepare( ' AND datetime_start_gmt >= %s', $from->format( Event::DATETIME_FORMAT ) );
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where is prepared above.
-		return false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE ', self::table() ) . $where );
-	}
-
-	/**
 	 * How far ahead repeating events are indexed.
 	 *
 	 * @since TBD
@@ -1232,7 +1254,7 @@ final class Index {
 	}
 
 	/**
-	 * The start of an event's last row.
+	 * The start of an event's last row within the horizon.
 	 *
 	 * @since TBD
 	 *
@@ -1245,7 +1267,11 @@ final class Index {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading this cache table.
 		$last = $wpdb->get_var(
-			$wpdb->prepare( 'SELECT MAX( datetime_start_gmt ) FROM %i WHERE post_id = %d', self::table(), $post_id )
+			$wpdb->prepare(
+				'SELECT MAX( datetime_start_gmt ) FROM %i WHERE post_id = %d AND past_horizon = 0',
+				self::table(),
+				$post_id
+			)
 		);
 
 		return $last ? $this->utc( $last ) : null;
@@ -1297,7 +1323,7 @@ final class Index {
 		while ( $cursor < $to ) {
 			$end     = min( $to, $cursor->modify( '+1 month' ) );
 			$batch   = $occurrences->starting_in( $cursor, $end );
-			$written = $this->insert_rows( $batch ) && $written;
+			$written = Index_Rows::insert( $batch ) && $written;
 			$cursor  = $this->next_cursor( $batch, $cursor, $end );
 		}
 
@@ -1328,52 +1354,6 @@ final class Index {
 		$next = $last ? $last->start->setTimezone( new DateTimeZone( 'UTC' ) ) : $end;
 
 		return $next > $cursor ? $next : $end;
-	}
-
-	/**
-	 * Insert occurrences, skipping any already stored.
-	 *
-	 * @since TBD
-	 *
-	 * @param Occurrence[] $occurrences The occurrences.
-	 *
-	 * @return bool True if written, including when there was nothing to write.
-	 */
-	protected function insert_rows( array $occurrences ): bool {
-		global $wpdb;
-
-		$values = array();
-		$utc    = new DateTimeZone( 'UTC' );
-
-		foreach ( $occurrences as $occurrence ) {
-			$values[] = $wpdb->prepare(
-				'(%d, %s, %s, %s, %s, %s, %s)',
-				$occurrence->series_post_id,
-				$occurrence->recurrence_id,
-				$occurrence->start->format( Event::DATETIME_FORMAT ),
-				$occurrence->start->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-				$occurrence->end->format( Event::DATETIME_FORMAT ),
-				$occurrence->end->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
-				$occurrence->start->getTimezone()->getName()
-			);
-		}
-
-		if ( ! $values ) {
-			return true;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Each row is prepared above.
-		$inserted = $wpdb->query(
-			$wpdb->prepare(
-				'INSERT IGNORE INTO %i
-					(post_id, recurrence_id, datetime_start, datetime_start_gmt,
-					datetime_end, datetime_end_gmt, timezone)
-				VALUES ',
-				self::table()
-			) . implode( ', ', $values )
-		);
-
-		return false !== $inserted;
 	}
 
 	/**

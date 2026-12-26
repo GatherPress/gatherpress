@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The end time of an event no longer shows empty brackets when its date format has the time zone in brackets, such as `F j, Y g:i a (T)`.

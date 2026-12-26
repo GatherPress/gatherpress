@@ -187,6 +187,12 @@ describe( 'entryOccurrence', () => {
 		} );
 	} );
 
+	it( 'gives an entry the status of its occurrence', () => {
+		const entry = { gatherpress_recurrence_id: '20261216', gatherpress_occurrence_status: 'canceled' };
+
+		expect( entryOccurrence( entry, 5, false ).status ).toBe( 'canceled' );
+	} );
+
 	it( 'gives other entries no occurrence', () => {
 		expect( entryOccurrence( { id: 5 }, 5, false ) ).toBeUndefined();
 		expect( entryOccurrence( 5, 5, false ) ).toBeUndefined();
@@ -236,12 +242,14 @@ describe( 'expandEventOccurrences', () => {
 		const override = { title: 'Holiday special', terms: { gatherpress_topic: [ 3 ] } };
 		const expanded = expandEventOccurrences( [ { id: 5, meta: {} } ], {
 			5: [
-				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', override },
+				{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', override, status: 'canceled' },
 				{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00' },
 			],
 		} );
 
 		expect( expanded[ 0 ].gatherpress_occurrence_override ).toBe( override );
+		expect( expanded[ 0 ].gatherpress_occurrence_status ).toBe( 'canceled' );
+		expect( expanded[ 1 ] ).not.toHaveProperty( 'gatherpress_occurrence_status' );
 		expect( expanded[ 1 ] ).not.toHaveProperty( 'gatherpress_occurrence_override' );
 	} );
 } );

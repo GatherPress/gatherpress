@@ -1,0 +1,994 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Rsvp\Schedule_Change and Schedule_Change_Email.
+ *
+ * @package GatherPress\Core\Rsvp
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Rsvp;
+
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Form;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Collection;
+use GatherPress\Core\Rsvp\Response\State;
+use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Email;
+use GatherPress\Core\Rsvp\Storage;
+use GatherPress\Core\Settings;
+use GatherPress\Tests\Base;
+use GatherPress\Tests\Core\Event\Repeat\Repeat_Preview_Fixture;
+use PMC\Unit_Test\Utility;
+use RuntimeException;
+use WP_REST_Request;
+
+/**
+ * Class Test_Schedule_Change.
+ *
+ * The series is weekly on Mondays from January 5, 2099. The change makes it
+ * every four weeks, which removes January 12, 19 and 26 and keeps January 5 and
+ * February 2.
+ *
+ * @since TBD
+ *
+ * @coversDefaultClass \GatherPress\Core\Rsvp\Schedule_Change
+ */
+class Test_Schedule_Change extends Base {
+
+	/**
+	 * The series the tests need.
+	 */
+	use Repeat_Preview_Fixture;
+
+	/**
+	 * Emails sent during a test, as `wp_mail()` arguments.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $sent = array();
+
+	/**
+	 * Take RSVPs in 2099, and capture outgoing mail.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->sent = array();
+		$this->extend_index_horizon();
+		Occurrence_Link::get_instance()->maybe_install();
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		add_filter( 'pre_wp_mail', array( $this, 'capture_mail' ), 10, 2 );
+	}
+
+	/**
+	 * Remove any queued jobs.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ) );
+		wp_unschedule_hook( Mailer::JOB_HOOK );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Record an outgoing email and stop it from being sent.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $previous Short-circuit value from earlier filters.
+	 * @param array<string, mixed> $atts     The `wp_mail()` arguments.
+	 *
+	 * @return bool Always true, so `wp_mail()` reports a send.
+	 */
+	public function capture_mail( $previous, array $atts ): bool {
+		$this->sent[] = $atts;
+
+		return true;
+	}
+
+	/**
+	 * Save a response to an occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @param int        $post_id The event post ID.
+	 * @param string     $date    The occurrence's day in January 2099, or a full recurrence ID.
+	 * @param int|string $who     The user ID or email address, or 0 for a new user.
+	 * @param string     $status  The status.
+	 * @param int        $hidden  Whether it is anonymous.
+	 *
+	 * @return int The comment ID.
+	 */
+	private function respond(
+		int $post_id,
+		string $date,
+		int|string $who = 0,
+		string $status = 'attending',
+		int $hidden = 0
+	): int {
+		$who  = $who ? $who : $this->factory()->user->create();
+		$id   = 2 === strlen( $date ) ? "209901{$date}T190000" : $date;
+		$rsvp = new Rsvp( $post_id, $id );
+
+		$rsvp->save( $who, $status, $hidden );
+
+		return (int) $rsvp->get( $who )['comment_id'];
+	}
+
+	/**
+	 * Make the series every four weeks, and handle its RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $post_id The event post ID.
+	 * @param array<string, mixed> $choices The choices.
+	 *
+	 * @return int[] The changed RSVPs.
+	 */
+	private function change( int $post_id, array $choices ): array {
+		$rules    = ( new Event( $post_id ) )->rules();
+		$previous = $rules->all();
+
+		$this->assertTrue(
+			$rules->replace(
+				array( array_merge( $previous[0]->to_meta(), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=4;BYDAY=MO' ) ) )
+			)
+		);
+
+		return ( new Schedule_Change( $post_id ) )->handle( $previous, $choices );
+	}
+
+	/**
+	 * The RSVP a moved one was replaced by.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The old RSVP.
+	 *
+	 * @return int Its comment ID, or 0.
+	 */
+	private function moved_to( int $comment_id ): int {
+		return (int) get_comment_meta( $comment_id, Schedule_Change::MOVED_TO_META, true );
+	}
+
+	/**
+	 * RSVPs move to the next occurrence, as new ones, and the old ones become a record.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::handle
+	 * @covers ::removed
+	 * @covers ::affected
+	 * @covers ::query_args
+	 * @covers ::apply
+	 * @covers ::move
+	 * @covers ::can_take
+	 * @covers ::stored_identity
+	 * @covers ::copy_meta
+	 * @covers ::mark
+	 * @covers ::label
+	 *
+	 * @return void
+	 */
+	public function test_moves(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12' );
+		$absent  = $this->respond( $post_id, '12', 0, 'not_attending' );
+		$stays   = $this->respond( $post_id, '05' );
+		$fired   = array();
+
+		add_comment_meta( $old, 'gatherpress_custom_diet', wp_slash( 'No "nuts" \\ dairy' ) );
+		add_comment_meta( $old, 'gatherpress_event_updates_opt_in', '1' );
+		add_comment_meta( $old, 'unrelated', 'x' );
+		add_action(
+			'gatherpress_rsvp_schedule_changed',
+			static function ( ...$args ) use ( &$fired ): void {
+				$fired[] = $args;
+			},
+			10,
+			4
+		);
+
+		$this->assertSame( array( $old ), $this->change( $post_id, array( 'default' => 'next' ) ) );
+
+		$new  = $this->moved_to( $old );
+		$link = Occurrence_Link::get_instance();
+
+		$this->assertNotSame( 0, $new );
+		$this->assertNotSame( $old, $new );
+		$this->assertSame( '20990202T190000', $link->occurrence_of( $new ) );
+		$this->assertSame( '20990112T190000', $link->occurrence_of( $old ), 'It is never linked anew.' );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $new ) );
+		$this->assertSame( Status::NO_STATUS, Storage::get_status( $old ) );
+		$this->assertSame( Status::NOT_ATTENDING, Storage::get_status( $absent ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $stays ) );
+		$this->assertSame( 'No "nuts" \\ dairy', get_comment_meta( $new, 'gatherpress_custom_diet', true ) );
+		$this->assertSame( '1', get_comment_meta( $new, 'gatherpress_event_updates_opt_in', true ) );
+		$this->assertSame( '', get_comment_meta( $new, 'unrelated', true ) );
+		$this->assertSame( array( array( $old, Schedule_Change::MOVED, $new, $post_id ) ), $fired );
+		$this->assertSame( 'Moved to another occurrence', Schedule_Change::label( $old ) );
+		$this->assertSame( '', Schedule_Change::label( $new ) );
+	}
+
+	/**
+	 * Without a choice, or with one to keep them, RSVPs stay as they were.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 *
+	 * @return void
+	 */
+	public function test_keeps(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12' );
+
+		$this->assertSame( array(), $this->change( $post_id, array() ) );
+		$this->assertSame(
+			array(),
+			( new Schedule_Change( $this->one_off() ) )->handle( array(), array( 'default' => 'next' ) ),
+			'An event that does not repeat.'
+		);
+
+		$post_id = $this->series();
+		$kept    = $this->respond( $post_id, '12' );
+		$choices = array(
+			'default'     => 'cancel',
+			'occurrences' => array( '20990112T190000' => 'keep' ),
+		);
+
+		$this->assertSame( array(), $this->change( $post_id, $choices ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $kept ) );
+	}
+
+	/**
+	 * RSVPs are canceled by choice, or when there is nowhere to move them, and don't stop a new response later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply
+	 * @covers ::mark
+	 * @covers ::label
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::count_rsvps
+	 * @covers \GatherPress\Core\Rsvp\Storage::query_args
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_many
+	 * @covers \GatherPress\Core\Rsvp\Form::get_existing_rsvp_id
+	 *
+	 * @return void
+	 */
+	public function test_cancels_and_restores(): void {
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+		$old      = $this->respond( $post_id, '12', 'ann@example.test' );
+		$count    = static fn(): array => Occurrence_Link::get_instance()->count_rsvps(
+			$post_id,
+			Schedule_Change::AFFECTED_STATUSES
+		);
+
+		// One without a status.
+		$this->orphan_rsvp( $post_id, '20990119T190000' );
+
+		$this->assertSame(
+			array(
+				'20990112T190000' => array(
+					'total'    => 1,
+					'matching' => 1,
+				),
+				'20990119T190000' => array(
+					'total'    => 1,
+					'matching' => 0,
+				),
+			),
+			$count()
+		);
+		$this->assertSame( array( $old ), $this->change( $post_id, array( 'default' => 'cancel' ) ) );
+		$this->assertSame( array( '20990119T190000' ), array_keys( $count() ) );
+		$this->assertSame( array(), Occurrence_Link::get_instance()->count_rsvps( 0, array() ) );
+		$this->assertSame( 0, $this->moved_to( $old ) );
+		$this->assertSame( Status::NO_STATUS, Storage::get_status( $old ) );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+
+		// The occurrence comes back, and the old RSVP is still only a record.
+		( new Event( $post_id ) )->rules()->replace( array( $previous[0]->to_meta() ) );
+		Occurrence_Link::get_instance()->show( $post_id, '20990112T190000' );
+
+		$storage = new Storage( $post_id, '20990112T190000' );
+
+		$this->assertSame( array(), $storage->all() );
+		$this->assertFalse( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
+
+		$new = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->assertNotSame( $old, $new );
+		$this->assertCount( 1, $storage->all() );
+		$this->assertTrue( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
+	}
+
+	/**
+	 * Attendees get the free spots before the waiting list, each in order, and the rest wait.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::affected
+	 * @covers ::move
+	 * @covers \GatherPress\Core\Rsvp\Response\Collection::waiting_list
+	 *
+	 * @return void
+	 */
+	public function test_full_occurrence(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+		$attending = array( $this->respond( $post_id, '12' ), $this->respond( $post_id, '12' ) );
+		$waiting   = array( $this->respond( $post_id, '12' ), $this->respond( $post_id, '12' ) );
+
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $waiting[0] ) );
+
+		$there = $this->respond( $post_id, '20990202T190000' );
+
+		$this->assertSame(
+			array_merge( $attending, $waiting ),
+			$this->change( $post_id, array( 'default' => 'next' ) )
+		);
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $there ) );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $this->moved_to( $attending[0] ) ) );
+
+		// The order free spots fill in.
+		$list = ( new Collection( ( new Storage( $post_id, '20990202T190000' ) )->all() ) )->waiting_list();
+
+		$this->assertSame(
+			array_map( array( $this, 'moved_to' ), array( $attending[1], $waiting[0], $waiting[1] ) ),
+			array_map( static fn( State $state ): int => (int) $state->comment->comment_ID, $list )
+		);
+	}
+
+	/**
+	 * Someone who already answered for the new occurrence keeps that answer.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::move
+	 *
+	 * @return void
+	 */
+	public function test_existing_response_stands(): void {
+		$post_id  = $this->series();
+		$user_id  = $this->factory()->user->create();
+		$old      = $this->respond( $post_id, '12', $user_id );
+		$existing = $this->respond( $post_id, '20990202T190000', $user_id, 'not_attending' );
+
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		$this->assertSame( 0, $this->moved_to( $old ) );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+		$this->assertSame( Status::NOT_ATTENDING, Storage::get_status( $existing ) );
+
+		// They aren't told they have an RSVP there, since they said they aren't going.
+		$this->run_mail_jobs();
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * An RSVP to the new occurrence that isn't approved is neither doubled nor approved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::move
+	 * @covers ::holds_place
+	 * @covers \GatherPress\Core\Rsvp\Storage::get
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_unapproved_response_on_the_target(): void {
+		$expected = array(
+			'hold' => 'waiting to be confirmed',
+			'spam' => 'your RSVP for it was canceled',
+		);
+
+		foreach ( $expected as $approval => $message ) {
+			$this->sent = array();
+			$post_id    = $this->series();
+			$old        = $this->respond( $post_id, '12', 'ann@example.test' );
+			$existing   = $this->respond( $post_id, '20990202T190000', 'ann@example.test' );
+
+			wp_set_comment_status( $existing, $approval );
+			$this->change( $post_id, array( 'default' => 'next' ) );
+			$this->run_mail_jobs();
+
+			$this->assertSame( 'hold' === $approval ? $existing : 0, $this->moved_to( $old ) );
+			$this->assertSame( array(), ( new Storage( $post_id, '20990202T190000' ) )->all(), 'No second RSVP.' );
+			$this->assertStringContainsString( $message, $this->sent[0]['message'] );
+		}
+	}
+
+	/**
+	 * Once its RSVPs are canceled an event can stop repeating, and they aren't responses to it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::refuse_merging_occurrences
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrences_with_rsvps
+	 * @covers \GatherPress\Core\Rsvp\Storage::query_args
+	 * @covers \GatherPress\Core\Rsvp\Form::get_existing_rsvp_id
+	 *
+	 * @return void
+	 */
+	public function test_stops_repeating_after_canceling(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->change( $post_id, array( 'default' => 'cancel' ) );
+
+		$this->assertContains( '20990112T190000', Occurrence_Link::get_instance()->occurrences_with_rsvps( $post_id ) );
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+		$this->assertSame( array(), ( new Storage( $post_id ) )->all() );
+		$this->assertFalse( Form::get_instance()->has_duplicate_rsvp( $post_id, 'ann@example.test' ) );
+
+		$rsvp = new Rsvp( $post_id );
+
+		$rsvp->save( 'ann@example.test', 'attending' );
+		$this->assertNotSame( $old, (int) $rsvp->get( 'ann@example.test' )['comment_id'] );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+	}
+
+	/**
+	 * When something fails partway, the people already changed are still told, and a deleted RSVP is left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_failure_partway_still_emails(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+
+		$second = $this->respond( $post_id, '19', 'ann@example.test' );
+		$third  = $this->respond( $post_id, '26', 'bob@example.test' );
+
+		$calls = 0;
+		$throw = static function () use ( &$calls ): void {
+			if ( 3 === ++$calls ) {
+				throw new RuntimeException( 'Stop.' );
+			}
+		};
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The callback throws.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'Stop.', $exception->getMessage() );
+		}
+
+		wp_delete_comment( $second, true );
+		$this->run_mail_jobs();
+
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $third ) );
+		$this->assertSame( array( 'ann@example.test', 'bob@example.test' ), array_column( $this->sent, 'to' ) );
+		$this->assertSame( 1, substr_count( $this->sent[0]['message'], 'your RSVP for it was canceled' ) );
+	}
+
+	/**
+	 * Everyone attending any removed occurrence gets a spot before anyone waiting for one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 *
+	 * @return void
+	 */
+	public function test_attendees_go_first_across_occurrences(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+		$early = array( $this->respond( $post_id, '12' ), $this->respond( $post_id, '12' ) );
+		$waits = $this->respond( $post_id, '12' );
+		$later = $this->respond( $post_id, '19' );
+
+		$this->assertSame(
+			array( ...$early, $later, $waits ),
+			$this->change( $post_id, array( 'default' => 'next' ) )
+		);
+	}
+
+	/**
+	 * The email reads what holds when it goes out: a second move, a declined RSVP, and a deleted record.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replacement
+	 * @covers ::announce
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_email_follows_later_changes(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12', 'ann@example.test' );
+		$bob     = $this->respond( $post_id, '12', 'bob@example.test' );
+
+		$this->respond( $post_id, '19', 'ann@example.test' );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		// Ann's new RSVP moves again, Bob declines the new one, and Ann's first record is deleted.
+		$again = $this->respond( $post_id, '20990302T190000', 'ann@example.test' );
+		$moved = $this->moved_to( $ann );
+
+		update_comment_meta( $moved, Schedule_Change::MOVED_TO_META, $again );
+		wp_delete_object_term_relationships( $moved, Status::TAXONOMY );
+		( new Rsvp( $post_id, '20990202T190000' ) )->save( 'bob@example.test', 'not_attending' );
+
+		$this->assertSame( $again, Schedule_Change::replacement( $ann ) );
+		$this->assertSame( 0, Schedule_Change::replacement( $again ) );
+
+		// A line that leads back to itself still ends.
+		update_comment_meta( $again, Schedule_Change::MOVED_TO_META, $moved );
+		$this->assertSame( $again, Schedule_Change::replacement( $ann ) );
+		delete_comment_meta( $again, Schedule_Change::MOVED_TO_META );
+
+		wp_delete_comment( $ann, true );
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertNotSame( 0, $this->moved_to( $bob ) );
+		$this->assertStringContainsString( 'Your RSVP is now for March 2, 2099', $messages['ann@example.test'] );
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $messages['bob@example.test'] );
+		$this->assertStringNotContainsString( 'View or change your RSVP', $messages['bob@example.test'] );
+	}
+
+	/**
+	 * An RSVP a moderator holds while the ones before it are moved is left as it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::apply
+	 *
+	 * @return void
+	 */
+	public function test_held_meanwhile(): void {
+		$post_id = $this->series();
+		$first   = $this->respond( $post_id, '12' );
+		$held    = $this->respond( $post_id, '12' );
+		$hold    = static fn(): bool => wp_set_comment_status( $held, 'hold' );
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $hold );
+
+		$this->assertSame( array( $first ), $this->change( $post_id, array( 'default' => 'next' ) ) );
+		$this->assertSame( '', Schedule_Change::label( $held ) );
+		$this->assertSame( 0, $this->moved_to( $held ) );
+	}
+
+	/**
+	 * Someone already emailed isn't emailed again when their first RSVP is deleted between batches.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Mailer::get_batch
+	 * @covers \GatherPress\Core\Mailer::page_id
+	 *
+	 * @return void
+	 */
+	public function test_batches_email_each_person_once(): void {
+		$post_id = $this->series();
+		$first   = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->respond( $post_id, '12', 'bob@example.test' );
+		$this->respond( $post_id, '19', 'ann@example.test' );
+
+		add_filter( 'gatherpress_email_batch_size', static fn(): int => 1 );
+		add_action(
+			'gatherpress_email_batch_sent',
+			static function () use ( $first ): void {
+				wp_delete_comment( $first, true );
+			}
+		);
+
+		$this->change( $post_id, array( 'default' => 'cancel' ) );
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'ann@example.test', 'bob@example.test' ), array_column( $this->sent, 'to' ) );
+	}
+
+	/**
+	 * The email doesn't offer an occurrence a later change removed too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 *
+	 * @return void
+	 */
+	public function test_email_leaves_out_a_removed_target(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+
+		$rules = ( new Event( $post_id ) )->rules();
+
+		$rules->replace(
+			array( array_merge( $rules->all()[0]->to_meta(), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=8;BYDAY=MO' ) ) )
+		);
+		$this->run_mail_jobs();
+
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'February 2', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * An anonymous RSVP keeps its stored name hidden, and is canceled where it can't stay anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::can_take
+	 * @covers ::stored_identity
+	 *
+	 * @return void
+	 */
+	public function test_anonymous(): void {
+		foreach ( array( true, false ) as $allowed ) {
+			$post_id = $this->series();
+
+			update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+			$old = $this->respond( $post_id, '12', 0, 'attending', 1 );
+
+			update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', $allowed ? 1 : 0 );
+			$this->change( $post_id, array( 'default' => 'next' ) );
+
+			$new = $this->moved_to( $old );
+
+			if ( $allowed ) {
+				$this->assertSame( '1', get_comment_meta( $new, Rsvp::ANONYMOUS_META_KEY, true ) );
+			} else {
+				$this->assertSame( 0, $new );
+				$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+			}
+		}
+	}
+
+	/**
+	 * An event with RSVPs turned off has no occurrence to move to, so they are canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::move
+	 * @covers ::can_take
+	 *
+	 * @return void
+	 */
+	public function test_target_without_rsvps(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12' );
+
+		Settings::get_instance()->set( 'rsvp_mode', 'per_event_enabled' );
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', '0' );
+
+		$state  = array_values( Storage::hydrate_many( array( get_comment( $old ) ) ) )[0];
+		$target = ( new Event( $post_id ) )->occurrences()->find( '20990202T190000' );
+
+		$this->assertSame(
+			0,
+			Utility::invoke_hidden_method( new Schedule_Change( $post_id ), 'move', array( $state, $target ) ),
+			'Turned off after the target was found.'
+		);
+		$this->assertSame( array( $old ), $this->change( $post_id, array( 'default' => 'next' ) ) );
+		$this->assertSame( 0, $this->moved_to( $old ) );
+		$this->assertSame( 'Canceled with its occurrence', Schedule_Change::label( $old ) );
+	}
+
+	/**
+	 * An RSVP saved without a name moves without one to carry over.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::stored_identity
+	 *
+	 * @return void
+	 */
+	public function test_stored_identity(): void {
+		$post_id  = $this->series();
+		$old      = $this->respond( $post_id, '12', 'ann@example.test' );
+		$change   = new Schedule_Change( $post_id );
+		$identity = static function () use ( $change, $old ): object {
+			$state = array_values( Storage::hydrate_many( array( get_comment( $old ) ) ) )[0];
+
+			return Utility::invoke_hidden_method( $change, 'stored_identity', array( $state ) );
+		};
+
+		wp_update_comment(
+			array(
+				'comment_ID'     => $old,
+				'comment_author' => 'Ann',
+			)
+		);
+		$this->assertSame( 'Ann', $identity()->display_name );
+
+		wp_update_comment(
+			array(
+				'comment_ID'     => $old,
+				'comment_author' => '',
+			)
+		);
+		$this->assertFalse( isset( $identity()->display_name ) );
+	}
+
+	/**
+	 * An RSVP that can't be saved to its new occurrence stays as it was.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 * @covers ::apply
+	 * @covers ::move
+	 *
+	 * @return void
+	 */
+	public function test_failed_save_leaves_the_rsvp(): void {
+		$post_id = $this->series();
+		$old     = $this->respond( $post_id, '12' );
+		$fail    = static fn( string $query ): string =>
+			str_starts_with( $query, 'INSERT INTO' ) && str_contains( $query, 'gatherpress_rsvp' )
+				&& str_contains( $query, 'comment_author' ) ? '' : $query;
+
+		add_filter( 'query', $fail );
+		$changed = $this->change( $post_id, array( 'default' => 'next' ) );
+		remove_filter( 'query', $fail );
+
+		$this->assertSame( array(), $changed );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $old ) );
+		$this->assertSame( '', Schedule_Change::label( $old ) );
+		$this->assertFalse( wp_next_scheduled( Mailer::JOB_HOOK ) );
+	}
+
+	/**
+	 * Only upcoming occurrences this change removed count, not those an earlier one did or that have passed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed
+	 *
+	 * @return void
+	 */
+	public function test_removed(): void {
+		$post_id  = $this->series();
+		$previous = ( new Event( $post_id ) )->rules()->all();
+
+		$this->respond( $post_id, '05' );
+		$this->respond( $post_id, '12' );
+		$this->orphan_rsvp( $post_id, '20990107T190000' );
+		$this->orphan_rsvp( $post_id, '20200106T190000' );
+		$this->change( $post_id, array() );
+
+		$past    = Rule::from_meta( array_merge( $previous[0]->to_meta(), array( 'starts_on' => '2020-01-06' ) ) );
+		$removed = Utility::invoke_hidden_method(
+			new Schedule_Change( $post_id ),
+			'removed',
+			array( array( $past, $previous[0] ) )
+		);
+
+		$this->assertSame( array( '20990112T190000' ), array_column( $removed, 'recurrence_id' ) );
+	}
+
+	/**
+	 * Each person gets one email with all of their RSVPs, even with event updates off.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::__construct
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::queue
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipient
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::line
+	 *
+	 * @return void
+	 */
+	public function test_emails(): void {
+		// The constructor runs at boot, before coverage records, so run it again here.
+		Utility::invoke_hidden_method( Schedule_Change_Email::get_instance(), '__construct' );
+
+		$post_id = $this->series();
+
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Book club',
+			)
+		);
+
+		$first = $this->respond( $post_id, '12', 'ann@example.test' );
+
+		$this->respond( $post_id, '19', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		update_comment_meta( $first, 'gatherpress_event_updates_opt_in', '0' );
+
+		$this->change(
+			$post_id,
+			array(
+				'default'     => 'cancel',
+				'occurrences' => array( '20990112T190000' => 'next' ),
+			)
+		);
+		$this->assertSame( array(), $this->sent, 'The email waits for the job.' );
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertCount( 2, $this->sent );
+		$this->assertSame( 'Your RSVP for Book club changed', $this->sent[0]['subject'] );
+		$this->assertStringContainsString( 'Your RSVP is now for', $messages['ann@example.test'] );
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $messages['ann@example.test'] );
+		$this->assertStringContainsString( 'View or change your RSVP', $messages['ann@example.test'] );
+		$this->assertStringNotContainsString( 'Your RSVP is now for', $messages['bob@example.test'] );
+		$this->assertStringNotContainsString( 'View or change your RSVP', $messages['bob@example.test'] );
+	}
+
+	/**
+	 * Someone moved to the waiting list is told so, and a deleted RSVP emails nobody.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::queue
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipients
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::recipient
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::line
+	 *
+	 * @return void
+	 */
+	public function test_email_edges(): void {
+		$email   = Schedule_Change_Email::get_instance();
+		$post_id = $this->series();
+		$line    = static fn(
+			string $old,
+			?string $current,
+			Status $status,
+			bool $held = false
+		): string => Utility::invoke_hidden_method(
+			$email,
+			'line',
+			array( $post_id, $old, $current, $status, $held )
+		);
+
+		$this->assertStringContainsString(
+			'on the waiting list for',
+			$line( '20990112T190000', '20990202T190000', Status::WAITING_LIST )
+		);
+		$this->assertStringContainsString(
+			'waiting to be confirmed',
+			$line( '20990112T190000', '20990202T190000', Status::ATTENDING, true )
+		);
+		$this->assertStringContainsString( 'canceled', $line( 'gone', null, Status::NO_STATUS ) );
+		$this->assertFalse( $email->queue( $post_id, array( 999999 => '20990112T190000' ) ) );
+		$this->assertNull( Utility::invoke_hidden_method( $email, 'recipient', array( 0 ) ) );
+		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'recipients', array( array() ) ) );
+
+		// One is still there, and one was deleted after the email was queued.
+		$payload = array(
+			'rsvps' => array(
+				array( $this->respond( $post_id, '12' ) => '20990112T190000' ),
+				array( 999999 => '20990112T190000' ),
+			),
+		);
+
+		$this->assertCount( 1, Utility::invoke_hidden_method( $email, 'recipients', array( $payload ) ) );
+	}
+
+	/**
+	 * Saving the event with a choice carries it out, and leaving it out keeps RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Field::update_value
+	 * @covers \GatherPress\Core\Event\Repeat\Field::apply
+	 * @covers \GatherPress\Core\Event\Repeat\Field::schema
+	 *
+	 * @return void
+	 */
+	public function test_saving_the_event(): void {
+		$pattern = array_merge( $this->weekly(), array( 'interval' => 4 ) );
+
+		foreach ( array( false, true ) as $chosen ) {
+			$post_id = $this->series();
+			$old     = $this->respond( $post_id, '12' );
+			$value   = array( 'pattern' => $pattern );
+
+			if ( $chosen ) {
+				$value['rsvps'] = array( 'default' => 'next' );
+			}
+
+			$request = new WP_REST_Request( 'POST', "/wp/v2/gatherpress_events/{$post_id}" );
+
+			$request->set_header( 'Content-Type', 'application/json' );
+			$request->set_body( (string) wp_json_encode( array( 'gatherpress_repeat' => $value ) ) );
+
+			$response = rest_do_request( $request );
+
+			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+			$this->assertSame( $chosen, 0 !== $this->moved_to( $old ) );
+			$this->assertSame( 4, $response->get_data()['gatherpress_repeat']['pattern']['interval'] );
+		}
+	}
+
+	/**
+	 * RSVPs end up where the preview says, both with an occurrence that moves within its week and with one left over.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle
+	 * @covers \GatherPress\Core\Event\Repeat\Changes::changes
+	 *
+	 * @return void
+	 */
+	public function test_save_matches_the_preview(): void {
+		$post_id = $this->series( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,WE,FR' ) );
+		$rsvps   = array(
+			'20990114T190000' => $this->respond( $post_id, '14' ),
+			'20990116T190000' => $this->respond( $post_id, '16' ),
+		);
+		$value   = array(
+			'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'MO', 'TH' ) ) ),
+			'rsvps'   => array( 'default' => 'next' ),
+		);
+		$data    = $this->preview_data( $post_id, $value, $this->meta() );
+		$moved   = array();
+		$targets = array();
+
+		foreach ( $data['moved']['occurrences'] as $pair ) {
+			$moved[ $pair['from']['id'] ] = $pair['to']['id'];
+		}
+
+		foreach ( $data['removed']['occurrences'] as $entry ) {
+			$targets[ $entry['id'] ] = $entry['targets']['next']['id'] ?? null;
+		}
+
+		$moved   = array_intersect_key( $moved, $rsvps );
+		$targets = array_intersect_key( $targets, $rsvps );
+
+		$this->assertSame( array( '20990115T190000' ), array_values( $moved ) );
+		$this->assertCount( 1, $targets );
+
+		$request = new WP_REST_Request( 'POST', "/wp/v2/gatherpress_events/{$post_id}" );
+
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( (string) wp_json_encode( array( 'gatherpress_repeat' => $value ) ) );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$link = Occurrence_Link::get_instance();
+		$kept = $rsvps[ array_key_first( $moved ) ];
+		$left = $rsvps[ array_key_first( $targets ) ];
+
+		$this->assertSame( reset( $moved ), $link->occurrence_of( $kept ) );
+		$this->assertSame( '', Schedule_Change::label( $kept ), 'It moved with its occurrence.' );
+		$this->assertSame( reset( $targets ), $link->occurrence_of( $this->moved_to( $left ) ) );
+	}
+}

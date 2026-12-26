@@ -113,7 +113,7 @@ final class Nearby {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return WP_REST_Response The `active` occurrence's recurrence ID, empty for an event that doesn't repeat, and the
-	 *                          `occurrences`, in occurrence order.
+	 *                          `occurrences`, in occurrence order, each with its `status` when it sets its own.
 	 */
 	public static function respond( WP_REST_Request $request ): WP_REST_Response {
 		$nearby      = new self( new Event( (int) $request['post_id'] ) );
@@ -121,13 +121,16 @@ final class Nearby {
 		$occurrences = $active
 			? $nearby->around( $active, (int) $request['count'], (bool) $request['include_past'] )
 			: array();
+		// Only what an occurrence sets for itself, so the editor can show the event's unsaved status on the others.
+		$statuses = Status::of_occurrences( (int) $request['post_id'] );
 
 		return new WP_REST_Response(
 			array(
 				'active'      => $active->recurrence_id ?? '',
 				'occurrences' => array_map(
-					static function ( Occurrence $occurrence ): array {
+					static function ( Occurrence $occurrence ) use ( $statuses ): array {
 						$fields = Current::from_occurrence( $occurrence );
+						$status = $statuses[ strtolower( $occurrence->recurrence_id ) ] ?? null;
 
 						return array(
 							'recurrence_id' => $occurrence->recurrence_id,
@@ -135,7 +138,7 @@ final class Nearby {
 							'end'           => $fields['datetime_end'],
 							'is_all_day'    => $occurrence->is_all_day,
 							'timezone'      => $fields['timezone'],
-						);
+						) + array_filter( array( 'status' => $status ) );
 					},
 					$occurrences
 				),

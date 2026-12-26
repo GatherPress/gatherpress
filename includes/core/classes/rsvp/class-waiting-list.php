@@ -1,6 +1,6 @@
 <?php
 /**
- * Fills free spots from the waiting list when an event or one of its occurrences is saved.
+ * Fills free spots from the waiting list when an event is saved or an attendee is moderated.
  *
  * @package GatherPress\Core\Rsvp
  * @since TBD
@@ -16,9 +16,13 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
+use WP_Comment;
 use WP_Post;
+use WP_Term;
 
 /**
  * Class Waiting_List.
@@ -61,6 +65,16 @@ final class Waiting_List {
 	private const OPEN_STATUSES = array( 'publish', 'private' );
 
 	/**
+	 * Where moderation freed spots during this request, keyed by site ID, event post ID and recurrence ID.
+	 *
+	 * The recurrence ID is empty for an event whose RSVPs aren't kept per occurrence.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, array<int|string, true>>>
+	 */
+	private array $freed = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -70,7 +84,7 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Register the saves that can free spots, and the retry.
+	 * Register the saves and the moderation that can free spots, and the retry.
 	 *
 	 * @since TBD
 	 *
@@ -78,7 +92,12 @@ final class Waiting_List {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'wp_after_insert_post', array( $this, 'process' ) );
-		add_action( 'wp_after_insert_post', array( $this, 'process_on_publish' ), 10, 4 );
+		add_action( 'wp_after_insert_post', array( $this, 'process_on_status_change' ), 10, 4 );
+		add_action( 'set_object_terms', array( $this, 'process_on_restore' ), 10, 6 );
+		add_action( 'transition_comment_status', array( $this, 'note_status_change' ), 10, 3 );
+		add_action( 'delete_comment', array( $this, 'note_deletion' ), 10, 2 );
+		// Before core flushes the response, so the RSVPs screen shows who moved up when it loads again.
+		add_action( 'shutdown', array( $this, 'fill_freed_spots' ), 0 );
 		add_action( self::RETRY_ACTION, array( $this, 'process' ), 10, 3 );
 	}
 
@@ -139,7 +158,7 @@ final class Waiting_List {
 	 * @param int         $post_id       The event's post ID.
 	 * @param string|null $recurrence_id Optional. The recurrence ID of the occurrence to check.
 	 *
-	 * @return bool True for a published or private event, on an occurrence that hasn't ended.
+	 * @return bool True for a published or private event, on an occurrence that hasn't ended and isn't canceled.
 	 */
 	public function can_fill( int $post_id, ?string $recurrence_id = null ): bool {
 		return $this->has_open_status( $post_id ) && array() !== $this->occurrences_to_process(
@@ -167,16 +186,18 @@ final class Waiting_List {
 	}
 
 	/**
-	 * Fill an occurrence's free spots from its waiting list once its override is published.
+	 * Fill an occurrence's free spots from its waiting list once its override is published or unpublished.
 	 *
 	 * Hooked to `wp_after_insert_post`, which a REST save fires after it
 	 * writes the meta, so the fill reads the capacity the save leaves. A
 	 * draft's capacity isn't shown, so the write that saved it filled
 	 * nothing, and the editor's Publish sends no capacity it left unchanged.
-	 * Only an existing override that changes to the published status,
-	 * `inherit`, fills. A new override, or one moved with its occurrence by
-	 * `Occurrence_Overrides::carry()`, changes no capacity the occurrence shows, and
-	 * switching to a draft moves no one down.
+	 * Switching to a draft makes the occurrence follow its event again, so it
+	 * may no longer be canceled, or may have the event's larger capacity. It
+	 * moves no one down. Only an existing override that changes to or from the
+	 * published status, `inherit`, fills. A new override, or one moved with its
+	 * occurrence by `Occurrence_Overrides::carry()`, changes nothing the
+	 * occurrence shows.
 	 *
 	 * @since TBD
 	 *
@@ -189,11 +210,17 @@ final class Waiting_List {
 	 *
 	 * @return void
 	 */
-	public function process_on_publish( int $post_id, WP_Post $post, bool $update, ?WP_Post $post_before ): void {
-		$is_published = $post_before
-			&& Occurrence_Overrides::STATUS !== $post_before->post_status
-			&& Occurrence_Overrides::STATUS === $post->post_status;
-		$series       = $is_published ? Occurrence_Editor::series_of( $post ) : null;
+	public function process_on_status_change(
+		int $post_id,
+		WP_Post $post,
+		bool $update,
+		?WP_Post $post_before
+	): void {
+		$was_published = Occurrence_Overrides::STATUS === $post_before?->post_status;
+		$is_published  = Occurrence_Overrides::STATUS === $post->post_status;
+		$series        = $post_before && $was_published !== $is_published
+			? Occurrence_Editor::series_of( $post )
+			: null;
 
 		if ( ! $series ) {
 			return;
@@ -204,10 +231,152 @@ final class Waiting_List {
 	}
 
 	/**
+	 * Fill the free spots of an event from its waiting list once it's no longer canceled.
+	 *
+	 * Hooked to `set_object_terms`. Nothing fills while it's canceled, so
+	 * spots freed in the meantime are filled here. `Occurrence\Status::set()`
+	 * does the same for one occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @param int               $object_id  The event's post ID.
+	 * @param array<int|string> $terms      The terms as they were passed.
+	 * @param array<int|string> $tt_ids     The term taxonomy IDs now set.
+	 * @param string            $taxonomy   The taxonomy.
+	 * @param bool              $append     Whether the terms were added to the ones already set.
+	 * @param array<int|string> $old_tt_ids The term taxonomy IDs set before.
+	 *
+	 * @return void
+	 */
+	public function process_on_restore(
+		int $object_id,
+		array $terms,
+		array $tt_ids,
+		string $taxonomy,
+		bool $append,
+		array $old_tt_ids
+	): void {
+		$removed  = array_diff( array_map( 'intval', $old_tt_ids ), array_map( 'intval', $tt_ids ) );
+		$canceled = Event::TAXONOMY_STATUS === $taxonomy && $removed
+			? get_term_by( 'slug', Event_Status::STATUS_CANCELED, $taxonomy )
+			: false;
+
+		if ( $canceled instanceof WP_Term && in_array( $canceled->term_taxonomy_id, $removed, true ) ) {
+			$this->process( $object_id );
+		}
+	}
+
+	/**
+	 * Note the spot an RSVP frees when it is unapproved, marked as spam or trashed.
+	 *
+	 * Hooked to `transition_comment_status`, so it covers the RSVPs screen, the
+	 * comments screen, and any code that changes a comment's status.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $new_status The new comment status.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @return void
+	 */
+	public function note_status_change( string $new_status, string $old_status, WP_Comment $comment ): void {
+		// A deletion reaches this hook too, but by then the RSVP's response and occurrence are gone.
+		if ( 'approved' === $old_status && 'delete' !== $new_status ) {
+			$this->note_freed_spot( $comment );
+		}
+	}
+
+	/**
+	 * Note the spot an approved RSVP frees when it is deleted for good.
+	 *
+	 * Hooked to `delete_comment`, which fires while the RSVP's response and
+	 * occurrence can still be read.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The comment ID.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's delete_comment hook signature.
+	 *
+	 * @return void
+	 */
+	public function note_deletion( $comment_id, WP_Comment $comment ): void {
+		if ( '1' === (string) $comment->comment_approved ) {
+			$this->note_freed_spot( $comment );
+		}
+	}
+
+	/**
+	 * Fill the spots that moderation freed during this request.
+	 *
+	 * Hooked to `shutdown`, so an action on many RSVPs fills once, after its last
+	 * change. No one moves up who is then removed by the same action, and
+	 * deleting an event, which deletes its RSVPs first, moves no one up.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function fill_freed_spots(): void {
+		$freed       = $this->freed;
+		$this->freed = array();
+		$current     = get_current_blog_id();
+
+		foreach ( $freed as $site_id => $events ) {
+			// The RSVP may have been moderated inside switch_to_blog().
+			$switched = $site_id !== $current;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
+			}
+
+			foreach ( $events as $post_id => $occurrences ) {
+				// An all-day occurrence's ID is only digits, which PHP turns into an integer key.
+				foreach ( array_map( 'strval', array_keys( $occurrences ) ) as $recurrence_id ) {
+					$this->process( $post_id, '' === $recurrence_id ? null : $recurrence_id );
+				}
+			}
+
+			if ( $switched ) {
+				restore_current_blog();
+			}
+		}
+	}
+
+	/**
+	 * Note where an RSVP frees its spot, when it holds one.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The approved RSVP that is about to go, or has just gone.
+	 *
+	 * @return void
+	 */
+	private function note_freed_spot( WP_Comment $comment ): void {
+		$comment_id = (int) $comment->comment_ID;
+
+		if (
+			! Rsvp::is_comment_type( $comment )
+			|| true !== is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value )
+		) {
+			return;
+		}
+
+		$post_id       = (int) $comment->comment_post_ID;
+		$recurrence_id = (string) Occurrence_Link::get_instance()->occurrence_of( $comment_id );
+
+		$this->freed[ get_current_blog_id() ][ $post_id ][ $recurrence_id ] = true;
+	}
+
+	/**
 	 * The occurrences whose waiting lists may fill their free spots.
 	 *
-	 * An occurrence that has ended, or that the schedule no longer has, keeps its
-	 * waiting list, as does an event that doesn't repeat once it has ended.
+	 * An occurrence that has ended or is canceled, or that the schedule no longer
+	 * has, keeps its waiting list, as does an event that doesn't repeat.
 	 *
 	 * @since TBD
 	 *
@@ -229,13 +398,15 @@ final class Waiting_List {
 			$occurrence = $occurrences->primary();
 
 			// An event without an occurrence can't have ended.
-			return null === $occurrence || $occurrence->end > $now ? array( null ) : array();
+			return null === $occurrence || ( $occurrence->end > $now && ! $occurrence->is_canceled() )
+				? array( null )
+				: array();
 		}
 
 		$is_open = static function ( string $id ) use ( $occurrences, $now ): bool {
 			$occurrence = $occurrences->find( $id );
 
-			return $occurrence && $occurrence->end > $now;
+			return $occurrence && $occurrence->end > $now && ! $occurrence->is_canceled();
 		};
 
 		return array_values( array_filter( $recurrence_ids, $is_open ) );

@@ -858,7 +858,10 @@ class Test_Reminder extends Base {
 		$this->assertFalse( $recorded(), 'The occurrence canceled.' );
 
 		( new Status( $post_id ) )->set( 'canceled' );
-		Reminder::get_instance()->queue_occurrence_reminder( $post_id, $date );
+		Reminder::get_instance()->queue_occurrence_reminder(
+			$post_id,
+			( new Event( $post_id ) )->occurrences()->find( $date->recurrence_id )
+		);
 
 		$this->assertFalse( $queued(), 'The event canceled: no job.' );
 		$this->run_mail_jobs();

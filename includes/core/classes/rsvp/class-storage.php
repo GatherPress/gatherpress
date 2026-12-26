@@ -97,19 +97,24 @@ final class Storage {
 	 * @since TBD    Reads the RSVP for this occurrence of a repeating event.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
-	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
+	 * @param Provider|null $provider Optional. The provider that issued the RSVP response. Needed to find an
+	 *                                external ID, which another provider can have too.
+	 * @param string|array  $approval Optional. The comment status to look for, as `WP_Comment_Query` takes it.
+	 *                                Defaults to approved RSVPs only.
+	 *
+	 * @phpstan-param string|string[] $approval
 	 *
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
-	public function get( Identity $identity, ?Provider $provider = null ): ?State {
+	public function get( Identity $identity, ?Provider $provider = null, string|array $approval = 'approve' ): ?State {
 		if ( ! $this->has_occurrence() ) {
 			return null;
 		}
 
-		$args = $this->query_args();
+		$args = array_merge( $this->query_args(), array( 'status' => $approval ) );
 
 		// Add the identity of the RSVP response.
-		$args = wp_parse_args( $this->get_identity_query_args( $identity ), $args );
+		$args = wp_parse_args( $this->get_identity_query_args( $identity, $provider ), $args );
 
 		$rsvp = $this->rsvp_query->get_rsvp( $args );
 
@@ -117,9 +122,10 @@ final class Storage {
 			return null;
 		}
 
-		// The identity already pins the row (a user id or an email is
-		// unique per event); the provider is passed through so hydration
-		// uses it directly instead of re-resolving from the comment.
+		// The query already pins the row (a user id or an email is unique
+		// per event, and an external ID per event and provider); the provider
+		// is passed through so hydration uses it directly instead of
+		// re-resolving from the comment.
 		return self::hydrate( $rsvp, $identity, $provider );
 	}
 
@@ -187,17 +193,18 @@ final class Storage {
 			$comment_id = wp_insert_comment( $args );
 
 			// Before the status term, so a `set_object_terms` callback can read the occurrence.
-			$linked = ! $comment_id || null === $this->recurrence_id
-				|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+			$linked = ! $comment_id || $this->link_new( $comment_id, $identity, $intent->provider );
 
-			// An RSVP without its occurrence would count toward the first occurrence, so it isn't kept.
+			// An RSVP without its occurrence would count toward the first occurrence, and one without its
+			// external ID couldn't be found to change it, so it isn't kept.
 			if ( ! $linked ) {
 				wp_delete_comment( $comment_id, true );
 				$comment_id = 0;
 			}
 		} else {
 			$args['comment_ID'] = $comment_id;
-			$success            = wp_update_comment( $args );
+			$success            = false !== wp_update_comment( $args )
+				&& $this->link_external_id( $comment_id, $identity, $intent->provider );
 		}
 
 		// Insert failure surfaces as a falsy $comment_id; update failure as $success === false.
@@ -270,17 +277,7 @@ final class Storage {
 		// This storage's scope wins over the caller's args.
 		$args = array_merge( $args, $this->query_args() );
 
-		$states = array();
-
-		foreach ( $this->rsvp_query->get_rsvps( $args ) as $comment ) {
-			$state = self::hydrate( $comment );
-
-			if ( $state ) {
-				$states[] = $state;
-			}
-		}
-
-		return $states;
+		return array_values( self::hydrate_many( $this->rsvp_query->get_rsvps( $args ) ) );
 	}
 
 	/**
@@ -513,11 +510,12 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 *
-	 * @param Identity $identity The identity.
+	 * @param Identity      $identity The identity.
+	 * @param Provider|null $provider The provider that issued it, if known.
 	 *
-	 * @return array<array<int|string>|int|string> The comment query args.
+	 * @return array<string, mixed> The comment query args.
 	 */
-	private function get_identity_query_args( Identity $identity ): array {
+	private function get_identity_query_args( Identity $identity, ?Provider $provider ): array {
 		$args = array();
 
 		switch ( $identity->type ) {
@@ -534,8 +532,11 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are matched via comment meta.
-				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
+				// Without a provider this finds no RSVP, since the ID alone doesn't say whose it is.
+				$args[ External_Id::QUERY_VAR ] = array(
+					'provider' => (string) $provider?->get_slug(),
+					'id'       => $identity->value,
+				);
 				break;
 		}
 
@@ -567,11 +568,45 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are stored as comment meta.
+				// Read from here. `External_Id` has what it's looked up by.
 				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
 				break;
 		}
 
 		return $args;
+	}
+
+	/**
+	 * Store the occurrence and the external ID a new RSVP is for, when it has them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $comment_id The new RSVP's comment ID.
+	 * @param Identity $identity   The identity.
+	 * @param Provider $provider   The provider that issued it.
+	 *
+	 * @return bool False when either couldn't be stored.
+	 */
+	private function link_new( int $comment_id, Identity $identity, Provider $provider ): bool {
+		$linked = null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+
+		return $linked && $this->link_external_id( $comment_id, $identity, $provider );
+	}
+
+	/**
+	 * Store what an RSVP with an external ID is looked up by.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $comment_id The RSVP's comment ID.
+	 * @param Identity $identity   The identity.
+	 * @param Provider $provider   The provider that issued it.
+	 *
+	 * @return bool False when it couldn't be stored. True for other identities, which need nothing stored.
+	 */
+	private function link_external_id( int $comment_id, Identity $identity, Provider $provider ): bool {
+		return Identity_Type::EXTERNAL_ID !== $identity->type
+			|| External_Id::get_instance()->link( $comment_id, $provider->get_slug(), (int) $identity->value );
 	}
 }

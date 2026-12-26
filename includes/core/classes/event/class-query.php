@@ -775,7 +775,8 @@ final class Query {
 
 		$join = preg_replace(
 			'/JOIN\s+`?' . preg_quote( $events, '/' ) . '`?\s+ON/',
-			'JOIN ' . Occurrence_Index::table() . ' AS ' . $events . ' ON',
+			// The row past the horizon is for lists of each event once.
+			'JOIN ' . Occurrence_Index::table() . ' AS ' . $events . ' ON ' . $events . '.past_horizon = 0 AND',
 			(string) $pieces['join'],
 			1,
 			$aliased

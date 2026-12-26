@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { store, getElement } from '@wordpress/interactivity';
+import { store, getElement, withSyncEvent } from '@wordpress/interactivity';
 
 /**
  * Internal dependencies
@@ -10,6 +10,15 @@ import {
 	activateOnSpace as activateOnSpaceHelper,
 	setupCloseHandlers,
 } from '../../helpers/interactivity';
+
+/**
+ * Query arg that opens a dropdown on page load, as `Dropdown::OPEN_QUERY_ARG`.
+ *
+ * @since TBD
+ *
+ * @type {string}
+ */
+const OPEN_QUERY_ARG = 'gatherpress_dropdown';
 
 /**
  * Hides a panel shown by hover until the pointer leaves the dropdown.
@@ -158,22 +167,27 @@ const { actions } = store( 'gatherpress', {
 		 * items and on out of the dropdown, and the panel closes when focus
 		 * leaves it. Escape and an outside click close it as well.
 		 *
+		 * The trigger is a link that opens the panel by loading the page again,
+		 * for when there is no JavaScript. So the action is synchronous, which
+		 * lets `preventDefault()` stop that.
+		 *
 		 * @since 0.32.0
 		 * @since 0.37.0 Takes `returnFocus`, and the panel is a disclosure that Tab can leave.
+		 * @since TBD `returnFocus` also applies to opening.
 		 *
 		 * @param {Event|null}  event       The triggering event, if any.
 		 * @param {Object|null} element     The element from `getElement()`; read when omitted.
 		 * @param {boolean}     forceClose  Close the panel instead of toggling it.
-		 * @param {boolean}     returnFocus Move focus to the trigger after closing.
+		 * @param {boolean}     returnFocus Move focus to the trigger.
 		 *
 		 * @return {void}
 		 */
-		toggleDropdown(
+		toggleDropdown: withSyncEvent( (
 			event = null,
 			element = null,
 			forceClose = false,
 			returnFocus = true,
-		) {
+		) => {
 			actions.preventDefault( event );
 			element = element ?? getElement();
 
@@ -214,9 +228,11 @@ const { actions } = store( 'gatherpress', {
 				element.ref.cleanupCloseHandlers();
 			}
 
-			if ( isVisible ) {
+			if ( returnFocus ) {
 				trigger.focus();
+			}
 
+			if ( isVisible ) {
 				// Close when focus moves to something outside the dropdown, and
 				// leave focus where it went.
 				//
@@ -274,12 +290,45 @@ const { actions } = store( 'gatherpress', {
 					'.wp-block-gatherpress-dropdown__menu',
 					null,
 					() => {
-						actions.toggleDropdown( null, element, true );
+						// Focus may be elsewhere, such as in the dropdown just
+						// clicked, when the server opened this panel. It stays there.
+						const focused = ownerDocument.activeElement;
+
+						actions.toggleDropdown(
+							null,
+							element,
+							true,
+							! focused || focused === ownerDocument.body || wrapper.contains( focused ),
+						);
 					},
 				);
-			} else if ( returnFocus ) {
-				trigger.focus();
 			}
+		} ),
+	},
+	callbacks: {
+		/**
+		 * Makes a panel the server opened on page load work like one opened by a click.
+		 *
+		 * The panel gets the handlers that close it. Focus stays where it is,
+		 * since the viewer may have moved on while the script loaded. The query
+		 * arg comes off the URL so a reload does not open the panel again.
+		 *
+		 * @since TBD
+		 *
+		 * @return {void}
+		 */
+		takeOverOpenedDropdown() {
+			const element = getElement();
+			const url = new URL( window.location.href );
+
+			url.searchParams.delete( OPEN_QUERY_ARG );
+			window.history.replaceState( window.history.state, '', url );
+
+			// toggleDropdown() only adds the handlers to a panel it opens itself.
+			element.ref.parentElement
+				.querySelector( '.wp-block-gatherpress-dropdown__menu' )
+				?.classList.remove( 'gatherpress--is-visible' );
+			actions.toggleDropdown( null, element, false, false );
 		},
 	},
 } );
