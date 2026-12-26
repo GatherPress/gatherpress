@@ -9,6 +9,7 @@ import { renderHook } from '@testing-library/react';
  */
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),
+	useDispatch: jest.fn( () => ( { invalidateResolution: jest.fn() } ) ),
 	useSelect: jest.fn(),
 } ) );
 
@@ -17,7 +18,9 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 
 jest.mock( '@wordpress/element', () => ( {
+	useEffect: jest.requireActual( 'react' ).useEffect,
 	useMemo: jest.fn( ( fn ) => fn() ),
+	useRef: jest.requireActual( 'react' ).useRef,
 } ) );
 
 /**
@@ -38,7 +41,7 @@ jest.mock( '@wordpress/html-entities', () => ( {
 /**
  * Import mocked modules to access mock functions.
  */
-import { select, useSelect } from '@wordpress/data';
+import { select, useDispatch, useSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
@@ -1170,6 +1173,8 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1198,6 +1203,8 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1227,6 +1234,8 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1261,6 +1270,8 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1284,6 +1295,8 @@ describe( 'usePopularVenues', () => {
 			const wpSelect = jest.fn( ( store ) => {
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1319,6 +1332,8 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
+						isAutosavingPost: () => false,
+						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: {
 								config: { onlineEventTermIds: { gatherpress_venue: 7 } },
@@ -1334,6 +1349,42 @@ describe( 'usePopularVenues', () => {
 		const { result } = renderHook( () => usePopularVenues( 2 ) );
 
 		expect( result.current.map( ( venue ) => venue.id ) ).toEqual( [ 1, 2 ] );
+	} );
+
+	it.each( [
+		[ 'after a save', false, 1 ],
+		[ 'but not after an autosave', true, 0 ],
+	] )( 'counts the venues again %s', ( _, isAutosave, times ) => {
+		const invalidateResolution = jest.fn();
+		let isSaving = false;
+
+		useDispatch.mockReturnValue( { invalidateResolution } );
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEditorSettings: () => ( {} ),
+				getEntityRecords: () => [],
+				isAutosavingPost: () => isAutosave && isSaving,
+				isSavingPost: () => isSaving,
+			} ) ),
+		);
+
+		const { rerender } = renderHook( () => usePopularVenues( 3, 'gatherpress_place' ) );
+
+		isSaving = true;
+		rerender();
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+
+		isSaving = false;
+		rerender();
+		expect( invalidateResolution ).toHaveBeenCalledTimes( times );
+
+		if ( times ) {
+			expect( invalidateResolution ).toHaveBeenCalledWith( 'getEntityRecords', [
+				'taxonomy',
+				'_gatherpress_place',
+				expect.objectContaining( { orderby: 'count', per_page: 4 } ),
+			] );
+		}
 	} );
 } );
 

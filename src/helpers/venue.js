@@ -1,8 +1,8 @@
 /**
  * WordPress dependencies
  */
-import { select, useSelect } from '@wordpress/data';
-import { useMemo } from '@wordpress/element';
+import { select, useDispatch, useSelect } from '@wordpress/data';
+import { useEffect, useMemo, useRef } from '@wordpress/element';
 import { decodeEntities } from '@wordpress/html-entities';
 import { store as coreStore } from '@wordpress/core-data';
 
@@ -450,6 +450,7 @@ export function useVenueTaxonomyIds( venueTaxonomy, postId, skip = false ) {
  * in descending order, limited to the specified number.
  *
  * @since 0.27.0
+ * @since TBD Counts again after the post is saved, since that can change which venues are used.
  *
  * @param {number} limit         Maximum number of popular venues to fetch (default: 3).
  * @param {string} venuePostType Venue post type slug used to derive the taxonomy (default: 'gatherpress_venue').
@@ -457,23 +458,37 @@ export function useVenueTaxonomyIds( venueTaxonomy, postId, skip = false ) {
  * @return {Array} Array of popular venue terms with id, name, and count properties.
  */
 export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_TYPE ) {
+	const venueTaxonomy = getVenueTaxonomy( venuePostType );
+	const query = useMemo(
+		() => ( {
+			context: 'view',
+			per_page: limit + 1, // Fetch extra to account for filtering out online-event.
+			orderby: 'count',
+			order: 'desc',
+			hide_empty: true, // Only show venues that are actually used.
+		} ),
+		[ limit ],
+	);
+	const { invalidateResolution } = useDispatch( coreStore );
+	const wasSaving = useRef( false );
+	const isSaving = useSelect( ( wpSelect ) => {
+		const { isAutosavingPost, isSavingPost } = wpSelect( 'core/editor' );
+
+		return isSavingPost() && ! isAutosavingPost();
+	}, [] );
+
+	// Which venues are used can change with the save.
+	useEffect( () => {
+		if ( wasSaving.current && ! isSaving ) {
+			invalidateResolution( 'getEntityRecords', [ 'taxonomy', venueTaxonomy, query ] );
+		}
+
+		wasSaving.current = isSaving;
+	}, [ invalidateResolution, isSaving, query, venueTaxonomy ] );
+
 	const popularVenues = useSelect(
 		( wpSelect ) => {
-			const { getEntityRecords } = wpSelect( coreStore );
-			// Fetch extra to account for filtering out online-event.
-			const query = {
-				context: 'view',
-				per_page: limit + 1,
-				orderby: 'count',
-				order: 'desc',
-				hide_empty: true, // Only show venues that are actually used.
-			};
-
-			const venues = getEntityRecords(
-				'taxonomy',
-				getVenueTaxonomy( venuePostType ),
-				query,
-			);
+			const venues = wpSelect( coreStore ).getEntityRecords( 'taxonomy', venueTaxonomy, query );
 
 			// Filter out the online-event term since it's controlled by a separate toggle.
 			// Use the pre-resolved sentinel ID from editor settings so we don't
@@ -489,7 +504,7 @@ export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_
 				)
 				.slice( 0, limit );
 		},
-		[ limit, venuePostType ],
+		[ limit, query, venuePostType, venueTaxonomy ],
 	);
 
 	return popularVenues ?? [];
