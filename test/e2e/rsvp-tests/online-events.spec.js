@@ -8,7 +8,7 @@ const { attend, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page
 const { openPanel, save } = require( '../helpers/schedule-editor' );
 
 /**
- * Who gets the link to join an online event: its attendees, until it ends.
+ * Who gets the link to join an online event: its attendees, until it ends. Organizers see it in the editor.
  */
 test.describe( 'Online events', () => {
 	let requestUtils;
@@ -172,6 +172,49 @@ test.describe( 'Online events', () => {
 			await expect( joinLink( member ) ).toHaveAttribute( 'href', link );
 		} finally {
 			await deleteEvent( requestUtils, event );
+		}
+	} );
+
+	test( 'an organizer sees the link of each event in a list on a page', async ( { page } ) => {
+		const title = `Online event list ${ Date.now() }`;
+		const links = [ `${ link }-one`, `${ link }-two` ];
+		const ids = [];
+		const block = ( attributes = '' ) =>
+			`<!-- wp:gatherpress/online-event ${ attributes }--><div class="wp-block-gatherpress-online-event"><!-- wp:gatherpress/online-event-link /--></div><!-- /wp:gatherpress/online-event -->`;
+		let list;
+
+		try {
+			for ( const eventLink of links ) {
+				ids.push( await createEvent( requestUtils, { title, content: '' } ) );
+				await makeOnline( requestUtils, ids.at( -1 ), eventLink );
+			}
+
+			const query = JSON.stringify( {
+				queryId: 1,
+				query: { postType: 'gatherpress_event', perPage: 2, inherit: false, search: title },
+			} );
+
+			list = await requestUtils.createPage( {
+				title,
+				status: 'publish',
+				content: `<!-- wp:query ${ query } --><div class="wp-block-query"><!-- wp:post-template -->${ block() }<!-- /wp:post-template --></div><!-- /wp:query -->${ block( `{"postId":${ ids[ 0 ] }} ` ) }`,
+			} );
+
+			await page.goto( `/wp-admin/post.php?post=${ list.id }&action=edit` );
+
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const shown = ( eventLink ) => canvas.locator( `a[href="${ eventLink }"]` ).filter( { visible: true } );
+
+			// The first event's link shows in its row, and in the block after the list, which is set to that event.
+			await expect( shown( links[ 0 ] ) ).toHaveCount( 2 );
+			await expect( shown( links[ 1 ] ) ).toHaveCount( 1 );
+		} finally {
+			for ( const path of [
+				...ids.map( ( id ) => `/wp/v2/gatherpress_events/${ id }` ),
+				...( list ? [ `/wp/v2/pages/${ list.id }` ] : [] ),
+			] ) {
+				await requestUtils.rest( { path, method: 'DELETE', params: { force: true } } );
+			}
 		}
 	} );
 } );

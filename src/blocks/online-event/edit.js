@@ -123,13 +123,7 @@ const Edit = ( { attributes, context } ) => {
 			return;
 		}
 
-		let currentTerms = [];
-		if ( Array.isArray( venueTaxonomyIds ) ) {
-			currentTerms = [ ...venueTaxonomyIds ];
-		} else if ( venueTaxonomyIds ) {
-			currentTerms = [ venueTaxonomyIds ];
-		}
-
+		const currentTerms = venueTaxonomyIds ?? [];
 		const termId = Number( onlineEventTermId );
 		const termIdStr = String( termId );
 		const hasTermAlready = currentTerms.some(
