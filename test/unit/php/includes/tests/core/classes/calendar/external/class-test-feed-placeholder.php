@@ -998,6 +998,36 @@ class Test_Feed_Placeholder extends Base {
 	}
 
 	/**
+	 * The topic slug placeholder has no feed when topics have rewrites disabled, as they get no endpoint.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_topic_feed_url
+	 *
+	 * @return void
+	 */
+	public function test_topic_slug_feed_stays_without_topic_rewrites(): void {
+		$this->factory->term->create(
+			array(
+				'taxonomy' => Topic::TAXONOMY,
+				'slug'     => 'unrouted-topic',
+			)
+		);
+
+		$taxonomy          = get_taxonomy( Topic::TAXONOMY );
+		$rewrite           = $taxonomy->rewrite;
+		$taxonomy->rewrite = false;
+
+		try {
+			$href = $this->render_href( '#gatherpress-calendar-feed-topic-unrouted-topic-url' );
+		} finally {
+			$taxonomy->rewrite = $rewrite;
+		}
+
+		$this->assertSame( '', $href );
+	}
+
+	/**
 	 * An unresolved link loses its href and is marked, so it is no longer a link.
 	 *
 	 * @since 0.37.0

@@ -16,7 +16,6 @@ use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
-use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Feed_Request.
