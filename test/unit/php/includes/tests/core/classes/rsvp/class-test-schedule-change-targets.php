@@ -12,8 +12,8 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
-use GatherPress\Core\Rsvp\Schedule_Change_Choice;
-use GatherPress\Core\Rsvp\Schedule_Change_Targets;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice as Choice;
+use GatherPress\Core\Rsvp\Schedule_Change_Targets as Targets;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use GatherPress\Tests\Core\Event\Repeat\Repeat_Preview_Fixture;
@@ -79,25 +79,25 @@ class Test_Schedule_Change_Targets extends Base {
 		$removed = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
 		// Every three weeks: January 5 and 26, February 16 and so on.
 		$rules   = array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=3' ) );
-		$targets = new Schedule_Change_Targets( $post_id, $rules );
+		$targets = new Targets( $post_id, $rules );
 
-		$this->assertSame( '20990126T190000', $targets->find( Schedule_Change_Choice::NEXT, $removed )?->recurrence_id );
-		$this->assertSame( '20990126T190000', $targets->find( Schedule_Change_Choice::SAME_MONTH, $removed )?->recurrence_id );
-		$this->assertNull( $targets->find( Schedule_Change_Choice::KEEP, $removed ) );
-		$this->assertNull( $targets->find( Schedule_Change_Choice::CANCEL, $removed ) );
+		$this->assertSame( '20990126T190000', $targets->find( Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990126T190000', $targets->find( Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $targets->find( Choice::KEEP, $removed ) );
+		$this->assertNull( $targets->find( Choice::CANCEL, $removed ) );
 
 		// Canceling the nearest one leaves the others.
 		$override = get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990126T190000' ) );
 
 		$this->assertTrue( Occurrence_Status::set( $override, 'canceled' ) );
-		$targets = new Schedule_Change_Targets( $post_id, $rules );
+		$targets = new Targets( $post_id, $rules );
 
-		$this->assertSame( '20990216T190000', $targets->find( Schedule_Change_Choice::NEXT, $removed )?->recurrence_id );
-		$this->assertSame( '20990105T190000', $targets->find( Schedule_Change_Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertSame( '20990216T190000', $targets->find( Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990105T190000', $targets->find( Choice::SAME_MONTH, $removed )?->recurrence_id );
 
-		$targets = new Schedule_Change_Targets( $post_id, array( $this->rule( '2099-02-03', 'FREQ=MONTHLY' ) ) );
+		$targets = new Targets( $post_id, array( $this->rule( '2099-02-03', 'FREQ=MONTHLY' ) ) );
 
-		$this->assertNull( $targets->find( Schedule_Change_Choice::SAME_MONTH, $removed ), 'January has none.' );
+		$this->assertNull( $targets->find( Choice::SAME_MONTH, $removed ), 'January has none.' );
 	}
 
 	/**
@@ -112,15 +112,15 @@ class Test_Schedule_Change_Targets extends Base {
 	public function test_past_the_horizon(): void {
 		$post_id = $this->series();
 		$removed = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
-		$later   = new Schedule_Change_Targets( $post_id, array( $this->rule( '2099-01-27', 'FREQ=WEEKLY' ) ) );
-		$before  = new Schedule_Change_Targets( $post_id, array( $this->rule( '2099-01-06', 'FREQ=WEEKLY' ) ) );
-		$none    = new Schedule_Change_Targets( $post_id, array() );
+		$later   = new Targets( $post_id, array( $this->rule( '2099-01-27', 'FREQ=WEEKLY' ) ) );
+		$before  = new Targets( $post_id, array( $this->rule( '2099-01-06', 'FREQ=WEEKLY' ) ) );
+		$none    = new Targets( $post_id, array() );
 
-		$this->assertSame( '20990127T190000', $later->find( Schedule_Change_Choice::NEXT, $removed )?->recurrence_id );
-		$this->assertSame( '20990127T190000', $later->find( Schedule_Change_Choice::SAME_MONTH, $removed )?->recurrence_id );
-		$this->assertNull( $before->find( Schedule_Change_Choice::NEXT, $removed ) );
-		$this->assertSame( '20990106T190000', $before->find( Schedule_Change_Choice::SAME_MONTH, $removed )?->recurrence_id );
-		$this->assertNull( $none->find( Schedule_Change_Choice::NEXT, $removed ) );
+		$this->assertSame( '20990127T190000', $later->find( Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990127T190000', $later->find( Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $before->find( Choice::NEXT, $removed ) );
+		$this->assertSame( '20990106T190000', $before->find( Choice::SAME_MONTH, $removed )?->recurrence_id );
+		$this->assertNull( $none->find( Choice::NEXT, $removed ) );
 
 		$from = $removed->start->modify( '-1 month' );
 
@@ -146,7 +146,7 @@ class Test_Schedule_Change_Targets extends Base {
 		$post_id = $this->series();
 		$events  = ( new Event( $post_id ) )->occurrences();
 		$takes   = static fn( string $id ): bool => Utility::invoke_hidden_method(
-			new Schedule_Change_Targets( $post_id, array() ),
+			new Targets( $post_id, array() ),
 			'takes_rsvps',
 			array( $events->find( $id ) )
 		);
@@ -173,8 +173,8 @@ class Test_Schedule_Change_Targets extends Base {
 		$this->assertFalse( $takes( '20990126T190000' ), 'Its own setting.' );
 		$this->assertTrue( $takes( '20990119T190000' ), 'The event\'s setting.' );
 
-		$targets = new Schedule_Change_Targets( $post_id, array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=3' ) ) );
-		$found   = $targets->find( Schedule_Change_Choice::NEXT, $events->find( '20990119T190000' ) );
+		$targets = new Targets( $post_id, array( $this->rule( '2099-01-05', 'FREQ=WEEKLY;INTERVAL=3' ) ) );
+		$found   = $targets->find( Choice::NEXT, $events->find( '20990119T190000' ) );
 
 		$this->assertSame( '20990216T190000', $found?->recurrence_id );
 	}
@@ -200,11 +200,11 @@ class Test_Schedule_Change_Targets extends Base {
 		$removed  = ( new Event( $post_id ) )->occurrences()->find( '20990106T190000' );
 		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990601T190000' );
 
-		$this->assertNull( ( new Schedule_Change_Targets( $post_id, $rules ) )->find( Schedule_Change_Choice::SAME_MONTH, $removed ) );
+		$this->assertNull( ( new Targets( $post_id, $rules ) )->find( Choice::SAME_MONTH, $removed ) );
 
 		update_post_meta( $override, 'gatherpress_enable_rsvp', '1' );
 
-		$found = ( new Schedule_Change_Targets( $post_id, $rules ) )->find( Schedule_Change_Choice::NEXT, $removed );
+		$found = ( new Targets( $post_id, $rules ) )->find( Choice::NEXT, $removed );
 
 		$this->assertSame( '20990601T190000', $found?->recurrence_id );
 	}
@@ -227,8 +227,8 @@ class Test_Schedule_Change_Targets extends Base {
 		$removed  = ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' );
 		$rules    = array( $this->rule( '2099-01-07', 'FREQ=WEEKLY' ) );
 		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990119T190000' );
-		$next     = static fn( array $moved ): ?string => ( new Schedule_Change_Targets( $post_id, $rules, $moved ) )
-			->find( Schedule_Change_Choice::NEXT, $removed )?->recurrence_id;
+		$next     = static fn( array $moved ): ?string => ( new Targets( $post_id, $rules, $moved ) )
+			->find( Choice::NEXT, $removed )?->recurrence_id;
 
 		Occurrence_Status::set( get_post( $override ), 'canceled' );
 
@@ -272,18 +272,18 @@ class Test_Schedule_Change_Targets extends Base {
 			'occurrences' => array( 'A' => 'cancel' ),
 		);
 
-		$this->assertSame( Schedule_Change_Choice::CANCEL, Schedule_Change_Choice::for_occurrence( $choices, 'A' ) );
-		$this->assertSame( Schedule_Change_Choice::NEXT, Schedule_Change_Choice::for_occurrence( $choices, 'B' ) );
-		$this->assertSame( Schedule_Change_Choice::CANCEL, Schedule_Change_Choice::for_occurrence( $choices, 'a' ) );
+		$this->assertSame( Choice::CANCEL, Choice::for_occurrence( $choices, 'A' ) );
+		$this->assertSame( Choice::NEXT, Choice::for_occurrence( $choices, 'B' ) );
+		$this->assertSame( Choice::CANCEL, Choice::for_occurrence( $choices, 'a' ) );
 		// An all-day ID is a number, so PHP makes it an integer key.
 		$this->assertSame(
-			Schedule_Change_Choice::NEXT,
-			Schedule_Change_Choice::for_occurrence( array( 'occurrences' => array( '20990112' => 'next' ) ), '20990112' )
+			Choice::NEXT,
+			Choice::for_occurrence( array( 'occurrences' => array( '20990112' => 'next' ) ), '20990112' )
 		);
-		$this->assertSame( Schedule_Change_Choice::KEEP, Schedule_Change_Choice::for_occurrence( array(), 'A' ) );
-		$this->assertSame( Schedule_Change_Choice::KEEP, Schedule_Change_Choice::for_occurrence( array( 'default' => 1 ), 'A' ) );
+		$this->assertSame( Choice::KEEP, Choice::for_occurrence( array(), 'A' ) );
+		$this->assertSame( Choice::KEEP, Choice::for_occurrence( array( 'default' => 1 ), 'A' ) );
 
-		$schema = Schedule_Change_Choice::schema();
+		$schema = Choice::schema();
 
 		$this->assertTrue( rest_validate_value_from_schema( $choices, $schema ) );
 		$this->assertTrue( rest_validate_value_from_schema( null, $schema ) );
