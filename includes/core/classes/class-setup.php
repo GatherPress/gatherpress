@@ -19,6 +19,7 @@ use GatherPress\Core\Admin\Dashboard;
 use GatherPress\Core\Admin\Email;
 use GatherPress\Core\Admin\Notices\Setup as Notices_Setup;
 use GatherPress\Core\Admin\Plugin_Row;
+use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -248,6 +249,9 @@ final class Setup {
 			// accounting for them.
 			$this->create_tables();
 			$this->schedule_rewrite_flush();
+			// A new version can write calendars differently, so calendar apps
+			// should not keep a copy the old one made.
+			Calendar_Cache::get_instance()->mark_changed();
 			update_option( 'gatherpress_version', $current_version );
 		}
 	}

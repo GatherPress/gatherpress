@@ -44,9 +44,9 @@ use WP_Post_Type;
  * WordPress's own expired-transient cleanup collects them. That trade buys
  * O(1) invalidation on backends that handle delete-by-pattern badly.
  *
- * The stamp is also what `Last-Modified` reports and what conditional requests
- * validate against, so the HTTP layer and the stored bodies cannot disagree
- * about how fresh a response is.
+ * `Last-Modified` reports the same stamp in whole seconds, since an HTTP date has
+ * no smaller unit. A client that checks only by date can miss the second of two
+ * changes in one second, until the next change. The ETag has no such limit.
  *
  * @since 0.36.0
  */
@@ -205,24 +205,40 @@ final class Cache {
 	 * @return void
 	 */
 	public function mark_changed(): void {
-		$now = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		update_option( self::LAST_MODIFIED_OPTION, $this->create_stamp(), false );
+	}
 
-		update_option( self::LAST_MODIFIED_OPTION, $now->format( 'Y-m-d H:i:s.u' ), false );
+	/**
+	 * A stamp for the current moment.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Timestamp in GMT, with microseconds.
+	 */
+	private function create_stamp(): string {
+		return ( new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) )->format( 'Y-m-d H:i:s.u' );
 	}
 
 	/**
 	 * The stamp of the last change, seeded on the first read.
+	 *
+	 * Returns the seed even when it can't be stored. An empty stamp would give
+	 * every request the same cache key, so changes would not show.
 	 *
 	 * @since TBD
 	 *
 	 * @return string Timestamp in GMT, with microseconds unless an older version stored it.
 	 */
 	private function get_stamp(): string {
-		if ( ! get_option( self::LAST_MODIFIED_OPTION ) ) {
-			$this->mark_changed();
+		$stamp = (string) get_option( self::LAST_MODIFIED_OPTION, '' );
+
+		if ( '' === $stamp ) {
+			$stamp = $this->create_stamp();
+
+			update_option( self::LAST_MODIFIED_OPTION, $stamp, false );
 		}
 
-		return (string) get_option( self::LAST_MODIFIED_OPTION );
+		return $stamp;
 	}
 
 	/**

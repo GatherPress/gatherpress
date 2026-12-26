@@ -288,6 +288,37 @@ class Test_Cache extends Base {
 	}
 
 	/**
+	 * A seed that can't be stored still gives a date, and a new cache key each time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stamp
+	 * @covers ::create_stamp
+	 *
+	 * @return void
+	 */
+	public function test_get_stamp_when_the_seed_is_not_stored(): void {
+		$instance = Cache::get_instance();
+
+		delete_option( Cache::LAST_MODIFIED_OPTION );
+		// The new value matches the old one, so WordPress skips the write.
+		add_filter( 'pre_update_option_' . Cache::LAST_MODIFIED_OPTION, '__return_false' );
+
+		$created = Utility::invoke_hidden_method( $instance, 'create_stamp' );
+		$first   = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+		$second  = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+
+		$this->assertFalse( get_option( Cache::LAST_MODIFIED_OPTION ), 'The seed should not be stored.' );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$/', $created );
+		$this->assertGreaterThan( $created, $first );
+		$this->assertGreaterThan( $first, $second );
+		$this->assertMatchesRegularExpression(
+			'/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/',
+			$instance->get_last_modified()
+		);
+	}
+
+	/**
 	 * Marking the calendar changed moves the key namespace, which is what
 	 * makes every cached response unreachable at once.
 	 *
