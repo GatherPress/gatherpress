@@ -577,24 +577,25 @@ final class Rest_Api {
 		// - The code is not in an admin context.
 		$online_event_link = $event->maybe_get_online_event_link();
 
-		$response->data['meta']['online_event_link'] = $online_event_link;
-
 		// The link's own meta key is registered with `show_in_rest`, and core
 		// hands a registered value to everyone who can read the post, since
 		// `auth_callback` gates writes rather than reads. Give that key the
 		// same answer, so a viewer gets the link on the terms the event sets
-		// while the editor still loads what it has to save.
-		// A plugin can register the key under another name in the REST API.
-		$name = Rest_Fields::rest_names(
+		// while the editor still loads what it has to save. A plugin can
+		// register the key under another name in the REST API, even
+		// `online_event_link`, so its value is read before that one is set.
+		$name   = Rest_Fields::rest_names(
 			(string) get_post_type( $post_id ),
 			array( 'gatherpress_online_event_link' )
 		)[0];
+		$stored = $response->data['meta'][ $name ] ?? null;
 
-		if (
-			array_key_exists( $name, $response->data['meta'] )
-			&& ! current_user_can( Event::edit_capability(), $post_id )
-		) {
-			$response->data['meta'][ $name ] = $online_event_link;
+		$response->data['meta']['online_event_link'] = $online_event_link;
+
+		if ( null !== $stored ) {
+			$response->data['meta'][ $name ] = current_user_can( Event::edit_capability(), $post_id )
+				? $stored
+				: $online_event_link;
 		}
 
 		return $response;

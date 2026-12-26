@@ -685,15 +685,33 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Names another plugin can give the link's meta key in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, string>> The names.
+	 */
+	public function data_link_names(): array {
+		return array(
+			'a name of its own'                    => array( 'join_link' ),
+			'the name of the link the event gives' => array( 'online_event_link' ),
+		);
+	}
+
+	/**
 	 * The link is withheld under the name another plugin gives its meta key in the REST API.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::prepare_event_data
 	 *
+	 * @dataProvider data_link_names
+	 *
+	 * @param string $name The name.
+	 *
 	 * @return void
 	 */
-	public function test_rest_route_hides_a_renamed_link_from_viewers(): void {
+	public function test_rest_route_hides_a_renamed_link_from_viewers( string $name ): void {
 		$link    = 'https://example.com/meeting';
 		$post_id = $this->factory()->post->create(
 			array(
@@ -701,9 +719,14 @@ class Test_Rest_Api extends Base {
 				'post_status' => 'publish',
 			)
 		);
-		$rename  = static function ( array $args, array $defaults, string $object_type, string $meta_key ): array {
+		$rename  = static function (
+			array $args,
+			array $defaults,
+			string $object_type,
+			string $meta_key
+		) use ( $name ): array {
 			if ( 'gatherpress_online_event_link' === $meta_key ) {
-				$args['show_in_rest'] = array( 'name' => 'join_link' );
+				$args['show_in_rest'] = array( 'name' => $name );
 			}
 
 			return $args;
@@ -730,8 +753,8 @@ class Test_Rest_Api extends Base {
 			Meta::get_instance()->register( Event::POST_TYPE );
 		}
 
-		$this->assertSame( '', $visitor['join_link'], 'A visitor must not get the link under its other name.' );
-		$this->assertSame( $link, $editor['join_link'], 'Someone who can edit the event still gets the link.' );
+		$this->assertSame( '', $visitor[ $name ], 'A visitor must not get the link under its other name.' );
+		$this->assertSame( $link, $editor[ $name ], 'Someone who can edit the event still gets the link.' );
 	}
 
 	/**
