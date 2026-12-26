@@ -21,7 +21,8 @@
 			<group>multisite</group>
 		</include>
 	</groups>
-	<coverage>
+	<!-- Only files this run loads. PHPUnit guesses which lines of the others can run, and phpunit.xml.dist reports them all. -->
+	<coverage includeUncoveredFiles="false">
 		<include>
 			<directory suffix=".php">./includes/core/classes</directory>
 		</include>

@@ -2798,6 +2798,13 @@ describe( 'isEditedEvent', () => {
 		expect( isEditedEvent( 7, false, select ) ).toBe( true );
 		expect( isEditedEvent( 7, true, select ) ).toBe( false );
 	} );
+
+	it( 'reads the editor itself without a select', () => {
+		jest.requireMock( '@wordpress/data' ).select.mockImplementation( editorOn( 5, 'gatherpress_event' ) );
+
+		expect( isEditedEvent( 5, false ) ).toBe( true );
+		expect( isEditedEvent( 6, false ) ).toBe( false );
+	} );
 } );
 
 describe( 'getEditedOccurrence', () => {

@@ -607,7 +607,8 @@ final class Map {
 			return;
 		}
 
-		new WP_Query(
+		// Only fills the post cache, so the result isn't needed.
+		( new WP_Query() )->query(
 			array(
 				'post_type'           => array_keys( $types ),
 				'post_name__in'       => array_map( 'strval', array_keys( $names ) ),
@@ -773,6 +774,7 @@ final class Map {
 	 * @return string The key's start.
 	 */
 	private static function loop_key( $query_id, $query ): string {
-		return sprintf( '%s:%s:', (string) $query_id, md5( (string) wp_json_encode( $query ) ) );
+		// md5() here only shortens a key.
+		return sprintf( '%s:%s:', (string) $query_id, md5( (string) wp_json_encode( $query ) ) ); // NOSONAR.
 	}
 }

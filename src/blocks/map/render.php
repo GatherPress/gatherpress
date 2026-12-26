@@ -256,9 +256,9 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of the listed posts', 'gatherpress' );
 
 		// Hidden until the script runs, so there is no empty box without it. The key
-		// remounts the map when pagination changes which events it shows.
+		// remounts the map when pagination changes which events it shows. md5() only shortens it.
 		$gatherpress_wrapper_attr_args['hidden']      = 'hidden';
-		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) );
+		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) ); // NOSONAR.
 	}
 
 	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/map';
