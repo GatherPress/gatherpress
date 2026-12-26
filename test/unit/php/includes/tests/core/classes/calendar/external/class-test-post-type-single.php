@@ -282,6 +282,167 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
+	 * A child event's endpoints, and those of its occurrence pages, find it and not another event or page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::init
+	 *
+	 * @return void
+	 */
+	public function test_endpoints_of_a_child_event(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		// WordPress skips a rule with `pagename` when the structure starts with a wildcard, so both kinds count.
+		foreach ( array( '/%postname%/', '/%year%/%postname%/' ) as $structure ) {
+			foreach ( array( true, 'meetup', false ) as $query_var ) {
+				$label = $structure . ' ' . wp_json_encode( $query_var );
+
+				$this->set_permalink_structure( $structure );
+
+				$wp_rewrite->extra_rules_top = $rules;
+
+				register_post_type(
+					'gp_nested',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => true,
+						'rewrite'      => array(
+							'slug'       => 'nested',
+							'with_front' => false,
+						),
+						'supports'     => array( Event::SUPPORT ),
+					)
+				);
+
+				try {
+					$create   = fn( string $slug, int $parent_id = 0, string $type = 'gp_nested' ): int =>
+						$this->factory->post->create(
+							array(
+								'post_type'   => $type,
+								'post_name'   => $slug,
+								'post_parent' => $parent_id,
+							)
+						);
+					$parent   = $create( 'parent' );
+					$other    = $create( 'other' );
+					$top      = $create( 'child' );
+					$child    = $create( 'child', $parent );
+					$cousin   = $create( 'child', $other );
+					$deep     = $create( 'grandchild', $child );
+					$page     = $create( 'parent', 0, 'page' );
+					$instance = $this->single( 'gp_nested' )->init();
+
+					$create( 'child', $page, 'page' );
+					Occurrence_Pages::get_instance()->add_rewrite_rules();
+					$wp_rewrite->flush_rules( false );
+
+					$cases = array(
+						'parent'                  => $parent,
+						'child'                   => $top,
+						'parent/child'            => $child,
+						'other/child'             => $cousin,
+						'parent/child/grandchild' => $deep,
+					);
+
+					foreach ( $cases as $path => $post_id ) {
+						foreach ( array( '', '20261218T190000/' ) as $key ) {
+							$url = home_url( "/nested/{$path}/{$key}ical/" );
+
+							$this->go_to( $url );
+
+							$this->assertSame( $post_id, get_queried_object_id(), $label . $url );
+							$this->assertTrue( $instance->is_valid_query(), $label . $url );
+							$this->assertSame(
+								rtrim( $key, '/' ),
+								(string) get_query_var( Occurrence_Pages::QUERY_VAR ),
+								$label . $url
+							);
+						}
+					}
+
+					foreach ( array( 'missing/child/ical/', 'parent/missing/ical/', 'parent/feed/ical/' ) as $path ) {
+						$this->go_to( home_url( '/nested/' . $path ) );
+
+						$this->assertFalse( $instance->is_valid_query(), $label . $path );
+					}
+				} finally {
+					unregister_post_type( 'gp_nested' );
+
+					$wp_rewrite->extra_rules_top = $rules;
+					$this->set_permalink_structure( '' );
+				}
+
+				foreach ( get_posts( array( 'post_type' => 'page' ) ) as $post ) {
+					wp_delete_post( $post->ID, true );
+				}
+
+				foreach ( array( $deep, $cousin, $child, $top, $other, $parent ) as $post_id ) {
+					wp_delete_post( $post_id, true );
+				}
+			}
+		}
+	}
+
+	/**
+	 * A child event can't get an endpoint's slug, which would give its page and its parent's endpoint the same URL.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::reserve_slugs
+	 *
+	 * @return void
+	 */
+	public function test_reserve_slugs(): void {
+		foreach ( array( 'gp_nested', 'gp_other' ) as $type ) {
+			register_post_type(
+				$type,
+				array(
+					'public'       => true,
+					'hierarchical' => true,
+					'supports'     => array( Event::SUPPORT ),
+				)
+			);
+		}
+
+		try {
+			$instance = $this->single( 'gp_nested' )->init();
+			$parent   = $this->factory->post->create( array( 'post_type' => 'gp_nested' ) );
+			$slug     = fn( string $title, int $parent_id = 0 ): string => get_post_field(
+				'post_name',
+				$this->factory->post->create(
+					array(
+						'post_type'   => 'gp_nested',
+						'post_title'  => $title,
+						'post_name'   => '',
+						'post_parent' => $parent_id,
+					)
+				)
+			);
+
+			$this->assertSame( 'google-calendar-2', $slug( 'Google Calendar', $parent ), 'A child gets a number.' );
+			$this->assertSame( 'google-calendar', $slug( 'Google Calendar' ), 'A top-level event keeps it.' );
+			$this->assertSame( 'talk', $slug( 'Talk', $parent ), 'Another slug is kept.' );
+			$this->assertFalse(
+				$instance->reserve_slugs( false, 'google-calendar', 'gp_other', $parent ),
+				'Another post type is left alone.'
+			);
+			$this->assertTrue(
+				$instance->reserve_slugs( true, 'talk', 'gp_nested', $parent ),
+				'A slug that is already refused stays so.'
+			);
+		} finally {
+			unregister_post_type( 'gp_nested' );
+			unregister_post_type( 'gp_other' );
+		}
+	}
+
+	/**
 	 * Occurrence page endpoints route behind a permalink front and with path-info permalinks.
 	 *
 	 * @since TBD

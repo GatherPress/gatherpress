@@ -196,6 +196,12 @@ class Test_Pages extends Base {
 					'callback' => array( $instance, 'split_key' ),
 				),
 				array(
+					'type'     => 'action',
+					'name'     => 'pre_get_posts',
+					'priority' => 10,
+					'callback' => array( $instance, 'find_by_path' ),
+				),
+				array(
 					'type'     => 'filter',
 					'name'     => 'redirect_canonical',
 					'priority' => 10,
@@ -1585,7 +1591,7 @@ class Test_Pages extends Base {
 			'no-var' => false,
 		);
 
-		// Core routes a nested post without a query var only when the structure doesn't start with a wildcard.
+		// The nested event's own page, which core routes, needs a structure that doesn't start with a wildcard.
 		$this->set_permalink_structure( '/%year%/%postname%/' );
 
 		foreach ( $cases as $slug => $query_var ) {
@@ -1629,11 +1635,31 @@ class Test_Pages extends Base {
 
 			$child = get_queried_object_id();
 			$key   = get_query_var( Occurrence_Pages::QUERY_VAR );
+			// Embeds and pingbacks look an occurrence's page up by its URL.
+			$by_url = url_to_postid( $target );
+
+			// A draft is not found through its path by a logged-out viewer.
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'draft',
+				)
+			);
+			$this->go_to( $target );
+
+			$is_hidden = is_404();
 
 			$this->go_to( home_url( "/{$slug}/parent/20261214T190000/" ) );
 
 			$top            = get_queried_object_id();
-			$found[ $slug ] = array( $target, $key, $child === $post_id, $top === $parent );
+			$found[ $slug ] = array(
+				$target,
+				$key,
+				$child === $post_id,
+				$top === $parent,
+				$by_url === $post_id,
+				$is_hidden,
+			);
 
 			wp_delete_post( $post_id, true );
 			wp_delete_post( $parent, true );
@@ -1642,11 +1668,118 @@ class Test_Pages extends Base {
 
 		$this->set_permalink_structure( '' );
 
-		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent ) ) {
+		foreach ( $found as $slug => list( $target, $key, $is_child, $is_parent, $has_url, $is_hidden ) ) {
 			$this->assertStringEndsWith( "/{$slug}/parent/child/{$key}/", $target );
 			$this->assertNotSame( '', $key, $slug );
 			$this->assertTrue( $is_child, 'The occurrence\'s page is the event\'s: ' . $slug );
+			$this->assertTrue( $has_url, 'The occurrence\'s URL is the event\'s: ' . $slug );
+			$this->assertTrue( $is_hidden, 'A draft\'s occurrence is not found: ' . $slug );
 			$this->assertTrue( $is_parent, 'A top-level event\'s occurrence still routes: ' . $slug );
+		}
+	}
+
+	/**
+	 * A post of a hierarchical type without a query var is found by its path, for occurrences and calendars only.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find_by_path
+	 *
+	 * @return void
+	 */
+	public function test_find_by_path(): void {
+		$instance = Occurrence_Pages::get_instance();
+		$types    = array(
+			'gp_no_var' => array( true, false ),
+			'gp_var'    => array( true, true ),
+			'gp_flat'   => array( false, false ),
+		);
+
+		foreach ( $types as $type => list( $hierarchical, $query_var ) ) {
+			register_post_type(
+				$type,
+				array(
+					'public'       => true,
+					'hierarchical' => $hierarchical,
+					'query_var'    => $query_var,
+				)
+			);
+		}
+
+		try {
+			$parent = $this->factory()->post->create(
+				array(
+					'post_type' => 'gp_no_var',
+					'post_name' => 'parent',
+				)
+			);
+			$child  = $this->factory()->post->create(
+				array(
+					'post_type'   => 'gp_no_var',
+					'post_name'   => 'child',
+					'post_parent' => $parent,
+				)
+			);
+			$vars   = array(
+				'post_type'                 => 'gp_no_var',
+				'name'                      => 'parent/child',
+				Occurrence_Pages::QUERY_VAR => '20261214',
+			);
+			$found  = array(
+				'an occurrence'   => array( $vars, 'child', $child ),
+				'a calendar link' => array(
+					array(
+						'post_type'               => 'gp_no_var',
+						'name'                    => 'parent',
+						Calendar_Setup::QUERY_VAR => 'ical',
+					),
+					'parent',
+					$parent,
+				),
+				'another parent'  => array( array( 'name' => 'other/child' ) + $vars, 'other/child', 0 ),
+				'no parent'       => array( array( 'name' => 'child' ) + $vars, 'child', 0 ),
+			);
+
+			foreach ( $found as $label => list( $request, $name, $post_id ) ) {
+				$query             = new WP_Query();
+				$query->query_vars = $request;
+
+				$instance->find_by_path( $query );
+
+				$this->assertSame( $name, $query->get( 'name' ), $label );
+				$this->assertSame( array( $post_id ), $query->get( 'post__in' ), $label );
+
+				// As when a plugin runs the page's query again, whose name is no longer the path.
+				$instance->find_by_path( $query );
+
+				$this->assertSame( array( $post_id ), $query->get( 'post__in' ), $label . ', again' );
+				$this->assertSame( $post_id, ( new WP_Query( $request ) )->post->ID ?? 0, $label );
+			}
+
+			$unchanged = array(
+				'another request'   => array_diff_key( $vars, array( Occurrence_Pages::QUERY_VAR => '' ) ),
+				'no name'           => array_diff_key( $vars, array( 'name' => '' ) ),
+				'an empty name'     => array( 'name' => '' ) + $vars,
+				'a list of names'   => array( 'name' => array( 'parent' ) ) + $vars,
+				'no type'           => array_diff_key( $vars, array( 'post_type' => '' ) ),
+				'a list of types'   => array( 'post_type' => array( 'gp_no_var' ) ) + $vars,
+				'an unknown type'   => array( 'post_type' => 'gp_none' ) + $vars,
+				'its own query var' => array( 'post_type' => 'gp_var' ) + $vars,
+				'a flat type'       => array( 'post_type' => 'gp_flat' ) + $vars,
+			);
+
+			foreach ( $unchanged as $label => $request ) {
+				$query             = new WP_Query();
+				$query->query_vars = $request;
+
+				$instance->find_by_path( $query );
+
+				$this->assertSame( $request, $query->query_vars, $label );
+			}
+		} finally {
+			foreach ( array_keys( $types ) as $type ) {
+				unregister_post_type( $type );
+			}
 		}
 	}
 

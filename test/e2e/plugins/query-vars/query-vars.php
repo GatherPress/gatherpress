@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: GatherPress E2E Query Vars
- * Description: Registers post types and a taxonomy that rename or turn off their query var. For tests only.
+ * Description: Registers post types and a taxonomy that rename or turn off their query var, or nest. For tests only.
  *
  * `.wp-env.test.json` maps it into the test site, where it stays inactive until
  * a spec activates it.
@@ -52,6 +52,15 @@ add_action(
 				'label'     => 'Disabled',
 				'query_var' => false,
 				'rewrite'   => array( 'slug' => 'disabled-event' ),
+			) + $event
+		);
+		register_post_type(
+			'e2e_nested',
+			array(
+				'label'        => 'Nested',
+				'hierarchical' => true,
+				'rewrite'      => array( 'slug' => 'nested-event' ),
+				'supports'     => array_merge( $event['supports'], array( 'page-attributes' ) ),
 			) + $event
 		);
 		register_taxonomy(

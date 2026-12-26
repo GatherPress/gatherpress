@@ -61,6 +61,11 @@ final class Post_Type_Single extends Endpoint {
 		// Example: 'event/my-sample-event/(custom-endpoint)(/)'.
 		$reg_ex = '%s/([^/]+)/(%s)/?$';
 
+		// A nested event's link has its parents' slugs too. A path that ends in `/feed` is another endpoint's.
+		if ( get_post_type_object( $post_type )?->hierarchical ) {
+			$reg_ex = '%s/(.+?)(?<!/feed)/(%s)/?$';
+		}
+
 		parent::__construct(
 			$query_var,
 			$post_type,
@@ -78,27 +83,56 @@ final class Post_Type_Single extends Endpoint {
 	 * @return self
 	 */
 	public function init(): self {
-		parent::init();
+		/**
+		 * Post type object this endpoint was registered for, or null if it isn't registered.
+		 *
+		 * @var WP_Post_Type|null $type_object
+		 */
+		$type_object = $this->type_object;
 
-		if ( ! $this->is_registered() || ! $this->has_rewrites() ) {
-			return $this;
+		if (
+			$type_object
+			&& $this->has_rewrites()
+			&& post_type_supports( $type_object->name, Event::SUPPORT )
+		) {
+			// Before the event's own rule, which for a nested event would take the occurrence's key as a slug.
+			$this->add_occurrence_rule( $type_object );
+			add_filter( 'wp_unique_post_slug_is_bad_hierarchical_slug', array( $this, 'reserve_slugs' ), 10, 4 );
 		}
 
+		parent::init();
+
+		return $this;
+	}
+
+	/**
+	 * Keeps a child event from getting an endpoint's slug, as its page would have its parent's endpoint's URL.
+	 *
+	 * Hooked to `wp_unique_post_slug_is_bad_hierarchical_slug`, so WordPress
+	 * adds a number to the slug, as it does for `feed` and `embed`.
+	 *
+	 * @since TBD
+	 *
+	 * @param bool   $is_bad      Whether the slug is already refused.
+	 * @param string $slug        The slug.
+	 * @param string $post_type   The post's type.
+	 * @param int    $post_parent The ID of the post's parent, or 0.
+	 *
+	 * @return bool True for a slug the post can't have.
+	 */
+	public function reserve_slugs( bool $is_bad, string $slug, string $post_type, int $post_parent ): bool {
 		/**
-		 * Post type object this endpoint was registered for.
-		 *
-		 * `Endpoint` only finishes registration once the post type resolved,
-		 * so the base class' nullable union cannot be null by now.
+		 * Post type object this endpoint was registered for, since `init()` only hooks this with one.
 		 *
 		 * @var WP_Post_Type $type_object
 		 */
 		$type_object = $this->type_object;
 
-		if ( post_type_supports( $type_object->name, Event::SUPPORT ) ) {
-			$this->add_occurrence_rule( $type_object );
-		}
-
-		return $this;
+		return $is_bad || (
+			$post_parent > 0
+			&& $type_object->name === $post_type
+			&& in_array( $slug, $this->get_slugs(), true )
+		);
 	}
 
 	/**

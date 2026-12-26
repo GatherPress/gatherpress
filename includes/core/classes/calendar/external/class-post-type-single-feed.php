@@ -52,6 +52,11 @@ final class Post_Type_Single_Feed extends Endpoint {
 		// for example 'venue/bangkok/feed/(custom-endpoint)(/)'.
 		$reg_ex = '%s/([^/]+)/feed/(%s)/?$';
 
+		// A nested post's link has its parents' slugs too.
+		if ( get_post_type_object( $post_type )?->hierarchical ) {
+			$reg_ex = '%s/(.+?)/feed/(%s)/?$';
+		}
+
 		parent::__construct(
 			$query_var,
 			$post_type,

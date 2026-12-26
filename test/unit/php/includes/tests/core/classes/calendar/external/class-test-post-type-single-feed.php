@@ -116,6 +116,79 @@ class Test_Post_Type_Single_Feed extends Base {
 	}
 
 	/**
+	 * The feed of a child post of a hierarchical type finds that post.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_feed_of_a_child_post(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+		$types = array( new Template( 'ical', static fn(): array => array() ) );
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			foreach ( array( true, false ) as $query_var ) {
+				$label = wp_json_encode( $query_var );
+
+				$wp_rewrite->extra_rules_top = $rules;
+
+				register_post_type(
+					'gp_hall',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => true,
+						'rewrite'      => array( 'slug' => 'hall' ),
+					)
+				);
+
+				try {
+					$parent   = $this->factory->post->create(
+						array(
+							'post_type' => 'gp_hall',
+							'post_name' => 'house',
+						)
+					);
+					$child    = $this->factory->post->create(
+						array(
+							'post_type'   => 'gp_hall',
+							'post_name'   => 'room',
+							'post_parent' => $parent,
+						)
+					);
+					$instance = ( new Post_Type_Single_Feed( $types, 'gatherpress_calendar', 'gp_hall' ) )->init();
+
+					$wp_rewrite->flush_rules( false );
+
+					foreach ( array(
+						'house'      => $parent,
+						'house/room' => $child,
+					) as $path => $post_id ) {
+						$this->go_to( home_url( "/hall/{$path}/feed/ical/" ) );
+
+						$this->assertSame( $post_id, get_queried_object_id(), $label . $path );
+						$this->assertTrue( $instance->is_valid(), $label . $path );
+					}
+
+					wp_delete_post( $child, true );
+					wp_delete_post( $parent, true );
+				} finally {
+					unregister_post_type( 'gp_hall' );
+				}
+			}
+		} finally {
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
 	 * Coverage for get_rewrite_atts method.
 	 *
 	 * @covers ::get_rewrite_atts
