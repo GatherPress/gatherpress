@@ -601,3 +601,56 @@ describe( 'dropdown hover dismissal', () => {
 		expect( added.mock.calls.filter( ( [ type ] ) => 'mouseleave' === type ) ).toHaveLength( 1 );
 	} );
 } );
+
+describe( 'dropdown actions in unusual places', () => {
+	let actions;
+
+	beforeEach( () => {
+		( { actions } = store( 'gatherpress' ) );
+	} );
+
+	it( 'opens on Space, as a button does', () => {
+		const { trigger } = setupDom();
+		const click = jest.spyOn( trigger, 'click' );
+		const event = { key: ' ', preventDefault: jest.fn() };
+
+		actions.activateOnSpace( event );
+
+		expect( event.preventDefault ).toHaveBeenCalled();
+		expect( click ).toHaveBeenCalled();
+	} );
+
+	it( 'leaves the label alone outside select mode, on the panel itself and on the chosen item', () => {
+		const { trigger, menu, items } = setupDom();
+		const press = ( ref ) => {
+			getElement.mockReturnValue( { ref } );
+			actions.linkHandler();
+		};
+
+		press( items[ 0 ] );
+		trigger.parentElement.dataset.dropdownMode = 'select';
+		press( menu );
+		items[ 1 ].classList.add( 'gatherpress--is-disabled' );
+		press( items[ 1 ] );
+
+		expect( trigger.textContent ).toBe( 'Add to calendar' );
+	} );
+
+	it( 'closes for an item without a link, and passes over others without one', () => {
+		const { trigger, menu, items } = setupDom();
+		const [ first, second ] = items.map( ( { parentElement } ) => parentElement );
+
+		trigger.parentElement.dataset.dropdownMode = 'select';
+		menu.classList.add( 'gatherpress--is-visible' );
+		first.textContent = 'Plain';
+		getElement.mockReturnValue( { ref: first } );
+		actions.linkHandler();
+
+		expect( trigger.textContent ).toBe( 'Add to calendar' );
+		expect( menu.classList ).not.toContain( 'gatherpress--is-visible' );
+
+		getElement.mockReturnValue( { ref: second } );
+		actions.linkHandler();
+		expect( trigger.textContent ).toBe( 'iCal' );
+	} );
+} );
