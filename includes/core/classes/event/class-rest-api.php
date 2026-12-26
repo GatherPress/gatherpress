@@ -18,6 +18,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -583,11 +584,17 @@ final class Rest_Api {
 		// `auth_callback` gates writes rather than reads. Give that key the
 		// same answer, so a viewer gets the link on the terms the event sets
 		// while the editor still loads what it has to save.
+		// A plugin can register the key under another name in the REST API.
+		$name = Rest_Fields::rest_names(
+			(string) get_post_type( $post_id ),
+			array( 'gatherpress_online_event_link' )
+		)[0];
+
 		if (
-			array_key_exists( 'gatherpress_online_event_link', $response->data['meta'] ?? array() )
+			array_key_exists( $name, $response->data['meta'] )
 			&& ! current_user_can( Event::edit_capability(), $post_id )
 		) {
-			$response->data['meta']['gatherpress_online_event_link'] = $online_event_link;
+			$response->data['meta'][ $name ] = $online_event_link;
 		}
 
 		return $response;

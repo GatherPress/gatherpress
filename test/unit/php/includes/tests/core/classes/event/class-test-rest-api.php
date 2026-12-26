@@ -685,6 +685,56 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * The link is withheld under the name another plugin gives its meta key in the REST API.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_event_data
+	 *
+	 * @return void
+	 */
+	public function test_rest_route_hides_a_renamed_link_from_viewers(): void {
+		$link    = 'https://example.com/meeting';
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+		$rename  = static function ( array $args, array $defaults, string $object_type, string $meta_key ): array {
+			if ( 'gatherpress_online_event_link' === $meta_key ) {
+				$args['show_in_rest'] = array( 'name' => 'join_link' );
+			}
+
+			return $args;
+		};
+
+		add_filter( 'register_meta_args', $rename, 10, 4 );
+		Meta::get_instance()->register( Event::POST_TYPE );
+		remove_filter( 'register_meta_args', $rename );
+		update_post_meta( $post_id, 'gatherpress_online_event_link', $link );
+
+		$request = new WP_REST_Request(
+			'GET',
+			sprintf( '/wp/v2/%s/%d', get_post_type_object( Event::POST_TYPE )->rest_base, $post_id )
+		);
+
+		try {
+			wp_set_current_user( 0 );
+			$visitor = rest_do_request( $request )->get_data()['meta'];
+
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+			$editor = rest_do_request( $request )->get_data()['meta'];
+		} finally {
+			// Registered meta outlasts the test, so the key gets its own name back.
+			Meta::get_instance()->register( Event::POST_TYPE );
+		}
+
+		$this->assertSame( '', $visitor['join_link'], 'A visitor must not get the link under its other name.' );
+		$this->assertSame( $link, $editor['join_link'], 'Someone who can edit the event still gets the link.' );
+	}
+
+	/**
 	 * Coverage for prepare_event_data when the response has no id.
 	 *
 	 * Regression for #1765: a `_fields=` request (or another plugin filtering
