@@ -27,6 +27,8 @@ module.exports = {
 		),
 	},
 	moduleFileExtensions: [ 'js', 'jsx', 'mjs', 'ts', 'tsx', 'json', 'node' ],
+	// Also reports the files no test loads, which Jest leaves out by default.
+	collectCoverageFrom: [ 'src/**/*.js' ],
 	transformIgnorePatterns: [
 		'node_modules/(?!.*(?:parsel-js|uuid|marked|@wordpress/theme|@wordpress/ui)/)',
 	],
