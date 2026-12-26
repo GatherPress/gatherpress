@@ -3,6 +3,7 @@ const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
+const { draftDuring } = require( '../helpers/rsvp-lock' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 
 /**
@@ -393,6 +394,35 @@ test.describe( 'RSVP flows', () => {
 			await expectEmails( requestUtils, title, [ promotion( emails.Vic ) ] );
 		} );
 	}
+
+	test( 'no one moves up when the event becomes a draft while an attendee is taken off, until it is published again', async ( {
+		page,
+	} ) => {
+		const eventId = await seedEvent( { gatherpress_capacity: 1 } );
+		const emails = await seedRsvps( eventId, [ 'Tess', 'Uma' ] );
+
+		await test.step( 'delete the attendee, and draft the event meanwhile', async () => {
+			await openRsvpsScreen( page, eventId );
+			await rsvpRow( page, 'Tess' ).hover();
+			await draftDuring( requestUtils, eventId, async () => {
+				await rsvpRow( page, 'Tess' ).getByRole( 'link', { name: 'Delete', exact: true } ).click();
+				await expect( rsvpRow( page, 'Tess' ) ).toHaveCount( 0 );
+			} );
+			await expect( rsvpResponse( page, 'Uma' ) ).toHaveText( 'Waiting List' );
+			await expectEmails( requestUtils, title, [] );
+		} );
+
+		await test.step( 'publish the event again', async () => {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: { status: 'publish' },
+			} );
+			await page.reload();
+			await expect( rsvpResponse( page, 'Uma' ) ).toHaveText( 'Attending' );
+			await expectEmails( requestUtils, title, [ promotion( emails.Uma ) ] );
+		} );
+	} );
 
 	test( 'a bulk delete of an attendee and the first in line moves up, and emails, the one after', async ( { page } ) => {
 		const eventId = await seedEvent( { gatherpress_capacity: 2 } );

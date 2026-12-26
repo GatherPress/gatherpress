@@ -584,6 +584,7 @@ final class Rsvp {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Takes what to run when another request holds the lock.
+	 * @since TBD    Moves no one up unless the event is published or private.
 	 *
 	 * @param callable|null $when_busy Optional. Runs instead when the lock can't be had, such as to try again later.
 	 *
@@ -1212,14 +1213,17 @@ final class Rsvp {
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True for a published or private event.
+	 * @return bool True for a published or private event that takes RSVPs.
 	 */
 	private function fresh_has_open_status(): bool {
-		$post_id = $this->post->ID ?? 0;
+		// WordPress reads the current post for an ID of 0, so a missing event would get that post's status.
+		if ( ! $this->post instanceof WP_Post ) {
+			return false;
+		}
 
-		wp_cache_delete( $post_id, 'posts' );
+		wp_cache_delete( $this->post->ID, 'posts' );
 
-		return Waiting_List::get_instance()->has_open_status( $post_id );
+		return Waiting_List::get_instance()->has_open_status( $this->post->ID );
 	}
 
 	/**
