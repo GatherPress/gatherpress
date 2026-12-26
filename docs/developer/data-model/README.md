@@ -42,6 +42,7 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `gatherpress_timezone`, `gatherpress_show_timezone` | The event's zone, and whether to print it |
 | `gatherpress_is_all_day` | All-day events skip the time entirely |
 | `gatherpress_rule` | Repeat rules, one meta row per rule. See [Repeat rules](#repeat-rules) |
+| `_gatherpress_pending_rsvp_choices` | What a schedule change should still do with the RSVPs of occurrences it removed, by recurrence ID. Dropped once it's done |
 | `gatherpress_enable_rsvp` | Whether RSVPs are open |
 | `gatherpress_enable_anonymous_rsvp` | Whether a person may hide their name |
 | `gatherpress_enable_open_rsvp` | Whether logged-out visitors may RSVP by email |

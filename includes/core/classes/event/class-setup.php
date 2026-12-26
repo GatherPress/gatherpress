@@ -32,6 +32,7 @@ use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rsvp_Retry;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -130,6 +131,7 @@ final class Setup {
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
 		Repeat_Preview::get_instance();
+		Rsvp_Retry::get_instance();
 		Rest_Api::get_instance();
 		Schedule_Notifier::get_instance();
 		Scheduler::get_instance();

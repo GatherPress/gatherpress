@@ -695,10 +695,10 @@ final class Occurrence_Link {
 	 * @param int      $post_id  The event post ID.
 	 * @param Status[] $statuses The statuses to count as `matching`.
 	 *
-	 * @return array<string, array{total: int, matching: int}> The counts by recurrence ID, for occurrences that have
-	 *                                                         any.
+	 * @return array<string, array{total: int, matching: int}>|null The counts by recurrence ID, for occurrences that
+	 *                                                              have any, or null when they couldn't be read.
 	 */
-	public function count_rsvps( int $post_id, array $statuses ): array {
+	public function count_rsvps( int $post_id, array $statuses ): ?array {
 		global $wpdb;
 
 		if ( ! $this->is_ready() || ! $this->repeats( $post_id ) ) {
@@ -734,6 +734,11 @@ final class Occurrence_Link {
 			ARRAY_A
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// A failed query gives no rows, as if there were no RSVPs.
+		if ( '' !== $wpdb->last_error ) {
+			return null;
+		}
 
 		$counts = array();
 

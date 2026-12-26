@@ -1,6 +1,7 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails: expectMails, setMailLog } = require( '../helpers/mail-log' );
+const { setRsvpFailure } = require( '../helpers/rsvp-failure' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
 
@@ -94,7 +95,11 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		event = null;
 	} );
 
-	test.afterEach( () => deleteEvent( requestUtils, event ) );
+	test.afterEach( async () => {
+		// Also when a test fails before it turns this off.
+		await setRsvpFailure( requestUtils, false );
+		await deleteEvent( requestUtils, event );
+	} );
 
 	test.afterAll( async () => {
 		await setMailLog( requestUtils, false );
@@ -251,6 +256,61 @@ test.describe( 'RSVPs to removed occurrences', () => {
 					[ label( 11 ), `Your RSVP is now for ${ label( 14 ) }` ],
 				],
 			] ),
+		);
+	} );
+
+	// The database refuses to save the changes until the plugin is off (#3088).
+	test( 'should report RSVPs that could not be changed, and change them once on a retry', async ( { page } ) => {
+		const tryAgain = page.getByRole( 'button', { name: 'Try again' } );
+		const said = ( text ) => page.getByTestId( 'snackbar' ).filter( { hasText: text } );
+
+		await test.step( 'seed the event', () =>
+			seed( [
+				[ 'Mia', 7 ],
+				[ 'Ned', 14 ],
+			] ),
+		);
+		await setRsvpFailure( requestUtils, true );
+
+		await test.step( 'move one and cancel the other', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await page.getByRole( 'combobox', { name: `${ label( 14 ) } 7:00 pm (1 RSVP)` } ).selectOption( 'Cancel' );
+			await save( page );
+			await expect( tryAgain ).toBeVisible();
+			// The first of two, since it's also announced.
+			await expect( page.getByText( /The schedule is saved, but 2 RSVPs to removed occurrences/ ).first() ).toBeVisible();
+		} );
+
+		await test.step( 'try again while it still fails', async () => {
+			await tryAgain.click();
+			await expect( said( '2 RSVPs still couldn\'t be moved or canceled.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeVisible();
+		} );
+
+		await setRsvpFailure( requestUtils, false );
+
+		await test.step( 'open the event again, and try again', async () => {
+			await page.reload();
+			await tryAgain.click();
+			await expect( said( 'The remaining RSVPs were moved or canceled.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeHidden();
+		} );
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 28, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+				[ 'Ned', 14, CANCELED ],
+			] ),
+		);
+
+		await test.step( 'check the emails', () =>
+			expectEmails( {
+				Mia: [ label( 7 ), `Your RSVP is now for ${ label( 28 ) }` ],
+				Ned: [ label( 14 ), 'your RSVP for it was canceled' ],
+			} ),
 		);
 	} );
 

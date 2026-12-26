@@ -197,7 +197,8 @@ final class Changes {
 		$before  = self::by_id( $compared['before'] );
 		$after   = self::by_id( $compared['after'] );
 		$removed = $this->removed( $before, $after, $map, $through, $gone );
-		$counts  = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
+		$counts  = Occurrence_Link::get_instance()
+			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
 		$rsvps   = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
 		$held    = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
