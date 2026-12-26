@@ -186,6 +186,25 @@ class Test_Taxonomy_Feed extends Base {
 	}
 
 	/**
+	 * A taxonomy that isn't registered gets no endpoint and no fatal error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_unregistered_taxonomy(): void {
+		$types = array( new Template( 'ical', static fn(): array => array() ) );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The warning is expected.
+		$instance = @new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'gp_missing' );
+
+		$this->assertFalse( $instance->type_object );
+		$this->assertSame( $instance, $instance->init() );
+		$this->assertFalse( has_action( 'template_redirect', array( $instance, 'template_redirect' ) ) );
+	}
+
+	/**
 	 * WordPress's own categories and tags are valid too, each only for its own endpoint.
 	 *
 	 * @since TBD
