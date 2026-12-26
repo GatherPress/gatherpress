@@ -812,22 +812,28 @@ final class Setup {
 	 * datetime (using the event format settings for date, time, and timezone).
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves a block showing when the event was last modified as it is.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The full block, including name and attributes.
 	 * @param WP_Block             $instance      The block instance.
 	 *
 	 * @return string The filtered block content with event datetime.
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block is required by the render_block filter signature.
 	 */
 	public function render_event_post_date_block( string $block_content, array $block, WP_Block $instance ): string {
 		$post_id        = $instance->context['postId'] ?? get_the_ID();
 		$use_event_date = Settings::get_instance()->get( 'use_event_date_for_publish' );
 
-		// Bail when there's no post, when the post type doesn't carry event-date
-		// support, or when the "use event date" setting isn't enabled.
+		// The field a Date block shows: bound since WordPress 6.9, its display type before.
+		$field = $block['attrs']['metadata']['bindings']['datetime']['args']['field']
+			?? $block['attrs']['displayType']
+			?? '';
+
+		// Bail when there's no post, when the block shows the modified date, when
+		// the post type doesn't carry event-date support, or when the "use event
+		// date" setting isn't enabled.
 		if ( ! $post_id
+			|| 'modified' === $field
 			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
 			|| 1 !== intval( $use_event_date )
 		) {

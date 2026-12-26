@@ -93,4 +93,64 @@ test.describe( 'Event display', () => {
 		);
 		await visitor.context().close();
 	} );
+
+	test( 'shows event dates instead of publish dates in a list, when the site asks for them', async ( {
+		page,
+		browser,
+	} ) => {
+		/**
+		 * Choose the date the site shows for events, on the settings page.
+		 *
+		 * @param {boolean} enabled Whether to show the event's date.
+		 */
+		const setEventDates = async ( enabled ) => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_events_settings' );
+			await page
+				.getByRole( 'checkbox', { name: 'Display Event date instead of publish date for Events.' } )
+				.setChecked( enabled );
+			await page.getByRole( 'button', { name: 'Save Settings' } ).click();
+			await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
+		};
+		const title = `Event list ${ Date.now() }`;
+		const query = JSON.stringify( {
+			queryId: 1,
+			query: { postType: 'gatherpress_event', perPage: 1, inherit: false, search: title },
+		} );
+		const eventDate = / 6:00 pm to 8:00 pm E[SD]T\s*$/;
+
+		eventId = await createEvent( requestUtils, { title, content: '' } );
+
+		const { id: pageId } = await requestUtils.createPage( {
+			title,
+			status: 'publish',
+			content: `
+				<!-- wp:query ${ query } --><div class="wp-block-query">
+				<!-- wp:post-template --><!-- wp:post-date /--><!-- /wp:post-template -->
+				</div><!-- /wp:query -->
+			`,
+		} );
+
+		try {
+			await setEventDates( true );
+			await page.goto( `/wp-admin/post.php?post=${ pageId }&action=edit` );
+			await expect(
+				page
+					.frameLocator( 'iframe[name="editor-canvas"]' )
+					.locator( '.wp-block-post-date' )
+					.filter( { visible: true } ),
+			).toHaveText( eventDate );
+
+			const visitor = await openAs( browser, test.info().project.use.baseURL, `/?page_id=${ pageId }` );
+
+			await expect( visitor.locator( '.wp-block-query .wp-block-post-date' ) ).toHaveText( eventDate );
+			await visitor.context().close();
+		} finally {
+			await setEventDates( false );
+			await requestUtils.rest( {
+				path: `/wp/v2/pages/${ pageId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+	} );
 } );
