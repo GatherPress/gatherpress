@@ -22,6 +22,8 @@ use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
+use GatherPress\Core\Rsvp\Schedule_Change_Targets;
 use WP_Error;
 use WP_REST_Request;
 
@@ -521,7 +523,7 @@ final class Changes {
 		array $holding,
 		array $map = array()
 	): array {
-		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
+		$targets = $next ? new Schedule_Change_Targets( $this->post_id, $next, $map ) : null;
 		$now     = time();
 
 		foreach ( $group['occurrences'] as $index => $entry ) {
@@ -534,7 +536,7 @@ final class Changes {
 
 			$group['occurrences'][ $index ]['kept'] = $entry['rsvps'] - $affected;
 
-			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
+			foreach ( array( Schedule_Change_Choice::NEXT, Schedule_Change_Choice::SAME_MONTH ) as $choice ) {
 				$target = $targets->find( $choice, $occurrence );
 
 				$group['occurrences'][ $index ]['targets'][ $choice->value ] = $target ? array(

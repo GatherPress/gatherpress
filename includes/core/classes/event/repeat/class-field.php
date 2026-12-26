@@ -15,6 +15,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WeakMap;
@@ -292,7 +293,7 @@ final class Field {
 					'description' => __( 'The first date a change to a started event applies.', 'gatherpress' ),
 					'type'        => array( 'string', 'null' ),
 				),
-				'rsvps'            => Rsvp_Choice::schema(),
+				'rsvps'            => Schedule_Change_Choice::schema(),
 				'ended'            => array(
 					'description' => __( 'Whether every rule has ended.', 'gatherpress' ),
 					'type'        => 'boolean',

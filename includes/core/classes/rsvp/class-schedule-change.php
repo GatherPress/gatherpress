@@ -15,8 +15,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Repeat\Rsvp_Choice;
-use GatherPress\Core\Event\Repeat\Rsvp_Targets;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp;
@@ -134,7 +132,7 @@ final class Schedule_Change {
 	 * @since TBD
 	 *
 	 * @param callable             $write   The write, returning true once saved.
-	 * @param array<string, mixed> $choices The choices, as `Rsvp_Choice::schema()` describes them.
+	 * @param array<string, mixed> $choices The choices, as `Schedule_Change_Choice::schema()` describes them.
 	 *
 	 * @return bool|WP_Error What the write returns.
 	 */
@@ -266,7 +264,7 @@ final class Schedule_Change {
 	 * @since TBD
 	 *
 	 * @param Rule[]               $previous The rules before the change.
-	 * @param array<string, mixed> $choices  The choices, as `Rsvp_Choice::schema()` describes them.
+	 * @param array<string, mixed> $choices  The choices, as `Schedule_Change_Choice::schema()` describes them.
 	 *
 	 * @return bool False when the RSVPs can't be read or the choices can't be saved.
 	 */
@@ -280,12 +278,12 @@ final class Schedule_Change {
 		}
 
 		foreach ( $this->removed( $previous, array_map( 'strval', array_keys( $counts ) ) ) as $occurrence ) {
-			$choice = Rsvp_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
+			$choice = Schedule_Change_Choice::for_occurrence( $choices, $occurrence->recurrence_id );
 
 			// An occurrence that came back and is removed again gets this change's choice, not an earlier one's.
 			unset( $pending[ $occurrence->recurrence_id ] );
 
-			if ( Rsvp_Choice::KEEP !== $choice ) {
+			if ( Schedule_Change_Choice::KEEP !== $choice ) {
 				$pending[ $occurrence->recurrence_id ] = array(
 					'choice' => $choice->value,
 					'start'  => $occurrence->start->format( self::START_FORMAT ),
@@ -316,7 +314,7 @@ final class Schedule_Change {
 			$stored,
 			static fn( mixed $entry, int|string $id ): bool => is_array( $entry )
 				&& isset( $entry['choice'], $entry['start'] )
-				&& null !== Rsvp_Choice::tryFrom( $entry['choice'] )
+				&& null !== Schedule_Change_Choice::tryFrom( $entry['choice'] )
 				&& null === $occurrences->find( (string) $id ),
 			ARRAY_FILTER_USE_BOTH
 		);
@@ -398,7 +396,7 @@ final class Schedule_Change {
 	 *                                                                    to cancel it, and its removed occurrence's ID.
 	 */
 	protected function moves( array $pending ): array {
-		$targets = new Rsvp_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
+		$targets = new Schedule_Change_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
 		$moves   = array();
 
 		foreach ( $pending as $id => $entry ) {
@@ -407,7 +405,7 @@ final class Schedule_Change {
 			$start   = new DateTimeImmutable( $entry['start'] );
 			$removed = new Occurrence( $this->post_id, $id, $start, $start, $all_day );
 			$states  = $this->affected( $id );
-			$target  = $states ? $targets->find( Rsvp_Choice::from( $entry['choice'] ), $removed ) : null;
+			$target  = $states ? $targets->find( Schedule_Change_Choice::from( $entry['choice'] ), $removed ) : null;
 
 			foreach ( $states as $state ) {
 				$moves[] = array( $state, $target, $id );
