@@ -15,7 +15,6 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Legacy\Map_Settings;
 use GatherPress\Core\Map\Carto;
 use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Traits\Singleton;
@@ -1430,7 +1429,6 @@ class Settings {
 	 * along with version metadata.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Exports map settings saved under their old names under the new ones.
 	 *
 	 * @param string $scope Storage scope: 'blog' (default) or 'network'.
 	 *                      'network' reads the network-wide site option,
@@ -1443,8 +1441,7 @@ class Settings {
 			'exported_at' => current_time( 'c' ),
 			'scope'       => $scope,
 			'settings'    => array_diff_key(
-				// Remove in 0.39.0, keeping the read.
-				Map_Settings::rename_old_keys( $this->read_stored_options( $scope ) ),
+				$this->read_stored_options( $scope ),
 				array_flip( $this->get_non_exportable_keys() )
 			),
 		);
@@ -1511,7 +1508,6 @@ class Settings {
 	 * would change if the import were applied.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Map settings under their old names count under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $scope Storage scope: 'blog' (default) or 'network'.
@@ -1534,9 +1530,6 @@ class Settings {
 
 			return $result;
 		}
-
-		// Remove in 0.39.0.
-		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
 
 		if ( isset( $data['version'] ) && GATHERPRESS_VERSION !== $data['version'] ) {
 			$result['warnings'][] = sprintf(
@@ -1585,7 +1578,6 @@ class Settings {
 	 * merge (preserves existing) and replace (overwrites all) modes.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Imports map settings under their old names under the new ones.
 	 *
 	 * @param array<string, mixed> $data  The parsed import data.
 	 * @param string               $mode  Import mode: 'merge' or 'replace'.
@@ -1614,9 +1606,6 @@ class Settings {
 		$result['warnings']       = $validation['warnings'];
 		$result['skipped']        = $validation['unknown'];
 		$result['not_importable'] = $validation['not_importable'];
-
-		// Remove in 0.39.0.
-		$data['settings'] = Map_Settings::rename_old_keys( $data['settings'] );
 
 		$field_type_map = $this->build_field_type_map( $this->get_sub_pages() );
 		$sanitize       = $this->sanitize_page_settings( $field_type_map, $scope );

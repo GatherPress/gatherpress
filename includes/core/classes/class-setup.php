@@ -81,10 +81,6 @@ final class Setup {
 		Feed::get_instance();
 		Geocoding::get_instance();
 		Import::get_instance();
-		// Remove in 0.39.0.
-		Legacy\Map_Settings::get_instance();
-		// Remove in 0.39.0.
-		Legacy\Venue_Map::get_instance();
 		Mailer::get_instance();
 		Notices_Setup::get_instance();
 		Plugin_Row::get_instance();

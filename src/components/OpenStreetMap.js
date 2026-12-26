@@ -275,8 +275,7 @@ const OpenStreetMap = ( props ) => {
 			></div>
 			{ tilesFailed && (
 				<output
-					// With the old name too, until 0.39.0.
-					className="gatherpress-map__tile-error gatherpress-venue-map__tile-error"
+					className="gatherpress-map__tile-error"
 					style={ {
 						position: 'absolute',
 						inset: 0,

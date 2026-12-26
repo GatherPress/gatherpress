@@ -12,7 +12,6 @@
  *
  * @package GatherPress\Core
  * @since 0.34.0
- * @since TBD Maps the map classes that moved from `Venue\Map` to `Map`, with a deprecation notice.
  */
 
 // Exit if accessed directly.
@@ -29,31 +28,6 @@ spl_autoload_register(
 			'GatherPress\\Core\\Venue'              => 'GatherPress\\Core\\Venue\\Venue',
 			'GatherPress\\Core\\Venue\\Map'         => 'GatherPress\\Core\\Venue\\Map\\Map',
 		);
-
-		// Map classes that moved from Venue\Map to Map in 0.38.0, as they don't
-		// depend on venues. Remove in 0.39.0.
-		$deprecated = array(
-			'GatherPress\\Core\\Venue\\Map\\Carto'         => 'GatherPress\\Core\\Map\\Carto',
-			'GatherPress\\Core\\Venue\\Map\\Dimensions'    => 'GatherPress\\Core\\Map\\Dimensions',
-			'GatherPress\\Core\\Venue\\Map\\Manager'       => 'GatherPress\\Core\\Map\\Manager',
-			'GatherPress\\Core\\Venue\\Map\\Provider\\Base' => 'GatherPress\\Core\\Map\\Provider\\Base',
-			'GatherPress\\Core\\Venue\\Map\\Provider\\Google' => 'GatherPress\\Core\\Map\\Provider\\Google',
-			'GatherPress\\Core\\Venue\\Map\\Provider\\OSM' => 'GatherPress\\Core\\Map\\Provider\\OSM',
-		);
-
-		// Class names are case-insensitive, and the autoloader found these by
-		// lowercased path before they moved, so match them in any case.
-		$by_lowercase = array_change_key_case( $deprecated );
-		$lowercase    = strtolower( $class_string );
-
-		if ( isset( $by_lowercase[ $lowercase ] ) ) {
-			$current = $by_lowercase[ $lowercase ];
-
-			_deprecated_class( (string) array_search( $current, $deprecated, true ), '0.38.0', $current );
-			class_alias( $current, $class_string );
-
-			return;
-		}
 
 		if ( ! isset( $aliases[ $class_string ] ) ) {
 			return;
