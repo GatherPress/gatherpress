@@ -681,7 +681,9 @@ class Test_Form extends Base {
 	/**
 	 * Coverage for process_rsvp method with anonymous RSVP disabled.
 	 *
-	 * @covers ::process_fields
+	 * @covers ::process_rsvp
+	 * @covers ::refuses_anonymous
+	 * @covers ::get_anonymous_refusal
 	 *
 	 * @return void
 	 */
