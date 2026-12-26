@@ -433,6 +433,51 @@ describe( 'map mount details', () => {
 		expect( iframe.style.border ).toBe( '0px' );
 	} );
 
+	it( 'embeds the keyless Google map for a venue without an address or a zoom', async () => {
+		const ref = await init( {
+			mapPlatform: 'google',
+			googleMapsApiKey: '',
+			markers: undefined,
+			latitude: '52.5',
+			longitude: '13.4',
+			address: '',
+			mapZoomLevel: undefined,
+		} );
+		const iframe = ref.querySelector( 'iframe' );
+
+		expect( iframe.title ).toBe( '' );
+		expect( new URL( iframe.src ).searchParams.get( 'z' ) ).toBe( '10' );
+	} );
+
+	it.each( [ '1 Main Street', '' ] )( 'marks one venue with the address "%s" on a Google map, without a popup', async ( address ) => {
+		const maps = {
+			Map: jest.fn(),
+			Marker: jest.fn( function Marker() {
+				this.setMap = jest.fn();
+			} ),
+			InfoWindow: jest.fn(),
+		};
+		loadGoogleMapsApi.mockResolvedValue( maps );
+
+		await init( {
+			mapPlatform: 'google',
+			googleMapsApiKey: 'test-key',
+			markers: undefined,
+			latitude: '52.5',
+			longitude: '13.4',
+			address,
+		} );
+
+		expect( maps.Marker ).toHaveBeenCalledWith( { position: { lat: 52.5, lng: 13.4 }, title: address } );
+		expect( maps.InfoWindow ).not.toHaveBeenCalled();
+	} );
+
+	it( 'mounts nothing for a venue without valid coordinates', async () => {
+		const ref = await init( { mapPlatform: 'osm', markers: undefined, latitude: '', longitude: '' } );
+
+		expect( ref.querySelector( 'iframe' ) ).toBeNull();
+	} );
+
 	it( 'mounts nothing without a place to map', async () => {
 		const ref = await init( { mapPlatform: 'osm', markers: [] } );
 

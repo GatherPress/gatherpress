@@ -901,6 +901,7 @@ final class Change {
 	 * @return string The fingerprint.
 	 */
 	private static function token( mixed $meta ): string {
-		return md5( (string) maybe_serialize( $meta ) );
+		// md5() here only tells two stored changes apart.
+		return md5( (string) maybe_serialize( $meta ) ); // NOSONAR.
 	}
 }

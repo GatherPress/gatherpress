@@ -360,8 +360,10 @@ final class Feed_Token {
 
 		if ( is_multisite() ) {
 			$network_id = get_current_network_id();
-			// Locks are server-wide and their names at most 64 characters.
-			$lock = 'gatherpress_' . md5( $wpdb->dbname . $wpdb->base_prefix . $network_id . self::SECRET_OPTION );
+			// Locks are server-wide and their names at most 64 characters. md5() only shortens the name.
+			$lock = 'gatherpress_' . md5( // NOSONAR.
+				$wpdb->dbname . $wpdb->base_prefix . $network_id . self::SECRET_OPTION
+			);
 
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- A locked insert; the cache is cleared below.
 			$locked = '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, 5 )', $lock ) );
