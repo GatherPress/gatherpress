@@ -34,6 +34,8 @@ extend-ignore-re = [
 "Open Street Maps" = "OpenStreetMap"
 # WordPress core function names.
 "get_post_stati" = "get_post_stati"
+# A class in phpunit/php-code-coverage.
+"ParsingFileAnalyser" = "ParsingFileAnalyser"
 
 
 # Case sensitive, matches entire word.

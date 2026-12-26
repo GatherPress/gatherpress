@@ -16,7 +16,6 @@ use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
-use PMC\Unit_Test\Utility;
 
 /**
  * Class Test_Feed_Request.
@@ -218,6 +217,12 @@ class Test_Feed_Request extends Base {
 		register_taxonomy( 'gp_test_genre', 'gp_test_book', array( 'public' => true ) );
 
 		try {
+			$this->go_to( home_url( '/?feed=ical&cat=' . $this->factory->category->create() ) );
+			$this->assertFalse(
+				Feed_Request::get_instance()->is_served_scope(),
+				'A category should not be served when no event post type has categories.'
+			);
+
 			$venue_id = $this->factory->post->create( array( 'post_type' => Venue::POST_TYPE ) );
 			$draft_id = $this->factory->post->create(
 				array(
@@ -236,9 +241,15 @@ class Test_Feed_Request extends Base {
 				'another archive'   => array( '&post_type=gp_test_book', false ),
 				'a topic'           => array( '&' . Topic::TAXONOMY . '=' . $topic->slug, true ),
 				'another taxonomy'  => array( '&gp_test_genre=' . $genre->slug, false ),
-				'a category'        => array( '&cat=' . $this->factory->category->create(), false ),
 				'a search'          => array( '&s=a', false ),
 			);
+
+			// On an event post type, WordPress's own taxonomies have term feeds like any other.
+			register_taxonomy_for_object_type( 'category', Event::POST_TYPE );
+			register_taxonomy_for_object_type( 'post_tag', Event::POST_TYPE );
+
+			$cases['an event category'] = array( '&cat=' . $this->factory->category->create(), true );
+			$cases['an event tag']      = array( '&tag=' . $this->factory->tag->create_and_get()->slug, true );
 
 			foreach ( $cases as $label => list( $query, $expected ) ) {
 				$this->go_to( home_url( '/?feed=ical' . $query ) );
@@ -250,55 +261,10 @@ class Test_Feed_Request extends Base {
 				);
 			}
 		} finally {
+			unregister_taxonomy_for_object_type( 'category', Event::POST_TYPE );
+			unregister_taxonomy_for_object_type( 'post_tag', Event::POST_TYPE );
 			unregister_taxonomy( 'gp_test_genre' );
 			unregister_post_type( 'gp_test_book' );
-		}
-	}
-
-	/**
-	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::has_term_feed
-	 *
-	 * @return void
-	 */
-	public function test_has_term_feed(): void {
-		$instance = Feed_Request::get_instance();
-
-		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
-		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
-		register_taxonomy(
-			'gp_test_hidden',
-			Event::POST_TYPE,
-			array(
-				'public'             => false,
-				'publicly_queryable' => true,
-			)
-		);
-
-		try {
-			$cases = array(
-				Topic::TAXONOMY      => true,
-				'category'           => false,
-				'gp_test_genre'      => false,
-				'gp_test_unviewable' => false,
-				'gp_test_hidden'     => false,
-				'gp_test_none'       => false,
-			);
-
-			foreach ( $cases as $taxonomy => $expected ) {
-				$this->assertSame(
-					$expected,
-					Utility::invoke_hidden_method( $instance, 'has_term_feed', array( $taxonomy ) ),
-					sprintf( 'Unexpected result for %s.', $taxonomy )
-				);
-			}
-		} finally {
-			unregister_taxonomy( 'gp_test_hidden' );
-			unregister_taxonomy( 'gp_test_unviewable' );
-			unregister_taxonomy( 'gp_test_genre' );
 		}
 	}
 

@@ -1,4 +1,4 @@
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
 
 /**
  * Regression test for #1607: stack overflow when changing the year in the

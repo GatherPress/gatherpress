@@ -156,16 +156,17 @@ class Test_Multisite extends Base {
 
 		$this->refresh_endpoints_and_rewrites();
 
-		$this->make_event( 'wp-community-meetup' );
+		$event_id     = $this->make_event( 'wp-community-meetup' );
 		$endpoint_url = home_url( '/event/wp-community-meetup/ical/' );
 
 		$this->go_to( $endpoint_url );
 
 		$this->assertSame(
-			'wp-community-meetup',
-			$GLOBALS['wp']->query_vars[ Event::POST_TYPE ] ?? null,
-			'Request should parse event post slug on subdirectory multisite.'
+			$event_id,
+			get_queried_object_id(),
+			'Request should find the event on subdirectory multisite.'
 		);
+		$this->assertTrue( is_singular( Event::POST_TYPE ), 'Request should be for a single event.' );
 		$this->assertSame(
 			Setup::ICAL_SLUG,
 			$GLOBALS['wp']->query_vars[ Setup::QUERY_VAR ] ?? null,
@@ -258,10 +259,11 @@ class Test_Multisite extends Base {
 		$this->go_to( $taxonomy_feed_url );
 
 		$this->assertSame(
-			'technology',
-			$GLOBALS['wp']->query_vars[ Topic::TAXONOMY ] ?? null,
-			'Request should parse topic taxonomy term on subdirectory multisite.'
+			$term['term_id'],
+			get_queried_object_id(),
+			'Request should find the topic on subdirectory multisite.'
 		);
+		$this->assertTrue( is_tax( Topic::TAXONOMY ), 'Request should be for a topic.' );
 		$this->assertSame(
 			Setup::ICAL_SLUG,
 			$GLOBALS['wp']->query_vars[ Setup::QUERY_VAR ] ?? null,
@@ -289,16 +291,17 @@ class Test_Multisite extends Base {
 
 		$this->refresh_endpoints_and_rewrites();
 
-		$this->make_event( 'wordcamp-europe' );
+		$event_id     = $this->make_event( 'wordcamp-europe' );
 		$endpoint_url = home_url( '/event/wordcamp-europe/ical/' );
 
 		$this->go_to( $endpoint_url );
 
 		$this->assertSame(
-			'wordcamp-europe',
-			$GLOBALS['wp']->query_vars[ Event::POST_TYPE ] ?? null,
-			'Request should parse event post slug on subdomain multisite.'
+			$event_id,
+			get_queried_object_id(),
+			'Request should find the event on subdomain multisite.'
 		);
+		$this->assertTrue( is_singular( Event::POST_TYPE ), 'Request should be for a single event.' );
 		$this->assertSame(
 			Setup::ICAL_SLUG,
 			$GLOBALS['wp']->query_vars[ Setup::QUERY_VAR ] ?? null,

@@ -21,6 +21,12 @@ import { getFromConfig } from '../helpers/editor-settings';
  * a `postId` attribute for blocks that declare support for `postIdOverride` in
  * their `supports` configuration.
  *
+ * It also stops the editor from giving inner blocks the attribute as their `postId`. On the page, a
+ * block without the attribute leaves its inner blocks the event of their Query Loop row, but the editor
+ * would replace that event with nothing. A block's edit component passes on the event it's set to instead.
+ *
+ * @since TBD Inner blocks keep the event around the block when the block isn't set to one.
+ *
  * @param {Object} settings Original block settings.
  *
  * @return {Object} Updated block settings with `postId` attribute if `postIdOverride` is supported.
@@ -33,6 +39,12 @@ function addPostIdOverrideSupport( settings ) {
 				type: 'number',
 			},
 		};
+
+		if ( 'postId' === settings.providesContext?.postId ) {
+			const { postId, ...providesContext } = settings.providesContext;
+
+			settings.providesContext = providesContext;
+		}
 	}
 
 	return settings;

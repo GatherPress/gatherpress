@@ -218,7 +218,7 @@ final class Rsvp_Response {
 		if ( $tag->next_tag(
 			array(
 				'tag_name'   => 'a',
-				'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown__trigger' ),
+				'class_name' => 'wp-block-gatherpress-dropdown__trigger',
 			)
 		) ) {
 			$class_attr = $tag->get_attribute( 'class' );
@@ -238,13 +238,13 @@ final class Rsvp_Response {
 		if ( $tag->next_tag(
 			array(
 				'tag_name'   => 'div',
-				'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown__menu' ),
+				'class_name' => 'wp-block-gatherpress-dropdown__menu',
 			)
 		) ) {
 			while ( $tag->next_tag(
 				array(
 					'tag_name'   => 'div',
-					'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown-item' ),
+					'class_name' => 'wp-block-gatherpress-dropdown-item',
 				)
 			) ) {
 				// Check if the current tag has any of the specified classes.

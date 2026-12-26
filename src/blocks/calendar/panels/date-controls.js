@@ -166,7 +166,7 @@ export function DateControls( {
 		( 'day' === viewType || 'week' === viewType ) && isDatetimeOrdered;
 
 	const handleViewTypeChange = ( newViewType ) => {
-		const newMax = MAX_UNITS[ newViewType ] || 12;
+		const newMax = MAX_UNITS[ newViewType ];
 		if ( Number( unitCount ) > newMax ) {
 			onUnitCountChange( newMax );
 		}

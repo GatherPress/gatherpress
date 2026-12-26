@@ -52,6 +52,32 @@ const URL_FUNCTION = /url\(/i;
 const DEFAULT_ITEM_PADDING = 8;
 
 /**
+ * Gets the text of a label or an item, which is saved as HTML.
+ *
+ * @since TBD
+ *
+ * @param {string} html The saved HTML.
+ *
+ * @return {string} The text.
+ */
+export function getPlainText( html ) {
+	return new DOMParser().parseFromString( html ?? '', 'text/html' ).body.textContent.trim();
+}
+
+/**
+ * Gets the border thickness of the open dropdown, in pixels, as the page does.
+ *
+ * @since TBD
+ *
+ * @param {*} thickness The saved setting.
+ *
+ * @return {number} The thickness, which is 1 unless one is set.
+ */
+export function getBorderThickness( thickness ) {
+	return toPixels( thickness ?? 1 );
+}
+
+/**
  * Checks that a color function's parentheses are balanced and that the first
  * one opened is the last one closed.
  *

@@ -70,6 +70,21 @@ module.exports = [
 		},
 	},
 	{
+		files: [ 'test/e2e/**/*.spec.js' ],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				reduceInitialValue,
+				{
+					selector:
+						"CallExpression[callee.name='require'][arguments.0.value='@playwright/test']",
+					message:
+						'Require test and expect from ../helpers/playwright, so the E2E coverage report counts the spec.',
+				},
+			],
+		},
+	},
+	{
 		// View scripts run on the front end, where markup set as a string
 		// runs whatever it carries. Build elements instead, and pass HTML
 		// from GatherPress's own endpoints through buildTrustedHtml().

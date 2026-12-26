@@ -8,6 +8,7 @@ import '@testing-library/jest-dom';
 /**
  * WordPress dependencies
  */
+import { registerBlockType } from '@wordpress/blocks';
 import { addFilter } from '@wordpress/hooks';
 
 /**
@@ -17,10 +18,15 @@ import '@src/blocks/rsvp-form';
 import { WindowDateContext } from '@src/supports/window-date';
 
 const mockUpdate = jest.fn();
+const mockRemove = jest.fn();
+let mockParents = [ 'form' ];
+let mockSelected = null;
 
 jest.mock( '@wordpress/blocks', () => ( { registerBlockType: jest.fn() } ) );
 jest.mock( '@wordpress/block-editor', () => ( {
 	InspectorAdvancedControls: ( { children } ) => <div>{ children }</div>,
+	InnerBlocks: { Content: () => <p>Saved blocks</p> },
+	useBlockProps: { save: () => ( { className: 'wp-block-gatherpress-rsvp-form' } ) },
 } ) );
 jest.mock( '@wordpress/components', () => ( {
 	SelectControl: ( { label, value, onChange } ) => (
@@ -34,13 +40,15 @@ jest.mock( '@wordpress/components', () => ( {
 jest.mock( '@wordpress/hooks', () => ( { addFilter: jest.fn() } ) );
 jest.mock( '@wordpress/data', () => {
 	const select = () => ( {
-		getBlock: ( id ) => ( { name: 'form' === id ? 'gatherpress/rsvp-form' : 'core/paragraph' } ),
-		getBlockParents: () => [ 'form' ],
+		getBlock: ( id ) =>
+			'gone' === id ? null : { name: id.startsWith( 'form' ) ? 'gatherpress/rsvp-form' : 'core/paragraph' },
+		getBlockParents: ( id, isIncluded ) => ( isIncluded ? [ ...mockParents, id ] : mockParents ),
+		getSelectedBlockClientId: () => mockSelected,
 	} );
 
 	return {
 		select,
-		dispatch: () => ( { updateBlockAttributes: mockUpdate } ),
+		dispatch: () => ( { updateBlockAttributes: mockUpdate, removeBlock: mockRemove } ),
 		useSelect: ( callback ) => callback( select ),
 	};
 } );
@@ -49,9 +57,8 @@ jest.mock( '@src/supports/window-date', () => ( {
 	WindowDateContext: require( '@wordpress/element' ).createContext( {} ),
 } ) );
 
-const withControls = addFilter.mock.calls.find(
-	( [ , name ] ) => 'gatherpress/form-visibility-controls' === name,
-)[ 2 ];
+const filterNamed = ( wanted ) => addFilter.mock.calls.find( ( [ , name ] ) => wanted === name )[ 2 ];
+const withControls = filterNamed( 'gatherpress/form-visibility-controls' );
 const Block = withControls( () => <p>Block</p> );
 
 describe.each( [
@@ -98,4 +105,88 @@ describe.each( [
 			metadata: { name: 'Notice', gatherpressRsvpFormVisibility: { whenPast: 'hide' } },
 		} );
 	} );
+} );
+
+describe( 'the visibility controls', () => {
+	const renderIn = ( parents, clientId = 'block', attributes = {} ) => {
+		mockParents = parents;
+
+		return render(
+			<WindowDateContext.Provider value={ { unsetStates: {} } }>
+				<Block clientId={ clientId } attributes={ attributes } />
+			</WindowDateContext.Provider>,
+		);
+	};
+
+	beforeEach( () => {
+		mockUpdate.mockClear();
+		mockRemove.mockClear();
+	} );
+
+	it( 'are only on blocks in an RSVP Form', () => {
+		const { unmount } = renderIn( [ 'group', 'gone' ] );
+
+		expect( screen.getByText( 'Block' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		unmount();
+
+		renderIn( [ 'group' ], 'form' );
+		expect( screen.getByText( 'Block' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		expect( mockRemove ).not.toHaveBeenCalled();
+	} );
+
+	it.each( [
+		[ 'On Successful Submission', 'onSuccess' ],
+		[ 'When Event Has Passed', 'whenPast' ],
+		[ 'When Event Is Canceled', 'whenCanceled' ],
+	] )( 'save %s, and nothing once it is back to the default', ( label, rule ) => {
+		const { unmount } = renderIn( [ 'form' ] );
+
+		fireEvent.change( screen.getByLabelText( label ), { target: { value: 'hide' } } );
+		expect( mockUpdate ).toHaveBeenLastCalledWith( 'block', {
+			metadata: { gatherpressRsvpFormVisibility: { [ rule ]: 'hide' } },
+		} );
+		unmount();
+
+		renderIn( [ 'form' ], 'block', { metadata: { name: 'Notice', gatherpressRsvpFormVisibility: { [ rule ]: 'hide' } } } );
+		expect( screen.getByLabelText( label ) ).toHaveValue( 'hide' );
+		fireEvent.change( screen.getByLabelText( label ), { target: { value: '' } } );
+		expect( mockUpdate ).toHaveBeenLastCalledWith( 'block', { metadata: { name: 'Notice' } } );
+	} );
+
+	it( 'come with the removal of an RSVP Form in another', () => {
+		renderIn( [ 'form' ], 'form-inside' );
+
+		expect( screen.queryByText( 'Block' ) ).not.toBeInTheDocument();
+		expect( mockRemove ).toHaveBeenCalledWith( 'form-inside' );
+	} );
+} );
+
+describe( 'inserting an RSVP Form', () => {
+	const canInsert = ( root, selected = null, name = 'gatherpress/rsvp-form', isAllowed = true ) => {
+		mockParents = [];
+		mockSelected = selected;
+
+		return filterNamed( 'gatherpress/prevent-nested-rsvp-form' )( isAllowed, { name }, root );
+	};
+
+	it( 'is not possible in another one', () => {
+		expect( canInsert( 'form' ) ).toBe( false );
+		expect( canInsert( undefined, 'form' ) ).toBe( false );
+	} );
+
+	it( 'is as before anywhere else, as are other blocks', () => {
+		expect( canInsert( 'group' ) ).toBe( true );
+		expect( canInsert( 'gone' ) ).toBe( true );
+		expect( canInsert( undefined ) ).toBe( true );
+		expect( canInsert( 'group', null, 'gatherpress/rsvp-form', false ) ).toBe( false );
+		expect( canInsert( 'form', null, 'core/paragraph' ) ).toBe( true );
+	} );
+} );
+
+it( 'saves the blocks in an RSVP Form', () => {
+	const { container } = render( registerBlockType.mock.calls[ 0 ][ 1 ].save() );
+
+	expect( container.innerHTML ).toBe( '<div class="wp-block-gatherpress-rsvp-form"><p>Saved blocks</p></div>' );
 } );

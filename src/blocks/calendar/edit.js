@@ -231,12 +231,12 @@ export default function Edit( {
 	// Table captions, as on the front end: the name of each month grid, or
 	// the heading of the week or day range.
 	const captions = useMemo( () => {
-		const start = dateRange.startDateObj || new Date( dateRange.startDate );
-		const end = dateRange.endDateObj || new Date( dateRange.endDate );
+		const start = dateRange.startDateObj;
+		const end = dateRange.endDateObj;
 		if ( 'month' !== viewType ) {
 			return [ formatHeading( viewType, start, end ) ];
 		}
-		return ( calendar.units || [ calendar ] ).map( ( unit, index ) => {
+		return calendar.units.map( ( unit, index ) => {
 			// The 15th: a timezone offset cannot move it to another month.
 			const mid = new Date(
 				start.getFullYear(),

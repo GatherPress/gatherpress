@@ -356,7 +356,7 @@ final class Rest_Fields {
 	 *
 	 * @return string[] Each key's name in the REST API.
 	 */
-	protected static function rest_names( string $post_type, array $keys ): array {
+	public static function rest_names( string $post_type, array $keys ): array {
 		$registered = array_merge( get_registered_meta_keys( 'post' ), get_registered_meta_keys( 'post', $post_type ) );
 
 		return array_map(

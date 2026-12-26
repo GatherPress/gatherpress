@@ -139,30 +139,6 @@ const EMPTY_STATIC_MAP_DESCRIPTORS = Object.freeze( {} );
 const EMPTY_POST = Object.freeze( {} );
 
 /**
- * Build the canonical external-map URL for a preset destination.
- *
- * @param {string} destination One of the LINK_DESTINATION_* constants.
- * @param {string} latitude    Venue latitude.
- * @param {string} longitude   Venue longitude.
- * @param {number} zoom        Desired zoom level.
- *
- * @return {string} Computed href, or '' when the preset doesn't apply.
- */
-const buildExternalMapUrl = ( destination, latitude, longitude, zoom ) => {
-	if ( ! latitude || ! longitude ) {
-		return '';
-	}
-	switch ( destination ) {
-		case LINK_DESTINATION_OPENSTREETMAP:
-			return `https://www.openstreetmap.org/?mlat=${ latitude }&mlon=${ longitude }#map=${ zoom }/${ latitude }/${ longitude }`;
-		case LINK_DESTINATION_GOOGLE:
-			return `https://www.google.com/maps/?q=${ latitude },${ longitude }&z=${ zoom }`;
-		default:
-			return '';
-	}
-};
-
-/**
  * A venue title as plain text, for the map marker's name.
  *
  * Matches the front end: tags removed, entities decoded, and trimmed.
@@ -510,30 +486,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 		combo: activeCombo,
 	} );
 
-	// Keep the href in sync with a preset link destination so toggling the
-	// dropdown doesn't leave a stale URL behind. We only auto-write when a
-	// preset is chosen; `custom` lets the user edit the field freely.
-	useEffect( () => {
-		if (
-			LINK_DESTINATION_OPENSTREETMAP === linkDestination ||
-			LINK_DESTINATION_GOOGLE === linkDestination
-		) {
-			const computed = buildExternalMapUrl(
-				linkDestination,
-				latitude,
-				longitude,
-				zoom,
-			);
-			if ( computed && computed !== href ) {
-				setAttributes( { href: computed } );
-			}
-		} else if ( LINK_DESTINATION_NONE === linkDestination && href ) {
-			setAttributes( { href: '' } );
-		}
-		// linkTarget/rel intentionally excluded — users edit them directly.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ linkDestination, latitude, longitude, zoom ] );
-
 	const onResizeStop = ( event, direction, elt, delta ) => {
 		// ResizableBox hands us the pixel delta from resize start; combine
 		// with the effective height we rendered at to get the new value.
@@ -767,7 +719,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 				<ToolsPanelItem
 					label={ __( 'Aspect ratio', 'gatherpress' ) }
 					hasValue={ () =>
-						'' !== ( aspectRatio ?? '' ) &&
+						'' !== aspectRatio &&
 						'2/1' !== aspectRatio
 					}
 					onDeselect={ () =>
@@ -865,9 +817,9 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 									onClick={ onToggle }
 									aria-expanded={ isOpen }
 									isActive={
-										Boolean( href ) &&
-										LINK_DESTINATION_NONE !==
-											linkDestination
+										LINK_DESTINATION_CUSTOM === linkDestination
+											? Boolean( href )
+											: LINK_DESTINATION_NONE !== linkDestination
 									}
 								/>
 							) }
@@ -881,14 +833,14 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 									<SelectControl
 										__next40pxDefaultSize
 										label={ __( 'Link to', 'gatherpress' ) }
-										value={
-											linkDestination ||
-											LINK_DESTINATION_NONE
-										}
+										value={ linkDestination }
 										options={ linkDestinationOptions }
+										// The page makes a map service's link from the
+										// venue it shows, so only a custom URL is saved.
 										onChange={ ( value ) =>
 											setAttributes( {
 												linkDestination: value,
+												href: '',
 											} )
 										}
 									/>
@@ -909,7 +861,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 										/>
 									) }
 									{ LINK_DESTINATION_NONE !==
-										linkDestination &&
 										linkDestination && (
 										<>
 											<ToggleControl

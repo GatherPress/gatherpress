@@ -22,6 +22,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
 use WP_Post_Type;
+use WP_Query;
 
 /**
  * Class Pages.
@@ -119,6 +120,7 @@ final class Pages {
 		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'request', array( $this, 'split_key' ) );
+		add_action( 'pre_get_posts', array( $this, 'find_by_path' ) );
 		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
 		add_filter( 'the_content', array( $this, 'add_notice' ) );
@@ -200,10 +202,11 @@ final class Pages {
 	}
 
 	/**
-	 * How a rewrite rule finds a post of a type, as core's own rules do.
+	 * How a rewrite rule finds a post of a type.
 	 *
 	 * A hierarchical type's nested posts have their parents' slugs in their
-	 * link. Shared with the calendar's rules for an occurrence's downloads.
+	 * link. Without a query var of its own, `find_by_path()` finds the post.
+	 * Shared with the calendar's rules for an occurrence's downloads.
 	 *
 	 * @since TBD
 	 *
@@ -216,7 +219,7 @@ final class Pages {
 		return match ( true ) {
 			! $type->hierarchical => array( '([^/]+)', sprintf( 'post_type=%s&name', $type->name ) ),
 			(bool) $type->query_var => array( '(.+?)', (string) $type->query_var ),
-			default => array( '(.+?)', sprintf( 'post_type=%s&pagename', $type->name ) ),
+			default => array( '(.+?)', sprintf( 'post_type=%s&name', $type->name ) ),
 		};
 	}
 
@@ -233,6 +236,48 @@ final class Pages {
 		$vars[] = self::QUERY_VAR;
 
 		return $vars;
+	}
+
+	/**
+	 * Find the post of a hierarchical type that has no query var, by its path.
+	 *
+	 * Hooked to `pre_get_posts`, for an occurrence's page and the calendar links,
+	 * whose rules give the path as `name`, and for `url_to_postid()`, which looks
+	 * up their URLs with a query of its own. Core gives the path as `pagename`,
+	 * but then `WP::parse_request()` can skip the rule unless a page has the path,
+	 * and `WP_Query` takes that page for the post. By `name` alone, a post could
+	 * be mistaken for another one with the same slug and a different parent.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query, which finds nothing when no post has the path.
+	 *
+	 * @return void
+	 */
+	public function find_by_path( WP_Query $query ): void {
+		$vars = $query->query_vars;
+		$path = $vars['name'] ?? '';
+		$name = $vars['post_type'] ?? '';
+		$type = is_string( $name ) ? get_post_type_object( $name ) : null;
+
+		if (
+			( ! isset( $vars[ self::QUERY_VAR ] ) && ! isset( $vars[ Calendar_Setup::QUERY_VAR ] ) )
+			|| ! is_string( $path )
+			|| '' === $path
+			// Already found, when the same query runs again.
+			|| ! empty( $vars['post__in'] )
+			|| ! $type?->hierarchical
+			|| $type->query_var
+		) {
+			return;
+		}
+
+		// The type as a list, since core also looks for attachments otherwise.
+		$post = get_page_by_path( $path, OBJECT, array( $type->name ) );
+
+		// Without a post, the path stays the name, or WordPress would guess a redirect to one with the same last slug.
+		$query->set( 'name', $post instanceof WP_Post ? $post->post_name : $path );
+		$query->set( 'post__in', array( $post instanceof WP_Post ? $post->ID : 0 ) );
 	}
 
 	/**

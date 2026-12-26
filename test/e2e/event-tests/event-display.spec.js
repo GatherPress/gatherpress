@@ -1,8 +1,9 @@
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { openAs } = require( '../helpers/people' );
+const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent } = require( '../helpers/rsvp-event' );
-const { save } = require( '../helpers/schedule-editor' );
+const { openOccurrence, save } = require( '../helpers/schedule-editor' );
 
 /**
  * What a visitor sees of an event.
@@ -10,6 +11,21 @@ const { save } = require( '../helpers/schedule-editor' );
 test.describe( 'Event display', () => {
 	let requestUtils;
 	let eventId;
+
+	/**
+	 * Choose the date the site shows for events, on the settings page.
+	 *
+	 * @param {Object}  page    The page, logged in as an administrator.
+	 * @param {boolean} enabled Whether to show the event's date.
+	 */
+	const setEventDates = async ( page, enabled ) => {
+		await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_events_settings' );
+		await page
+			.getByRole( 'checkbox', { name: 'Display Event date instead of publish date for Events.' } )
+			.setChecked( enabled );
+		await page.getByRole( 'button', { name: 'Save Settings' } ).click();
+		await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
+	};
 
 	test.beforeAll( async () => {
 		const { baseURL, storageState } = test.info().project.use;
@@ -92,5 +108,127 @@ test.describe( 'Event display', () => {
 			/ 6:00 pm \(E[SD]T\) to 8:00 pm\s*$/,
 		);
 		await visitor.context().close();
+	} );
+
+	test( 'shows event dates instead of publish dates in a list, when the site asks for them', async ( {
+		page,
+		browser,
+	} ) => {
+		const title = `Event list ${ Date.now() }`;
+		const query = JSON.stringify( {
+			queryId: 1,
+			query: { postType: 'gatherpress_event', perPage: 1, inherit: false, search: title },
+		} );
+
+		eventId = await createEvent( requestUtils, { title, content: '' } );
+
+		const { meta } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
+		const day = new Date( `${ meta.gatherpress_datetime_start.slice( 0, 10 ) }T00:00:00Z` ).toLocaleDateString(
+			'en-US',
+			{ year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' },
+		);
+		const eventDate = new RegExp( `^\\s*${ day } 6:00 pm to 8:00 pm E[SD]T\\s*$` );
+
+		const { id: pageId } = await requestUtils.createPage( {
+			title,
+			status: 'publish',
+			content: `
+				<!-- wp:query ${ query } --><div class="wp-block-query">
+				<!-- wp:post-template --><!-- wp:post-date /--><!-- /wp:post-template -->
+				</div><!-- /wp:query -->
+			`,
+		} );
+
+		try {
+			await setEventDates( page, true );
+			await page.goto( `/wp-admin/post.php?post=${ pageId }&action=edit` );
+
+			const date = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.locator( '.wp-block-post-date' )
+				.filter( { visible: true } );
+
+			await expect( date ).toHaveText( eventDate );
+
+			// The block can still be linked to its event.
+			await date.click();
+			await page.getByRole( 'checkbox', { name: 'Link to event' } ).check();
+			await save( page );
+
+			const visitor = await openAs( browser, test.info().project.use.baseURL, `/?page_id=${ pageId }` );
+
+			const link = visitor.locator( '.wp-block-query .wp-block-post-date' ).getByRole( 'link' );
+
+			await expect( link ).toHaveText( eventDate );
+			await link.click();
+			await expect( visitor.getByRole( 'heading', { name: title, level: 1 } ) ).toBeVisible();
+			await visitor.context().close();
+		} finally {
+			await setEventDates( page, false );
+			await requestUtils.rest( {
+				path: `/wp/v2/pages/${ pageId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+	} );
+
+	test( "shows each occurrence's date instead of the publish date, on the page and in its editor", async ( {
+		page,
+		browser,
+	} ) => {
+		const event = await seedEvent( requestUtils, 'Repeating dates', [], { content: '<!-- wp:post-date /-->' } );
+		const dates = [ 0, 7 ].map( ( offset ) => `${ scheduleDay( offset ).label } 7:00 pm to 8:00 pm` );
+		const query = JSON.stringify( {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				postType: 'gatherpress_event',
+				perPage: 2,
+				inherit: false,
+				search: event.title,
+				gatherpress_event_query: 'upcoming',
+				order: 'asc',
+				orderBy: 'datetime',
+			},
+		} );
+		let list;
+
+		try {
+			list = await requestUtils.createPage( {
+				title: event.title,
+				status: 'publish',
+				content: `
+					<!-- wp:query ${ query } --><div class="wp-block-query">
+					<!-- wp:post-template --><!-- wp:post-title {"isLink":true} /--><!-- wp:post-date /--><!-- /wp:post-template -->
+					</div><!-- /wp:query -->
+				`,
+			} );
+			await setEventDates( page, true );
+
+			const visitor = await openAs( browser, test.info().project.use.baseURL, `/?page_id=${ list.id }` );
+			const rows = visitor.locator( '.wp-block-query' );
+
+			await expect( rows.locator( '.wp-block-post-date' ) ).toContainText( dates );
+			await rows.getByRole( 'link', { name: event.title } ).nth( 1 ).click();
+			await expect( visitor.locator( '.entry-content .wp-block-post-date' ) ).toContainText( dates[ 1 ] );
+			await visitor.context().close();
+
+			await openOccurrence( page, event.eventId, `${ scheduleDay( 7 ).label } 7:00 pm` );
+			await expect(
+				page.frameLocator( 'iframe[name="editor-canvas"]' ).locator( '.wp-block-post-date' ),
+			).toContainText( dates[ 1 ] );
+		} finally {
+			await setEventDates( page, false );
+			await deleteEvent( requestUtils, event );
+
+			if ( list ) {
+				await requestUtils.rest( {
+					path: `/wp/v2/pages/${ list.id }`,
+					method: 'DELETE',
+					params: { force: true },
+				} );
+			}
+		}
 	} );
 } );

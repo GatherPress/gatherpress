@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Editing the text of a Dropdown Item no longer removes its other settings, such as when it shows in an RSVP Form, and keeps characters such as "<". The editor also shows no border on a dropdown whose border thickness is 0, as the page does.

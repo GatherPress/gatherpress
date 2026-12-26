@@ -9,7 +9,9 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 } ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
-jest.mock( '@wordpress/date', () => ( { getSettings: () => ( { l10n: { startOfWeek: 1 } } ) } ) );
+let mockStartOfWeek = 1;
+
+jest.mock( '@wordpress/date', () => ( { getSettings: () => ( { l10n: { startOfWeek: mockStartOfWeek } } ) } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 /**
@@ -146,5 +148,68 @@ describe( 'useCalendarData', () => {
 		renderHook( () => useCalendarData( { postType: 'gatherpress_event' }, null ) );
 
 		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'asks for what the Query Loop filters by', async () => {
+		const getEntityRecords = giveStore();
+		apiFetch.mockResolvedValue( [] );
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecords,
+				getTaxonomies: () => [ { slug: 'gatherpress_topic', rest_base: 'topics' } ],
+				getPostType: () => EVENT_TYPE,
+			} ) ),
+		);
+
+		renderHook( () =>
+			useCalendarData(
+				{
+					postType: 'gatherpress_event',
+					taxQuery: { include: { gatherpress_topic: [ 3 ] } },
+					shadow_filter: true,
+					gatherpress_shadow_source_post_id: 9,
+					gatherpress_shadow_source_post_type: 'gatherpress_venue',
+					author: '2',
+					search: 'jazz',
+					orderBy: 'datetime',
+					order: 'asc',
+				},
+				DECEMBER,
+				true,
+			),
+		);
+		await act( async () => {} );
+
+		expect( getEntityRecords.mock.calls[ 0 ] ).toEqual( [
+			'postType',
+			'gatherpress_event',
+			expect.objectContaining( {
+				status: [ 'publish', 'future' ],
+				topics: [ 3 ],
+				shadow_filter: true,
+				gatherpress_shadow_source_post_id: 9,
+				gatherpress_shadow_source_post_type: 'gatherpress_venue',
+				author: '2',
+				search: 'jazz',
+				orderBy: 'datetime',
+				order: 'asc',
+			} ),
+		] );
+	} );
+
+	it( 'shows posts without a post type, and none while they load', () => {
+		const getEntityRecords = jest.fn( () => null );
+		const getTaxonomies = jest.fn( () => null );
+		mockStartOfWeek = undefined;
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( { getEntityRecords, getTaxonomies, getPostType: () => undefined } ) ),
+		);
+
+		const { result } = renderHook( () => useCalendarData( { taxQuery: { category: [ 1 ] } }, DECEMBER ) );
+		mockStartOfWeek = 1;
+
+		expect( getEntityRecords.mock.calls[ 0 ].slice( 0, 2 ) ).toEqual( [ 'postType', 'post' ] );
+		expect( getTaxonomies ).toHaveBeenCalledWith( expect.objectContaining( { type: 'post' } ) );
+		expect( result.current ).toEqual( { posts: [], startOfWeek: 0 } );
 	} );
 } );
