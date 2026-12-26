@@ -97,11 +97,7 @@ export default function RadioField( {
 	// matches nothing. Scoping to this block's own group also stops a second
 	// radio field on the same post from swallowing the focus.
 	const focusOption = ( scopeElement, targetIndex, placeCaretAtEnd = false ) => {
-		const group = scopeElement?.closest( '.gatherpress-radio-group' );
-
-		if ( ! group ) {
-			return;
-		}
+		const group = scopeElement.closest( '.gatherpress-radio-group' );
 
 		setTimeout( () => {
 			const element = group.querySelectorAll(

@@ -52,13 +52,7 @@ export default function Edit( { attributes, setAttributes, isSelected } ) {
 		inputId,
 	} = attributes;
 
-	// Handle data attributes for conditional rendering.
-	const additionalProps = {};
-	if ( attributes[ 'data-gatherpress-no-render' ] ) {
-		additionalProps[ 'data-gatherpress-no-render' ] = attributes[ 'data-gatherpress-no-render' ];
-	}
-
-	const blockProps = useBlockProps( additionalProps );
+	const blockProps = useBlockProps();
 
 	/**
 	 * Generate field name from label.
