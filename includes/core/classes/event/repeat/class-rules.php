@@ -571,10 +571,17 @@ final class Rules {
 		}
 
 		// Only a refusal undoes the write, so a listener that returns nothing doesn't.
-		if ( false !== $carried ) {
-			return true;
-		}
+		return false !== $carried ? true : self::not_carried();
+	}
 
+	/**
+	 * Why a schedule change is refused when what's bound to its occurrences can't follow them.
+	 *
+	 * @since TBD
+	 *
+	 * @return WP_Error The error.
+	 */
+	public static function not_carried(): WP_Error {
 		return new WP_Error(
 			'gatherpress_rules_not_carried',
 			__(

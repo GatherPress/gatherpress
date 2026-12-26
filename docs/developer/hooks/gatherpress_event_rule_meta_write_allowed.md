@@ -35,7 +35,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/repeat/class-rules.php:659](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L659)
+- [includes/core/classes/event/repeat/class-rules.php:666](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L666)
 ```php
 apply_filters(
 			'gatherpress_event_rule_meta_write_allowed',

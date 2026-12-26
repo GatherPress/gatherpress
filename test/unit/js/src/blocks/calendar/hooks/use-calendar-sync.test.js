@@ -22,7 +22,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
  * Internal dependencies.
  */
 import { useCalendarSync } from '@src/blocks/calendar/hooks/use-calendar-sync';
-import { getCalendarBlockName } from '@src/blocks/calendar/utils/block-sync-utils';
+import { getCalendarBlockName, getPaginationLabel } from '@src/blocks/calendar/utils/block-sync-utils';
 
 const updateBlockAttributes = jest.fn();
 
@@ -95,5 +95,36 @@ describe( 'useCalendarSync', () => {
 		switchToWeekView();
 
 		expect( updateBlockAttributes ).not.toHaveBeenCalled();
+	} );
+
+	it( 'names the heading and pagination after the calendar, and keeps the rest of their metadata', () => {
+		const named = ( clientId, name, innerBlocks = [] ) => ( {
+			clientId,
+			name,
+			innerBlocks,
+			attributes: { metadata: { bindings: { content: { source: 'gatherpress/calendar-heading' } } } },
+		} );
+
+		giveParents( [ 'query' ], [
+			named( 'heading', 'core/heading' ),
+			named( 'calendar', 'gatherpress/calendar' ),
+			named( 'pagination', 'core/query-pagination', [
+				named( 'previous', 'core/query-pagination-previous' ),
+				named( 'next', 'core/query-pagination-next' ),
+			] ),
+		] );
+
+		switchToWeekView();
+
+		const changes = Object.fromEntries( updateBlockAttributes.mock.calls );
+
+		expect( Object.keys( changes ) ).toEqual( [ 'query', 'heading', 'pagination', 'previous', 'next' ] );
+		expect( changes.previous.label ).toBe( getPaginationLabel( 'previous', 'week', 1 ) );
+		expect( changes.next.label ).toBe( getPaginationLabel( 'next', 'week', 1 ) );
+		expect( changes.next.metadata.name ).toBe( changes.next.label );
+		expect( changes.heading.metadata ).toEqual( {
+			name: getCalendarBlockName( 'week', 1, 'Heading' ),
+			bindings: { content: { source: 'gatherpress/calendar-heading' } },
+		} );
 	} );
 } );

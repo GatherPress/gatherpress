@@ -377,8 +377,10 @@ const { state, actions } = store( 'gatherpress', {
 								)
 								: null;
 
+						// Both modal actions come with the Modal Manager block, so a
+						// page without one doesn't have them.
 						if ( nextModalButton ) {
-							actions.openModal( null, nextModalButton );
+							actions.openModal?.( null, nextModalButton );
 						}
 
 						/**
@@ -391,7 +393,7 @@ const { state, actions } = store( 'gatherpress', {
 						 * content), where there is no modal to switch to (#1719).
 						 */
 						setTimeout( () => {
-							actions.closeModal(
+							actions.closeModal?.(
 								null,
 								element.ref,
 								! nextModalButton,

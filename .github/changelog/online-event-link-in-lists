@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+In the editor, the Online Event block in a list of events now shows each event's own link, and one set to another event shows that event's link.

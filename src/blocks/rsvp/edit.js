@@ -239,57 +239,6 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					: DISABLED_FIELD_OPACITY,
 		},
 	} );
-	/**
-	 * Apply conditional visibility class to form fields based on event settings.
-	 *
-	 * @param {Array} blocks Array of blocks to process.
-	 *
-	 * @return {Array} Processed blocks with conditional classes applied.
-	 */
-	const applyFormFieldVisibility = useCallback( ( blocks ) => {
-		return blocks.map( ( block ) => {
-			// Check if this is a form-field block that needs conditional visibility.
-			if ( 'gatherpress/form-field' === block.name ) {
-				const fieldName = block.attributes?.fieldName;
-				let shouldDisable = false;
-
-				// Determine if the field should be disabled based on its field name.
-				if ( 'gatherpress_rsvp_guests' === fieldName ) {
-					shouldDisable = 0 === parseInt( maxNumberOfGuests, 10 );
-				} else if ( 'gatherpress_rsvp_anonymous' === fieldName ) {
-					// enableAnonymousRsvp is now a boolean from the useSelect conversion.
-					shouldDisable = ! enableAnonymousRsvp;
-				}
-
-				// Only process fields that have conditional visibility.
-				if ( 'gatherpress_rsvp_guests' === fieldName || 'gatherpress_rsvp_anonymous' === fieldName ) {
-					const newAttributes = { ...block.attributes };
-
-					if ( shouldDisable ) {
-						newAttributes[ 'data-gatherpress-no-render' ] = 'true';
-					} else {
-						delete newAttributes[ 'data-gatherpress-no-render' ];
-					}
-
-					return {
-						...block,
-						attributes: newAttributes,
-					};
-				}
-			}
-
-			// Recursively process inner blocks.
-			if ( block.innerBlocks && 0 < block.innerBlocks.length ) {
-				return {
-					...block,
-					innerBlocks: applyFormFieldVisibility( block.innerBlocks ),
-				};
-			}
-
-			return block;
-		} );
-	}, [ maxNumberOfGuests, enableAnonymousRsvp ] );
-
 	// Save the provided inner blocks to the serializedInnerBlocks attribute
 	const saveInnerBlocks = useCallback(
 		( state, newState, blocks ) => {
@@ -401,13 +350,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	useEffect( () => {
 		const editorDoc = getEditorDocument();
 		const styleId = `gatherpress-rsvp-visibility-${ clientId }`;
-		let styleElement = editorDoc.getElementById( styleId );
+		const styleElement = editorDoc.createElement( 'style' );
 
-		if ( ! styleElement ) {
-			styleElement = editorDoc.createElement( 'style' );
-			styleElement.id = styleId;
-			editorDoc.head.appendChild( styleElement );
-		}
+		styleElement.id = styleId;
+		editorDoc.head.appendChild( styleElement );
 
 		const styles = [];
 
@@ -424,9 +370,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		styleElement.textContent = styles.join( '\n' );
 
 		// Cleanup on unmount.
-		return () => {
-			styleElement?.remove();
-		};
+		return () => styleElement.remove();
 	}, [ maxNumberOfGuests, enableAnonymousRsvp, clientId ] );
 
 	return (

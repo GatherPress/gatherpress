@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A tooltip on an option of a Radio or Select form field no longer shows its HTML in the form. Radio options show the tooltip, and select options, which can only be text, show their text. In the editor, an option label with an "&" no longer shows "&amp;".

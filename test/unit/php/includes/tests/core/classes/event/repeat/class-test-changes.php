@@ -489,6 +489,83 @@ class Test_Changes extends Base {
 	}
 
 	/**
+	 * A date that comes back with RSVPs is added with them, and the occurrence that would move there is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_with_rsvps(): void {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1200 );
+
+		$post_id   = $this->series();
+		$thursdays = array( 'pattern' => array_merge( $this->weekly(), array( 'weekdays' => array( 'TH' ) ) ) );
+		$preview   = fn(): array => $this->preview_data(
+			$post_id,
+			$thursdays,
+			str_replace( '2099-01-05', '2099-01-08', $this->meta() )
+		);
+
+		$this->rsvp( $post_id, '20990112T190000' );
+
+		$free = $preview();
+
+		$this->assertFalse( $free['blocked'] );
+		$this->assertSame( 0, $free['removed']['total'] );
+
+		// Kept when an earlier change removed that Thursday.
+		$this->orphan_rsvp( $post_id, '20990115T190000' );
+
+		$taken = $preview();
+
+		$this->assertTrue( $taken['blocked'] );
+		$this->assertSame( $free['moved']['total'] - 1, $taken['moved']['total'] );
+		$this->assertSame( array( '20990112T190000' ), array_column( $taken['removed']['occurrences'], 'id' ) );
+		$this->assertSame( array( '20990115T190000' ), array_column( $taken['added']['occurrences'], 'id' ) );
+		$this->assertSame( 1, $taken['added']['occurrences'][0]['rsvps'] );
+		$this->assertSame(
+			'20990115T190000',
+			$taken['removed']['occurrences'][0]['targets']['next']['id'],
+			'The organizer can still choose to move them there.'
+		);
+		$this->assertFalse(
+			$this->preview_data( $post_id, array( 'pattern' => $this->weekly() ), $this->meta() )['blocked'],
+			'Nothing changes.'
+		);
+	}
+
+	/**
+	 * Without knowing which dates have records, the preview gives the error a save would.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::not_carried
+	 *
+	 * @return void
+	 */
+	public function test_unreadable_records(): void {
+		$post_id = $this->series();
+		$changes = $this->changes(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			$this->meta( '20:00:00', '21:00:00' )
+		);
+		$break   = static fn( string $query ): string => str_contains( $query, 'DISTINCT l.recurrence_id' )
+			? ''
+			: $query;
+
+		add_filter( 'query', $break );
+		$refused = $changes->get();
+		remove_filter( 'query', $break );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+	}
+
+	/**
 	 * Stopping an unstarted series keeps only the event's own occurrence.
 	 *
 	 * @since TBD

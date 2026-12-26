@@ -201,11 +201,13 @@ class Test_Editor extends Base {
 			array( 'filter', 'map_meta_cap', 10, array( $instance, 'map_meta_cap' ) ),
 			array( 'action', 'rest_api_init', 10, array( $instance, 'register_rest_field' ) ),
 			array( 'filter', "rest_prepare_{$type}", 10, array( $instance, 'prefill' ) ),
+			array( 'filter', 'rest_prepare_autosave', 10, array( $instance, 'prefill' ) ),
 			array( 'filter', "rest_{$type}_trashable", 10, '__return_false' ),
 			array( 'filter', 'is_post_type_viewable', 10, array( $instance, 'viewable' ) ),
 			array( 'filter', 'post_type_link', 10, array( $instance, 'occurrence_link' ) ),
 			array( 'action', 'pre_get_posts', 10, array( $instance, 'keep_series_saved' ) ),
 			array( 'filter', "rest_pre_insert_{$type}", 10, array( $instance, 'keep_changes' ) ),
+			array( 'filter', "rest_pre_insert_{$type}", 11, array( $instance, 'complete_autosave' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_thumbnail_change' ) ),
 			array( 'action', "rest_after_insert_{$type}", 10, array( $instance, 'keep_term_changes' ) ),
 			array( 'action', 'init', 10, array( $instance, 'register_meta' ) ),
@@ -2382,6 +2384,93 @@ class Test_Editor extends Base {
 			Occurrence_Editor::get_instance()->keep_changes( clone $prepared ),
 			'An override without an event keeps what was sent.'
 		);
+	}
+
+	/**
+	 * An autosave's response shows a draft occurrence with its event's values, as the editor loads them again from it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prefill
+	 *
+	 * @return void
+	 */
+	public function test_autosave_response_is_prefilled(): void {
+		$series      = $this->series();
+		$override_id = $this->override( $series, self::FIRST, Occurrence_Overrides::DRAFT );
+		$request     = new WP_REST_Request( 'POST' );
+
+		update_post_meta( $series, 'gatherpress_capacity', 25 );
+		$request->set_param( 'context', 'edit' );
+
+		$data = Occurrence_Editor::get_instance()->prefill(
+			new WP_REST_Response(
+				array(
+					'title'   => array( 'raw' => 'Guest night' ),
+					'content' => array( 'raw' => '' ),
+					'meta'    => array( 'gatherpress_capacity' => 0 ),
+				)
+			),
+			get_post( $override_id ),
+			$request
+		)->get_data();
+
+		$this->assertSame( 'Guest night', $data['title']['raw'] );
+		$this->assertSame( 'Series content.', $data['content']['raw'] );
+		$this->assertSame( 25, $data['meta']['gatherpress_capacity'] );
+	}
+
+	/**
+	 * An autosave holds what the override stores for a field the editor left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::complete_autosave
+	 *
+	 * @return void
+	 */
+	public function test_complete_autosave(): void {
+		$instance    = Occurrence_Editor::get_instance();
+		$override_id = $this->override( $this->series() );
+		$route       = '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override_id;
+		$autosave    = new WP_REST_Request( 'POST', $route . '/autosaves' );
+		$prepared    = (object) array(
+			'ID'         => $override_id,
+			'post_title' => 'Guest night',
+		);
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_title'   => 'Old title',
+				'post_content' => 'Own content.',
+			)
+		);
+
+		$this->assertEquals(
+			(object) array(
+				'ID'           => $override_id,
+				'post_title'   => 'Guest night',
+				'post_content' => 'Own content.',
+				'post_excerpt' => '',
+			),
+			$instance->complete_autosave( clone $prepared, $autosave )
+		);
+		$this->assertEquals(
+			$prepared,
+			$instance->complete_autosave( clone $prepared, new WP_REST_Request( 'POST', $route ) ),
+			'Any other save leaves out what was not sent.'
+		);
+
+		$error = new WP_Error( 'earlier', 'An earlier filter refused it.' );
+
+		$this->assertSame( $error, $instance->complete_autosave( $error, $autosave ) );
+
+		$orphan = (object) array(
+			'ID' => $this->factory()->post->create( array( 'post_type' => Occurrence_Overrides::POST_TYPE ) ),
+		);
+
+		$this->assertEquals( clone $orphan, $instance->complete_autosave( $orphan, $autosave ), 'No event.' );
 	}
 
 	/**

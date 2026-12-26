@@ -148,11 +148,14 @@ final class Editor {
 		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
 		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
+		add_filter( 'rest_prepare_autosave', array( $this, 'prefill' ), 10, 3 );
 		add_filter( "rest_{$post_type}_trashable", '__return_false' );
 		add_filter( 'is_post_type_viewable', array( $this, 'viewable' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'occurrence_link' ), 10, 2 );
 		add_action( 'pre_get_posts', array( $this, 'keep_series_saved' ) );
 		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'keep_changes' ) );
+		// After keep_changes() at 10, which returns the error for a save it refuses.
+		add_filter( "rest_pre_insert_{$post_type}", array( $this, 'complete_autosave' ), 11, 2 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_thumbnail_change' ), 10, 2 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_term_changes' ) );
 		add_action( 'init', array( $this, 'register_meta' ) );
@@ -621,7 +624,9 @@ final class Editor {
 	/**
 	 * Start the editor from what the occurrence shows.
 	 *
-	 * Hooked to `rest_prepare_gatherpress_override`. In the edit context, a
+	 * Hooked to `rest_prepare_gatherpress_override`, and to `rest_prepare_autosave`,
+	 * since a draft's autosave saves the override itself and the editor then
+	 * shows what that response holds. In the edit context, a
 	 * title, content, excerpt or featured image the override doesn't set is
 	 * the event's, and so are the RSVP and online-link meta and the terms of
 	 * a taxonomy it has none in. A published override, stored as `inherit`,
@@ -729,6 +734,42 @@ final class Editor {
 			if ( isset( $prepared_post->{$column} ) && $prepared_post->{$column} === $series->{$column} ) {
 				$prepared_post->{$column} = '';
 			}
+		}
+
+		return $prepared_post;
+	}
+
+	/**
+	 * Autosave the fields the editor left out as the override stores them.
+	 *
+	 * Hooked to `rest_pre_insert_gatherpress_override`. The editor autosaves only
+	 * what the organizer changed. A published override's autosave is a revision,
+	 * which a preview reads whole, so without this a field left out would keep
+	 * its value from an earlier autosave.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass|WP_Error $prepared_post The override as the request would save it, or an earlier filter's error.
+	 * @param WP_REST_Request   $request       The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return stdClass|WP_Error The override to save, with every field for an autosave, or the error.
+	 */
+	public function complete_autosave(
+		stdClass|WP_Error $prepared_post,
+		WP_REST_Request $request
+	): stdClass|WP_Error {
+		$override = is_wp_error( $prepared_post ) || ! str_ends_with( $request->get_route(), '/autosaves' )
+			? null
+			: get_post( (int) ( $prepared_post->ID ?? 0 ) );
+
+		if ( ! $override || is_wp_error( $prepared_post ) || ! self::series_of( $override ) ) {
+			return $prepared_post;
+		}
+
+		foreach ( self::FIELDS as $column ) {
+			$prepared_post->{$column} ??= $override->{$column};
 		}
 
 		return $prepared_post;

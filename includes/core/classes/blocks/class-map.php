@@ -295,6 +295,40 @@ final class Map {
 	}
 
 	/**
+	 * Get where a venue's static map image links to.
+	 *
+	 * A link to a map service is made from the venue shown, not from the link saved
+	 * with the block: that one may be another venue's, or from before it moved.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 * @param string               $latitude   The venue's latitude.
+	 * @param string               $longitude  The venue's longitude.
+	 *
+	 * @return string The URL, or '' for no link.
+	 */
+	public static function get_link( array $attributes, string $latitude, string $longitude ): string {
+		$destination = $attributes['linkDestination'] ?? 'none';
+
+		if ( 'custom' === $destination ) {
+			return (string) ( $attributes['href'] ?? '' );
+		}
+
+		$format = match ( $destination ) {
+			'google'        => 'https://www.google.com/maps/?q=%1$s,%2$s&z=%3$d',
+			'openstreetmap' => 'https://www.openstreetmap.org/?mlat=%1$s&mlon=%2$s#map=%3$d/%1$s/%2$s',
+			default         => '',
+		};
+
+		if ( ! is_numeric( $latitude ) || ! is_numeric( $longitude ) ) {
+			return '';
+		}
+
+		return sprintf( $format, $latitude, $longitude, (int) ( $attributes['zoom'] ?? Options::DEFAULT_ZOOM ) );
+	}
+
+	/**
 	 * Gets the markers for the posts on the current page of the surrounding Query Loop.
 	 *
 	 * Posts at the same location share one marker, so no pin hides another.

@@ -865,10 +865,10 @@ final class Overrides {
 	 * Move overrides with the occurrences a schedule change carried over.
 	 *
 	 * Hooked to `gatherpress_event_occurrences_carried`. An override belongs to its
-	 * occurrence, whatever its date and time become, as its RSVPs do. An
-	 * override a removed occurrence kept at the new occurrence is set aside, its slug
-	 * suffixed with its ID, so the carried one shows. Part of the
-	 * schedule's write, so a failed rename undoes it.
+	 * occurrence, whatever its date and time become, as its RSVPs do. None is
+	 * carried onto another, since `Aliases` carries no occurrence to one with an
+	 * override of its own. Part of the schedule's write, so a failed rename
+	 * undoes it.
 	 *
 	 * @since TBD
 	 *
@@ -893,15 +893,6 @@ final class Overrides {
 
 			if ( $override ) {
 				$moves[ $override->ID ] = strtolower( $to );
-			}
-		}
-
-		// One a removed occurrence kept would hide the carried one, so it's set aside under its own ID, not deleted.
-		foreach ( $moves as $to ) {
-			$there = $this->find( $post_id, $to );
-
-			if ( $there && ! isset( $moves[ $there->ID ] ) ) {
-				$moves[ $there->ID ] = "{$to}-{$there->ID}";
 			}
 		}
 

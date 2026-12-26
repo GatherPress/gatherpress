@@ -16,6 +16,7 @@
 		"wp-content/plugins/gatherpress": ".",
 		"wp-content/plugins/gatherpress-e2e-mail-log": "./test/e2e/plugins/mail-log",
 		"wp-content/plugins/gatherpress-e2e-print-output": "./test/e2e/plugins/print-output",
+		"wp-content/plugins/gatherpress-e2e-query-vars": "./test/e2e/plugins/query-vars",
 		"wp-content/plugins/gatherpress-e2e-rsvp-lock": "./test/e2e/plugins/rsvp-lock"
 	}
 }

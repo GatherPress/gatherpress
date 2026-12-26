@@ -535,6 +535,32 @@ class Test_Rsvp_Response extends Base {
 	}
 
 	/**
+	 * Tests that only the dropdown changes, not the links and dropdown items around it.
+	 *
+	 * @since TBD
+	 * @covers ::attach_dropdown_interactivity
+	 *
+	 * @return void
+	 */
+	public function test_attach_dropdown_interactivity_leaves_other_links_alone(): void {
+		$instance = Rsvp_Response::get_instance();
+		$link     = '<a href="#" role="button">Show all %d</a>';
+		$dropdown = '<a class="wp-block-gatherpress-dropdown__trigger">Attending (%d)</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div>';
+
+		$this->assertSame(
+			"<div>{$link}</div>",
+			$instance->attach_dropdown_interactivity( "<div>{$link}</div>" ),
+			'A block without its dropdown should be left as it is.'
+		);
+
+		$result = $instance->attach_dropdown_interactivity( "<div>{$link}{$dropdown}</div>" );
+
+		$this->assertStringContainsString( $link, $result, 'A link before the dropdown should be left as it is.' );
+		$this->assertStringContainsString( 'Attending (0)', $result, 'The dropdown should still get its count.' );
+	}
+
+	/**
 	 * Tests with missing data counts.
 	 *
 	 * @since 0.33.0
