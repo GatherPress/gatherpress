@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Calendar links now work for event post types that rename or turn off their query var. The calendar feeds of venues and taxonomies that do so, and of categories and tags, list only their own events instead of every event on the site. Pages no longer link to the calendar feed of a venue or taxonomy archive that has none.

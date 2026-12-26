@@ -54,18 +54,19 @@ async function getRsvpEventContent( page ) {
  *
  * @since TBD
  *
- * @param {Object} requestUtils    The REST utilities, logged in as an administrator.
- * @param {Object} options         Options.
- * @param {string} options.title   The event's title.
- * @param {string} options.content The event's block markup.
- * @param {Object} options.meta    Event settings, such as `gatherpress_capacity`.
+ * @param {Object} requestUtils     The REST utilities, logged in as an administrator.
+ * @param {Object} options          Options.
+ * @param {string} options.title    The event's title.
+ * @param {string} options.content  The event's block markup.
+ * @param {Object} options.meta     Event settings, such as `gatherpress_capacity`.
+ * @param {string} options.restBase The event post type's REST base.
  *
  * @return {Promise<number>} The event's post ID.
  */
-async function createEvent( requestUtils, { title, content, meta = {} } ) {
+async function createEvent( requestUtils, { title, content, meta = {}, restBase = 'gatherpress_events' } ) {
 	const day = new Date( Date.now() + ( 7 * 24 * 60 * 60 * 1000 ) ).toISOString().slice( 0, 10 );
 	const { id } = await requestUtils.rest( {
-		path: '/wp/v2/gatherpress_events',
+		path: `/wp/v2/${ restBase }`,
 		method: 'POST',
 		data: {
 			title,
