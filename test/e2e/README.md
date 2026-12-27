@@ -75,7 +75,7 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 
 ## Changing an event while an RSVP waits
 
-`plugins/rsvp-lock/` makes two requests overlap, which a test can't time by hand. `draftDuring()` from `helpers/rsvp-lock.js` activates it, holds the event's RSVP lock until the change it is given waits for it, switches the event to a draft, and lets the change go on.
+`plugins/rsvp-lock/` makes two requests overlap, which a test can't time by hand. `draftDuring()` from `helpers/rsvp-lock.js` activates it, holds the event's RSVP lock until the change it is given waits for it, switches the event to a draft, and lets the change go on. `hideNameDuring()` does the same, but makes an attending member anonymous.
 
 ## Making RSVP changes fail
 
