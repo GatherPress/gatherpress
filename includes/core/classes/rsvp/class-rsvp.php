@@ -630,12 +630,16 @@ final class Rsvp {
 	 * Promote pending RSVPs from the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the RSVPs again once the lock is held.
 	 *
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
 	private function promote_waiting_list(): int {
 		// Another request may have changed the capacity since this one read it.
 		$this->capacity = $this->fresh_capacity();
+
+		// Someone waiting may have left or hidden their name meanwhile. Moving them up saves their whole RSVP.
+		$this->storage->forget_cached();
 
 		$states    = $this->storage->all();
 		$responses = new Collection( $states );
@@ -781,13 +785,15 @@ final class Rsvp {
 	 * Moves an attending RSVP to the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Reads the capacity again once the lock is held.
+	 * @since TBD    Reads the capacity and the RSVPs again once the lock is held.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
 	 * @return bool True when the RSVP moved to the waiting list.
 	 */
 	private function enforce_capacity_locked( int $comment_id ): bool {
+		$this->storage->forget_cached();
+
 		if ( ! is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value ) ) {
 			return false;
 		}

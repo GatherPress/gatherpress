@@ -325,6 +325,27 @@ final class Storage {
 	}
 
 	/**
+	 * Drop what this request cached about these RSVPs, so they are read as saved now.
+	 *
+	 * For work that holds the lock: another request can change an RSVP between
+	 * the time this one read it and the time it got the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function forget_cached(): void {
+		// So the lookups see an RSVP added or removed meanwhile.
+		wp_cache_set_last_changed( 'comment' );
+
+		$ids = array_map( 'intval', $this->rsvp_query->get_rsvps( array( 'fields' => 'ids' ) + $this->query_args() ) );
+
+		// The anonymity and the guests are meta, and the status is a term.
+		wp_cache_delete_multiple( $ids, 'comment_meta' );
+		clean_object_term_cache( $ids, 'comment' );
+	}
+
+	/**
 	 * Whether these RSVPs have an occurrence they can be kept for.
 	 *
 	 * True for an event not kept per occurrence, or an occurrence only one moment has.
