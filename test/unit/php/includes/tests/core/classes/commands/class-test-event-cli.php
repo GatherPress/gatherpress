@@ -66,6 +66,48 @@ class Test_Event_Cli extends Base {
 	}
 
 	/**
+	 * A change without `--anonymous` keeps what the attendee chose.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_keeps_an_attendee_anonymous(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$run     = static fn( array $args ): string => Utility::buffer_and_return(
+			array( new Event_Cli(), 'rsvp' ),
+			array(
+				array(),
+				$args + array(
+					'event_id' => $post_id,
+					'user_id'  => $user_id,
+				),
+			)
+		);
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		$rsvp->save( $user_id, 'waiting_list', 1 );
+
+		// WP-CLI runs as nobody.
+		wp_set_current_user( 0 );
+
+		$this->assertStringStartsWith( 'Success:', $run( array() ) );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->assertStringStartsWith( 'Success:', $run( array() ), 'Also once the event stops allowing it.' );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$run( array( 'anonymous' => '0' ) );
+		$this->assertFalse( $rsvp->get( $user_id )['anonymous'], 'Asked for by name.' );
+	}
+
+	/**
 	 * Coverage for rsvp against a post type without RSVP support.
 	 *
 	 * @since 0.36.0

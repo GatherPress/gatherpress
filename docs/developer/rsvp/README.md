@@ -691,6 +691,12 @@ would publish a name the responder wanted hidden. Removing an RSVP is never
 refused, and an occurrence with its own setting uses that. Someone who is anonymous
 already stays anonymous when they change their RSVP (`Rsvp\Anonymity`).
 
+An organizer's change keeps what the person chose unless it says otherwise: a
+request to `/event/rsvp` with a `user_id` and no `anonymous`, or the WP-CLI
+command without `--anonymous`. `Rsvp::save()` doesn't do this by itself, so code
+that changes someone's RSVP passes it what
+`Rsvp\Anonymity::requested_by_organizer()` returns.
+
 ## Custom fields and the form schema
 
 An RSVP Form can carry fields beyond name and email: dietary needs, a t-shirt size, an accessibility request. Those are defined with Form Field blocks inside the form, and what a submission is validated against is not the blocks themselves but a **schema stored in post meta**.

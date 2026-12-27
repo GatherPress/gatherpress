@@ -64,9 +64,9 @@ final class Event_Cli extends WP_CLI {
 	 * occurrence.
 	 *
 	 * [--anonymous=<anonymous>]
-	 * : Whether to hide the attendee's identity from the public response list.
+	 * : Whether to hide the attendee's identity from the public response list. Defaults to what the attendee
+	 * chose, or 0 for a new RSVP.
 	 * ---
-	 * default: 0
 	 * options:
 	 *  - 0
 	 *  - 1
@@ -87,7 +87,7 @@ final class Event_Cli extends WP_CLI {
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 * @since 0.29.0
-	 * @since TBD    Takes the occurrence of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event, and keeps an attendee anonymous unless told otherwise.
 	 *
 	 * @param string[]                   $args       Positional arguments for the script.
 	 * @param array<string, string|bool> $assoc_args Associative arguments for the script.
@@ -97,11 +97,10 @@ final class Event_Cli extends WP_CLI {
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 */
 	public function rsvp( array $args = array(), array $assoc_args = array() ): void {
-		$event_id  = (int) $assoc_args['event_id'];
-		$user_id   = (int) $assoc_args['user_id'];
-		$guests    = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
-		$anonymous = ! empty( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : 0;
-		$status    = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
+		$event_id = (int) $assoc_args['event_id'];
+		$user_id  = (int) $assoc_args['user_id'];
+		$guests   = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
+		$status   = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
 
 		// Any value given is checked, even one PHP reads as empty, such as "0".
 		$recurrence_id = isset( $assoc_args['occurrence'] ) ? (string) $assoc_args['occurrence'] : null;
@@ -137,7 +136,9 @@ final class Event_Cli extends WP_CLI {
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer()->save(
+		$rsvp      = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer();
+		$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $assoc_args['anonymous'] ?? null );
+		$response  = $rsvp->save(
 			$user_id,
 			$status,
 			$anonymous,
