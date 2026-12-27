@@ -33,6 +33,7 @@ use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
@@ -129,6 +130,7 @@ final class Setup {
 		Occurrence_Overrides::get_instance();
 		Occurrence_Pages::get_instance();
 		Occurrence_Settings::get_instance();
+		Occurrence_Titles::get_instance();
 		Repeat_Admin::get_instance();
 		Occurrence_Row::get_instance();
 		Email::get_instance();

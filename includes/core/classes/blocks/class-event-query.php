@@ -214,7 +214,11 @@ final class Event_Query {
 		}
 
 		// The editor's record of the event is the event's own, so another occurrence's values don't show on this one.
-		if ( $request && 'edit' === $request['context'] && ( $override || $overrides->current( $post ) ) ) {
+		if (
+			$request
+			&& 'edit' === $request['context']
+			&& ( $override || $overrides->current( $post ) || '' !== $overrides->own_title( $post ) )
+		) {
 			$data = array_merge( $data, Occurrence_Rest_Fields::get_instance()->own_rest_fields( $post, $request ) );
 		}
 

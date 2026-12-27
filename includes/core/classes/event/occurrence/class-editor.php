@@ -663,7 +663,7 @@ final class Editor {
 	 * @return WP_REST_Response The response, with the event's values filled in.
 	 */
 	public function prefill( WP_REST_Response $response, WP_Post $post, WP_REST_Request $request ): WP_REST_Response {
-		$series  = self::series_of( $post );
+		$series  = Titles::series_of( $post );
 		$data    = $response->get_data();
 		$removed = self::NO_THUMBNAIL === ( $data['featured_media'] ?? null );
 
@@ -713,7 +713,8 @@ final class Editor {
 	 * Hooked to `rest_pre_insert_gatherpress_override`, so it applies to edits in
 	 * the editor, not to code such as `Overrides::carry()` that moves an
 	 * override with its occurrence. A title, content or excerpt the same as the
-	 * event's is saved empty, so the occurrence keeps following the event. Publishing
+	 * event's is saved empty, so the occurrence keeps following the event. For a
+	 * past occurrence, that's the title the event had then. Publishing
 	 * stores the `inherit` status, a schedule, private visibility or a password
 	 * is refused, and any other status sent, such as pending review, stores a
 	 * draft. The parent and slug sent are dropped, so the override stays with
@@ -742,7 +743,7 @@ final class Editor {
 				: Overrides::DRAFT;
 		}
 
-		$series = self::series_of( get_post( (int) ( $prepared_post->ID ?? 0 ) ) );
+		$series = Titles::series_of( get_post( (int) ( $prepared_post->ID ?? 0 ) ) );
 
 		if ( ! $series ) {
 			return $prepared_post;

@@ -45,7 +45,8 @@ final class Rest_Fields {
 	 * The editor's blocks read the event, so a list row only shows its occurrence's
 	 * title, content, excerpt, featured image, terms or meta when they come
 	 * with the row. Only what the override sets is included: a field it leaves
-	 * to the series is left out. So is what the event's own response hides
+	 * to the series is left out, except for a title its event had before, which a
+	 * past occurrence still has. So is what the event's own response hides
 	 * from the viewer: the content and excerpt behind the event's password,
 	 * the venue behind its password or the venue's, and terms of taxonomies
 	 * that aren't in the REST API. The occurrence's title is left out behind the
@@ -69,7 +70,11 @@ final class Rest_Fields {
 	 * }
 	 */
 	public function rest_fields( WP_Post $post, ?WP_REST_Request $request = null ): array {
-		$override = Overrides::get_instance()->current( $post );
+		$overrides = Overrides::get_instance();
+		$override  = $overrides->current( $post );
+		// Also for a past occurrence without an override, which still has the title its event had then.
+		$title  = Event::is_hidden_by_password( $post, $request ) ? '' : $overrides->own_title( $post );
+		$fields = '' === $title ? array() : array( 'title' => $title );
 
 		$current    = Current::get_instance();
 		$occurrence = Current::from_post( $post ) ?? $current->get( $post->ID ) ?? array();
@@ -80,8 +85,8 @@ final class Rest_Fields {
 		$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		try {
-			$fields = $override ? $this->occurrence_rest_fields( $post, $override, $request ) : array();
-			$venue  = $this->rule_venue( $post, $occurrence, $override, $request );
+			$fields += $override ? $this->occurrence_rest_fields( $post, $override, $request ) : array();
+			$venue   = $this->rule_venue( $post, $occurrence, $override, $request );
 
 			if ( $venue ) {
 				$fields['terms'] = array_merge( $fields['terms'] ?? array(), $venue );
