@@ -300,6 +300,14 @@ final class Field {
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
+				'continues'          => array(
+					'description' => __(
+						'Whether the pattern carries on from the rule before it, unchanged.',
+						'gatherpress'
+					),
+					'type'        => 'boolean',
+					'readonly'    => true,
+				),
 				'showable'           => array(
 					'description' => __( 'Whether one pattern can show the schedule.', 'gatherpress' ),
 					'type'        => 'boolean',
@@ -402,7 +410,7 @@ final class Field {
 	 * @param Event $event The event.
 	 *
 	 * @return array{pattern: array<string, mixed>|null, scheduled: array<string, mixed>|null, ended: bool,
-	 *     showable: bool, last_end: string|null} The schedule.
+	 *     continues: bool, showable: bool, last_end: string|null} The schedule.
 	 */
 	protected function describe_schedule( Event $event ): array {
 		$groups    = $this->planner->grouped( $event );
@@ -420,6 +428,7 @@ final class Field {
 			'pattern'   => $pattern,
 			'scheduled' => $this->describe( $scheduled ),
 			'ended'     => null === $current && null !== $last,
+			'continues' => $this->planner->carries_on( $last ? $last : null, $current ),
 			'showable'  => $this->planner->is_showable( $event ),
 			'last_end'  => $this->last_end( $event ),
 		);

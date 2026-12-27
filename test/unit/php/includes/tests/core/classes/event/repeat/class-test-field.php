@@ -3000,6 +3000,65 @@ class Test_Field extends Base {
 	}
 
 	/**
+	 * A rule carries on the one before it only with the same pattern, from the next occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::carries_on
+	 * @covers ::describe_schedule
+	 *
+	 * @return void
+	 */
+	public function test_carries_on(): void {
+		$planner = new Repeat_Planner();
+		$rule    = fn( string $starts, ?string $ends, array $changes = array() ): ?Rule => Rule::from_meta(
+			$this->rule_row( $starts, array_merge( array( 'ends_on' => $ends ), $changes ) )
+		);
+		$before  = $rule( $this->day( -14 ), $this->day( 0 ) );
+
+		$this->assertTrue( $planner->carries_on( $before, $rule( $this->day( 7 ), null ) ) );
+		$this->assertFalse(
+			$planner->carries_on( $before, $rule( $this->day( 14 ), null ) ),
+			'An occurrence is left out between them.'
+		);
+		$this->assertFalse(
+			$planner->carries_on( $before, $rule( $this->day( 7 ), null, array( 'times' => array( '20:00' ) ) ) ),
+			'Another time.'
+		);
+		$this->assertFalse( $planner->carries_on( null, $before ), 'Nothing before it.' );
+		$this->assertFalse( $planner->carries_on( $before, null ), 'Nothing after it.' );
+		$this->assertFalse( $planner->carries_on( $rule( $this->day( -14 ), null ), $before ), 'One without an end.' );
+
+		// Giving the series an end only splits its rule, while a new time is a new schedule.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$post_id = $this->started_series();
+
+		$this->assertFalse( $this->schedule( $post_id )['continues'] );
+
+		$pattern = array(
+			'frequency' => 'WEEKLY',
+			'weekdays'  => array( $this->weekday( $this->day( 0 ) ) ),
+			'times'     => array( '19:00' ),
+			'duration'  => 90,
+			'ends_on'   => $this->day( 70 ),
+		);
+
+		( new Event( $post_id ) )->rules()->change_from(
+			$this->day( 1 ),
+			array( $this->rule_row( $this->day( 7 ), array( 'ends_on' => $this->day( 70 ) ) ) )
+		);
+		$this->assertTrue( $this->schedule( $post_id )['continues'] );
+
+		$response = $this->save(
+			$post_id,
+			array( 'gatherpress_repeat' => array( 'pattern' => array( 'times' => array( '20:00' ) ) + $pattern ) )
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertFalse( $this->schedule( $post_id )['continues'] );
+	}
+
+	/**
 	 * The series' end is the scheduled change's when the current pattern has no occurrence between its end and the
 	 * change.
 	 *

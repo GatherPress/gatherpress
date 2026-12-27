@@ -1,21 +1,21 @@
 /**
  * WordPress dependencies
  */
-import { SelectControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
-import {
-	dateTimeOffset,
-	durationOptions,
-	useMatchedDuration,
-} from '../helpers/datetime';
+
+/**
+ * Internal dependencies
+ */
+import { dateTimeOffset, useMatchedDuration } from '../helpers/datetime';
 import { useIsStartedSeries } from '../helpers/repeat';
+import DurationSelect from './DurationSelect';
 
 /**
  * Duration component for GatherPress.
  *
  * This component allows users to select the duration of an event from predefined options.
- * It uses the `SelectControl` component to display a dropdown menu with duration options,
+ * It uses the `DurationSelect` component to display a dropdown menu with duration options,
  * such as 1 hour, 1.5 hours, etc., as well as an option to set a custom end time.
  * The selected duration is managed through the WordPress data store and updated accordingly.
  *
@@ -36,27 +36,12 @@ const Duration = () => {
 	const frozen = useIsStartedSeries();
 	const dispatch = useDispatch();
 	const { setDateTimeEnd, setDuration } = dispatch( 'gatherpress/datetime' );
+
 	return (
-		<SelectControl
-			__next40pxDefaultSize
-			label={ __( 'Duration', 'gatherpress' ) }
-			// Not `disabled`, which takes it out of the tab order, so keyboard users still reach the reason.
-			aria-disabled={ frozen || undefined }
-			// SelectControl ties its own help to the field, so the reason goes there.
-			help={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
-			value={
-				durationOptions().some( ( option ) => option.value === duration )
-					? duration
-					: false
-			}
-			options={ durationOptions() }
+		<DurationSelect
+			value={ duration }
+			locked={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
 			onChange={ ( value ) => {
-				if ( frozen ) {
-					return;
-				}
-
-				value = 'false' === value ? false : parseFloat( value );
-
 				if ( value ) {
 					setDateTimeEnd( dateTimeOffset( value ) );
 				}
