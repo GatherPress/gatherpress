@@ -1,0 +1,683 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Calendar\External\Series and Series_Entry.
+ *
+ * @package GatherPress\Core\Calendar\External
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Calendar\External;
+
+use GatherPress\Core\Calendar\External\External;
+use GatherPress\Core\Calendar\External\Series;
+use GatherPress\Core\Calendar\External\Series_Entry;
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Status;
+use GatherPress\Core\Venue;
+use GatherPress\Tests\Base;
+use GatherPress\Tests\Core\Event\Occurrence\Move_Fixture;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Series.
+ *
+ * @coversDefaultClass \GatherPress\Core\Calendar\External\Series
+ */
+class Test_Series extends Base {
+
+	use Move_Fixture;
+
+	/**
+	 * Leave no occurrence shown for later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * A published event with rules that start in January 2030, in New York.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> ...$rows Each rule, as changes to Mondays from 7:00 pm to 8:30 pm.
+	 *
+	 * @return int The post ID.
+	 */
+	private function series( array ...$rows ): int {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'  => Event::POST_TYPE,
+				'post_title' => 'Weekly Huddle',
+			)
+		);
+
+		$this->assertTrue(
+			( new Event( $post_id ) )->rules()->replace(
+				array_map(
+					static fn( array $row ): array => array_merge(
+						array(
+							'starts_on' => '2030-01-07',
+							'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+							'times'     => array( '19:00' ),
+							'timezone'  => 'America/New_York',
+							'duration'  => 90,
+						),
+						$row
+					),
+					$rows ? $rows : array( array() )
+				)
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * The lines of each `VEVENT` block with the given properties, in order.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id The event post ID.
+	 * @param string[] $names   The names of the properties.
+	 *
+	 * @return array<int, string[]> The lines of each block.
+	 */
+	private function vevents( int $post_id, array $names ): array {
+		$ical   = str_replace( "\r\n ", '', ( new External( $post_id ) )->get_ical_event_string() );
+		$blocks = explode( "\r\nEND:VEVENT", $ical );
+
+		$this->assertSame( '', array_pop( $blocks ) );
+
+		return array_map(
+			static fn( string $block ): array => array_values(
+				array_filter(
+					explode( "\r\n", $block ),
+					static fn( string $line ): bool => in_array( strtok( $line, ':;' ), $names, true )
+				)
+			),
+			$blocks
+		);
+	}
+
+	/**
+	 * The lines about dates of each `VEVENT` block.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, string[]> The lines of each block.
+	 */
+	private function dates( int $post_id ): array {
+		return $this->vevents( $post_id, array( 'DTSTART', 'DTEND', 'RRULE', 'EXDATE', 'RECURRENCE-ID', 'UID' ) );
+	}
+
+	/**
+	 * Show an occurrence for the rest of the test.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return void
+	 */
+	private function show( int $post_id, string $recurrence_id ): void {
+		$occurrence = ( new Event( $post_id ) )->occurrences()->find( $recurrence_id );
+
+		$this->assertInstanceOf( Occurrence::class, $occurrence );
+		Current_Occurrence::get_instance()->set( $post_id, Current_Occurrence::from_occurrence( $occurrence ) );
+	}
+
+	/**
+	 * Give an occurrence a status of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param string $status        The status.
+	 *
+	 * @return void
+	 */
+	private function set_status( int $post_id, string $recurrence_id, string $status ): void {
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, $recurrence_id ) ),
+			$status
+		);
+	}
+
+	/**
+	 * A rule is one repeating entry in local time, with the `UID` an event that doesn't repeat has.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::exists
+	 * @covers ::get_vevents
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::__construct
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::until
+	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
+	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
+	 *
+	 * @return void
+	 */
+	public function test_one_rule(): void {
+		$series = $this->series();
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=America/New_York:20300107T190000',
+					'DTEND;TZID=America/New_York:20300107T203000',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO',
+					'UID:gatherpress_' . $series,
+				),
+			),
+			$this->dates( $series )
+		);
+		$this->assertSame(
+			array( array( 'URL:' . get_permalink( $series ), 'SUMMARY:Weekly Huddle' ) ),
+			$this->vevents( $series, array( 'URL', 'SUMMARY' ) )
+		);
+
+		$ended = $this->series( array( 'ends_on' => '2030-03-18' ) );
+
+		$this->assertContains(
+			'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20300319T035959Z',
+			$this->dates( $ended )[0],
+			'The end of the last day, in summer time by then.'
+		);
+	}
+
+	/**
+	 * An all-day rule has dates without a time zone, and ends on the day after its last.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_vevents
+	 * @covers ::get_occurrence_vevent
+	 * @covers ::shown_date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::until
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::value
+	 *
+	 * @return void
+	 */
+	public function test_all_day_rule(): void {
+		$series = $this->series(
+			array(
+				'is_all_day' => true,
+				'times'      => array(),
+				'duration'   => 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS,
+				'ends_on'    => '2030-02-04',
+			)
+		);
+		$uid    = 'UID:gatherpress_' . $series;
+
+		$this->set_status( $series, '20300114', Status::STATUS_CANCELED );
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;VALUE=DATE:20300107',
+					'DTEND;VALUE=DATE:20300109',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20300204',
+					'EXDATE;VALUE=DATE:20300114',
+					$uid,
+				),
+			),
+			$this->dates( $series )
+		);
+
+		$this->show( $series, '20300121' );
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;VALUE=DATE:20300121',
+					'DTEND;VALUE=DATE:20300123',
+					'RECURRENCE-ID;VALUE=DATE:20300121',
+					$uid,
+				),
+			),
+			$this->dates( $series )
+		);
+	}
+
+	/**
+	 * Each time of day is an entry, and a start date the pattern doesn't have is one of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_vevents
+	 * @covers ::find_vevent
+	 * @covers ::get_occurrence_vevent
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::parts_of
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::first_id
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::has_date
+	 *
+	 * @return void
+	 */
+	public function test_times_of_day_and_start_off_the_pattern(): void {
+		$series = $this->series(
+			array(
+				'starts_on' => '2030-01-02',
+				'times'     => array( '16:00', '18:30' ),
+			)
+		);
+		$uid    = 'UID:gatherpress_' . $series;
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=America/New_York:20300102T160000',
+					'DTEND;TZID=America/New_York:20300102T173000',
+					$uid,
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300102T183000',
+					'DTEND;TZID=America/New_York:20300102T200000',
+					$uid . '_20300102T183000',
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300107T160000',
+					'DTEND;TZID=America/New_York:20300107T173000',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO',
+					$uid . '_20300107T160000',
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300107T183000',
+					'DTEND;TZID=America/New_York:20300107T200000',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO',
+					$uid . '_20300107T183000',
+				),
+			),
+			$this->dates( $series )
+		);
+
+		// The rule ends before its pattern's first date.
+		$single = $this->series(
+			array(
+				'starts_on' => '2030-01-02',
+				'ends_on'   => '2030-01-05',
+			)
+		);
+
+		$this->assertCount( 1, $this->dates( $single ) );
+	}
+
+	/**
+	 * Entries that start at the same time still have a `UID` each.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
+	 *
+	 * @return void
+	 */
+	public function test_uid_of_rules_that_start_together(): void {
+		$series = $this->series( array(), array( 'rrule' => 'FREQ=DAILY' ), array( 'rrule' => 'FREQ=MONTHLY' ) );
+		$uid    = 'gatherpress_' . $series;
+
+		$this->assertSame(
+			array( $uid, $uid . '_20300107T190000', $uid . '_20300107T190000_2' ),
+			wp_list_pluck( Series_Entry::all( new Event( $series ) ), 'uid' )
+		);
+		$this->assertSame( array(), Series_Entry::all( new Event( 0 ) ) );
+	}
+
+	/**
+	 * An occurrence canceled on its own is left out, and other changed ones follow their series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_vevents
+	 * @covers ::changes
+	 * @covers ::find_vevent
+	 * @covers ::shown_date_lines
+	 *
+	 * @return void
+	 */
+	public function test_changed_occurrences(): void {
+		$series    = $this->series();
+		$uid       = 'UID:gatherpress_' . $series;
+		$overrides = Occurrence_Overrides::get_instance();
+
+		foreach ( array( '20300121T190000', '20300114T190000' ) as $canceled ) {
+			$this->set_status( $series, $canceled, Status::STATUS_CANCELED );
+		}
+
+		wp_update_post(
+			array(
+				'ID'         => $overrides->save( $series, '20300128T190000' ),
+				'post_title' => 'Huddle with Nilo',
+			)
+		);
+		$this->move( $series, '20300204T190000', '2030-02-05 18:00:00', '2030-02-05 20:00:00' );
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=America/New_York:20300107T190000',
+					'DTEND;TZID=America/New_York:20300107T203000',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO',
+					'EXDATE;TZID=America/New_York:20300114T190000,20300121T190000',
+					$uid,
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300128T190000',
+					'DTEND;TZID=America/New_York:20300128T203000',
+					'RECURRENCE-ID;TZID=America/New_York:20300128T190000',
+					$uid,
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300205T180000',
+					'DTEND;TZID=America/New_York:20300205T200000',
+					'RECURRENCE-ID;TZID=America/New_York:20300204T190000',
+					$uid,
+				),
+			),
+			$this->dates( $series )
+		);
+		$this->assertSame(
+			array( 'SUMMARY:Weekly Huddle', 'SUMMARY:Huddle with Nilo', 'SUMMARY:Weekly Huddle' ),
+			array_merge( ...$this->vevents( $series, array( 'SUMMARY' ) ) )
+		);
+		$this->assertNull( Current_Occurrence::get_instance()->get( $series ), 'None stays shown.' );
+	}
+
+	/**
+	 * In a canceled series, the occurrence that is still on has an entry that says so.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_canceled_series(): void {
+		$series = $this->series();
+
+		( new Status( $series ) )->set( Status::STATUS_CANCELED );
+		$this->set_status( $series, '20300114T190000', Status::STATUS_SCHEDULED );
+
+		$this->assertSame(
+			array( array( 'STATUS:CANCELLED' ), array( 'STATUS:CONFIRMED' ) ),
+			$this->vevents( $series, array( 'STATUS' ) )
+		);
+	}
+
+	/**
+	 * A changed occurrence two rules make is in the feed once, and one date canceled stays, as canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_changed_occurrence_of_two_rules(): void {
+		$series = $this->series(
+			array( 'rrule' => null ),
+			array( 'starts_on' => '2030-01-14' ),
+			array( 'rrule' => 'FREQ=DAILY' )
+		);
+
+		$this->set_status( $series, '20300107T190000', Status::STATUS_CANCELED );
+		Occurrence_Overrides::get_instance()->save( $series, '20300121T190000' );
+
+		// The single date and the daily rule start together, and the daily one makes the weekly one's dates too.
+		$changes = Utility::invoke_hidden_method( new Series( new External( $series ) ), 'changes' );
+
+		$this->assertSame(
+			array(
+				array(
+					1 => array( '20300107T190000' ),
+					2 => array( '20300121T190000' ),
+				),
+				array( 1 => array( '20300121T190000' ) ),
+			),
+			$changes
+		);
+		$this->assertSame(
+			array( 'STATUS:CANCELLED', 'STATUS:CONFIRMED', 'STATUS:CONFIRMED', 'STATUS:CONFIRMED' ),
+			array_merge( ...$this->vevents( $series, array( 'STATUS' ) ) )
+		);
+	}
+
+	/**
+	 * One occurrence's entry names it within its series, also when it's canceled, and one single date has no series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_occurrence_vevent
+	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
+	 * @covers \GatherPress\Core\Calendar\External\External::get_date_lines
+	 *
+	 * @return void
+	 */
+	public function test_one_occurrence(): void {
+		$series = $this->series( array( 'starts_on' => '2030-01-02' ) );
+		$uid    = 'UID:gatherpress_' . $series;
+
+		$this->set_status( $series, '20300114T190000', Status::STATUS_CANCELED );
+		$this->show( $series, '20300114T190000' );
+
+		$this->assertSame(
+			array(
+				array(
+					'STATUS:CANCELLED',
+					'RECURRENCE-ID;TZID=America/New_York:20300114T190000',
+					$uid . '_20300107T190000',
+				),
+			),
+			$this->vevents( $series, array( 'STATUS', 'RECURRENCE-ID', 'UID' ) )
+		);
+
+		$this->show( $series, '20300102T190000' );
+
+		$this->assertSame( array( array( $uid ) ), $this->vevents( $series, array( 'RECURRENCE-ID', 'UID' ) ) );
+
+		// An occurrence no rule makes, as another plugin can supply.
+		$shown = array_merge(
+			Current_Occurrence::get_instance()->get( $series ),
+			array( 'recurrence_id' => '20300103T190000' )
+		);
+
+		Current_Occurrence::get_instance()->set( $series, $shown );
+
+		$this->assertSame(
+			array( array( 'DTSTART:20300103T000000Z', 'DTEND:20300103T013000Z', $uid ) ),
+			$this->dates( $series )
+		);
+	}
+
+	/**
+	 * An occurrence at a time a clock change skips is named by the time its rule gives it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::instance
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::has_date
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::local
+	 *
+	 * @return void
+	 */
+	public function test_instance_at_a_skipped_time(): void {
+		$series = $this->series(
+			array(
+				'starts_on' => '2030-03-03',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+				'times'     => array( '02:30' ),
+			)
+		);
+		$entry  = Series_Entry::all( new Event( $series ) )[0];
+
+		$this->assertSame( '20300303T023000', $entry->instance( '20300303T023000' ) );
+		$this->assertSame( '20300310T023000', $entry->instance( '20300310T033000' ) );
+		$this->assertNull( $entry->instance( '20300310T023000' ) );
+		$this->assertNull( $entry->instance( '20300311T023000' ), 'Not on its weekday.' );
+		$this->assertNull( $entry->instance( '20300224T023000' ), 'Before it starts.' );
+		$this->assertNull( $entry->instance( 'junk' ) );
+
+		// Clocks in Santiago skip the hour from midnight, so the occurrence is on the next date there, or at 1:00 am.
+		$santiago = $this->series(
+			array(
+				'starts_on' => '2030-09-01',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+				'times'     => array( '00:00' ),
+				'timezone'  => 'America/Santiago',
+			)
+		);
+
+		$this->assertSame(
+			'20300908T000000',
+			Series_Entry::all( new Event( $santiago ) )[0]->instance( '20300908T010000' )
+		);
+	}
+
+	/**
+	 * A rule's own venue is its entry's location, read from an occurrence without a venue of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rule_venue
+	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
+	 *
+	 * @return void
+	 */
+	public function test_rule_venue(): void {
+		$terms = array();
+
+		foreach ( array( 'hall', 'park', 'pier' ) as $name ) {
+			$this->factory()->post->create(
+				array(
+					'post_type'  => Venue::POST_TYPE,
+					'post_title' => $name,
+					'post_name'  => $name,
+				)
+			);
+
+			$terms[ $name ] = get_term_by( 'slug', '_' . $name, '_gatherpress_venue' )->term_id;
+		}
+
+		$series = $this->series(
+			array( 'ends_on' => '2030-02-03' ),
+			array(
+				'starts_on' => '2030-02-04',
+				'ends_on'   => '2030-02-11',
+				'venue'     => $terms['park'],
+			)
+		);
+
+		wp_set_object_terms( $series, $terms['hall'], '_gatherpress_venue' );
+
+		$override = Occurrence_Overrides::get_instance()->save( $series, '20300204T190000' );
+
+		wp_set_object_terms( $override, $terms['pier'], '_gatherpress_venue' );
+
+		$this->assertSame(
+			array( array( 'LOCATION:hall' ), array( 'LOCATION:park' ), array( 'LOCATION:pier' ) ),
+			$this->vevents( $series, array( 'LOCATION' ) )
+		);
+
+		// With changes to every occurrence of the rule, no date shows its entry's location.
+		Occurrence_Overrides::get_instance()->save( $series, '20300211T190000' );
+
+		$this->assertSame(
+			array( 'LOCATION:hall' ),
+			$this->vevents( $series, array( 'LOCATION' ) )[1]
+		);
+	}
+
+	/**
+	 * Nothing is given for an occurrence the event doesn't have, or an event that doesn't exist.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find_vevent
+	 * @covers ::exists
+	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
+	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
+	 *
+	 * @return void
+	 */
+	public function test_missing(): void {
+		$series = new Series( new External( $this->series() ) );
+
+		$this->assertSame( '', Utility::invoke_hidden_method( $series, 'find_vevent', array( '20300108T190000' ) ) );
+		$this->assertFalse( ( new Series( new External( 0 ) ) )->exists() );
+		$this->assertSame( '', ( new External( 0 ) )->get_vevent( array(), 'x' ) );
+		$this->assertSame( '', ( new External( 0 ) )->get_ical_event_string() );
+	}
+
+	/**
+	 * Other plugins can add lines, which are folded like the others.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
+	 *
+	 * @return void
+	 */
+	public function test_properties_filter(): void {
+		$series = $this->series();
+		$ids    = array();
+		$filter = static function ( array $properties, int $post_id ) use ( &$ids ): array {
+			$ids[]        = $post_id;
+			$properties[] = 'CATEGORIES:' . str_repeat( 'A', 80 );
+
+			return $properties;
+		};
+
+		add_filter( 'gatherpress_calendar_external_vevent_properties', $filter, 10, 2 );
+
+		$this->assertStringEndsWith(
+			"\r\nCATEGORIES:" . str_repeat( 'A', 64 ) . "\r\n " . str_repeat( 'A', 16 ) . "\r\nEND:VEVENT",
+			( new External( $series ) )->get_ical_event_string()
+		);
+		$this->assertSame( array( $series ), $ids );
+	}
+
+	/**
+	 * Writing rules marks the event as modified, so subscribed calendars take the new schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::write
+	 *
+	 * @return void
+	 */
+	public function test_writing_rules_raises_the_sequence(): void {
+		$series = $this->series();
+
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_modified_gmt' => '2021-01-01 10:00:00' ),
+			array( 'ID' => $series )
+		);
+		clean_post_cache( $series );
+
+		$row = array_merge(
+			get_post_meta( $series, 'gatherpress_rule', false )[0],
+			array( 'times' => array( '18:00' ) )
+		);
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array( $row ) ) );
+		$this->assertGreaterThan( '2021-01-01 10:00:00', get_post( $series )->post_modified_gmt );
+	}
+}

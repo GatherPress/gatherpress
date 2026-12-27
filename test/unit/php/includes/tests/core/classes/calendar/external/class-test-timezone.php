@@ -1,0 +1,242 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Calendar\External\Timezone.
+ *
+ * @package GatherPress\Core\Calendar\External
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Calendar\External;
+
+use DateTimeZone;
+use GatherPress\Core\Calendar\External\Timezone;
+use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+
+/**
+ * Class Test_Timezone.
+ *
+ * @coversDefaultClass \GatherPress\Core\Calendar\External\Timezone
+ */
+class Test_Timezone extends Base {
+
+	/**
+	 * The definition of the one time zone a line names.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $line The line.
+	 *
+	 * @return string The `VTIMEZONE` block.
+	 */
+	private function definition( string $line ): string {
+		$definitions = Timezone::definitions( "BEGIN:VEVENT\r\n{$line}\r\nEND:VEVENT" );
+
+		$this->assertCount( 1, $definitions );
+
+		return $definitions[0];
+	}
+
+	/**
+	 * Date lines have the form their value and time zone need.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::line
+	 * @covers ::tzid
+	 *
+	 * @return void
+	 */
+	public function test_line(): void {
+		$new_york = new DateTimeZone( 'America/New_York' );
+		$times    = '20300107T190000,20300114T190000';
+
+		$this->assertSame( 'EXDATE;VALUE=DATE:20300107', Timezone::line( 'EXDATE', '20300107', $new_york ) );
+		$this->assertSame(
+			'EXDATE;TZID=America/New_York:' . $times,
+			Timezone::line( 'EXDATE', $times, $new_york )
+		);
+		$this->assertSame(
+			'EXDATE:20300107T190000Z,20300114T190000Z',
+			Timezone::line( 'EXDATE', $times, new DateTimeZone( 'UTC' ) )
+		);
+		$this->assertSame(
+			'DTSTART:20300107T190000Z',
+			Timezone::line( 'DTSTART', '20300107T190000', new DateTimeZone( '+00:00' ) )
+		);
+		$this->assertSame(
+			'DTSTART;TZID=UTC+0530:20300107T190000',
+			Timezone::line( 'DTSTART', '20300107T190000', new DateTimeZone( '+05:30' ) ),
+			'A colon would end the parameter.'
+		);
+	}
+
+	/**
+	 * Clock changes that follow one rule each year are one repeating part, from the year before the earliest date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::definitions
+	 * @covers ::definition
+	 * @covers ::observances
+	 * @covers ::observance
+	 * @covers ::merge
+	 * @covers ::observance_lines
+	 * @covers ::offset
+	 * @covers ::zone
+	 *
+	 * @return void
+	 */
+	public function test_daylight_saving(): void {
+		$this->assertSame(
+			implode(
+				"\r\n",
+				array(
+					'BEGIN:VTIMEZONE',
+					'TZID:America/New_York',
+					'BEGIN:DAYLIGHT',
+					'TZOFFSETFROM:-0500',
+					'TZOFFSETTO:-0400',
+					'TZNAME:EDT',
+					'DTSTART:20290311T020000',
+					'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+					'END:DAYLIGHT',
+					'BEGIN:STANDARD',
+					'TZOFFSETFROM:-0400',
+					'TZOFFSETTO:-0500',
+					'TZNAME:EST',
+					'DTSTART:20291104T020000',
+					'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+					'END:STANDARD',
+					'END:VTIMEZONE',
+				)
+			),
+			$this->definition( 'DTSTART;TZID=America/New_York:20300107T190000' )
+		);
+
+		$this->assertStringContainsString(
+			"DTSTART:20290325T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\n",
+			$this->definition( 'DTSTART;TZID=Europe/Berlin:20300107T190000' ),
+			'The last Sunday, which is the fourth in some years and the fifth in others.'
+		);
+	}
+
+	/**
+	 * Clock changes whose rule ended have an end, and a time zone without any has its one offset.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::definition
+	 * @covers ::observances
+	 * @covers ::observance
+	 * @covers ::merge
+	 * @covers ::observance_lines
+	 * @covers ::zone
+	 *
+	 * @return void
+	 */
+	public function test_other_time_zones(): void {
+		$moscow = $this->definition( 'DTSTART;TZID=Europe/Moscow:20080107T190000' );
+
+		$this->assertStringContainsString(
+			"DTSTART:20070325T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20100327T230000Z\r\n",
+			$moscow
+		);
+		$this->assertStringContainsString(
+			"TZOFFSETFROM:+0400\r\nTZOFFSETTO:+0300\r\nTZNAME:MSK\r\nDTSTART:20141026T020000\r\nEND:STANDARD",
+			$moscow,
+			'A change that happened once does not repeat.'
+		);
+
+		$zones = array(
+			'Asia/Tokyo' => array( '+0900', 'JST', '20290101T090000' ),
+			'UTC+0530'   => array( '+0530', '+05:30', '20290101T053000' ),
+			'UTC-0330'   => array( '-0330', '-03:30', '20281231T203000' ),
+		);
+
+		foreach ( $zones as $tzid => list( $offset, $name, $start ) ) {
+			$this->assertSame(
+				implode(
+					"\r\n",
+					array(
+						'BEGIN:VTIMEZONE',
+						'TZID:' . $tzid,
+						'BEGIN:STANDARD',
+						'TZOFFSETFROM:' . $offset,
+						'TZOFFSETTO:' . $offset,
+						'TZNAME:' . $name,
+						'DTSTART:' . $start,
+						'END:STANDARD',
+						'END:VTIMEZONE',
+					)
+				),
+				$this->definition( "DTSTART;TZID={$tzid}:20300107T190000" )
+			);
+		}
+	}
+
+	/**
+	 * Each time zone in the data is defined once, from its earliest date, and one PHP doesn't know is left out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::definitions
+	 * @covers ::zone
+	 *
+	 * @return void
+	 */
+	public function test_definitions(): void {
+		$lines = array(
+			'DTSTART;TZID=Asia/Tokyo:20300107T190000',
+			'DTSTART;TZID=America/New_York:20310107T190000',
+			'RECURRENCE-ID;TZID=America/New_York:20300107T190000',
+			'DTSTART;TZID=Moon/Crater:20300107T190000',
+			'DTSTART:20300107T190000Z',
+			' DTSTART;TZID=Europe/Paris:20300107T190000',
+		);
+
+		$definitions = Timezone::definitions( implode( "\r\n", $lines ) );
+
+		$this->assertCount( 2, $definitions );
+		$this->assertStringContainsString( 'TZID:Asia/Tokyo', $definitions[0] );
+		$this->assertStringContainsString( 'DTSTART:20290311T020000', $definitions[1] );
+		$this->assertSame( array(), Timezone::definitions( 'BEGIN:VEVENT' ) );
+	}
+
+	/**
+	 * A year without the clock change, or one on another week of the month, starts a new rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::merge
+	 * @covers ::offset
+	 *
+	 * @return void
+	 */
+	public function test_merge_and_offset(): void {
+		$change = static fn( string $date ): array => Utility::invoke_hidden_method(
+			new Timezone(),
+			'observance',
+			array(
+				(int) strtotime( $date . ' UTC' ),
+				0,
+				array(
+					'offset' => HOUR_IN_SECONDS,
+					'abbr'   => 'X',
+					'isdst'  => true,
+				),
+			)
+		);
+		$merge  = static fn( string $first, string $next ): ?array => Utility::invoke_hidden_method(
+			new Timezone(),
+			'merge',
+			array( $change( $first ), $change( $next ) )
+		);
+
+		$this->assertSame( array( 2 ), $merge( '2029-03-11', '2030-03-10' )['ordinals'] );
+		$this->assertSame( 2, $merge( '2029-03-11', '2030-03-10' )['count'] );
+		$this->assertNull( $merge( '2029-03-11', '2030-03-17' ), 'Another week.' );
+		$this->assertNull( $merge( '2029-03-11', '2031-03-09' ), 'A year without it.' );
+		$this->assertSame( '-045602', Utility::invoke_hidden_method( new Timezone(), 'offset', array( -17762 ) ) );
+	}
+}

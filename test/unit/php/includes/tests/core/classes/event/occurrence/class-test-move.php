@@ -301,34 +301,6 @@ class Test_Move extends Base {
 	}
 
 	/**
-	 * A later occurrence that moved to before the shown one counts as an earlier change to its calendar entry.
-	 *
-	 * @since TBD
-	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Overrides::latest_change
-	 *
-	 * @return void
-	 */
-	public function test_latest_change_goes_by_date(): void {
-		$series = $this->mondays();
-		$latest = static function ( string $recurrence_id ) use ( $series ): string {
-			$occurrence = ( new Event( $series ) )->occurrences()->find( $recurrence_id );
-
-			Current::get_instance()->set( $series, Current::from_occurrence( $occurrence ) );
-			$change = Overrides::get_instance()->latest_change( get_post( $series ) );
-			Current::get_instance()->set( $series, array() );
-
-			return $change;
-		};
-
-		$moved = $this->move( $series, '20990119T190000', '2099-01-07 19:00:00', '2099-01-07 20:00:00' );
-
-		$this->assertSame( '', $latest( '20990105T190000' ) );
-		$this->assertSame( $moved->post_modified_gmt, $latest( self::SECOND ) );
-		$this->assertSame( $moved->post_modified_gmt, $latest( '20990119T190000' ) );
-	}
-
-	/**
 	 * The REST field's hook.
 	 *
 	 * @since TBD

@@ -1241,6 +1241,7 @@ class Test_External extends Base {
 	 * @since 0.36.0
 	 * @ticket 2225
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_date_lines
 	 *
 	 * @return void
 	 */

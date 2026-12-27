@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use GatherPress\Core\Calendar\External\Series as Calendar_Series;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -466,7 +467,8 @@ final class Pages {
 	 * the plain URL, the one people share, goes to its next occurrence, or its last
 	 * once all have ended. A request that has to stay
 	 * on the plain URL, such as a preview, shows that occurrence there, instead of
-	 * the series' first, which for a running series has passed.
+	 * the series' first, which for a running series has passed. An iCal
+	 * download stays too, and gives the whole series.
 	 *
 	 * @since TBD
 	 *
@@ -475,7 +477,9 @@ final class Pages {
 	 * @return void
 	 */
 	protected function show_next( WP_Post $post ): void {
+		// An iCal download of the plain URL is the whole series.
 		$next = get_post_meta( $post->ID, Rules::META_KEY, false )
+			&& ! Calendar_Series::is_download_request()
 			? ( new Event( $post->ID ) )->occurrences()->primary()
 			: null;
 

@@ -63,6 +63,33 @@ class Test_Rule extends Base {
 	}
 
 	/**
+	 * The first date the pattern gives, whichever date the rule starts and ends on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::first_pattern_date
+	 *
+	 * @return void
+	 */
+	public function test_first_pattern_date(): void {
+		$first = fn( array $changes ): ?string => $this->rule( $changes )->first_pattern_date()?->format( 'Y-m-d' );
+
+		$this->assertSame( '2026-12-11', $first( array() ), 'The start date is one of the pattern\'s.' );
+		$this->assertSame( '2026-12-11', $first( array( 'starts_on' => '2026-12-02' ) ) );
+		$this->assertSame(
+			'2026-12-11',
+			$first(
+				array(
+					'starts_on' => '2026-12-02',
+					'ends_on'   => '2026-12-05',
+				)
+			),
+			'It can be after the rule\'s end.'
+		);
+		$this->assertNull( $first( array( 'rrule' => null ) ) );
+	}
+
+	/**
 	 * A moment in UTC.
 	 *
 	 * @since TBD

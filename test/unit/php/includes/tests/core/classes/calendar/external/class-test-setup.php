@@ -3098,30 +3098,63 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A series that started already is in the feed with its next occurrence.
+	 * A series is in the feed once, as a whole, with its time zone defined ahead of it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_ical_list
+	 * @covers ::get_ical_wrap
 	 *
 	 * @return void
 	 */
-	public function test_get_ical_list_gives_a_series_its_next_occurrence(): void {
-		$post_id = $this->running_series();
-		$utc     = new DateTimeZone( 'UTC' );
-		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
-		$first   = new DateTimeImmutable( 'today -14 days 19:00', new DateTimeZone( 'America/New_York' ) );
-
+	public function test_get_ical_list_gives_a_whole_series(): void {
+		$this->running_series();
 		$this->go_to( home_url( '/' ) );
 
-		$list = Setup::get_instance()->get_ical_list();
+		$feed = Setup::get_instance()->get_ical_feed();
 
-		$this->assertStringContainsString( 'DTSTART:' . $next->format( 'Ymd\\THis\\Z' ), $list );
-		$this->assertStringNotContainsString(
-			'DTSTART:' . $first->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
-			$list,
-			'Not its first occurrence.'
+		$this->assertSame( 1, substr_count( $feed, 'BEGIN:VEVENT' ) );
+		$this->assertStringContainsString(
+			'DTSTART;TZID=America/New_York:' . $this->first_key() . "\r\n",
+			$feed,
+			'It starts with its first occurrence.'
 		);
+		$this->assertStringContainsString( "\r\nRRULE:FREQ=WEEKLY;BYDAY=", $feed );
+		$this->assertMatchesRegularExpression(
+			'/PRODID:[^\r]+\r\nBEGIN:VTIMEZONE\r\nTZID:America\/New_York\r\n.+END:VTIMEZONE\r\nBEGIN:VEVENT/s',
+			$feed
+		);
+	}
+
+	/**
+	 * The plain URL's download is the whole series, so its name has no date. An occurrence's download has its date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::generate_ics_filename
+	 * @covers \GatherPress\Core\Calendar\External\External::get_filename
+	 *
+	 * @return void
+	 */
+	public function test_generate_ics_filename_for_a_series(): void {
+		$post_id   = $this->running_series();
+		$slug      = get_post( $post_id )->post_name;
+		$permalink = get_permalink( $post_id );
+
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertSame( $slug . '.ics', Setup::get_instance()->generate_ics_filename() );
+
+		$this->go_to(
+			add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $this->first_key() ) )
+		);
+		Occurrence_Pages::get_instance()->resolve();
+
+		$date = ( new DateTimeImmutable( 'today -14 days', new DateTimeZone( 'America/New_York' ) ) )
+			->format( 'Y-m-d' );
+
+		$this->assertSame( $date . '_' . $slug . '.ics', Setup::get_instance()->generate_ics_filename() );
 	}
 
 	/**
@@ -3298,7 +3331,7 @@ class Test_Setup extends Base {
 
 		$this->assertNotSame( $keys[0], $keys[1], 'Two occurrences should not share a download.' );
 		$this->assertSame( $keys[0], $keys[2], 'The same occurrence should keep its key.' );
-		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next occurrence, has a key of its own.' );
+		$this->assertNotContains( $plain, $keys, 'The plain URL, for the whole series, has a key of its own.' );
 
 		$next = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
 
@@ -3308,7 +3341,7 @@ class Test_Setup extends Base {
 		$this->assertNotSame(
 			$plain,
 			Setup::get_instance()->get_ics_cache_key(),
-			'The next occurrence\'s page links to itself, so it does not share the plain URL\'s download.'
+			'The next occurrence\'s download is not the whole series, which the plain URL has.'
 		);
 	}
 
@@ -3325,7 +3358,6 @@ class Test_Setup extends Base {
 		$this->with_pretty_series(
 			function ( int $post_id ): void {
 				$first = ( new Event( $post_id ) )->occurrences()->find( $this->first_key() );
-				$utc   = new DateTimeZone( 'UTC' );
 
 				$this->go_to( Occurrence_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
 				Occurrence_Pages::get_instance()->resolve();
@@ -3337,10 +3369,16 @@ class Test_Setup extends Base {
 				$ics = ( new External( $post_id ) )->get_ical_event_string();
 
 				$this->assertStringContainsString(
-					'DTSTART:' . $first->start->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
+					'DTSTART;TZID=America/New_York:' . $first->recurrence_id,
 					$ics,
 					'The download carries the occurrence page\'s occurrence.'
 				);
+				$this->assertStringContainsString(
+					'RECURRENCE-ID;TZID=America/New_York:' . $first->recurrence_id,
+					$ics,
+					'It names the occurrence, so a calendar does not take it for the series.'
+				);
+				$this->assertStringNotContainsString( 'RRULE:', $ics );
 				$this->assertStringContainsString(
 					'/' . $first->recurrence_id . '/',
 					$ics,
