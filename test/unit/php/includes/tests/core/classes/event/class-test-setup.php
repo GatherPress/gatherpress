@@ -1100,19 +1100,21 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A Date block showing when an event was last modified keeps that date.
+	 * A Date block showing when an event was last modified, or a date picked by hand, keeps that date.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::render_event_post_date_block
+	 * @covers ::is_publish_date
 	 *
 	 * @dataProvider data_modified_date_attributes
+	 * @dataProvider data_other_date_attributes
 	 *
 	 * @param array<string, mixed> $attributes The block's attributes.
 	 *
 	 * @return void
 	 */
-	public function test_render_event_post_date_block_keeps_modified_date( array $attributes ): void {
+	public function test_render_event_post_date_block_keeps_other_dates( array $attributes ): void {
 		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
 
 		( new Event( $post_id ) )->save_datetimes(
@@ -1138,6 +1140,79 @@ class Test_Setup extends Base {
 				new WP_Block( $block, array( 'postId' => $post_id ) )
 			)
 		);
+	}
+
+	/**
+	 * Dates a Date block can show that are neither its post's publish date nor its modified date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, array<string, mixed>>> The attributes.
+	 */
+	public static function data_other_date_attributes(): array {
+		return array(
+			'picked by hand'      => array( array( 'datetime' => '2025-05-01T12:00:00' ) ),
+			'from another source' => array(
+				array(
+					'metadata' => array(
+						'bindings' => array(
+							'datetime' => array(
+								'source' => 'core/post-meta',
+								'args'   => array( 'key' => 'deadline' ),
+							),
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Tells a publish date from the other dates a Date block can show.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_publish_date
+	 *
+	 * @return void
+	 */
+	public function test_is_publish_date(): void {
+		$setup    = Setup::get_instance();
+		$is_shown = static fn( array $attributes ): bool => Utility::invoke_hidden_method(
+			$setup,
+			'is_publish_date',
+			array( $attributes )
+		);
+		$bound    = array(
+			'metadata' => array(
+				'bindings' => array(
+					'datetime' => array(
+						'source' => 'core/post-data',
+						'args'   => array( 'field' => 'date' ),
+					),
+				),
+			),
+		);
+
+		$this->assertTrue( $is_shown( $bound ), 'A Post Date block shows the publish date.' );
+		$this->assertTrue(
+			$is_shown( array_merge( $bound, array( 'datetime' => '2025-05-01T12:00:00' ) ) ),
+			'The binding replaces a date saved with it.'
+		);
+
+		$bound['metadata']['bindings']['datetime']['args'] = array( 'key' => 'date' );
+
+		$this->assertTrue( $is_shown( $bound ), 'So does one an older Gutenberg plugin saved.' );
+
+		$bound['metadata']['bindings']['datetime']['args'] = array();
+
+		$this->assertFalse( $is_shown( $bound ), 'A binding without a field shows no publish date.' );
+		$this->assertTrue( $is_shown( array() ), 'A block from before WordPress 6.9 shows the publish date.' );
+		$this->assertTrue( $is_shown( array( 'displayType' => 'date' ) ), 'So does one that says so.' );
+
+		foreach ( array_merge( self::data_modified_date_attributes(), self::data_other_date_attributes() ) as $data ) {
+			$this->assertFalse( $is_shown( $data[0] ) );
+		}
 	}
 
 	/**

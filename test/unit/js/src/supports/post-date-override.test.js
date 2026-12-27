@@ -95,7 +95,11 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromSettings: jest.fn(),
 } ) );
 
-const Edit = withEventDate( () => 'Publish date' );
+const Edit = withEventDate( () => 'Own date' );
+const boundTo = ( field, source = 'core/post-data' ) => ( {
+	metadata: { bindings: { datetime: { source, args: { field } } } },
+} );
+const PUBLISH_DATE = boundTo( 'date' );
 const EVENT = { postId: 20, postType: 'gatherpress_event', queryId: 1 };
 
 /**
@@ -108,7 +112,7 @@ const EVENT = { postId: 20, postType: 'gatherpress_event', queryId: 1 };
  *
  * @return {string} The text.
  */
-const shown = ( context, attributes = {} ) => {
+const shown = ( context, attributes = PUBLISH_DATE ) => {
 	const { container, unmount } = render( <Edit context={ context } attributes={ attributes } /> );
 	const { textContent } = container;
 
@@ -174,7 +178,7 @@ describe( 'A Date block of an event, on a site showing event dates', () => {
 	} );
 
 	it( 'keeps its link and alignment', () => {
-		render( <Edit context={ EVENT } attributes={ { isLink: true, textAlign: 'center' } } /> );
+		render( <Edit context={ EVENT } attributes={ { ...PUBLISH_DATE, isLink: true, textAlign: 'center' } } /> );
 
 		const link = screen.getByRole( 'link', { name: /^July 4/ } );
 		const click = createEvent.click( link );
@@ -187,12 +191,12 @@ describe( 'A Date block of an event, on a site showing event dates', () => {
 
 	it( 'can be linked to the event, or not', () => {
 		const setAttributes = jest.fn();
-		const { rerender } = render( <Edit context={ EVENT } attributes={ {} } setAttributes={ setAttributes } /> );
+		const { rerender } = render( <Edit context={ EVENT } attributes={ PUBLISH_DATE } setAttributes={ setAttributes } /> );
 
 		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Link to event', checked: false } ) );
 		expect( setAttributes ).toHaveBeenLastCalledWith( { isLink: true } );
 
-		rerender( <Edit context={ EVENT } attributes={ { isLink: true } } setAttributes={ setAttributes } /> );
+		rerender( <Edit context={ EVENT } attributes={ { ...PUBLISH_DATE, isLink: true } } setAttributes={ setAttributes } /> );
 		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Link to event', checked: true } ) );
 		expect( setAttributes ).toHaveBeenLastCalledWith( { isLink: false } );
 	} );
@@ -201,11 +205,11 @@ describe( 'A Date block of an event, on a site showing event dates', () => {
 		const setAttributes = jest.fn();
 		const attributes = { textAlign: { type: 'string' } };
 		const { edit: OldEdit } = addEventDate( { edit: () => null, attributes }, 'core/post-date' );
-		const { rerender } = render( <Edit context={ EVENT } attributes={ {} } /> );
+		const { rerender } = render( <Edit context={ EVENT } attributes={ PUBLISH_DATE } /> );
 
 		expect( screen.queryByRole( 'button' ) ).toBeNull();
 
-		rerender( <OldEdit context={ EVENT } attributes={ { textAlign: 'center' } } setAttributes={ setAttributes } /> );
+		rerender( <OldEdit context={ EVENT } attributes={ { ...PUBLISH_DATE, textAlign: 'center' } } setAttributes={ setAttributes } /> );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Align, now center' } ) );
 		expect( setAttributes ).toHaveBeenCalledWith( { textAlign: 'right' } );
 	} );
@@ -215,19 +219,30 @@ describe( 'A Date block keeps its own date', () => {
 	it( 'when the site shows publish dates', () => {
 		setSettings( { useEventDateForPublish: false } );
 
-		expect( shown( EVENT ) ).toBe( 'Publish date' );
+		expect( shown( EVENT ) ).toBe( 'Own date' );
 	} );
 
 	it( 'for a post, or an event without a date', () => {
-		expect( shown( { postId: 1, postType: 'page' } ) ).toBe( 'Publish date' );
-		expect( shown( { ...EVENT, postId: 40 } ) ).toBe( 'Publish date' );
+		expect( shown( { postId: 1, postType: 'page' } ) ).toBe( 'Own date' );
+		expect( shown( { ...EVENT, postId: 40 } ) ).toBe( 'Own date' );
 	} );
 
 	it.each( [
-		[ 'its display type', { displayType: 'modified' } ],
-		[ 'its binding', { metadata: { bindings: { datetime: { args: { field: 'modified' } } } } } ],
-	] )( 'when it shows the modified date, by %s', ( how, attributes ) => {
-		expect( shown( EVENT, attributes ) ).toBe( 'Publish date' );
+		[ 'the modified date', boundTo( 'modified' ) ],
+		[ 'a date picked by hand', { datetime: '2027-05-01T12:00:00' } ],
+		[ 'a date from another source', boundTo( 'date', 'core/post-meta' ) ],
+		// WordPress's own edit gives it today's date, and the picker to change it.
+		[ 'no date yet, as it was just added', {} ],
+	] )( 'when it shows %s', ( what, attributes ) => {
+		expect( shown( EVENT, attributes ) ).toBe( 'Own date' );
+	} );
+
+	it( "when it's picked by hand, in one occurrence's editor", () => {
+		const occurrence = { post_id: 20, start: '2027-07-11 10:00:00', end: '2027-07-11 12:00:00' };
+
+		expect(
+			shown( { ...EVENT, 'gatherpress/occurrence': occurrence }, { datetime: '2027-05-01T12:00:00' } ),
+		).toBe( 'Own date' );
 	} );
 } );
 

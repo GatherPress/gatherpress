@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+On a site that displays event dates instead of publish dates, a date picked by hand in WordPress's Date block is no longer replaced with the event's date. To show the event's date, use the Post Date or Event Date block.
