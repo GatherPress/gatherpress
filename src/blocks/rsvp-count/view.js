@@ -6,7 +6,7 @@ import { store, getElement, getContext } from '@wordpress/interactivity';
 /**
  * Internal dependencies
  */
-import { initPostContext, postKey } from '../../helpers/interactivity';
+import { initPostContext, postKey, takeStartingData } from '../../helpers/interactivity';
 
 const { state } = store( 'gatherpress', {
 	state: {
@@ -32,12 +32,7 @@ const { state } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			const counts = element.ref.dataset.counts
-				? JSON.parse( element.ref.dataset.counts )
-				: null;
-
-			// Delete attribute after reading to prevent re-initialization.
-			delete element.ref.dataset.counts;
+			const counts = takeStartingData( state, stateKey, element.ref, 'counts' );
 
 			if ( counts ) {
 				state.posts[ stateKey ] = {

@@ -533,6 +533,53 @@ test.describe( 'RSVP flows', () => {
 		await expect( shown ).toHaveCount( 2 );
 	} );
 
+	test( 'an RSVP made before the page has fully started still shows', async ( { browser } ) => {
+		const eventId = await seedEvent();
+		const member = await openAs( browser, eventId, 'Uma' );
+
+		// The blocks read the data the page came with after a frame, or 35 or 100 ms without one. Hold that until
+		// the RSVP is saved, as on a busy device.
+		await member.addInitScript( () => {
+			const { requestAnimationFrame: nextFrame, setTimeout: wait } = window;
+			let held = [];
+
+			window.requestAnimationFrame = ( callback ) => {
+				if ( ! held ) {
+					return nextFrame( callback );
+				}
+
+				held.push( callback );
+
+				// Not the ID of a real frame, which the page could cancel with it.
+				return 0;
+			};
+			window.setTimeout = ( callback, delay, ...args ) =>
+				held && [ 35, 100 ].includes( delay ) ? 0 : wait( callback, delay, ...args );
+			window.finishStarting = () => {
+				const callbacks = held;
+
+				held = null;
+				callbacks.forEach( ( callback ) => nextFrame( callback ) );
+			};
+		} );
+		await member.reload();
+
+		// Clicked from the page, since Playwright waits for frames before it clicks.
+		await rsvpBlock( member )
+			.getByRole( 'button', { name: 'RSVP', exact: true } )
+			.evaluate( ( button ) => button.click() );
+		await member
+			.getByRole( 'dialog', { name: 'RSVP to this event' } )
+			.getByRole( 'button', { name: 'Attend', exact: true } )
+			.evaluate( ( button ) => button.click() );
+		await expect( member.getByText( 'Your RSVP was updated.' ) ).toBeAttached();
+		await member.evaluate( () => window.finishStarting() );
+
+		await expect( member.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
+		await expect( status( member, 'Attending' ) ).toBeVisible();
+		await expect( attendees( member ) ).toContainText( 'Attending (1)' );
+	} );
+
 	test( 'a visitor is asked to log in, and comes back to the event', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent() );
 		const eventUrl = page.url();

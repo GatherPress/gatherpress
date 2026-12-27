@@ -16,6 +16,7 @@ import {
 	initPostContext,
 	sendRsvpApiRequest,
 	postKey,
+	takeStartingData,
 } from '../../helpers/interactivity';
 
 /**
@@ -489,11 +490,7 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			const userDetails = element.ref.dataset.userDetails
-				? JSON.parse( element.ref.dataset.userDetails )
-				: null;
-			// Delete attribute after setting variable. This is just to kick things off...
-			delete element.ref.dataset.userDetails;
+			const userDetails = takeStartingData( state, stateKey, element.ref, 'userDetails' );
 
 			if ( userDetails ) {
 				state.posts[ stateKey ] = {
