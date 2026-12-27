@@ -622,6 +622,26 @@ test.describe( 'RSVP flows', () => {
 		await expect( rsvpForm( page ).getByRole( 'textbox', { name: 'Email' } ) ).toBeHidden();
 	} );
 
+	test( 'an RSVP shows when the script that announces it is slow to load', async ( { browser } ) => {
+		const eventId = await seedEvent();
+		const member = await openAs( browser, eventId, 'Wes' );
+
+		// WordPress starts the blocks once the page is ready. Hold the script past that, or for a second when the
+		// page waits for it, as it should.
+		await member.addInitScript( () => {
+			document.addEventListener( 'DOMContentLoaded', () => {
+				window.isReady = true;
+			} );
+		} );
+		await member.route( /script-modules\/a11y\//, async ( route ) => {
+			await member.waitForFunction( () => window.isReady, null, { timeout: 1000, polling: 25 } ).catch( () => {} );
+			await route.continue();
+		} );
+		await member.reload();
+		await attend( member );
+		await expect( status( member, 'Attending' ) ).toBeVisible();
+	} );
+
 	test( 'a visitor RSVPs by email, and is attending only after confirming', async ( { browser } ) => {
 		const eventId = await seedEvent();
 		const page = await openAs( browser, eventId );
