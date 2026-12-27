@@ -288,10 +288,7 @@ final class Schedule_Notifier {
 	 * @return bool True unless it or its event is canceled, it has ended, or the emails are turned off.
 	 */
 	private function records_move( Occurrence $occurrence ): bool {
-		return $this->is_enabled()
-			&& ! $occurrence->is_canceled()
-			&& $occurrence->end->getTimestamp() > time()
-			&& Status::STATUS_CANCELED !== Occurrence_Status::of_series( $occurrence->series_post_id );
+		return $this->is_enabled() && Move::matters_to_attendees( $occurrence );
 	}
 
 	/**
@@ -323,8 +320,11 @@ final class Schedule_Notifier {
 
 		$this->recorded[ $override_id ] = true;
 
-		$rules    = ( new Event( $post_id ) )->rules()->all();
-		$affected = array_keys( $this->occurrences_of( $post_id, $rules ), $was->recurrence_id, true );
+		$rules = ( new Event( $post_id ) )->rules()->all();
+		// An import brings the date the occurrence already had, so its attendees have nothing to hear.
+		$affected = did_action( 'import_start' ) > did_action( 'import_end' )
+			? array()
+			: array_keys( $this->occurrences_of( $post_id, $rules ), $was->recurrence_id, true );
 
 		foreach ( $affected as $comment_id ) {
 			if ( ! get_comment_meta( $comment_id, self::HEARD_META_KEY, true ) ) {

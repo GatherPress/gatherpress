@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Status as Event_Status;
 use WP_Post;
 
 /**
@@ -97,6 +98,21 @@ final class Move {
 
 		return ! $left
 			|| isset( self::of_occurrences( $left->series_post_id )[ strtolower( $left->recurrence_id ) ] );
+	}
+
+	/**
+	 * Whether anyone is still going to an occurrence, so its move is worth telling.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence, before it moves.
+	 *
+	 * @return bool True unless it or its event is canceled, or it has ended.
+	 */
+	public static function matters_to_attendees( Occurrence $occurrence ): bool {
+		return ! $occurrence->is_canceled()
+			&& $occurrence->end->getTimestamp() > time()
+			&& Event_Status::STATUS_CANCELED !== Status::of_series( $occurrence->series_post_id );
 	}
 
 	/**

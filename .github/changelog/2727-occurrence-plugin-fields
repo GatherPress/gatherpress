@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+One occurrence of a repeating event can have its own value of a field another plugin adds to events, such as a speaker, and follows the event for it until it does.

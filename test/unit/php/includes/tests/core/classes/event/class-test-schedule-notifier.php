@@ -1982,6 +1982,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::record_move
 	 * @covers ::notifies_of_move
 	 * @covers ::records_move
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::matters_to_attendees
 	 *
 	 * @return void
 	 */
@@ -2086,5 +2087,40 @@ class Test_Schedule_Notifier extends Base {
 		$this->assertSame( array( "first-{$moved}@example.org" ), $this->recipients() );
 		$this->assertStringContainsString( 'January 7, 2099', $this->sent[0]['message'] );
 		$this->assertStringContainsString( 'January 5, 2099', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * Importing an occurrence that had moved tells nobody, and doesn't ask the organizer to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 *
+	 * @return void
+	 */
+	public function test_importing_a_moved_occurrence(): void {
+		$post_id  = $this->series();
+		$override = Overrides::get_instance()->save( $post_id, '20990119T190000' );
+		$dates    = array(
+			'start' => '2099-01-20 18:00:00',
+			'end'   => '2099-01-20 19:00:00',
+		);
+
+		$this->rsvp( $post_id, '20990119T190000', 'imported@example.org' );
+
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The importer's hooks.
+		do_action( 'import_start' );
+		// As the importer does, once it created the post.
+		add_post_meta( $override, Move::META_KEY, $dates );
+		do_action( 'import_end' );
+		// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		Change::get_instance()->finish();
+
+		$this->assertSame( $dates, Move::own( get_post( $override ) ) );
+		$this->assertFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+		$this->assertNull( Change::get_instance()->get( $override ) );
+
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->recipients() );
 	}
 }
