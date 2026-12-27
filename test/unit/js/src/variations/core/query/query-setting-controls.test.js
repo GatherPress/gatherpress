@@ -52,8 +52,12 @@ let setAttributes;
 let editedPost;
 let editedSupports;
 
-const addStore = ( name, selectors ) =>
-	register( createReduxStore( name, { reducer: ( state = {} ) => state, selectors } ) );
+const mockMarkNotPersistent = jest.fn( () => ( { type: 'MARK_NOT_PERSISTENT' } ) );
+
+const addStore = ( name, selectors, actions = {} ) =>
+	register( createReduxStore( name, { reducer: ( state = {} ) => state, selectors, actions } ) );
+
+addStore( 'core/block-editor', {}, { __unstableMarkNextChangeAsNotPersistent: mockMarkNotPersistent } );
 
 addStore( 'core/editor', {
 	getCurrentPost: () => editedPost,
@@ -100,7 +104,10 @@ const editPost = ( post, supports ) => {
 	editedSupports = supports;
 };
 
-beforeEach( () => editPost( { id: 7, type: 'gatherpress_event' } ) );
+beforeEach( () => {
+	mockMarkNotPersistent.mockClear();
+	editPost( { id: 7, type: 'gatherpress_event' } );
+} );
 
 describe( 'EventCountControls', () => {
 	it( 'saves how many events to list, and keeps the rest of the query', async () => {
@@ -152,6 +159,7 @@ describe( 'EventExcludeControls', () => {
 		fireEvent.click( toggle );
 		expect( toggle ).toBeChecked();
 		expect( query ).toEqual( { postType: 'production', perPage: 5, exclude_current: 7 } );
+		expect( mockMarkNotPersistent ).not.toHaveBeenCalled();
 
 		fireEvent.click( toggle );
 		expect( toggle ).not.toBeChecked();
@@ -162,6 +170,7 @@ describe( 'EventExcludeControls', () => {
 		await renderControl( EventExcludeControls, { perPage: 5, exclude_current: 3 } );
 
 		expect( query ).toEqual( { perPage: 5, exclude_current: 7 } );
+		expect( mockMarkNotPersistent ).toHaveBeenCalledTimes( 1 );
 		expect( screen.getByRole( 'checkbox' ) ).toBeChecked();
 	} );
 

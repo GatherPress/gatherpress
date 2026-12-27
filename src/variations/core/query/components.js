@@ -11,7 +11,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
 import { applyFilters } from '@wordpress/hooks';
 import { __, _x, sprintf } from '@wordpress/i18n';
@@ -98,6 +98,9 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 	const currentPost = useSelect( ( select ) => {
 		return select( 'core/editor' ).getCurrentPost();
 	}, [] );
+	const {
+		__unstableMarkNextChangeAsNotPersistent: markNextChangeAsNotPersistent,
+	} = useDispatch( 'core/block-editor' );
 	const currentPostId = currentPost?.id;
 	const isCopied =
 		!! excludeCurrent && !! currentPostId && excludeCurrent !== currentPostId;
@@ -107,10 +110,19 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 			return;
 		}
 
+		// Nobody edited anything, so this must not show unsaved changes or
+		// add a step to undo. The new ID is saved with the next save.
+		markNextChangeAsNotPersistent();
 		setAttributes( {
 			query: { ...attributes.query, exclude_current: currentPostId },
 		} );
-	}, [ isCopied, currentPostId, attributes.query, setAttributes ] );
+	}, [
+		isCopied,
+		currentPostId,
+		attributes.query,
+		setAttributes,
+		markNextChangeAsNotPersistent,
+	] );
 
 	// Read the singular label so the label reflects what the currently
 	// selected post type is actually called — a custom event-supporting post type with
