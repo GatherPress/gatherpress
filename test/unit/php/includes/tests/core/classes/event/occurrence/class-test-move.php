@@ -678,18 +678,13 @@ class Test_Move extends Base {
 
 		$this->assertSame( array( 'status' => 409 ), $error->get_error_data() );
 
-		// Core's autosave stores no dates, and would take an error for an empty autosave.
+		// Core's autosave stores no dates, and would take an error for an empty autosave. Not sent, since that defines
+		// DOING_AUTOSAVE for every later test.
+		$prepared = (object) array( 'ID' => $draft );
 		$autosave = new WP_REST_Request( 'POST', '/wp/v2/' . Overrides::POST_TYPE . "/{$draft}/autosaves" );
 
-		$autosave->set_body_params(
-			array(
-				'title'             => 'Autosaved',
-				'gatherpress_dates' => $on( '2099-01-26' ),
-			)
-		);
-
-		$this->assertSame( 200, rest_do_request( $autosave )->get_status() );
-		$this->assertSame( 'Autosaved', get_post( $draft )->post_title );
+		$autosave->set_body_params( array( 'gatherpress_dates' => $on( '2099-01-26' ) ) );
+		$this->assertSame( $prepared, Move_Field::get_instance()->refuse_dates( $prepared, $autosave ) );
 
 		$error = new WP_Error( 'earlier' );
 
