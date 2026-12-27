@@ -69,6 +69,7 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
+	useDispatch: () => ( { __unstableMarkNextChangeAsNotPersistent: jest.fn() } ),
 	useSelect: jest.fn( () => ( { id: 1 } ) ),
 } ) );
 
