@@ -1983,7 +1983,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::record_move
 	 * @covers ::notifies_of_move
 	 * @covers ::records_move
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::matters_to_attendees
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::affects_attendees
 	 *
 	 * @return void
 	 */
@@ -2064,7 +2064,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::repeats_or_is_put_back
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::has_moves_to_report
 	 *
 	 * @return void
 	 */

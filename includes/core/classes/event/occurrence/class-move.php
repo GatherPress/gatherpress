@@ -95,7 +95,7 @@ final class Move {
 	 *
 	 * @return bool True when it does, or when the one occurrence it has left had dates of its own.
 	 */
-	public static function repeats_or_is_put_back( Event $event ): bool {
+	public static function has_moves_to_report( Event $event ): bool {
 		$left = $event->rules()->all() ? null : $event->occurrences()->primary();
 
 		return ! $left
@@ -111,7 +111,7 @@ final class Move {
 	 *
 	 * @return bool True unless it or its event is canceled, or it has ended.
 	 */
-	public static function matters_to_attendees( Occurrence $occurrence ): bool {
+	public static function affects_attendees( Occurrence $occurrence ): bool {
 		return ! $occurrence->is_canceled()
 			&& $occurrence->end->getTimestamp() > time()
 			&& Event_Status::STATUS_CANCELED !== Status::of_series( $occurrence->series_post_id );

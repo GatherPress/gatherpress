@@ -231,7 +231,7 @@ final class Schedule_Notifier {
 			|| ! $previous
 			|| ! $this->is_enabled()
 			|| ! Occurrence_Link::get_instance()->is_ready()
-			|| ! Move::repeats_or_is_put_back( new Event( $post_id ) )
+			|| ! Move::has_moves_to_report( new Event( $post_id ) )
 		) {
 			return $carried;
 		}
@@ -288,7 +288,7 @@ final class Schedule_Notifier {
 	 * @return bool True unless it or its event is canceled, it has ended, or the emails are turned off.
 	 */
 	private function records_move( Occurrence $occurrence ): bool {
-		return $this->is_enabled() && Move::matters_to_attendees( $occurrence );
+		return $this->is_enabled() && Move::affects_attendees( $occurrence );
 	}
 
 	/**
