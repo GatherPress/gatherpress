@@ -364,6 +364,49 @@ test.describe( 'RSVP flows', () => {
 		await expect( attendees( page ).getByText( '+2 guests' ) ).toBeVisible();
 	} );
 
+	test( 'a member on the waiting list becomes anonymous, and keeps their place in line', async ( { browser } ) => {
+		const eventId = await seedEvent( {
+			gatherpress_capacity: 1,
+			gatherpress_enable_anonymous_rsvp: true,
+		} );
+
+		await seedRsvps( eventId, [ 'Ren' ] );
+
+		const member = await openAs( browser, eventId, 'Sam' );
+
+		await attend( member, 'You’re Wait Listed' );
+		await seedRsvps( eventId, [ 'Toni' ] );
+
+		const anonymous = member.getByRole( 'dialog' ).getByRole( 'checkbox', { name: 'List me as anonymous' } );
+		const saved = member.waitForResponse( /event\/rsvp$/, { timeout: 5000 } );
+
+		await anonymous.check();
+		expect( await ( await saved ).json() ).toMatchObject( {
+			success: true,
+			status: 'waiting_list',
+			anonymous: 1,
+		} );
+
+		const visitor = await openAs( browser, eventId );
+
+		await expect( attendees( visitor ) ).toContainText( 'Waiting List (2)' );
+		expect( await ( await visitor.request.get( visitor.url() ) ).text() ).not.toMatch( /\bsam\b/i );
+
+		await member.reload();
+		await expect( status( member, 'Waiting List' ) ).toBeVisible();
+		await rsvpBlock( member ).getByRole( 'button', { name: 'Edit RSVP' } ).filter( { visible: true } ).click();
+		await expect( anonymous ).toBeChecked();
+
+		// Ren leaves, and the spot goes to Sam rather than to Toni, who came later.
+		await requestUtils.rest( {
+			path: '/gatherpress/v1/event/rsvp',
+			method: 'POST',
+			data: { post_id: eventId, user_id: userIds[ 0 ], status: 'not_attending' },
+		} );
+		await member.reload();
+		await expect( status( member, 'Attending' ) ).toBeVisible();
+	} );
+
 	test( 'an anonymous attendee is hidden from visitors, but not from organizers', async ( { browser, page } ) => {
 		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
 		const member = await openAs( browser, eventId, 'Quinn' );

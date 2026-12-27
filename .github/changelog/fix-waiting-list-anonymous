@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Checking "List me as anonymous" while on an event's waiting list now hides your name. Before, the choice was not saved and your name stayed visible.
