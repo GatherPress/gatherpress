@@ -173,6 +173,39 @@ test.describe( 'Event display', () => {
 		}
 	} );
 
+	test( 'lets an organizer add a date picked by hand, when the site shows event dates', async ( { page } ) => {
+		eventId = await createEvent( requestUtils, { title: `Picked date ${ Date.now() }`, content: '' } );
+
+		try {
+			await setEventDates( page, true );
+			await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+			await page.waitForFunction( () => window.wp?.data?.select( 'core/editor' )?.getCurrentPostId() );
+			// As the inserter adds WordPress's Date block, which has no date yet.
+			await page.evaluate( () =>
+				window.wp.data
+					.dispatch( 'core/block-editor' )
+					.insertBlocks( window.wp.blocks.createBlock( 'core/post-date' ) ),
+			);
+
+			const date = page.frameLocator( 'iframe[name="editor-canvas"]' ).locator( '.wp-block-post-date' );
+
+			await date.click();
+			await page.getByRole( 'button', { name: 'Change Date' } ).click();
+			await page.getByRole( 'spinbutton', { name: 'Year' } ).fill( '2020' );
+			await page.getByRole( 'spinbutton', { name: 'Year' } ).blur();
+			await expect( date ).toHaveText( /^\s*\w+ \d+, 2020\s*$/ );
+
+			const picked = ( await date.textContent() ).trim();
+
+			await page.keyboard.press( 'Escape' );
+			await save( page );
+			await page.goto( `/?p=${ eventId }` );
+			await expect( page.locator( '.entry-content .wp-block-post-date' ) ).toHaveText( picked );
+		} finally {
+			await setEventDates( page, false );
+		}
+	} );
+
 	test( 'leaves the viewed event out of its own list, after the list is copied to another event', async ( { page } ) => {
 		const stamp = Date.now();
 		const list = `<!-- wp:query ${ JSON.stringify( {
@@ -247,11 +280,17 @@ test.describe( 'Event display', () => {
 		}
 	} );
 
-	test( "shows each occurrence's date instead of the publish date, on the page and in its editor", async ( {
+	test( "shows each occurrence's date instead of the publish date, but keeps a date picked by hand", async ( {
 		page,
 		browser,
 	} ) => {
-		const event = await seedEvent( requestUtils, 'Repeating dates', [], { content: '<!-- wp:post-date /-->' } );
+		// One saved before WordPress 6.9, a Post Date block, and a date picked by hand.
+		const blocks = `
+			<!-- wp:post-date /-->
+			<!-- wp:post-date {"metadata":{"bindings":{"datetime":{"source":"core/post-data","args":{"field":"date"}}}}} /-->
+			<!-- wp:post-date {"datetime":"2020-05-01T12:00:00"} /-->
+		`;
+		const event = await seedEvent( requestUtils, 'Repeating dates', [], { content: blocks } );
 		const dates = [ 0, 7 ].map( ( offset ) => `${ scheduleDay( offset ).label } 7:00 pm to 8:00 pm` );
 		const query = JSON.stringify( {
 			queryId: 1,
@@ -266,6 +305,7 @@ test.describe( 'Event display', () => {
 				orderBy: 'datetime',
 			},
 		} );
+		const shownWith = ( date ) => [ date, date, /^\s*May 1, 2020\s*$/ ];
 		let list;
 
 		try {
@@ -274,7 +314,7 @@ test.describe( 'Event display', () => {
 				status: 'publish',
 				content: `
 					<!-- wp:query ${ query } --><div class="wp-block-query">
-					<!-- wp:post-template --><!-- wp:post-title {"isLink":true} /--><!-- wp:post-date /--><!-- /wp:post-template -->
+					<!-- wp:post-template --><!-- wp:post-title {"isLink":true} /-->${ blocks }<!-- /wp:post-template -->
 					</div><!-- /wp:query -->
 				`,
 			} );
@@ -283,15 +323,17 @@ test.describe( 'Event display', () => {
 			const visitor = await openAs( browser, test.info().project.use.baseURL, `/?page_id=${ list.id }` );
 			const rows = visitor.locator( '.wp-block-query' );
 
-			await expect( rows.locator( '.wp-block-post-date' ) ).toContainText( dates );
+			await expect( rows.locator( '.wp-block-post-date' ) ).toContainText( dates.flatMap( shownWith ) );
 			await rows.getByRole( 'link', { name: event.title } ).nth( 1 ).click();
-			await expect( visitor.locator( '.entry-content .wp-block-post-date' ) ).toContainText( dates[ 1 ] );
+			await expect( visitor.locator( '.entry-content .wp-block-post-date' ) ).toContainText(
+				shownWith( dates[ 1 ] ),
+			);
 			await visitor.context().close();
 
 			await openOccurrence( page, event.eventId, `${ scheduleDay( 7 ).label } 7:00 pm` );
 			await expect(
 				page.frameLocator( 'iframe[name="editor-canvas"]' ).locator( '.wp-block-post-date' ),
-			).toContainText( dates[ 1 ] );
+			).toContainText( shownWith( dates[ 1 ] ) );
 		} finally {
 			await setEventDates( page, false );
 			await deleteEvent( requestUtils, event );

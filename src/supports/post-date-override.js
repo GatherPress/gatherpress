@@ -15,16 +15,22 @@ import { resolveEventDateData, withOccurrence } from '../blocks/event-date/helpe
 import { getFromSettings } from '../helpers/editor-settings';
 
 /**
- * Whether a Date block shows when its post was last modified, which stays as it is.
+ * Whether a Date block shows its post's publish date, rather than its modified date or one picked by hand.
+ *
+ * WordPress binds a block saved before 6.9 to its date as the editor opens. So a block
+ * without a binding or a date was just added, and WordPress's own edit gives it today's.
  *
  * @since TBD
  *
  * @param {Object} attributes The block's attributes.
  *
- * @return {boolean} True for a modified date.
+ * @return {boolean} True for the publish date.
  */
-const isModifiedDate = ( attributes ) =>
-	'modified' === ( attributes.metadata?.bindings?.datetime?.args?.field ?? attributes.displayType );
+const isPublishDate = ( attributes ) => {
+	const binding = attributes.metadata?.bindings?.datetime;
+
+	return 'core/post-data' === binding?.source && 'date' === binding.args?.field;
+};
 
 /**
  * An event's date, in place of its publish date.
@@ -109,7 +115,7 @@ export const withEventDate = ( BlockEdit, hasTextAlign = false ) =>
 	function EventPostDateEdit( props ) {
 		const { attributes, context, setAttributes } = props;
 		const { postId, postType, queryId } = context;
-		const showsEventDate = Boolean( getFromSettings( 'useEventDateForPublish' ) ) && ! isModifiedDate( attributes );
+		const showsEventDate = Boolean( getFromSettings( 'useEventDateForPublish' ) ) && isPublishDate( attributes );
 		const data = useSelect(
 			( select ) => ( showsEventDate ? resolveEventDateData( select, postType, queryId, postId, false ) : {} ),
 			[ showsEventDate, postType, queryId, postId ],

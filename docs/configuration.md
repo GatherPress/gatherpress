@@ -18,7 +18,7 @@ The settings screen is organized into tabs: **Events**, **Venues**, **RSVP**, **
 
 ### Event Display
 
-- **Publish Date** shows the event date instead of the publish date wherever WordPress would display a post date.
+- **Publish Date** shows the event date instead of the publish date wherever WordPress would display a post date. A modified date, or a date picked by hand in a Date block, stays as it is.
 
 ### Archive Pages
 

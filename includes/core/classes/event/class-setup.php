@@ -860,7 +860,9 @@ final class Setup {
 	 * datetime (using the event format settings for date, time, and timezone).
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Leaves a block showing when the event was last modified as it is.
+	 * @since TBD    Leaves a block showing a modified date, or a date picked by hand, as it is.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WordPress's `render_block_{$name}` signature.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The full block, including name and attributes.
@@ -872,16 +874,11 @@ final class Setup {
 		$post_id        = $instance->context['postId'] ?? get_the_ID();
 		$use_event_date = Settings::get_instance()->get( 'use_event_date_for_publish' );
 
-		// The field a Date block shows: bound since WordPress 6.9, its display type before.
-		$field = $block['attrs']['metadata']['bindings']['datetime']['args']['field']
-			?? $block['attrs']['displayType']
-			?? '';
-
-		// Bail when there's no post, when the block shows the modified date, when
-		// the post type doesn't carry event-date support, or when the "use event
-		// date" setting isn't enabled.
+		// Bail when there's no post, when the block shows a date other than the
+		// publish date, when the post type doesn't carry event-date support, or
+		// when the "use event date" setting isn't enabled.
 		if ( ! $post_id
-			|| 'modified' === $field
+			|| ! $this->is_publish_date( $instance->attributes )
 			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
 			|| 1 !== intval( $use_event_date )
 		) {
@@ -916,6 +913,26 @@ final class Setup {
 		// A null return means PCRE gave up (e.g. the backtrack limit on very large
 		// markup), so the unmodified block content is served instead.
 		return $replaced ?? $block_content;
+	}
+
+	/**
+	 * Whether a Date block shows its post's publish date, rather than its modified date or one picked by hand.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return bool True for the publish date.
+	 */
+	private function is_publish_date( array $attributes ): bool {
+		$binding = $attributes['metadata']['bindings']['datetime'] ?? array();
+
+		if ( isset( $binding['source'], $binding['args'] ) ) {
+			return 'core/post-data' === $binding['source'] && 'date' === ( $binding['args']['field'] ?? '' );
+		}
+
+		// A block saved before WordPress 6.9 has no date of its own.
+		return ! isset( $attributes['datetime'] ) && 'modified' !== ( $attributes['displayType'] ?? '' );
 	}
 
 	/**
