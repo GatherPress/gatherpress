@@ -37,7 +37,12 @@ require( '@src/variations/core/query/patterns' );
 
 describe( 'Event Query Loop patterns', () => {
 	const names = () => mockSettings.__experimentalBlockPatterns.map( ( { name } ) => name );
-	const ours = [ 'gatherpress/event-card-with-rsvp', 'gatherpress/event-map' ];
+	const ours = [
+		'gatherpress/event-card-with-rsvp',
+		'gatherpress/event-map',
+		'gatherpress/event-list-compact',
+		'gatherpress/event-cover-grid',
+	];
 
 	beforeEach( () => {
 		jest.clearAllMocks();
