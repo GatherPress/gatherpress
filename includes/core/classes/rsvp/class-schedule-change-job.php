@@ -86,6 +86,24 @@ final class Schedule_Change_Job {
 	 */
 	protected function setup_hooks(): void {
 		add_action( self::HOOK, array( $this, 'run' ), 10, 2 );
+		add_action( 'untrashed_post', array( $this, 'resume' ) );
+	}
+
+	/**
+	 * Schedule the job for an event restored from the trash with RSVPs left to change.
+	 *
+	 * The job leaves an event in the trash alone. Hooked to `untrashed_post`.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return void
+	 */
+	public function resume( int $post_id ): void {
+		if ( ( new Schedule_Change( $post_id ) )->is_left() ) {
+			$this->carry_on( $post_id );
+		}
 	}
 
 	/**
@@ -116,7 +134,7 @@ final class Schedule_Change_Job {
 
 			$rules->locked(
 				static function () use ( $change, &$changed ): bool {
-					$changed = $change->finish();
+					$changed = $change->resume();
 
 					return true;
 				}
@@ -130,12 +148,12 @@ final class Schedule_Change_Job {
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
-	 * @param int $retries Optional. How many times in a row the job has been tried again. Default 0.
+	 * @param int $retries Optional. Which retry in a row the job will be, from 1. Default 1.
 	 *
 	 * @return void
 	 */
-	public function check_later( int $post_id, int $retries = 0 ): void {
-		$this->schedule( $post_id, self::CHECK_DELAY * 2 ** $retries, $retries );
+	public function check_later( int $post_id, int $retries = 1 ): void {
+		$this->schedule( $post_id, self::CHECK_DELAY * 2 ** ( $retries - 1 ), $retries );
 	}
 
 	/**
@@ -161,7 +179,21 @@ final class Schedule_Change_Job {
 	 * @return void
 	 */
 	public function clear( int $post_id ): void {
-		foreach ( range( 0, self::MAX_RETRIES ) as $retries ) {
+		$this->clear_all_but( $post_id, null );
+	}
+
+	/**
+	 * Drop an event's job, except the one of a retry.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id The event post ID.
+	 * @param int|null $kept    The retry whose job stays, or null for none.
+	 *
+	 * @return void
+	 */
+	private function clear_all_but( int $post_id, ?int $kept ): void {
+		foreach ( array_diff( range( 0, self::MAX_RETRIES ), array( $kept ) ) as $retries ) {
 			wp_clear_scheduled_hook( self::HOOK, array( $post_id, $retries ) );
 		}
 	}
@@ -200,12 +232,14 @@ final class Schedule_Change_Job {
 		$time = time() + $delay;
 		$args = array( $post_id, $retries );
 
-		// Cleared first, since WordPress refuses a second one within ten minutes.
-		$this->clear( $post_id );
-
 		// WP-Cron can fail transiently, so try once more, as `Mailer` does.
 		if ( ! wp_schedule_single_event( $time, self::HOOK, $args ) ) {
 			wp_schedule_single_event( $time, self::HOOK, $args );
+		}
+
+		// Only once this one is there, so an event is never left without. It can be there from before too.
+		if ( false !== wp_next_scheduled( self::HOOK, $args ) ) {
+			$this->clear_all_but( $post_id, $retries );
 		}
 	}
 }

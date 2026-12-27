@@ -41,6 +41,12 @@ class Test_Schedule_Change_Job extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'run' ),
 			),
+			array(
+				'type'     => 'action',
+				'name'     => 'untrashed_post',
+				'priority' => 10,
+				'callback' => array( $instance, 'resume' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );

@@ -199,6 +199,26 @@ final class Schedule_Change {
 	 * `Schedule_Change_Job` carries on. The emails wait for the last RSVP, so
 	 * each person gets one.
 	 *
+	 * @since TBD
+	 *
+	 * @param int $seconds Optional. How long it can take before it leaves the rest to the job. Default `TIME_LIMIT`.
+	 *
+	 * @return int[] The comment IDs of the RSVPs moved or canceled.
+	 */
+	public function finish( int $seconds = self::TIME_LIMIT ): array {
+		$job = Schedule_Change_Job::get_instance();
+
+		// Before anything that takes long, since a request that is cut short can't.
+		if ( $this->pending() && ! $job->is_scheduled( $this->post_id ) ) {
+			$job->check_later( $this->post_id );
+		}
+
+		return $this->resume( $seconds );
+	}
+
+	/**
+	 * Do what `finish()` does, for the job, which sees to its own next run.
+	 *
 	 * An event in the trash is left as it is, since its RSVPs are in the trash
 	 * with it, and would count as done.
 	 *
@@ -208,7 +228,7 @@ final class Schedule_Change {
 	 *
 	 * @return int[] The comment IDs of the RSVPs moved or canceled.
 	 */
-	public function finish( int $seconds = self::TIME_LIMIT ): array {
+	public function resume( int $seconds = self::TIME_LIMIT ): array {
 		if ( 'trash' === get_post_status( $this->post_id ) ) {
 			return array();
 		}
@@ -218,16 +238,12 @@ final class Schedule_Change {
 		$changed = array();
 		$paused  = false;
 
-		// Before anything that takes long, since a request that is cut short can't. The job has seen to it itself.
-		if ( $pending && ! $job->is_scheduled( $this->post_id ) ) {
-			$job->check_later( $this->post_id );
-		}
-
 		try {
 			$moves = $pending ? $this->moves( $pending ) : array();
 
-			if ( $moves ) {
-				$this->expect( $moves );
+			// Without a note of who to email, they stay as they are, for a retry.
+			if ( $moves && ! $this->expect( $moves ) ) {
+				$moves = array();
 			}
 
 			$paused = ! $this->carry_out( $moves, $seconds, $changed );
@@ -298,18 +314,34 @@ final class Schedule_Change {
 	 * @param array $moves The RSVPs, as `moves()` returns them.
 	 * @phpstan-param array<int, array{0: State, 1: Occurrence|null, 2: string}> $moves
 	 *
-	 * @return void
+	 * @return bool False when they can't be saved.
 	 */
-	protected function expect( array $moves ): void {
+	protected function expect( array $moves ): bool {
 		$expected = array();
 
 		foreach ( $moves as list( $state, , $recurrence_id ) ) {
 			$expected[ (int) $state->comment->comment_ID ] = $recurrence_id;
 		}
 
-		$stored = get_post_meta( $this->post_id, self::UNSENT_META, true );
+		$stored    = get_post_meta( $this->post_id, self::UNSENT_META, true );
+		$expected += is_array( $stored ) ? $stored : array();
 
-		update_post_meta( $this->post_id, self::UNSENT_META, $expected + ( is_array( $stored ) ? $stored : array() ) );
+		update_post_meta( $this->post_id, self::UNSENT_META, $expected );
+
+		// Read back, since saving what is there already gives false too.
+		return get_post_meta( $this->post_id, self::UNSENT_META, true ) === $expected;
+	}
+
+	/**
+	 * Whether anything is left to do, whatever the state of the event.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when choices or unsent emails are saved.
+	 */
+	public function is_left(): bool {
+		return metadata_exists( 'post', $this->post_id, self::PENDING_META )
+			|| metadata_exists( 'post', $this->post_id, self::UNSENT_META );
 	}
 
 	/**

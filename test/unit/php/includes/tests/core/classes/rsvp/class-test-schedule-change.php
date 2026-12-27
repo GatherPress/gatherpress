@@ -2014,6 +2014,7 @@ class Test_Schedule_Change extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::finish
+	 * @covers ::resume
 	 * @covers ::carry_out
 	 * @covers ::expect
 	 * @covers ::carries_on
@@ -2105,7 +2106,7 @@ class Test_Schedule_Change extends Base {
 			$seen[] = array(
 				$change->unfinished(),
 				$change->unsent(),
-				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, 0 ) ) - time(),
+				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, 1 ) ) - time(),
 				get_post_meta( $post_id, Schedule_Change::UNSENT_META, true ),
 			);
 		};
@@ -2186,7 +2187,7 @@ class Test_Schedule_Change extends Base {
 		foreach ( range( 0, Schedule_Change_Job::MAX_RETRIES - 1 ) as $retries ) {
 			$job->run( $post_id, $retries );
 			$this->assertEqualsWithDelta(
-				Schedule_Change_Job::CHECK_DELAY * 2 ** ( $retries + 1 ),
+				Schedule_Change_Job::CHECK_DELAY * 2 ** $retries,
 				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, $retries + 1 ) ) - time(),
 				5
 			);
@@ -2197,6 +2198,21 @@ class Test_Schedule_Change extends Base {
 		$job->run( $post_id, Schedule_Change_Job::MAX_RETRIES );
 		$this->assertFalse( $job->is_scheduled( $post_id ) );
 		remove_filter( 'query', $busy );
+
+		// Nor when it gets the lock, and is cut short before any RSVP changes.
+		$seen = null;
+		$look = static function ( mixed $value ) use ( $job, $post_id, &$seen ): mixed {
+			$seen ??= $job->is_scheduled( $post_id );
+
+			return $value;
+		};
+
+		$this->respond( $post_id, '12' );
+		$this->leave_all( $post_id );
+		add_filter( 'comments_pre_query', $look );
+		$job->run( $post_id, Schedule_Change_Job::MAX_RETRIES );
+		remove_filter( 'comments_pre_query', $look );
+		$this->assertFalse( $seen );
 
 		// An event deleted meanwhile has nothing left to do.
 		wp_delete_post( $post_id, true );
@@ -2225,6 +2241,63 @@ class Test_Schedule_Change extends Base {
 
 		$this->assertSame( 2, $tries );
 		$this->assertNotFalse( wp_next_scheduled( Schedule_Change_Job::HOOK, array( 7, 2 ) ) );
+	}
+
+	/**
+	 * The job an event has stays when WordPress refuses the one that replaces it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job::schedule
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job::clear_all_but
+	 *
+	 * @return void
+	 */
+	public function test_job_stays_without_a_replacement(): void {
+		$job = Schedule_Change_Job::get_instance();
+
+		$job->check_later( 7 );
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$job->carry_on( 7 );
+		remove_filter( 'pre_schedule_event', '__return_false' );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Change_Job::HOOK, array( 7, 1 ) ) );
+
+		$job->carry_on( 7 );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Change_Job::HOOK, array( 7, 0 ) ) );
+		$this->assertFalse( wp_next_scheduled( Schedule_Change_Job::HOOK, array( 7, 1 ) ) );
+	}
+
+	/**
+	 * No RSVP changes when who to email about it can't be saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resume
+	 * @covers ::expect
+	 *
+	 * @return void
+	 */
+	public function test_who_to_email_not_saved(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+
+		$changed = $this->refusing(
+			array( 'INSERT', Schedule_Change::UNSENT_META ),
+			fn(): array => $this->change( $post_id, array( 'default' => 'next' ) )
+		);
+
+		$this->assertSame( array(), $changed );
+		$this->assertSame( 2, $this->reported( $post_id ) );
+		$this->assertFalse( $this->reported( $post_id, 'finishing_rsvps' ), 'It waits for a retry.' );
+
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->run_mail_jobs();
+		$this->assertEqualsCanonicalizing(
+			array( 'ann@example.test', 'bob@example.test' ),
+			array_column( $this->sent, 'to' )
+		);
 	}
 
 	/**
@@ -2275,13 +2348,22 @@ class Test_Schedule_Change extends Base {
 		$this->leave_all( $post_id );
 		( new Schedule_Change( $post_id ) )->finish( 0 );
 
-		wp_trash_post( $post_id );
-		Schedule_Change_Job::get_instance()->run( $post_id );
-		wp_untrash_post( $post_id );
-		wp_publish_post( $post_id );
+		$job = Schedule_Change_Job::get_instance();
 
+		wp_trash_post( $post_id );
+		$job->run( $post_id, Schedule_Change_Job::MAX_RETRIES );
+		$job->clear( $post_id );
+		wp_untrash_post( $post_id );
+
+		$this->assertTrue( $job->is_scheduled( $post_id ) );
 		$this->assertSame( 1, $this->reported( $post_id ) );
-		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$job->run( $post_id );
+		$this->assertSame( 0, $this->reported( $post_id ) );
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
+
+		// An event with nothing left to do gets no job.
+		$job->resume( $post_id );
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
 		$this->run_mail_jobs();
 		$this->assertEqualsCanonicalizing(
 			array( 'ann@example.test', 'bob@example.test' ),
