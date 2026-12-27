@@ -3196,6 +3196,64 @@ class Test_Field extends Base {
 	}
 
 	/**
+	 * A save takes back every kind of earlier schedule a read gives, and changes nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::earlier_schema
+	 * @covers ::describe_earlier
+	 *
+	 * @return void
+	 */
+	public function test_earlier_schedules_sent_back(): void {
+		$post_id = $this->event();
+		$all_day = array(
+			'ends_on'    => '2020-07-31',
+			'rrule'      => 'FREQ=MONTHLY;BYMONTHDAY=15',
+			'is_all_day' => true,
+			'times'      => array(),
+			'duration'   => 2880,
+		);
+		$written = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row( '2020-01-01', array( 'rrule' => null ) ),
+				$this->rule_row(
+					'2020-02-14',
+					array(
+						'ends_on' => '2020-04-30',
+						'rrule'   => 'FREQ=MONTHLY;BYDAY=2FR',
+					)
+				),
+				$this->rule_row( '2020-05-15', $all_day ),
+				$this->rule_row( $this->day( -14 ) ),
+			)
+		);
+
+		$this->assertTrue( $written );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$read  = rest_do_request( new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) ) );
+		$value = $read->get_data()[ Repeat_Field::FIELD ];
+		$rules = $this->rules( $post_id );
+
+		$this->assertSame(
+			array( 'MONTHLY', 'MONTHLY', null ),
+			array_column( $value['earlier'], 'frequency' )
+		);
+
+		$saved = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
+
+		$this->assertSame( 200, $saved->get_status() );
+		$this->assertSame( $rules, $this->rules( $post_id ) );
+		$this->assertSame( $value['earlier'], $saved->get_data()[ Repeat_Field::FIELD ]['earlier'] );
+	}
+
+	/**
 	 * The series' end is the scheduled change's when the current pattern has no occurrence between its end and the
 	 * change.
 	 *
