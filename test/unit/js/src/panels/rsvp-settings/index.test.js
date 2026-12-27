@@ -36,8 +36,8 @@ jest.mock( '@src/panels/rsvp-settings/slot', () => ( {
 	RsvpPluginDocumentSettings: { Slot: () => null },
 } ) );
 jest.mock( '@src/panels/rsvp-settings/anonymous-rsvp', () => () => null );
-jest.mock( '@src/panels/rsvp-settings/enable-open-rsvp', () => () => null );
-jest.mock( '@src/panels/rsvp-settings/enable-rsvp', () => () => null );
+jest.mock( '@src/panels/rsvp-settings/enable-open-rsvp', () => () => <div data-testid="open-rsvp" /> );
+jest.mock( '@src/panels/rsvp-settings/enable-rsvp', () => () => <div data-testid="enable-rsvp" /> );
 jest.mock( '@src/panels/rsvp-settings/guest-limit', () => () => null );
 jest.mock( '@src/panels/rsvp-settings/capacity', () => () => <div data-testid="capacity" /> );
 
@@ -93,5 +93,23 @@ describe( 'RsvpSettings', () => {
 		const { container } = render( <RsvpSettings /> );
 
 		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it.each( [
+		[ 'on for all', 'enabled', false ],
+		[ 'per event, on to start', 'per_event_enabled', true ],
+		[ 'per event, off to start', 'per_event_disabled', true ],
+	] )( 'has a switch for RSVPs only when the site leaves it to each event: %s', ( _, mode, isShown ) => {
+		getFromSettings.mockImplementation( ( key ) => ( 'rsvpMode' === key ? mode : undefined ) );
+		render( <RsvpSettings /> );
+
+		expect( !! screen.queryByTestId( 'enable-rsvp' ) ).toBe( isShown );
+	} );
+
+	it.each( [ true, false ] )( 'offers Open RSVP only when the site allows it: %s', ( isAllowed ) => {
+		getFromSettings.mockImplementation( ( key ) => ( 'enableOpenRsvp' === key ? isAllowed : undefined ) );
+		render( <RsvpSettings /> );
+
+		expect( !! screen.queryByTestId( 'open-rsvp' ) ).toBe( isAllowed );
 	} );
 } );
