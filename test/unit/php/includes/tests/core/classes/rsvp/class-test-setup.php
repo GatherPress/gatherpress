@@ -18,6 +18,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Abilities;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Cleanup;
+use GatherPress\Core\Rsvp\Counts;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Flag\Rest_Api as Flag_Rest_Api;
 use GatherPress\Core\Rsvp\Flag\Setup as Flag_Setup;
@@ -106,6 +107,7 @@ class Test_Setup extends Base {
 		$siblings  = array(
 			Abilities::class           => array( 'wp_abilities_api_init', 'register_abilities' ),
 			Cleanup::class             => array( 'gatherpress_rsvp_cleanup', 'rsvp_cleanup' ),
+			Counts::class              => array( 'wp_insert_comment', 'handle_comment' ),
 			Flag_Rest_Api::class       => array( 'rest_api_init', 'register_endpoints' ),
 			Flag_Setup::class          => array( 'deleted_comment', 'delete_flags' ),
 			Form::class                => array( 'init', 'initialize_rsvp_form_handling' ),

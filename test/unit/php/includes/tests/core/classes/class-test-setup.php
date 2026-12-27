@@ -12,6 +12,7 @@ use GatherPress\Core\Assets;
 use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
@@ -539,6 +540,11 @@ class Test_Setup extends Base {
 			'The RSVP external ID table is dropped with the site.'
 		);
 		$this->assertContains(
+			Rsvp_Counts::table(),
+			$result,
+			'The RSVP count table is dropped with the site.'
+		);
+		$this->assertContains(
 			$wpdb->prefix . 'posts',
 			$result,
 			'Failed to assert that original tables are preserved.'
@@ -812,11 +818,13 @@ class Test_Setup extends Base {
 
 		// The option is written once the external ID table is created, so its return shows that happened here.
 		delete_option( External_Id::SCHEMA_OPTION );
+		update_option( Rsvp_Counts::STATE_OPTION, Rsvp_Counts::READY );
 
 		// Call create_tables.
 		Utility::invoke_hidden_method( $instance, 'create_tables' );
 
 		$this->assertTrue( External_Id::get_instance()->is_ready(), 'The RSVP external ID table was created.' );
+		$this->assertFalse( Rsvp_Counts::get_instance()->is_ready(), 'The RSVPs are counted again.' );
 
 		// Verify table structure.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table structure.

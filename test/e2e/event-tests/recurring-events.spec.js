@@ -1,7 +1,7 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createPerson, openAs } = require( '../helpers/people' );
-const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
+const { attend: rsvpFor, deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const {
@@ -542,6 +542,47 @@ test.describe( 'Recurring events', () => {
 					`${ name }, ${ title }, ${ label( offset ) }`,
 				).toHaveCount( 1 );
 			}
+		} );
+	} );
+
+	test( 'an organizer sorts events by the RSVPs their rows show, also after more people RSVP', async ( { page } ) => {
+		// More RSVPs than the other event in all, but only one for the occurrence its row shows.
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Bob', 7 ],
+			[ 'Cat', 7 ],
+		] );
+
+		other = await seedEvent( requestUtils, 'Film night', [
+			[ 'Dan', 0 ],
+			[ 'Eve', 0 ],
+		] );
+
+		// The rows of both events, whichever others the site has.
+		const rows = page.locator( `#post-${ event.eventId }, #post-${ other.eventId }` );
+		const sortByRsvps = async ( direction ) => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event' );
+			await page.locator( 'thead' ).getByRole( 'link', { name: /^RSVPs/ } ).click();
+
+			if ( 'desc' === direction ) {
+				await page.locator( 'thead' ).getByRole( 'link', { name: /^RSVPs/ } ).click();
+			}
+
+			await expect( page ).toHaveURL( new RegExp( `orderby=rsvps&order=${ direction }` ) );
+		};
+
+		await test.step( 'the event with more RSVPs for the occurrence shown is first', async () => {
+			await sortByRsvps( 'desc' );
+			await expect( rows ).toContainText( [ other.title, event.title ] );
+		} );
+
+		await test.step( 'two more RSVPs for that occurrence put the other event first', async () => {
+			await rsvpFor( requestUtils, event.eventId, event.people.Bob.id, 0 );
+			await rsvpFor( requestUtils, event.eventId, event.people.Cat.id, 0 );
+			await sortByRsvps( 'desc' );
+			await expect( rows ).toContainText( [ event.title, other.title ] );
+			await expect( rows.first().getByRole( 'link', { name: '3 approved RSVPs' } ) ).toBeVisible();
 		} );
 	} );
 

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Commands;
 use GatherPress\Core\Commands\Event_Cli;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -315,5 +316,56 @@ class Test_Event_Cli extends Base {
 			'For one occurrence.'
 		);
 		$this->assertSame( 'attending', ( new Rsvp( $post_id, $date ) )->get( $users[2] )['status'] );
+	}
+
+	/**
+	 * Coverage for recount_rsvps.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::recount_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_recount_rsvps(): void {
+		global $wpdb;
+
+		$command = array( new Event_Cli(), 'recount_rsvps' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$stored  = static fn(): string => (string) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare( 'SELECT approved FROM %i WHERE post_id = %d', Rsvp_Counts::table(), $post_id )
+		);
+
+		$this->assertTrue( Rsvp_Counts::get_instance()->fill() );
+
+		// Added in the database, so nothing counts it.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->insert(
+			$wpdb->comments,
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => '1',
+				'comment_content'  => '',
+				'comment_author'   => '',
+			)
+		);
+
+		$this->assertSame( '', $stored() );
+		$this->assertSame(
+			'Success: The RSVPs of every event have been counted again.',
+			trim( Utility::buffer_and_return( $command ) )
+		);
+		$this->assertSame( '1', $stored() );
+
+		$fail = static fn( string $query ): string => str_contains( $query, 'GET_LOCK' ) ? 'SELECT 0' : $query;
+
+		add_filter( 'query', $fail );
+
+		$output = Utility::buffer_and_return( $command );
+
+		remove_filter( 'query', $fail );
+
+		$this->assertSame( 'Error: The RSVPs could not be counted.', trim( $output ) );
 	}
 }

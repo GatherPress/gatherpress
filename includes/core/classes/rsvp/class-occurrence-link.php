@@ -457,6 +457,7 @@ final class Occurrence_Link {
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return $relinked;
@@ -873,6 +874,7 @@ final class Occurrence_Link {
 		);
 
 		clean_comment_cache( $comment_id );
+		Counts::get_instance()->mark( $post_id );
 
 		return false !== $linked;
 	}
@@ -1129,6 +1131,7 @@ final class Occurrence_Link {
 		);
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return false !== $deleted;

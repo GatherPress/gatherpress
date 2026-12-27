@@ -1080,6 +1080,7 @@ final class Schedule_Change {
 		wp_delete_object_term_relationships( $comment_id, Status::TAXONOMY );
 		clean_comment_cache( $comment_id );
 		Cache::delete( $this->post_id );
+		Counts::get_instance()->mark( $this->post_id );
 
 		return true;
 	}

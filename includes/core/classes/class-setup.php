@@ -21,6 +21,7 @@ use GatherPress\Core\Admin\Notices\Setup as Notices_Setup;
 use GatherPress\Core\Admin\Plugin_Row;
 use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
@@ -458,7 +459,7 @@ final class Setup {
 	 * updated array of table names to be dropped during site deletion.
 	 *
 	 * @since 0.27.0
-	 * @since TBD   Also drops the occurrence index, RSVP occurrence and RSVP external ID tables.
+	 * @since TBD   Also drops the occurrence index, RSVP occurrence, RSVP external ID and RSVP count tables.
 	 *
 	 * @param string[] $tables An array of names of the site tables to be dropped.
 	 *
@@ -469,6 +470,7 @@ final class Setup {
 		$tables[] = Occurrence_Index::table();
 		$tables[] = Occurrence_Link::table();
 		$tables[] = External_Id::table();
+		$tables[] = Rsvp_Counts::table();
 
 		return $tables;
 	}
@@ -484,6 +486,7 @@ final class Setup {
 	 *
 	 * @since 0.27.0
 	 * @since TBD   Also creates the occurrence index, RSVP occurrence and RSVP external ID tables.
+	 * @since TBD   Has the RSVP counts filled again.
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 * @return void
@@ -516,6 +519,8 @@ final class Setup {
 		Occurrence_Index::get_instance()->create_table();
 		Occurrence_Link::get_instance()->create_table();
 		External_Id::get_instance()->create_table();
+		// RSVPs changed while the plugin was off, or by a version that counted them differently, aren't in the counts.
+		Rsvp_Counts::get_instance()->invalidate();
 		$this->add_online_event_term();
 		$this->schedule_rewrite_flush();
 	}
