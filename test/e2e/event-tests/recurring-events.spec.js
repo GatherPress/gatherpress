@@ -249,6 +249,39 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'the upcoming events ability gives the next occurrence with its own title', async ( { page, browser } ) => {
+		await seed();
+
+		const own = `Q&A <3 ${ Date.now() }`;
+		const visitor = await view( browser, occurrenceUrl( 0 ) );
+		// What an app or an AI assistant without an account reads.
+		const listed = async () => {
+			const response = await visitor.request.get( '/', {
+				params: {
+					rest_route: '/wp-abilities/v1/abilities/gatherpress/get-upcoming-events/run',
+					'input[count]': 20,
+				},
+			} );
+
+			expect( response.status() ).toBe( 200 );
+
+			return ( await response.json() )
+				.filter( ( { id } ) => event.eventId === id )
+				.map( ( { title } ) => title );
+		};
+
+		expect( await listed(), 'The title of the event' ).toEqual( [ event.title ] );
+
+		await openOccurrence( page, event.eventId, label( 0 ) );
+		await page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.getByRole( 'textbox', { name: 'Add title' } )
+			.fill( own );
+		await publish( page );
+
+		expect( await listed(), 'The title of its next occurrence, as plain text' ).toEqual( [ own ] );
+	} );
+
 	test( 'an occurrence autosaved while its event changes keeps following the event', async ( { page, browser } ) => {
 		await seed();
 
