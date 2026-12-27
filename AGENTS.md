@@ -464,7 +464,7 @@ Based on WordPress Coding Standards (WPCS), always ensure:
 
 Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:unit:php` coverage reports must be closed before merging. Add the tests, don't suppress. `@codeCoverageIgnore` is reserved for genuinely unreachable/untestable code (the existing uses on missing-GD branches, unwritable filesystem branches) and is not a shortcut for "I didn't write the test yet."
 
-**Every file in `src/` counts, including `edit.js`, `view.js` and components.** The pull request check asks for 100% of the statements and branches in each JavaScript file you change, and SonarCloud counts the same files on `develop`. Don't add a file to `excludePatterns` in `.github/coverage-config.json` to get a pull request through.
+**Every file in `src/` counts, including `edit.js`, `view.js` and components.** The pull request check asks for 100% of the lines and branches in all of our JavaScript, not only the files you change, and SonarCloud counts the same files on `develop`. To get a pull request through, write the test. Don't add the file to `excludePatterns` in `.github/coverage-config.json`, and don't add an `istanbul ignore` comment, which has the same rule as `@codeCoverageIgnore` above.
 
 **Every bug fix comes with a test that fails without the fix.** Coverage shows that a line ran, not that it did the right thing, so a bug can sit in a fully covered file. Write the test from what was reported, take the fix out to see it fail, then put the fix back. That keeps the bug from coming back unnoticed.
 

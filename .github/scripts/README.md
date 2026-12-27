@@ -8,7 +8,7 @@ The PR coverage check system ensures that new code changes meet minimum test cov
 
 ### Key Features
 
-- **Checks only changed files** in Pull Requests (not entire codebase)
+- **Checks the changed PHP files** in Pull Requests, and all of the JavaScript
 - **Shows uncovered line numbers** so engineers know exactly what needs testing
 - **Centralized configuration** keeps PHPUnit and GitHub Actions in sync
 - **Exemptions for special cases** like multisite-specific code
@@ -34,7 +34,7 @@ Main script that:
 
 ### `check-pr-coverage-js.php`
 
-Does the same for the JavaScript files in `src/`, from Jest's `coverage/clover.xml`. It counts branches as well as statements, as SonarCloud does, so one side of an `if` or a default value that no test uses fails the check too.
+Checks every JavaScript file in `src/`, from Jest's `coverage/clover.xml`, not only the changed ones: deleting a test can lower the coverage of a file the PR doesn't touch. It counts branches as well as lines, as SonarCloud does, so one side of an `if` or a default value that no test uses fails the check too.
 
 ### `validate-coverage-config.php`
 
@@ -87,7 +87,7 @@ The workflow runs automatically on Pull Requests and:
 3. Starts WordPress test environment
 4. Runs PHP unit tests with coverage
 5. Validates configuration consistency
-6. Checks coverage on changed files only
+6. Checks coverage on the changed PHP files and all of the JavaScript
 7. Reports results with uncovered line numbers
 
 ## Configuration

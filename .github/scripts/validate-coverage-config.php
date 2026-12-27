@@ -151,18 +151,24 @@ function matches_any( string $file, array $patterns ): bool {
  * @return array List of file paths.
  */
 function get_unchecked_js_files( array $config_patterns ): array {
-	exec( 'git -C ' . escapeshellarg( dirname( __DIR__, 2 ) ) . ' ls-files src', $files, $return_code );
+	$root  = dirname( __DIR__, 2 ) . '/';
+	$files = array();
 
-	if ( $return_code !== 0 ) {
-		echo "❌ Error: Failed to list the files in src\n";
-		exit( 1 );
+	foreach (
+		new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $root . 'src', FilesystemIterator::SKIP_DOTS )
+		) as $file
+	) {
+		$files[] = substr( $file->getPathname(), strlen( $root ) );
 	}
+
+	sort( $files );
 
 	$sonar_ignored = get_sonar_ignored();
 
 	return array_filter(
 		$files,
-		fn( $file ) => preg_match( '/\.[jt]sx?$/', $file )
+		fn( $file ) => preg_match( '/\.(?:[cm]?js|jsx|tsx?)$/', $file )
 			&& matches_any( $file, $config_patterns )
 			&& ! matches_any( $file, $sonar_ignored )
 	);
