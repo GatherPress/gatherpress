@@ -8,6 +8,10 @@
 
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
+use DateTimeImmutable;
+use DateTimeZone;
+use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Occurrence;
 use GatherPress\Core\Event\Occurrence\Removed_Notice;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -75,6 +79,28 @@ class Test_Removed_Notice extends Base {
 		$this->assertSame(
 			'January 26, 2099 7:00 pm was removed when the schedule changed on November 8, 2026.',
 			$text( $changed_at, true )
+		);
+
+		// On the page of a later occurrence, which is the next.
+		$start = new DateTimeImmutable( '2099-02-02 19:00:00', new DateTimeZone( 'UTC' ) );
+		$later = new Occurrence( 5, '20990202T190000', $start, $start->modify( '+1 hour' ) );
+		$next  = static fn( ?int $removed ): string => Current::get_instance()->with(
+			5,
+			$later,
+			static fn(): string => Utility::invoke_hidden_method(
+				Removed_Notice::get_instance(),
+				'text',
+				array( 5, '20990126T190000', $removed, false )
+			)
+		);
+
+		$this->assertSame(
+			'January 26, 2099 is no longer on the schedule. This is the next occurrence.',
+			$next( null )
+		);
+		$this->assertSame(
+			'January 26, 2099 was removed when the schedule changed on November 8, 2026. This is the next occurrence.',
+			$next( $changed_at )
 		);
 	}
 }

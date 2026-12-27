@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Removals;
@@ -239,6 +240,42 @@ class Test_Removals extends Base {
 		foreach ( array( '20990126T190000', '20990126T180000', '20990209T190000', '20990211T180000' ) as $key ) {
 			$this->assertSame( 200, $this->removed( $post_id, $key ), $key );
 		}
+	}
+
+	/**
+	 * An occurrence whose day got a new one instead isn't called removed, since it can have moved without an alias.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find
+	 * @covers ::gained
+	 *
+	 * @return void
+	 */
+	public function test_find_on_a_day_with_a_new_occurrence(): void {
+		$post_id = $this->series( array( 'times' => array( '14:00', '19:00' ) ) );
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '14:00', '20:00' ) ), 100 );
+
+		// Without its alias, as for a change made years before the occurrence.
+		delete_post_meta( $post_id, Aliases::META_KEY );
+		$this->assertNull( $this->removed( $post_id, '20990126T190000' ) );
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '14:00' ) ), 200 );
+		$this->assertSame( 200, $this->removed( $post_id, '20990126T200000' ), 'The day only has one it had.' );
+
+		$entry  = get_post_meta( $post_id, Removals::META_KEY, true );
+		$gained = static fn( int $index, string $day ): bool => Utility::invoke_hidden_method(
+			Removals::get_instance(),
+			'gained',
+			array( new Event( $post_id ), $entry[ $index ], $day )
+		);
+
+		$this->assertFalse( $gained( 1, '20990126' ) );
+		$this->assertFalse( $gained( 1, '20990127' ), 'A day without any.' );
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '21:00' ) ), 300 );
+		$this->assertTrue( $gained( 1, '20990126' ) );
 	}
 
 	/**

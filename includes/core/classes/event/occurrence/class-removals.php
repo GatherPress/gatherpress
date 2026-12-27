@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
@@ -127,12 +128,16 @@ final class Removals {
 	/**
 	 * When a schedule change removed the occurrence a key named.
 	 *
+	 * Not when its day got a new occurrence instead, since that can be the same one at a
+	 * new time. `Aliases` doesn't record every such move, such as one years ahead.
+	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
 	 * @param string $key   The occurrence's key, or the date alone for any of that day's occurrences.
 	 *
-	 * @return int|null The time of the change, or null for an occurrence the event has, or without a record of one.
+	 * @return int|null The time of the change, or null for an occurrence the event has or that can have moved, or
+	 *                  without a record of one.
 	 */
 	public function find( Event $event, string $key ): ?int {
 		$post_id = (int) ( $event->post->ID ?? 0 );
@@ -153,7 +158,7 @@ final class Removals {
 
 		foreach ( $entries as $entry ) {
 			if ( $this->has( $entry, $id ) ) {
-				return $entry['changed_at'];
+				return $this->gained( $event, $entry, substr( $id, 0, 8 ) ) ? null : $entry['changed_at'];
 			}
 		}
 
@@ -186,8 +191,11 @@ final class Removals {
 				);
 
 				foreach ( $occurrences as $occurrence ) {
-					if ( str_starts_with( $occurrence->recurrence_id, $day->format( 'Ymd' ) . 'T' ) ) {
-						$found[ $occurrence->recurrence_id ] ??= $this->find( $event, $occurrence->recurrence_id );
+					$id = $occurrence->recurrence_id;
+
+					// Once each, as many changes can have replaced rules that made it.
+					if ( str_starts_with( $id, $day->format( 'Ymd' ) . 'T' ) && ! array_key_exists( $id, $found ) ) {
+						$found[ $id ] = $this->find( $event, $id );
 					}
 				}
 			}
@@ -196,6 +204,33 @@ final class Removals {
 		$found = array_filter( $found );
 
 		return $found ? max( $found ) : null;
+	}
+
+	/**
+	 * Whether a day has an occurrence that the rules a change replaced didn't make.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event The event.
+	 * @param array  $entry The schedule change.
+	 * @param string $day   The day, as `Ymd`.
+	 * @phpstan-param Entry $entry
+	 *
+	 * @return bool True when it does.
+	 */
+	protected function gained( Event $event, array $entry, string $day ): bool {
+		$date        = new DateTimeImmutable( $day, new DateTimeZone( 'UTC' ) );
+		$occurrences = $event->occurrences()->starting_in( $date->modify( '-1 day' ), $date->modify( '+2 days' ) );
+
+		foreach ( $occurrences as $occurrence ) {
+			$id = $occurrence->recurrence_id;
+
+			if ( str_starts_with( $id, $day ) && ! $this->has( $entry, $id ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
