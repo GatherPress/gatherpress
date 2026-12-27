@@ -71,6 +71,8 @@ const Length = ( { start, length, timezone, onChange } ) => {
 			label={ __( 'Date & time end', 'gatherpress' ) }
 			value={ starts.clone().add( length, 'minutes' ).format( dateTimeDatabaseFormat ) }
 			timezone={ timezone }
+			// It took the place of the dropdown that had focus, when the author chose to set the end.
+			focusOnMount={ setsEnd }
 			onChange={ ( end ) => {
 				const minutes = moment.utc( end ).diff( starts, 'minutes' );
 

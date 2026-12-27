@@ -591,6 +591,56 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
 	} );
 
+	it( 'doesn\'t take a schedule that only had its end changed for one still to start', () => {
+		mockEditor( {
+			saved: { pattern: { ...weekly, starts_on: tomorrow }, continues: true, showable: true },
+			status: 'publish',
+			json: past,
+		} );
+		render( <RepeatSchedule /> );
+
+		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'keeps a scheduled change canceled when the current schedule is kept', () => {
+		const scheduled = { ...weekly, weekdays: [ 'TH' ], starts_on: '2099-02-05' };
+		const editor = { saved: { pattern: weekly, scheduled, showable: true }, status: 'publish', json: past };
+
+		mockEditor( editor );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		fireEvent.click( screen.getByText( 'Cancel this scheduled change' ) );
+
+		const cancel = lastSaved();
+
+		mockEditor( { ...editor, edited: cancel } );
+		rerender( <RepeatSchedule /> );
+		openControls();
+		// Nothing about the schedule itself has changed, so there's no new one to sum up.
+		expect( screen.queryByText( /^From December 7, 2026/ ) ).not.toBeInTheDocument();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Keep the current schedule' } ) );
+		expect( lastSaved() ).toEqual( cancel );
+	} );
+
+	it( 'goes back to how a running series repeats after "Does not repeat"', () => {
+		const pattern = { ...weekly, weekdays: [ 'TH' ], times: [ '20:00' ], duration: 120 };
+		const editor = { saved: { pattern, showable: true }, status: 'publish', json: past };
+
+		mockEditor( { ...editor, edited: { pattern: null, from: tomorrow } } );
+		render( <RepeatSchedule /> );
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'WEEKLY' } } );
+		expect( lastSaved().pattern ).toEqual(
+			expect.objectContaining( { weekdays: [ 'TH' ], times: [ '20:00' ], duration: 120 } ),
+		);
+
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toEqual(
+			expect.objectContaining( { frequency: 'DAILY', times: [ '20:00' ], duration: 120 } ),
+		);
+	} );
+
 	it( 'shows a started all-day series\' current schedule without a time', () => {
 		mockEditor( {
 			saved: { pattern: { ...weekly, is_all_day: true }, showable: true },
@@ -780,6 +830,8 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByLabelText( 'Pick a date and time' ) ).toHaveValue( `${ tomorrow } 19:00:00` );
 		expect( screen.getByLabelText( 'Duration' ) ).toHaveValue( '1.5' );
+		// The summary has the values the fields show, beside the current schedule's.
+		expect( screen.getAllByText( '7:00 pm, 1.5 hours' ) ).toHaveLength( 2 );
 	} );
 
 	it( 'says when a series ended', () => {

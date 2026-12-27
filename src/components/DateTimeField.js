@@ -11,6 +11,7 @@ import {
 	PanelRow,
 } from '@wordpress/components';
 import { getSettings } from '@wordpress/date';
+import { useEffect, useRef } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -39,6 +40,7 @@ import {
  * @param {boolean}  props.disabled      Whether it can't change.
  * @param {string}   props.describedBy   The id of an element that describes the field, if any.
  * @param {Function} props.isInvalidDate Whether a date can't be picked, given it. Every date can by default.
+ * @param {boolean}  props.focusOnMount  Whether the button takes focus when the field appears.
  *
  * @return {JSX.Element} The field.
  */
@@ -52,7 +54,18 @@ const DateTimeField = ( {
 	disabled,
 	describedBy,
 	isInvalidDate,
+	focusOnMount,
 } ) => {
+	const buttonRef = useRef();
+
+	useEffect( () => {
+		if ( focusOnMount ) {
+			buttonRef.current.focus();
+		}
+		// Only when it appears, not when the reason to focus it changes.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [] );
+
 	const settings = getSettings();
 	const is12HourTime = /a(?!\\)/i.test(
 		settings.formats.time
@@ -80,6 +93,7 @@ const DateTimeField = ( {
 							// The label alone would replace the date as the
 							// button's name; name it with the label and the date.
 							<Button
+								ref={ buttonRef }
 								id={ id }
 								disabled={ disabled }
 								accessibleWhenDisabled

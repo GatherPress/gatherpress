@@ -225,7 +225,7 @@ const RepeatSchedule = () => {
 	// Whether it still has occurrences a change can stop, so even that has a date.
 	const isRunning = isStartedSeries && ! saved.ended;
 	// Canceling a scheduled change edits the field too, but leaves the current schedule as it is.
-	const onlyCancels = canceled &&
+	const onlyCancels = canceled && from === tomorrow &&
 		JSON.stringify( edited.pattern ) === JSON.stringify( editablePattern( saved?.pattern ) );
 	// An unsaved change stays on show when the panel is closed and opened again, and so does an error to fix.
 	const isChanging = isStartedSeries && ( isOpen || endTooEarly || ( isEdited && ! onlyCancels ) );
@@ -356,7 +356,7 @@ const RepeatSchedule = () => {
 	const choices = monthlyChoices( dateTimeStart );
 	// Without a time or length of its own, a pattern has the event's, as the server gives it.
 	const time = pattern?.times?.[ 0 ] ?? dateTimeStart.slice( 11, 16 );
-	const eventLength = moment.utc( dateTimeEnd ).diff( moment.utc( dateTimeStart ), 'minutes' );
+	const length = pattern?.duration ?? moment.utc( dateTimeEnd ).diff( moment.utc( dateTimeStart ), 'minutes' );
 	const selectedChoice = pattern ? matchingChoice( choices, pattern ) : null;
 	// A started series' pattern can pick a day the change date doesn't offer; it stays a choice.
 	const monthlyOptions = [
@@ -371,9 +371,9 @@ const RepeatSchedule = () => {
 
 	if ( isRunning ) {
 		// Until something changes, there's no new schedule to sum up, and the current one is above.
-		summary = isEdited ? sprintf( datedSchedule, formatDate( from ), summary ) : '';
+		summary = isEdited && ! onlyCancels ? sprintf( datedSchedule, formatDate( from ), summary ) : '';
 		// Without its time, a change of only the time would read the same as the current schedule.
-		newTime = isEdited && pattern && ! isAllDay ? timeAndLength( pattern ) : '';
+		newTime = summary && pattern && ! isAllDay ? timeAndLength( { times: [ time ], duration: length } ) : '';
 	}
 
 	// A stop has no time, only the date it applies from.
@@ -407,7 +407,7 @@ const RepeatSchedule = () => {
 			{ ! isDateOnly && (
 				<Length
 					start={ `${ from } ${ time }` }
-					length={ pattern.duration ?? eventLength }
+					length={ length }
 					timezone={ timezone }
 					onChange={ ( duration ) => change( { duration } ) }
 				/>
@@ -418,7 +418,8 @@ const RepeatSchedule = () => {
 	let currentSummary = summarize( editablePattern( saved?.pattern ) );
 
 	// The schedule before it can have no occurrences left while this one is still to start, so it says when it does.
-	if ( isRunning && saved.pattern.starts_on >= tomorrow ) {
+	// A save that only changed its end starts its rule again, which isn't a schedule still to start.
+	if ( isRunning && ! saved.continues && saved.pattern.starts_on >= tomorrow ) {
 		currentSummary = sprintf( datedSchedule, formatDate( saved.pattern.starts_on ), currentSummary );
 	}
 
@@ -459,18 +460,22 @@ const RepeatSchedule = () => {
 					{ value: 'MONTHLY', label: __( 'Monthly', 'gatherpress' ) },
 					{ value: 'YEARLY', label: __( 'Yearly', 'gatherpress' ) },
 				] }
-				onChange={ ( frequency ) =>
-					// The event's own date gives a new pattern's day, even on a started series, which keeps
-					// the time and length chosen for the change.
-					update(
-						frequency
-							? {
-								...defaultPattern( frequency, dateTimeStart ),
-								...( started && pattern ? { times: pattern.times, duration: pattern.duration } : {} ),
-							}
-							: null,
-					)
-				}
+				onChange={ ( frequency ) => {
+					if ( ! frequency ) {
+						update( null );
+						return;
+					}
+
+					const current = isRunning ? editablePattern( saved.pattern ) : null;
+					// A change keeps the time and length chosen for it, or the current ones after "Does not repeat".
+					const kept = started ? pattern ?? current : null;
+
+					update( {
+						// Back to how the series repeats, or a new pattern on the event's own date's day.
+						...( frequency === current?.frequency ? current : defaultPattern( frequency, dateTimeStart ) ),
+						...( kept ? { times: kept.times, duration: kept.duration } : {} ),
+					} );
+				} }
 				__next40pxDefaultSize
 			/>
 			{ pattern && (
@@ -652,8 +657,13 @@ const RepeatSchedule = () => {
 							variant="link"
 							onClick={ () => {
 								setIsOpen( false );
-								// The saved value, so the field has no edit left to save.
-								editPost( { [ REPEAT_FIELD ]: saved } );
+								// A scheduled change canceled apart from this stays canceled. Otherwise it's the
+								// saved value, so the field has no edit left to save.
+								editPost( {
+									[ REPEAT_FIELD ]: canceled
+										? toRequest( editablePattern( saved.pattern ), { from: tomorrow, cancel: true } )
+										: saved,
+								} );
 							} }
 						>
 							{ __( 'Keep the current schedule', 'gatherpress' ) }

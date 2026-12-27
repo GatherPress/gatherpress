@@ -11,8 +11,8 @@ import '@testing-library/jest-dom';
 import Length from '@src/components/RepeatSchedule/Length';
 
 // The field has tests of its own, through the event's start and end; here only what it's given matters.
-jest.mock( '@src/components/DateTimeField', () => ( { label, value, onChange } ) => (
-	<input aria-label={ label } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+jest.mock( '@src/components/DateTimeField', () => ( { label, value, onChange, focusOnMount } ) => (
+	<input data-focus={ focusOnMount } aria-label={ label } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 ) );
 
 /**
@@ -45,12 +45,15 @@ describe( 'Length', () => {
 		expect( onChange ).not.toHaveBeenCalled();
 		expect( screen.queryByLabelText( 'Duration' ) ).not.toBeInTheDocument();
 		expect( end() ).toHaveValue( '2026-12-07 20:00:00' );
+		// It replaces the dropdown, which had focus.
+		expect( end() ).toHaveAttribute( 'data-focus', 'true' );
 	} );
 
 	it( 'shows the end of a length that is no preset, and counts the length to the end picked', () => {
 		show( 45 );
 
 		expect( end() ).toHaveValue( '2026-12-07 19:45:00' );
+		expect( end() ).toHaveAttribute( 'data-focus', 'false' );
 
 		pick( '2026-12-07T21:15:00' );
 		expect( onChange ).toHaveBeenLastCalledWith( 135 );
