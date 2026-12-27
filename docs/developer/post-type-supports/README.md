@@ -369,7 +369,7 @@ add_filter( 'gatherpress_shadow_taxonomy_args', function( $args, $post_type ) {
 
 #### Cleaning up on uninstall
 
-When GatherPress is deleted with the option to remove events or venues turned on, your posts stay, but the meta GatherPress stored on them goes: the keys in `Uninstall\Events::meta_keys()` and `Uninstall\Venues::meta_keys()`. Any other key stays, even one starting with `gatherpress_`. The shared `geo_*` keys only go where GatherPress is known to have written them: from posts with GatherPress venue details, and from events tagged with a `gatherpress_venue` venue. An event whose venues are your own post type keeps its `geo_*` meta.
+When GatherPress is deleted with the option to remove events or venues turned on, your posts stay, but the meta GatherPress stored on them goes: the keys in `Uninstall\Events::meta_keys()` and `Uninstall\Venues::meta_keys()`. Any other key stays, even one starting with `gatherpress_`. The shared `geo_*` keys only go where GatherPress is known to have written them: from posts with GatherPress venue details, and from posts with a GatherPress date and a term in the `_gatherpress_venue` taxonomy, including `online-event`. Any other post keeps its `geo_*` meta, such as an event without a venue, or one whose venues are your own post type.
 
 GatherPress leaves the terms of your shadow taxonomy in place when it's uninstalled, because they belong to your posts. It creates a term when a post is first published, so a term deleted while its post stays isn't created again until someone changes the post's title or slug.
 

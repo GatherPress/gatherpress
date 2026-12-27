@@ -610,9 +610,13 @@ class Test_Events extends Base {
 		$talk_id = (int) self::factory()->post->create( array( 'post_type' => 'unit_talk' ) );
 		$kept    = array( 'gatherpress_address', 'gatherpress_companion_note', 'talk_speaker' );
 
-		foreach ( array_merge( Events::meta_keys(), $kept ) as $meta_key ) {
+		foreach ( array_merge( Events::meta_keys(), Geo_Sync::FIELDS, $kept ) as $meta_key ) {
 			add_post_meta( $talk_id, $meta_key, '1' );
 		}
+
+		// With a venue, its location goes too, which only works before its dates are removed.
+		$term_id = (int) self::factory()->term->create( array( 'taxonomy' => Venue::TAXONOMY ) );
+		wp_set_object_terms( $talk_id, array( $term_id ), Venue::TAXONOMY );
 
 		unregister_post_type( 'unit_talk' );
 

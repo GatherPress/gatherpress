@@ -71,6 +71,10 @@ final class Events extends Post_Type {
 	/**
 	 * The meta keys the plugin writes against an event, whatever its post type.
 	 *
+	 * The RSVP form's fields are also stored on any other post with an RSVP Form
+	 * block, such as a page. They go from there too, since they are no use
+	 * without the events.
+	 *
 	 * The `geo_*` keys are left out, because other plugins use them too. See
 	 * {@see self::remove_locations()}.
 	 *
