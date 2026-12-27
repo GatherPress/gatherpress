@@ -302,8 +302,12 @@ final class Custom_Fields {
 	 * @return array<string, mixed> The values, by name in the REST API.
 	 */
 	protected static function values( WP_Post $post ): array {
-		$fields = new WP_REST_Post_Meta_Fields( $post->post_type );
+		$fields  = new WP_REST_Post_Meta_Fields( $post->post_type );
+		$request = new WP_REST_Request();
 
-		return (array) $fields->get_value( $post->ID, new WP_REST_Request() );
+		// As the editor reads them, since a field's `prepare_callback` can give other contexts less.
+		$request->set_param( 'context', 'edit' );
+
+		return (array) $fields->get_value( $post->ID, $request );
 	}
 }

@@ -103,6 +103,8 @@ class Test_Custom_Fields extends Base {
 		foreach ( array( Event::POST_TYPE, 'acme_meetup', Occurrence_Overrides::POST_TYPE ) as $post_type ) {
 			unregister_post_meta( $post_type, 'acme_guarded' );
 			unregister_post_meta( $post_type, 'acme_rows' );
+			unregister_post_meta( $post_type, 'acme_object' );
+			unregister_post_meta( $post_type, 'acme_private' );
 		}
 
 		if ( post_type_exists( 'acme_meetup' ) ) {
@@ -580,5 +582,96 @@ class Test_Custom_Fields extends Base {
 		$this->assertSame( $comparable( $nested ), $comparable( $reordered ) );
 		$this->assertNotSame( $comparable( array( 1, 2 ) ), $comparable( array( 2, 1 ) ) );
 		$this->assertNotSame( $comparable( '1' ), $comparable( 1 ) );
+	}
+
+	/**
+	 * An object set back to the event's value follows the event, even with its keys in another order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 *
+	 * @return void
+	 */
+	public function test_save_an_object_in_another_order(): void {
+		$series      = $this->series();
+		$override_id = Occurrence_Overrides::get_instance()->save( $series, self::FIRST );
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'acme_object',
+			array(
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'                 => 'object',
+						'additionalProperties' => array( 'type' => 'integer' ),
+					),
+				),
+				'single'       => true,
+				'type'         => 'object',
+			)
+		);
+		Custom_Fields::get_instance()->register();
+		update_post_meta(
+			$series,
+			'acme_object',
+			array(
+				'a' => 1,
+				'b' => 2,
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->save( $override_id, array( 'acme_object' => array( 'b' => 3 ) ) );
+		$this->assertTrue( metadata_exists( 'post', $override_id, 'acme_object' ) );
+
+		$this->save(
+			$override_id,
+			array(
+				'acme_object' => array(
+					'b' => 2,
+					'a' => 1,
+				),
+			)
+		);
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'acme_object' ) );
+	}
+
+	/**
+	 * A field that shows its value only in the edit context keeps the occurrence's own, and starts from the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_changes
+	 * @covers ::prefill
+	 * @covers ::values
+	 *
+	 * @return void
+	 */
+	public function test_values_are_read_in_the_edit_context(): void {
+		$series      = $this->series();
+		$override_id = Occurrence_Overrides::get_instance()->save( $series, self::FIRST );
+
+		register_post_meta(
+			Event::POST_TYPE,
+			'acme_private',
+			array(
+				'show_in_rest' => array(
+					'prepare_callback' => static fn( mixed $value, WP_REST_Request $request ): mixed =>
+						'edit' === $request['context'] ? $value : '',
+				),
+				'single'       => true,
+				'type'         => 'string',
+			)
+		);
+		Custom_Fields::get_instance()->register();
+		update_post_meta( $series, 'acme_private', 'Ada' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$meta = $this->save( $override_id, array( 'acme_speaker' => 'Grace' ) )->get_data()['meta'];
+		$this->assertSame( 'Ada', $meta['acme_private'] );
+
+		$this->save( $override_id, array( 'acme_private' => 'Grace' ) );
+		$this->assertSame( 'Grace', get_post_meta( $override_id, 'acme_private', true ) );
 	}
 }
