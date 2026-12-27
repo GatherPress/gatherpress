@@ -32,7 +32,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/calendar/class-projection.php:287](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/class-projection.php#L287)
+- [includes/core/classes/calendar/class-projection.php:304](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/class-projection.php#L304)
 ```php
 apply_filters( 'gatherpress_calendar_projection_months', self::LIMIT_MONTHS )
 ```
