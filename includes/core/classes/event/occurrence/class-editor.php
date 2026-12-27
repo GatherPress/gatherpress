@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -464,7 +465,7 @@ final class Editor {
 				'get_callback' => array( $this, 'describe' ),
 				'schema'       => array(
 					'description' => __( 'The occurrence this override is for, and its event.', 'gatherpress' ),
-					'type'        => array( 'object', 'null' ),
+					'type'        => 'object',
 					'context'     => array( 'edit' ),
 					'readonly'    => true,
 				),
@@ -533,7 +534,8 @@ final class Editor {
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
 	 * @return array<string, mixed>|null The event's ID, title, post type name, status, featured image ID and edit link,
-	 *                                   and the occurrence's recurrence ID, label and URL, or null when the event no
+	 *                                   whether attendees are emailed when the occurrence moves, and the occurrence's
+	 *                                   recurrence ID, label, URL, dates and scheduled dates, or null when the event no
 	 *                                   longer has the occurrence.
 	 */
 	public function describe( array $data ): ?array {
@@ -550,7 +552,8 @@ final class Editor {
 			return null;
 		}
 
-		$fields = Current::from_occurrence( $occurrence );
+		$fields    = Current::from_occurrence( $occurrence );
+		$scheduled = Move::scheduled( $override ) ?? $occurrence;
 
 		return array(
 			'id'             => $series->ID,
@@ -572,6 +575,13 @@ final class Editor {
 				'is_all_day'    => Current::is_all_day_key( $occurrence->recurrence_id ),
 				'timezone'      => $fields['timezone'],
 			),
+			// Where the event's schedule has it, which it goes back to without dates of its own.
+			'scheduled'      => array(
+				'start' => $scheduled->start->format( Event::DATETIME_FORMAT ),
+				'end'   => $scheduled->end->format( Event::DATETIME_FORMAT ),
+				'date'  => self::label( $scheduled ),
+			),
+			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),
 		);
 	}
 

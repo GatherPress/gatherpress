@@ -57,7 +57,7 @@ RSVPs from people who aren't attending, and those waiting for approval, stay wit
 
 ## Edit one occurrence
 
-Give one occurrence its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
+Give one occurrence its own title, description, excerpt, featured image, venue, online event link, RSVP settings, date or status, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
 
 1. Open the occurrence in the editor. Either:
    * in the event's **Repeat schedule** panel, search for the occurrence under **Edit an occurrence**, choose it, and click **Edit** (**View** opens its page in a new tab); or
@@ -75,6 +75,20 @@ An occurrence with no venue of its own shows the event's, so removing an occurre
 
 An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
 
+## Move one occurrence
+
+Move one occurrence to another date or time, such as a meeting pushed back a day. The schedule and the other occurrences don't change.
+
+1. Open the occurrence in the editor, as in [Edit one occurrence](#edit-one-occurrence).
+2. In the **Occurrence** panel, click the date under **Date & time start** and choose the new one. The end moves with it, so the occurrence lasts as long as before. To change how long it lasts, choose another **Date & time end**.
+3. Click **Publish**, or **Save** if it already has published changes.
+
+The occurrence keeps its page, its RSVPs and its comments, so links to it still work. Its page, event lists, the Occurrence Selector and the calendar show the new date, and its reminders and RSVP window follow it. Because its link doesn't change, the link still has the original date in it.
+
+A few minutes after you save, people attending or on the waiting list get an email with the old and new date. See [Emails](./emails.md).
+
+To put the occurrence back, click **Use the scheduled date** and save. If you change the event's schedule later, an occurrence you moved stays on the date you gave it, unless the change removes it.
+
 ## Change the status of one occurrence
 
 An occurrence has the event's status until you give it its own, such as **Canceled** for a holiday week. Its own status always wins, so you can also cancel the whole event and keep one occurrence **Scheduled**. The schedule and the other occurrences don't change.
@@ -87,7 +101,7 @@ Each status works as it does for an event that doesn't repeat. The occurrence ke
 
 A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
 
-Use **Postponed** when you don't have a new date yet. Once you do, add it as an event of its own.
+Use **Postponed** when you don't have a new date yet. Once you do, [move the occurrence](#move-one-occurrence) to it, and set its status to **Rescheduled** or back to **Same as the event**.
 
 After a change that affects who can attend, the editor offers to tell the occurrence's attendees, for example "The status of January 12, 2027 7:00 pm changed to Canceled. Tell 12 attendees?". **Compose Message** opens the email, and nothing is sent until you send it. See [Emails](./emails.md).
 
@@ -116,7 +130,7 @@ Each occurrence has its own comments, so a conversation about one week's event d
 
 * **Reminders** go out before each occurrence, to that occurrence's attendees.
 * **Emails to attendees** are about one occurrence. In the email dialog, choose the occurrence under **Occurrence**. A message to All Members needs no occurrence.
-* **Schedule changes** that move or remove someone's date email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed. It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
+* **Schedule changes** that move or remove someone's date, and moving one occurrence, email them by themselves, a few minutes after you save. The email has their old and new date, or says that their date was removed. It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
 * **Other changes to the event**, such as a new venue, prompt a notice offering to tell attendees. With schedule change emails turned off, the notice covers a new date or time too. That message goes to the people with an RSVP to any occurrence still to come, each once.
 
 See [Emails](./emails.md).

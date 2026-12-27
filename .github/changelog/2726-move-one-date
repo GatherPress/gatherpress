@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Move a single occurrence of a repeating event to another date or time, such as a meeting pushed back a day, without changing the schedule or the other occurrences. Its page and RSVPs stay with it, lists and the calendar show the new date, and its attendees are emailed about it.

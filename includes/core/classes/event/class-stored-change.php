@@ -110,17 +110,16 @@ final class Stored_Change {
 	}
 
 	/**
-	 * One sentence that says what changed.
+	 * One sentence that says what changed about one occurrence of a repeating event.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $occurrence Optional. The date and time of the occurrence whose status changed, or empty
-	 *                           for a change to the whole event.
+	 * @param string $occurrence The occurrence's date and time now.
 	 *
 	 * @return string The sentence.
 	 */
-	public function headline( string $occurrence = '' ): string {
-		if ( '' !== $occurrence ) {
+	public function occurrence_headline( string $occurrence ): string {
+		if ( ! $this->has_datetime_change() ) {
 			return sprintf(
 				/* translators: 1: Date and time of an occurrence. 2: Event status, for example "Canceled". */
 				__( 'The status of %1$s changed to %2$s.', 'gatherpress' ),
@@ -129,6 +128,30 @@ final class Stored_Change {
 			);
 		}
 
+		return sprintf(
+			match ( true ) {
+				in_array( 'status', $this->keys, true ) =>
+					/* translators: %s: Date and time of an occurrence. */
+					__( 'The date and status of %s changed.', 'gatherpress' ),
+				in_array( 'datetime_start', $this->keys, true ) =>
+					/* translators: %s: The new date and time of an occurrence. */
+					__( 'An occurrence moved to %s.', 'gatherpress' ),
+				default =>
+					/* translators: %s: Date and time of an occurrence. */
+					__( 'The end date or time of %s changed.', 'gatherpress' ),
+			},
+			$occurrence
+		);
+	}
+
+	/**
+	 * One sentence that says what changed about the event.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The sentence.
+	 */
+	public function headline(): string {
 		if ( 1 < count( $this->keys ) ) {
 			return __( 'Several event details changed.', 'gatherpress' );
 		}

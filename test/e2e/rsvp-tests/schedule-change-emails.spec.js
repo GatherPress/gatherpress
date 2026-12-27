@@ -2,7 +2,15 @@ const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
-const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
+const {
+	moveOccurrence,
+	openOccurrence,
+	openSchedule,
+	publish,
+	repeatEveryFourWeeks,
+	save,
+	toggleWeekdays,
+} = require( '../helpers/schedule-editor' );
 
 const NOTE = /people attending or on the waiting list get an email if their date is moved or removed/;
 
@@ -105,6 +113,21 @@ test.describe( 'Schedule change emails', () => {
 			expect( response.status() ).toBe( 200 );
 			await expect( page.getByRole( 'heading', { name: event.title } ).first() ).toBeVisible();
 		} );
+	} );
+
+	test( 'should email the attendees of one moved occurrence its new date', async ( { page } ) => {
+		await seed( [
+			[ 'Flo', 7 ],
+			[ 'Gus', 14 ],
+		] );
+		await openOccurrence( page, event.eventId, label( 7 ) );
+		await moveOccurrence( page, scheduleDay( 8 ).label );
+		await expect( page.getByText( /after the new date is published, people attending .* get an email/ ) ).toBeVisible();
+		await publish( page );
+
+		await expectEmails( requestUtils, event.title, [
+			[ event.people.Flo.email, newDate(), [ `${ label( 7 ) } moved to ${ label( 8 ) }.` ] ],
+		] );
 	} );
 
 	test( 'should tell people a removed date once, whether their RSVP is kept or canceled', async ( { page } ) => {

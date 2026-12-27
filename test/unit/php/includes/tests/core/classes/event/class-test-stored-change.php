@@ -111,7 +111,7 @@ class Test_Stored_Change extends Base {
 
 		$this->assertSame(
 			'The status of May 1 changed to ' . Status::label( '' ) . '.',
-			( new Stored_Change( array( 'status' ), $none, $none ) )->headline( 'May 1' )
+			( new Stored_Change( array( 'status' ), $none, $none ) )->occurrence_headline( 'May 1' )
 		);
 	}
 

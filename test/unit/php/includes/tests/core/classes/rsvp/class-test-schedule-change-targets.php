@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -291,5 +292,39 @@ class Test_Schedule_Change_Targets extends Base {
 		$this->assertWPError(
 			rest_validate_value_from_schema( array( 'occurrences' => array( 'A' => 'other' ) ), $schema )
 		);
+	}
+
+	/**
+	 * An occurrence moved on its own is offered at its own date, before and after a change carries it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::open_between
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_moved_on_its_own(): void {
+		$this->extend_index_horizon();
+
+		$post_id  = $this->series();
+		$removed  = ( new Event( $post_id ) )->occurrences()->find( '20990112T190000' );
+		$override = Occurrence_Overrides::get_instance()->save( $post_id, '20990119T190000' );
+		$dates    = array(
+			'start' => '2099-01-29 19:00:00',
+			'end'   => '2099-01-29 20:00:00',
+		);
+
+		$this->assertTrue( Move::set( get_post( $override ), $dates ) );
+
+		$mondays    = new Targets( $post_id, array( $this->rule( '2099-01-19', 'FREQ=WEEKLY' ) ) );
+		$wednesdays = new Targets(
+			$post_id,
+			array( $this->rule( '2099-01-21', 'FREQ=WEEKLY' ) ),
+			array( '20990119T190000' => '20990121T190000' )
+		);
+
+		$this->assertSame( '20990126T190000', $mondays->find( Choice::NEXT, $removed )?->recurrence_id );
+		$this->assertSame( '20990128T190000', $wednesdays->find( Choice::NEXT, $removed )?->recurrence_id );
 	}
 }

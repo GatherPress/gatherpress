@@ -11,9 +11,10 @@ namespace GatherPress\Core\Event\Repeat;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Schedule_Change_Choice;
 use GatherPress\Core\Traits\Singleton;
@@ -440,9 +441,12 @@ final class Field {
 	 *                     occurrences.
 	 */
 	protected function last_end( Event $event ): ?string {
-		$post_id = (int) ( $event->post->ID ?? 0 );
-		$status  = ( new Status( $post_id ) )->get();
-		$ends    = array();
+		$occurrences = $event->occurrences();
+		// Those that moved can end after every rule does.
+		$after = array_map(
+			static fn( Occurrence $occurrence ): DateTimeImmutable => $occurrence->end->modify( '+1 second' ),
+			array_values( $occurrences->moved() )
+		);
 
 		foreach ( $event->rules()->all() as $rule ) {
 			if ( null === $rule->ends_on ) {
@@ -450,14 +454,14 @@ final class Field {
 			}
 
 			// Past the end date by more than an occurrence can last there, so its last occurrence has ended.
-			$margin = $rule->duration + 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS;
-			$after  = $rule->ends_on->modify( sprintf( '+%d minutes', $margin ) );
-			$last   = $rule->previous_occurrence( $after, $post_id, $status );
-
-			if ( null !== $last ) {
-				$ends[] = $last->end;
-			}
+			$margin  = $rule->duration + 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS;
+			$after[] = $rule->ends_on->modify( sprintf( '+%d minutes', $margin ) );
 		}
+
+		$ends = array_map(
+			static fn( Occurrence $occurrence ): DateTimeImmutable => $occurrence->end,
+			$after ? $occurrences->last_ended( max( $after ) ) : array()
+		);
 
 		return $ends ? max( $ends )->setTimezone( new DateTimeZone( 'UTC' ) )->format( DATE_ATOM ) : null;
 	}

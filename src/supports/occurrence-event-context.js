@@ -23,15 +23,18 @@ import { getOccurrenceSeries } from '../helpers/event';
  * @param {Object}           context The block's context.
  * @param {Object}           series  The override's `gatherpress_series` field.
  * @param {string|undefined} status  The status the occurrence sets, as edited.
+ * @param {Object|undefined} dates   The `start` and `end` the occurrence sets, as edited, both empty for the schedule's.
  *
  * @return {Object} The context.
  */
-export function occurrenceEventContext( context, series, status ) {
+export function occurrenceEventContext( context, series, status, dates ) {
+	const { start, end } = dates?.start ? dates : series.scheduled ?? series.occurrence;
+
 	return {
 		...context,
 		postId: series.id,
 		postType: series.post_type,
-		'gatherpress/occurrence': { ...series.occurrence, post_id: series.id, status },
+		'gatherpress/occurrence': { ...series.occurrence, start, end, post_id: series.id, status },
 	};
 }
 
@@ -57,15 +60,20 @@ export const withOccurrenceEventContext = createHigherOrderComponent(
 						: null,
 				[ isEventBlock, postId ],
 			);
-			// The edited status, so the Event Date block follows the control before a save.
+			// The edited status and dates, so the Event Date block follows the controls before a save.
 			const status = useSelect(
 				( select ) =>
 					series ? select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_status' ) : undefined,
 				[ series ],
 			);
+			const dates = useSelect(
+				( select ) =>
+					series ? select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_dates' ) : undefined,
+				[ series ],
+			);
 			const context = useMemo(
-				() => ( series?.occurrence ? occurrenceEventContext( props.context, series, status ) : null ),
-				[ props.context, series, status ],
+				() => ( series?.occurrence ? occurrenceEventContext( props.context, series, status, dates ) : null ),
+				[ props.context, series, status, dates ],
 			);
 
 			return context ? <BlockEdit { ...props } context={ context } /> : <BlockEdit { ...props } />;

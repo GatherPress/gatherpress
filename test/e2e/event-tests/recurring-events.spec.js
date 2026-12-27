@@ -5,6 +5,7 @@ const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-e
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const {
+	moveOccurrence,
 	openOccurrence,
 	openPanel,
 	openSchedule,
@@ -345,6 +346,65 @@ test.describe( 'Recurring events', () => {
 		await member.goto( `/?p=${ event.eventId }` );
 		await expect( member, 'The address of the event passes the canceled one' ).toHaveURL( occurrenceUrl( 7 ) );
 		await attend( member );
+	} );
+
+	test( 'an organizer moves one occurrence, and its page and RSVPs stay with it', async ( { page, browser } ) => {
+		await seed( [ [ 'Ann', 7 ] ] );
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 3,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:gatherpress/event-date /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+		const expectListed = async ( ...offsets ) => {
+			await visitor.goto( `/?page_id=${ pageId }` );
+
+			for ( const [ index, offset ] of offsets.entries() ) {
+				await expect( visitor.locator( '.wp-block-post-template > li' ).nth( index ) ).toContainText( label( offset ) );
+			}
+		};
+
+		await expect( eventDate( visitor ) ).toContainText( label( 7 ) );
+
+		await test.step( 'move it a day', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await moveOccurrence( page, scheduleDay( 8 ).label );
+			await expect( page.getByText( `Scheduled for ${ label( 7 ) }.` ) ).toBeVisible();
+			await publish( page );
+		} );
+
+		await test.step( 'find it on the new day, at the same address, with its RSVP', async () => {
+			const member = await view( browser, occurrenceUrl( 7 ), 'Ann' );
+
+			await expect( member ).toHaveURL( occurrenceUrl( 7 ) );
+			await expect( eventDate( member ) ).toContainText( label( 8 ) );
+			await expect( status( member, 'Attending' ) ).toBeVisible();
+			await expectListed( 0, 8, 14 );
+		} );
+
+		await test.step( 'put it back', async () => {
+			await page.getByRole( 'button', { name: 'Use the scheduled date' } ).click();
+			await save( page );
+			await visitor.goto( occurrenceUrl( 7 ) );
+			await expect( eventDate( visitor ) ).toContainText( label( 7 ) );
+			await expectListed( 0, 7, 14 );
+		} );
 	} );
 
 	test( 'each occurrence has its own RSVPs and attendee limit', async ( { browser } ) => {

@@ -25,6 +25,8 @@ use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Move_Changes as Occurrence_Move_Changes;
+use GatherPress\Core\Event\Occurrence\Move_Field as Occurrence_Move_Field;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
@@ -117,6 +119,8 @@ final class Setup {
 		Occurrence_Aliases::get_instance();
 		Occurrence_Editor::get_instance();
 		Occurrence_Embed::get_instance();
+		Occurrence_Move_Changes::get_instance();
+		Occurrence_Move_Field::get_instance();
 		Occurrence_Overrides::get_instance();
 		Occurrence_Pages::get_instance();
 		Occurrence_Settings::get_instance();

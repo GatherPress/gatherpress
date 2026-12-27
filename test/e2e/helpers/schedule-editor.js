@@ -93,6 +93,25 @@ async function openOccurrence( page, eventId, label ) {
 }
 
 /**
+ * Moves the occurrence open in the editor to another day of the month it is in, at the same time.
+ *
+ * @since TBD
+ *
+ * @param {Object} page The page.
+ * @param {string} day  The new day, such as `January 5, 2027`.
+ *
+ * @return {Promise<void>}
+ */
+async function moveOccurrence( page, day ) {
+	const start = page.getByRole( 'button', { name: /^Date & time start/ } );
+
+	await start.click();
+	await page.getByRole( 'application', { name: 'Calendar' } ).getByRole( 'button', { name: day } ).click();
+	await start.click();
+	await expect( start ).toHaveAccessibleName( new RegExp( day ) );
+}
+
+/**
  * Publishes what the editor has open, and closes the panel that says so.
  *
  * @since TBD
@@ -130,4 +149,4 @@ async function save( page ) {
 	await expect( page.getByTestId( 'snackbar' ).filter( { hasText: /updated/i } ).first() ).toBeVisible();
 }
 
-module.exports = { openOccurrence, openPanel, openSchedule, publish, repeatEveryFourWeeks, save, toggleWeekdays };
+module.exports = { moveOccurrence, openOccurrence, openPanel, openSchedule, publish, repeatEveryFourWeeks, save, toggleWeekdays };

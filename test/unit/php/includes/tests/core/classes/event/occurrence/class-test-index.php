@@ -1668,7 +1668,7 @@ class Test_Index extends Base {
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'rebuild_all', array( array( $series ) ) ) );
 		$this->assertEquals(
 			$index->horizon()->format( 'Y-m-d' ),
-			Utility::invoke_hidden_method( $index, 'rows_end', array( array() ) )->format( 'Y-m-d' ),
+			Utility::invoke_hidden_method( $index, 'rows_end', array( new Event( 0 ) ) )->format( 'Y-m-d' ),
 			'Without saved dates, rows end at the horizon.'
 		);
 

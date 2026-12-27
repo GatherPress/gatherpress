@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Mailer;
@@ -40,8 +41,8 @@ use WP_Post;
  * opt-in. Sending it uses the change up, so the opt-in can be skipped once
  * per detected change and never for a message that is not about one.
  *
- * One occurrence of a repeating event can have a status of its own. A change
- * to it is stored on the occurrence's override, the post that holds what the
+ * One occurrence of a repeating event can have a status and dates of its own. A
+ * change to them is stored on the occurrence's override, the post that holds what the
  * occurrence sets for itself, and only the RSVPs to that occurrence hear of
  * it. It's compared with the status viewers saw, so publishing a draft that
  * cancels the occurrence is a change.
@@ -183,6 +184,7 @@ final class Change {
 		add_action( 'add_term_relationship', array( $this, 'snapshot_before_terms' ), 10, 3 );
 		add_action( 'delete_term_relationships', array( $this, 'snapshot_before_terms' ), 10, 3 );
 		add_filter( 'update_post_metadata', array( $this, 'snapshot_before_meta' ), 10, 3 );
+		add_filter( 'delete_post_metadata', array( $this, 'snapshot_before_meta' ), 10, 3 );
 		// 11: after `Event\Setup::set_datetimes()`, which writes the dates at 10.
 		add_action( 'wp_after_insert_post', array( $this, 'compare' ), 11 );
 		add_action( 'shutdown', array( $this, 'finish' ) );
@@ -240,9 +242,9 @@ final class Change {
 	/**
 	 * Take the snapshot when a date write comes first.
 	 *
-	 * Covers `Event::save_datetimes()` called without a post update. The
-	 * filter fires before the meta is written and its return value is passed
-	 * through unchanged.
+	 * Covers `Event::save_datetimes()` and `Occurrence\Move::set()` called
+	 * without a post update. The filters fire before the meta is written or
+	 * deleted, and their return value is passed through unchanged.
 	 *
 	 * @since TBD
 	 *
@@ -253,7 +255,7 @@ final class Change {
 	 * @return mixed The short-circuit value, unchanged.
 	 */
 	public function snapshot_before_meta( $check, int $object_id, string $meta_key ) {
-		if ( in_array( $meta_key, self::DATETIME_META_KEYS, true ) ) {
+		if ( in_array( $meta_key, array( ...self::DATETIME_META_KEYS, Occurrence_Move::META_KEY ), true ) ) {
 			$this->maybe_snapshot( $object_id );
 		}
 
@@ -320,7 +322,7 @@ final class Change {
 			 *
 			 * @since TBD
 			 *
-			 * @param int      $post_id The event post ID, or for a change to one occurrence's status,
+			 * @param int      $post_id The event post ID, or for a change to one occurrence's status or dates,
 			 *                          the ID of its `gatherpress_override` post, a child of the event.
 			 * @param string[] $keys    What changed since the last message: `datetime_start`,
 			 *                          `datetime_end`, `timezone`, `venue`, `status`.
@@ -438,7 +440,9 @@ final class Change {
 				),
 			) + Email::change_payload( $date )
 		);
-		$headline = $change->headline( $occurrence ? Occurrence_Editor::label( $occurrence ) : '' );
+		$headline = $occurrence
+			? $change->occurrence_headline( Occurrence_Editor::label( $occurrence ) )
+			: $change->headline();
 		$title    = Occurrence_Link::get_instance()->with_occurrence(
 			$event_id,
 			$date,
@@ -816,7 +820,8 @@ final class Change {
 	}
 
 	/**
-	 * Leave a repeating event's new dates out of the comparison when its attendees are emailed about them.
+	 * Leave a repeating event's new dates, or one occurrence's, out of the comparison when attendees are emailed about
+	 * them.
 	 *
 	 * `Schedule_Notifier` emails each attendee their own old and new date, so the
 	 * new dates count as told, in this save and later ones. A change of only

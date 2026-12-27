@@ -16,6 +16,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Schedule_Notifier;
@@ -198,14 +199,29 @@ final class Changes {
 		$through = self::shown_through( array_merge( $compared['before'], $compared['after'] ), $compared['through'] );
 		$before  = self::by_id( $compared['before'] );
 		$after   = self::by_id( $compared['after'] );
-		$removed = $this->removed( $before, $after, $map, $through, $gone );
-		$counts  = Occurrence_Link::get_instance()
+		$moves   = Move::of_occurrences( $this->post_id );
+		// Listed where they are, which for one that moved on its own isn't where the schedule has it.
+		$removed = array_map(
+			static fn( Occurrence $occurrence ): Occurrence => self::at( $occurrence, $occurrence, $moves ),
+			$this->removed( $before, $after, $map, $through, $gone )
+		);
+		$pairs   = array_map(
+			static fn( array $pair ): array => array(
+				self::at( $pair[0], $pair[0], $moves ),
+				self::at( $pair[1], $pair[0], $moves ),
+			),
+			self::moved( $before, $after, $map )
+		);
+		// One that moved on its own keeps its date when the change carries it along.
+		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
+		$counts = Occurrence_Link::get_instance()
 			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
-		$rsvps   = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
-		$held    = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
+		$rsvps  = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
+		$held   = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
 		$moved = array_filter(
-			self::moved( $before, $after, $map ),
+			$pairs,
 			static fn( array $pair ): bool => self::within( $pair[0], $through )
 				|| in_array( $pair[0]->recurrence_id, $held, true )
 		);
@@ -226,10 +242,28 @@ final class Changes {
 			'notifies' => Schedule_Notifier::get_instance()->would_email(
 				$this->post_id,
 				$previous,
-				$this->to_tell( $before, $after, $removed, $map )
+				$this->to_tell( $before, $after, $removed, array_fill_keys( $told, '' ) )
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
+	}
+
+	/**
+	 * An occurrence at the dates its override sets, which a schedule change that carries it leaves as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence                               $occurrence The occurrence, before or after the change.
+	 * @param Occurrence                               $before     The occurrence before the change.
+	 * @param array<int|string, array<string, string>> $moves      The dates of each occurrence that moved on its own.
+	 * @phpstan-param array<int|string, array{start: string, end: string}> $moves
+	 *
+	 * @return Occurrence The occurrence.
+	 */
+	protected static function at( Occurrence $occurrence, Occurrence $before, array $moves ): Occurrence {
+		$dates = $moves[ strtolower( $before->recurrence_id ) ] ?? null;
+
+		return $dates ? Move::apply( $occurrence, $dates ) : $occurrence;
 	}
 
 	/**

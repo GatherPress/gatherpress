@@ -17,7 +17,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { getStartOfWeek } from '../helpers/editor';
+import { getStartOfWeek, is12HourTime } from '../helpers/editor';
 import { hasEventPastNotice } from '../helpers/event';
 import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
 import {
@@ -31,7 +31,6 @@ import {
 	updateDateTimeStart,
 	useMatchedDuration,
 } from '../helpers/datetime';
-import { getSettings } from '@wordpress/date';
 
 /**
  * DateTimeStart component for GatherPress.
@@ -84,15 +83,6 @@ const DateTimeStart = () => {
 			updateDateTimeStart( date, setDateTimeStart, setDateTimeEnd );
 		}
 	};
-	const settings = getSettings();
-	const is12HourTime = /a(?!\\)/i.test(
-		settings.formats.time
-			.toLowerCase()
-			.replaceAll( '\\\\', '' )
-			.split( '' )
-			.reverse()
-			.join( '' ),
-	);
 
 	useEffect( () => {
 		setDateTimeStart(
@@ -156,7 +146,7 @@ const DateTimeStart = () => {
 								<DateTimePicker
 									currentDate={ dateTimeStart }
 									onChange={ pickStart }
-									is12Hour={ is12HourTime }
+									is12Hour={ is12HourTime() }
 									startOfWeek={ getStartOfWeek() }
 								/>
 							)

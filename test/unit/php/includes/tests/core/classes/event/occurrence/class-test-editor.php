@@ -631,6 +631,12 @@ class Test_Editor extends Base {
 					'is_all_day'    => false,
 					'timezone'      => $date['timezone'],
 				),
+				'scheduled'      => array(
+					'start' => $date['datetime_start'],
+					'end'   => $date['datetime_end'],
+					'date'  => '2099-01-05 19:00',
+				),
+				'notifies'       => true,
 			),
 			$described
 		);

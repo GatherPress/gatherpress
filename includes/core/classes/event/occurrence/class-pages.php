@@ -729,7 +729,7 @@ final class Pages {
 
 		$event      = new Event( $post->ID );
 		$valid      = null !== $this->day_of( $key );
-		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
+		$occurrence = $valid ? Move::shown( $event, $key ) : null;
 
 		// The page's post carries the occurrence as a joined row does, so a loop's own rows still show theirs.
 		if ( $occurrence ) {
@@ -846,7 +846,8 @@ final class Pages {
 	 *
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
-	 * the day. For a day without one, the occurrence that moved from it.
+	 * the day. For a day without one, the occurrence that moved from it, on
+	 * its own or with a schedule change.
 	 *
 	 * @since TBD
 	 *
@@ -860,6 +861,7 @@ final class Pages {
 
 		return $this->carried_to( $event, $key )
 			?? ( $day ? $this->first_on( $event, $day ) : null )
+			?? ( $day && 8 === strlen( $key ) ? $event->occurrences()->moved_from( $day ) : null )
 			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 
@@ -895,10 +897,12 @@ final class Pages {
 
 		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );
 
-		// A day that still has an occurrence gets no notice, so a crafted link can't claim it was removed.
+		// A day that still has an occurrence, or whose occurrence moved, gets no notice, so a crafted link can't
+		// claim it was removed.
 		if (
 			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
 			|| post_password_required( $post_id ) || $this->first_on( new Event( $post_id ), $day )
+			|| ( new Event( $post_id ) )->occurrences()->moved_from( $day )
 		) {
 			return $content;
 		}
@@ -1008,17 +1012,28 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if the series has none later.
 	 */
 	protected function next_after( Event $event, DateTimeImmutable $day ): ?Occurrence {
-		$next = null;
+		$post_id = $event->post->ID ?? 0;
+		$moved   = $event->occurrences()->moved();
+		$found   = array_filter(
+			$moved,
+			static fn( Occurrence $occurrence ): bool => $occurrence->start->format( 'Ymd' ) > $day->format( 'Ymd' )
+		);
 
 		foreach ( $event->rules()->all() as $rule ) {
-			$late = $this->first_of( $rule, $rule->next_date( $day->modify( '+1 day' ) ), $event->post->ID ?? 0 );
+			$late = $this->first_of( $rule, $rule->next_date( $day->modify( '+1 day' ) ), $post_id );
 
-			if ( $late && ( ! $next || $late->start < $next->start ) ) {
-				$next = $late;
+			while ( $late && isset( $moved[ strtolower( $late->recurrence_id ) ] ) ) {
+				$late = $rule->next_occurrence(
+					$late->end->modify( '+1 second' ),
+					$post_id,
+					Event_Status::STATUS_SCHEDULED
+				);
 			}
+
+			$found[] = $late;
 		}
 
-		return $next;
+		return Schedule::merge( array_filter( $found ) )[0] ?? null;
 	}
 
 	/**

@@ -11,6 +11,8 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -3175,5 +3177,51 @@ class Test_Field extends Base {
 		$this->assertTrue( $shows( array( '19:00' ), $timezone ), "One time, in the event's timezone." );
 		$this->assertFalse( $shows( array( '14:00', '19:00' ), $timezone ), 'Two times.' );
 		$this->assertFalse( $shows( array( '19:00' ), 'Asia/Tokyo' ), 'Another timezone.' );
+	}
+
+	/**
+	 * A schedule whose last occurrence moved ends when that one, or the last of the others, does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::last_end
+	 *
+	 * @return void
+	 */
+	public function test_last_end_of_a_moved_occurrence(): void {
+		$post_id = $this->event();
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->rule_row(
+					'2099-01-05',
+					array(
+						'rrule'    => 'FREQ=WEEKLY;BYDAY=MO',
+						'timezone' => 'UTC',
+						'times'    => array( '19:00' ),
+						'duration' => 60,
+						'ends_on'  => '2099-01-19',
+					)
+				),
+			)
+		);
+
+		$override = get_post( Overrides::get_instance()->save( $post_id, '20990119T190000' ) );
+		$last_end = function ( string $day ) use ( $override, $post_id ): string {
+			$this->assertTrue(
+				Move::set(
+					$override,
+					array(
+						'start' => "{$day} 19:00:00",
+						'end'   => "{$day} 20:00:00",
+					)
+				)
+			);
+
+			return $this->schedule( $post_id )['last_end'];
+		};
+
+		$this->assertStringStartsWith( '2099-03-20T20:00', $last_end( '2099-03-20' ) );
+		$this->assertStringStartsWith( '2099-01-12T20:00', $last_end( '2099-01-08' ) );
 	}
 }

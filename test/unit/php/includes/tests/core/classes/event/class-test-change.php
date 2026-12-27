@@ -16,15 +16,18 @@ use GatherPress\Core\Event\Logistics;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -209,6 +212,12 @@ class Test_Change extends Base {
 					'name'     => 'pre_post_update',
 					'priority' => 10,
 					'callback' => array( $instance, 'snapshot_before_update' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'delete_post_metadata',
+					'priority' => 10,
+					'callback' => array( $instance, 'snapshot_before_meta' ),
 				),
 				array(
 					'type'     => 'action',
@@ -1815,5 +1824,72 @@ class Test_Change extends Base {
 		$this->assertNull( $set( $removed, 'canceled' ), 'The schedule has no such date.' );
 		$this->assertSame( array(), Logistics::from_post( $removed )->status );
 		$this->assertNull( Occurrences::of_override( get_post( $series ) ), 'Not an override.' );
+	}
+
+	/**
+	 * Without the emails about moved dates, moving one occurrence offers to tell its attendees.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::snapshot_before_meta
+	 * @covers ::describe
+	 * @covers \GatherPress\Core\Event\Logistics::from_post
+	 * @covers \GatherPress\Core\Event\Stored_Change::occurrence_headline
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence(): void {
+		$instance = Change::get_instance();
+		$series   = $this->create_repeating_event();
+		$key      = $this->next_two( $series )[0];
+		$was      = ( new Event( $series ) )->occurrences()->find( $key );
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $series, $key ) );
+		$headline = function (
+			string $start,
+			string $end,
+			string $status = ''
+		) use (
+			$instance,
+			$override,
+			$was
+		): string {
+			$this->new_request();
+			$moved = Occurrence_Move::set(
+				$override,
+				array(
+					'start' => $was->start->modify( $start )->format( Event::DATETIME_FORMAT ),
+					'end'   => $was->end->modify( $end )->format( Event::DATETIME_FORMAT ),
+				)
+			);
+
+			$this->assertTrue( $moved );
+
+			if ( $status ) {
+				Occurrence_Status::set( $override, $status );
+			}
+
+			$instance->finish();
+
+			return $instance->describe( $override->ID )['headline'];
+		};
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, false );
+		( new Rsvp( $series, $key ) )->save( 'going@example.test', 'attending' );
+
+		$longer  = $headline( '+0 minutes', '+30 minutes' );
+		$moved   = $headline( '+1 day', '+1 day' );
+		$several = $headline( '+1 day', '+1 day', 'postponed' );
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, true );
+
+		$label = Occurrence_Editor::label( ( new Event( $series ) )->occurrences()->find( $key ) );
+
+		$this->assertSame( 'The end date or time of ' . Occurrence_Editor::label( $was ) . ' changed.', $longer );
+		$this->assertSame( "An occurrence moved to {$label}.", $moved );
+		$this->assertSame( "The date and status of {$label} changed.", $several );
+		$this->assertSame(
+			array( 'datetime_start', 'datetime_end', 'status' ),
+			$instance->describe( $override->ID )['keys']
+		);
 	}
 }

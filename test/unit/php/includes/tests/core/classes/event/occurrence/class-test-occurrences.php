@@ -725,7 +725,7 @@ class Test_Occurrences extends Base {
 	 * @covers ::in_range
 	 * @covers ::find
 	 * @covers ::compare_start
-	 * @covers ::merge
+	 * @covers \GatherPress\Core\Event\Occurrence\Schedule::merge
 	 * @covers ::status
 	 *
 	 * @return void
@@ -840,11 +840,10 @@ class Test_Occurrences extends Base {
 		);
 
 		$occurrences = $this->occurrences( $post_id );
-		$rules       = ( new Event( $post_id ) )->rules()->all();
 		$at          = static fn( string $moment ): ?string => Utility::invoke_hidden_method(
 			$occurrences,
 			'primary_from_rules',
-			array( $rules, new DateTimeImmutable( $moment, new DateTimeZone( 'UTC' ) ) )
+			array( new DateTimeImmutable( $moment, new DateTimeZone( 'UTC' ) ) )
 		)?->recurrence_id;
 
 		$this->assertSame(
@@ -856,7 +855,7 @@ class Test_Occurrences extends Base {
 		$this->assertSame( '20270312T200000', $at( '2027-06-01' ), 'Once every occurrence has ended, the last one.' );
 		$this->assertNotNull( $occurrences->primary(), 'The public method looks from now.' );
 		$this->assertNull(
-			Utility::invoke_hidden_method( $occurrences, 'primary_from_rules', array( array() ) ),
+			Utility::invoke_hidden_method( $this->occurrences( $this->event() ), 'primary_from_rules' ),
 			'Rules that produce no occurrences have no primary occurrence.'
 		);
 	}
@@ -867,7 +866,7 @@ class Test_Occurrences extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::in_range
-	 * @covers ::merge
+	 * @covers \GatherPress\Core\Event\Occurrence\Schedule::merge
 	 *
 	 * @return void
 	 */

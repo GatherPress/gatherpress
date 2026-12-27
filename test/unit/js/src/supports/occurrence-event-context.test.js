@@ -31,8 +31,10 @@ jest.mock( '@src/helpers/event', () => ( {
 const SERIES = {
 	id: 4,
 	post_type: 'gatherpress_event',
-	occurrence: { recurrence_id: '20990112T190000', start: '2099-01-12 19:00:00' },
+	occurrence: { recurrence_id: '20990112T190000', start: '2099-01-12 19:00:00', end: '2099-01-12 20:00:00' },
 };
+
+const MOVED = { start: '2099-01-13 18:00:00', end: '2099-01-13 19:00:00' };
 
 /**
  * A `select` for one occurrence's editor, whose override has the given ID.
@@ -48,7 +50,7 @@ const editorOn = ( postType, series = SERIES ) => ( store ) =>
 			getCurrentPostId: () => 9,
 			getCurrentPostType: () => postType,
 			getCurrentPostAttribute: () => series,
-			getEditedPostAttribute: ( name ) => ( 'gatherpress_status' === name ? 'canceled' : undefined ),
+			getEditedPostAttribute: ( name ) => ( { gatherpress_status: 'canceled', gatherpress_dates: MOVED } )[ name ],
 		}
 		: {};
 
@@ -87,6 +89,17 @@ describe( 'occurrence event context', () => {
 		} );
 	} );
 
+	it( 'shows the dates as edited, and those of the schedule once a move is undone', () => {
+		const scheduled = { start: '2099-01-12 19:00:00', end: '2099-01-12 20:00:00', date: 'January 12, 2099 7:00 pm' };
+		const series = { ...SERIES, occurrence: { ...SERIES.occurrence, ...MOVED }, scheduled };
+		const occurrence = ( dates ) =>
+			occurrenceEventContext( {}, series, 'canceled', dates )[ 'gatherpress/occurrence' ];
+
+		expect( occurrence( MOVED ) ).toMatchObject( MOVED );
+		expect( occurrence( { start: '', end: '' } ) ).toMatchObject( { start: scheduled.start, end: scheduled.end } );
+		expect( occurrence( { start: '', end: '' } ) ).not.toHaveProperty( 'date' );
+	} );
+
 	it.each( [ 'gatherpress/rsvp', 'core/post-date' ] )( "gives %s in an occurrence's editor the event and the occurrence", ( name ) => {
 		useSelect.mockImplementation( ( callback ) => callback( editorOn( 'gatherpress_override' ) ) );
 
@@ -96,6 +109,7 @@ describe( 'occurrence event context', () => {
 		expect( received.postType ).toBe( 'gatherpress_event' );
 		expect( received[ 'gatherpress/occurrence' ].recurrence_id ).toBe( '20990112T190000' );
 		expect( received[ 'gatherpress/occurrence' ].status ).toBe( 'canceled' );
+		expect( received[ 'gatherpress/occurrence' ].start ).toBe( MOVED.start );
 	} );
 
 	it( 'leaves other core blocks, other posts, and other editors as they are', () => {
