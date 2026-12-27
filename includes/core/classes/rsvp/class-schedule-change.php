@@ -579,6 +579,21 @@ final class Schedule_Change {
 	}
 
 	/**
+	 * Whether the RSVPs of a removed occurrence are still to be moved or canceled.
+	 *
+	 * Also when they couldn't be saved, and wait for a retry.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return bool True until its choice is carried out, or no longer applies.
+	 */
+	public function is_pending( string $recurrence_id ): bool {
+		return isset( $this->pending()[ $recurrence_id ] );
+	}
+
+	/**
 	 * Save the choices still to be carried out.
 	 *
 	 * @since TBD

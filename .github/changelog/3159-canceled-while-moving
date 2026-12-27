@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: Don't tell attendees their RSVP was canceled when a second schedule change removes its new date and still has to move it, or keeps it.

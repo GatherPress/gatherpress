@@ -3,7 +3,13 @@ const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails: expectMails, setMailLog } = require( '../helpers/mail-log' );
 const { setMailFailure, setRsvpFailure, setRsvpInterruption } = require( '../helpers/rsvp-failure' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
-const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
+const {
+	openSchedule,
+	repeatEveryFourWeeks,
+	repeatEveryWeeks,
+	save,
+	toggleWeekdays,
+} = require( '../helpers/schedule-editor' );
 
 const MOVED = 'Moved to another occurrence';
 const CANCELED = 'Canceled with its occurrence';
@@ -363,6 +369,114 @@ test.describe( 'RSVPs to removed occurrences', () => {
 			await openSchedule( page, event.eventId );
 			await expect( notice ).toBeHidden();
 		} );
+	} );
+
+	// The second save ends after the first RSVP, before the emails about the first save go out (#3159).
+	test( 'should not say an RSVP was canceled while a second change still has to move it', async ( { page } ) => {
+		await test.step( 'seed the event', () =>
+			seed( [
+				[ 'Mia', 7 ],
+				[ 'Noa', 7 ],
+			] ),
+		);
+
+		await test.step( 'move them to day 28', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await save( page );
+		} );
+
+		await setRsvpInterruption( requestUtils, true );
+
+		await test.step( 'move them on to day 56, and lose the connection', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryWeeks( page, 8 );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+
+			const cut = page.waitForResponse( ( response ) => 500 === response.status() );
+
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+			await cut;
+		} );
+
+		await setRsvpInterruption( requestUtils, false );
+
+		// The jobs run in the order they are due, so the first change's emails go out before Noa's RSVP moves.
+		await test.step( 'check the emails', async () => {
+			const moved = `Your RSVP is now for ${ label( 56 ) }`;
+			const mails = await expectMails(
+				requestUtils,
+				event.title,
+				[
+					[ 'Mia', label( 7 ), moved ],
+					[ 'Mia', label( 28 ), moved ],
+					[ 'Noa', label( 7 ), 'Your RSVP is still being updated.' ],
+					[ 'Noa', label( 28 ), moved ],
+				].map( ( [ name, ...texts ] ) => [
+					event.people[ name ].email,
+					`Your RSVP for ${ event.title } changed`,
+					texts,
+				] ),
+			);
+
+			for ( const { message } of mails ) {
+				expect( message ).not.toContain( 'canceled' );
+			}
+		} );
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 56, 'Attending' ],
+				[ 'Noa', 56, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+				[ 'Noa', 7, MOVED ],
+				[ 'Mia', 28, MOVED ],
+				[ 'Noa', 28, MOVED ],
+			] ),
+		);
+	} );
+
+	// Both saves are done before the emails about the first one go out (#3159).
+	test( 'should not say an RSVP was canceled when a second change removes its new date and keeps it', async ( { page } ) => {
+		await test.step( 'seed the event', () => seed( [ [ 'Mia', 7 ] ] ) );
+
+		await test.step( 'move the RSVP to day 28', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await save( page );
+		} );
+
+		await test.step( 'remove day 28, and keep the RSVP', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryWeeks( page, 8 );
+			await expect( choice( page ).locator( 'option:checked' ) ).toHaveText( 'Keep as they are' );
+			await save( page );
+		} );
+
+		await test.step( 'check the emails', async () => {
+			const { email } = event.people.Mia;
+			const mails = await expectMails( requestUtils, event.title, [
+				[
+					email,
+					`Your RSVP for ${ event.title } changed`,
+					[ label( 7 ), `Your RSVP moved to ${ label( 28 ) } 7:00 pm, but that date is no longer on the schedule.` ],
+				],
+				[ email, `Your date for ${ event.title } was removed`, [ label( 28 ) ] ],
+			] );
+
+			for ( const { message } of mails ) {
+				expect( message ).not.toContain( 'canceled' );
+			}
+		} );
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 28, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+			] ),
+		);
 	} );
 
 	// The emails can't be queued until the plugin is off (#3102).
