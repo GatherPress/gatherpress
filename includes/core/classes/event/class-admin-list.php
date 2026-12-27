@@ -844,10 +844,22 @@ final class Admin_List {
 
 		remove_filter( 'posts_clauses', array( $this, 'sort_by_rsvps' ) );
 
-		$count = 'SELECT COALESCE( SUM( rsvp_sort_counts.approved ), 0 ) FROM '
+		$condition = $this->shown_rsvps_condition( $clauses['join'] );
+		$count     = 'SELECT COALESCE( SUM( rsvp_sort_counts.approved ), 0 ) FROM '
 			. Rsvp_Counts::get_instance()->source()
 			. $wpdb->prepare( ' AS rsvp_sort_counts WHERE rsvp_sort_counts.post_id = %i.ID', $wpdb->posts )
-			. $this->shown_rsvps_condition( $clauses['join'] );
+			. $condition;
+
+		// The events that repeat, read once rather than looked up for each count.
+		if ( '' !== $condition ) {
+			$clauses['join'] .= $wpdb->prepare(
+				' LEFT JOIN ( SELECT DISTINCT post_id FROM %i WHERE meta_key = %s ) AS rsvp_sort_rules'
+				. ' ON rsvp_sort_rules.post_id = %i.ID',
+				$wpdb->postmeta,
+				Rules::META_KEY,
+				$wpdb->posts
+			);
+		}
 
 		$clauses['orderby'] = "( {$count} ) {$order}" . $wpdb->prepare( ', %i.ID ', $wpdb->posts ) . $order;
 
@@ -860,6 +872,8 @@ final class Admin_List {
 	 * A repeating event's row shows the RSVPs of its occurrence. Those without a
 	 * recorded occurrence are for the event's first, which is told by its
 	 * ID, since an occurrence that was moved starts at another time but keeps its ID.
+	 *
+	 * The condition needs the events that repeat joined as `rsvp_sort_rules`, which `sort_by_rsvps()` does.
 	 *
 	 * @since TBD
 	 *
@@ -889,13 +903,7 @@ final class Admin_List {
 			. "{$first}, SUBSTR( {$first}, 1, 8 ) ) )"
 			// An event without a date, or that doesn't repeat, shows every RSVP.
 			. $wpdb->prepare( ' OR %i.recurrence_id IS NULL', $shown )
-			. $wpdb->prepare(
-				' OR NOT EXISTS ( SELECT 1 FROM %i AS rsvp_sort_rules'
-				. ' WHERE rsvp_sort_rules.post_id = %i.ID AND rsvp_sort_rules.meta_key = %s ) )',
-				$wpdb->postmeta,
-				$wpdb->posts,
-				Rules::META_KEY
-			);
+			. ' OR rsvp_sort_rules.post_id IS NULL )';
 	}
 
 	/**
