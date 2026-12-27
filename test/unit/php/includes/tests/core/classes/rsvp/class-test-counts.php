@@ -561,6 +561,26 @@ class Test_Counts extends Base {
 	}
 
 	/**
+	 * A cached state whose row is gone, as a stopped request can leave behind, doesn't stop a fill.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fill
+	 *
+	 * @return void
+	 */
+	public function test_fill_with_a_cached_state_without_a_row(): void {
+		$counts = Counts::get_instance();
+
+		$counts->invalidate();
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_set( Counts::STATE_OPTION, 'stopped', 'options' );
+
+		$this->assertTrue( $counts->fill() );
+		$this->assertTrue( $counts->is_ready() );
+	}
+
+	/**
 	 * More events than fit in one query are counted in batches, and none are after one that failed.
 	 *
 	 * @since TBD

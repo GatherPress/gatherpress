@@ -186,6 +186,8 @@ final class Counts {
 				$token = wp_generate_uuid4();
 
 				$this->invalidate();
+				// A request stopped after removing the row can leave it cached, and add_option() would believe it.
+				wp_cache_delete( self::STATE_OPTION, 'options' );
 				add_option( self::STATE_OPTION, $token, '', false );
 				$this->create_table();
 
