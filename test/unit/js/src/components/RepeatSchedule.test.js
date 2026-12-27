@@ -834,6 +834,32 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getAllByText( '7:00 pm, 1.5 hours' ) ).toHaveLength( 2 );
 	} );
 
+	it( 'lists a started series\' earlier schedules, also when its current one can\'t be changed', () => {
+		const earlier = [ { ...weekly, ends_on: '2020-03-02', is_all_day: false, showable: true } ];
+		const toggle = () => screen.queryByRole( 'button', { name: 'Earlier schedules (1)' } );
+		const started = { status: 'publish', json: past };
+
+		mockEditor( { ...started, saved: { pattern: weekly, showable: true, earlier } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		expect( toggle() ).toBeInTheDocument();
+
+		mockEditor( { ...started, saved: { pattern: weekly, showable: false, earlier } } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByText( /can't show as one pattern/ ) ).toBeInTheDocument();
+		expect( toggle() ).toBeInTheDocument();
+
+		mockEditor( { ...started, isAllDay: true, saved: { pattern: weekly, showable: true, earlier } } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByText( /differ on all day/ ) ).toBeInTheDocument();
+		expect( toggle() ).toBeInTheDocument();
+
+		// A save replaces every rule of a draft, so none of them is kept as its past.
+		mockEditor( { saved: { pattern: weekly, showable: true, earlier } } );
+		rerender( <RepeatSchedule /> );
+		expect( toggle() ).not.toBeInTheDocument();
+	} );
+
 	it( 'says when a series ended', () => {
 		mockEditor( {
 			saved: { pattern: { ...weekly, ends_on: '2020-03-02' }, ended: true, showable: true },

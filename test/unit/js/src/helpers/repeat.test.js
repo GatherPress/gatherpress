@@ -17,6 +17,7 @@ import {
 	dateFieldOrder,
 	defaultEndDate,
 	defaultPattern,
+	earlierTime,
 	editablePattern,
 	formatDate,
 	datesChanged,
@@ -29,6 +30,7 @@ import {
 	onOrdinalWeekday,
 	onWeekday,
 	summarize,
+	summarizeEarlier,
 	timeAndLength,
 	toRequest,
 	tomorrowIn,
@@ -325,6 +327,31 @@ describe( 'repeat helpers', () => {
 			from: '2027-01-01',
 			scheduled: null,
 		} );
+	} );
+
+	it( 'sums up an earlier schedule with its dates', () => {
+		const weekly = { frequency: 'WEEKLY', interval: 1, weekdays: [ 'MO' ], starts_on: '2026-11-02', ends_on: '2026-11-30' };
+
+		expect( summarizeEarlier( weekly ) ).toBe( 'November 2, 2026 to November 30, 2026: Every week on Monday.' );
+		// Changed after its first occurrence.
+		expect( summarizeEarlier( { ...weekly, ends_on: '2026-11-02' } ) ).toBe( 'November 2, 2026: Every week on Monday.' );
+		// An event that didn't repeat at first.
+		expect( summarizeEarlier( { frequency: null, starts_on: '2026-11-02', ends_on: '2026-11-02' } ) ).toBe(
+			'November 2, 2026',
+		);
+	} );
+
+	it( 'gives an earlier schedule\'s time, or what stands in for it', () => {
+		const timed = { times: [ '19:00' ], duration: 60, is_all_day: false, showable: true };
+
+		expect( earlierTime( timed ) ).toBe( '7:00 pm, 1 hour' );
+		expect( earlierTime( { ...timed, times: [], is_all_day: true } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 1440 } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 2880 } ) ).toBe( 'All day, 2 days' );
+		expect( earlierTime( { is_all_day: true } ) ).toBe( 'All day' );
+		expect( earlierTime( { ...timed, times: [ '09:00', '19:00' ], showable: false } ) ).toBe(
+			'Its times can\'t be shown here.',
+		);
 	} );
 
 	it( 'tells whether the edited event is a started series', () => {

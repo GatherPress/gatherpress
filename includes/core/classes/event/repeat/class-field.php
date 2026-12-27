@@ -153,11 +153,15 @@ final class Field {
 			return null;
 		}
 
-		$schedule = $this->describe_schedule( new Event( $post->ID ) );
+		$event    = new Event( $post->ID );
+		$schedule = $this->describe_schedule( $event );
 
-		// For organizers only: how many people had RSVPs isn't for anyone who can read the event.
-		$change = current_user_can( Event::edit_capability(), $post->ID ) ? new Schedule_Change( $post->ID ) : null;
+		// For organizers only: how many people had RSVPs, and the schedules the event no longer has, aren't for
+		// anyone who can read the event.
+		$can_edit = current_user_can( Event::edit_capability(), $post->ID );
+		$change   = $can_edit ? new Schedule_Change( $post->ID ) : null;
 
+		$schedule['earlier']            = $can_edit ? $this->describe_earlier( $event ) : array();
 		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
 		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
 
@@ -314,6 +318,18 @@ final class Field {
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
+				'earlier'            => array(
+					'description' => __(
+						'The schedules before the pattern, the newest first, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'array',
+					'items'       => array(
+						'type'       => 'object',
+						'properties' => $this->earlier_schema(),
+					),
+					'readonly'    => true,
+				),
 				'unfinished_rsvps'   => array(
 					'description' => __(
 						'How many RSVPs to removed occurrences are still to be moved or canceled, for event editors.',
@@ -398,6 +414,38 @@ final class Field {
 	}
 
 	/**
+	 * The schema of an earlier schedule's keys: a pattern's, and those only a read has.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> The keys' schemas.
+	 */
+	protected function earlier_schema(): array {
+		return array_merge(
+			$this->pattern_schema(),
+			array(
+				'starts_on'  => array(
+					'description' => __( 'The first date of the schedule\'s pattern.', 'gatherpress' ),
+					'type'        => 'string',
+				),
+				'ends_on'    => array(
+					'description' => __( 'The last date of the schedule\'s pattern.', 'gatherpress' ),
+					'type'        => array( 'string', 'null' ),
+				),
+				'is_all_day' => array( 'type' => 'boolean' ),
+				'timezone'   => array( 'type' => 'string' ),
+				'showable'   => array(
+					'description' => __(
+						'Whether the schedule has one time of day, in the event\'s timezone.',
+						'gatherpress'
+					),
+					'type'        => 'boolean',
+				),
+			)
+		);
+	}
+
+	/**
 	 * Describe an event's rules as one current schedule.
 	 *
 	 * Tomorrow is the first occurrence an edit can change, so a rule with no occurrences
@@ -433,6 +481,41 @@ final class Field {
 			'showable'  => $this->planner->is_showable( $event ),
 			'last_end'  => $this->last_end( $event ),
 		);
+	}
+
+	/**
+	 * Describe the schedules an event had before its current one, the newest first.
+	 *
+	 * Each has a pattern's fields, from the first date of its pattern to the
+	 * last one, rather than to the day before the change that ended it. An
+	 * occurrence moved or canceled on its own doesn't change them. `showable`
+	 * is whether its time is one the editor can show.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return array<int, array<string, mixed>> The schedules.
+	 */
+	protected function describe_earlier( Event $event ): array {
+		$earlier = array();
+
+		foreach ( ( new History( $this->planner ) )->earlier( $event ) as $rules ) {
+			$last = $rules[ count( $rules ) - 1 ];
+			// A rule of one occurrence has no end.
+			$ends = $last->previous_date( $last->ends_on ?? $last->starts_on );
+
+			$earlier[] = array_merge(
+				(array) $this->describe( $last ),
+				array(
+					'starts_on' => $rules[0]->starts_on->format( Rule::DATE_FORMAT ),
+					'ends_on'   => $ends?->format( Rule::DATE_FORMAT ),
+					'showable'  => $this->planner->shows_rule( $last, $event ),
+				)
+			);
+		}
+
+		return $earlier;
 	}
 
 	/**

@@ -649,6 +649,65 @@ export function timeAndLength( pattern ) {
 }
 
 /**
+ * An earlier schedule's dates and how it repeated, such as "November 2, 2026 to November 30, 2026: Every week on Monday."
+ *
+ * @since TBD
+ *
+ * @param {Object} schedule The schedule, as the field describes one.
+ *
+ * @return {string} The sentence, or only the date for an event that didn't repeat.
+ */
+export function summarizeEarlier( schedule ) {
+	const { starts_on: first, ends_on: last } = schedule;
+	const dates = first === last
+		? formatDate( first )
+		: sprintf(
+			/* translators: 1: The date of a schedule's first occurrence. 2: The date of its last one. */
+			_x( '%1$s to %2$s', 'dates of an earlier schedule', 'gatherpress' ),
+			formatDate( first ),
+			formatDate( last ),
+		);
+
+	if ( ! schedule.frequency ) {
+		return dates;
+	}
+
+	return sprintf(
+		/* translators: 1: A date or range of dates. 2: A repeating pattern, such as "Every week on Monday." */
+		_x( '%1$s: %2$s', 'earlier schedule', 'gatherpress' ),
+		dates,
+		// The dates say when it ended.
+		summarize( { ...schedule, ends_on: null } ),
+	);
+}
+
+/**
+ * An earlier schedule's time of day and length.
+ *
+ * @since TBD
+ *
+ * @param {Object} schedule The schedule, as the field describes one.
+ *
+ * @return {string} Such as "7:00 pm, 1 hour", or what stands in for a time.
+ */
+export function earlierTime( schedule ) {
+	if ( schedule.is_all_day ) {
+		// An all-day length is whole days.
+		const days = Math.round( ( schedule.duration ?? 0 ) / 1440 );
+
+		if ( 1 >= days ) {
+			return __( 'All day', 'gatherpress' );
+		}
+
+		/* translators: %d: How many days each occurrence of an all-day event lasts. */
+		return sprintf( _n( 'All day, %d day', 'All day, %d days', days, 'gatherpress' ), days );
+	}
+
+	// Several times a day, or a time in another timezone than the event's.
+	return schedule.showable ? timeAndLength( schedule ) : __( 'Its times can\'t be shown here.', 'gatherpress' );
+}
+
+/**
  * A list of names joined for a sentence.
  *
  * @since TBD

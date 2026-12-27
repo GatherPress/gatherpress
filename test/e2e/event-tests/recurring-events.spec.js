@@ -539,6 +539,7 @@ test.describe( 'Recurring events', () => {
 		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
 		const change = panel.getByRole( 'button', { name: 'Change the schedule' } );
 		const start = newSchedule.getByRole( 'button', { name: /^Date & time start/ } );
+		const earlier = panel.getByRole( 'button', { name: /^Earlier schedules/ } );
 		const pickHour = async ( hour ) => {
 			await start.click();
 			await page.getByRole( 'spinbutton', { name: 'Hours' } ).fill( hour );
@@ -554,6 +555,7 @@ test.describe( 'Recurring events', () => {
 			await expect( panel.getByRole( 'combobox', { name: 'Duration' } ) ).toBeDisabled();
 			await expect( panel.getByRole( 'combobox', { name: 'Time Zone', exact: true } ) ).toBeDisabled();
 			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( earlier ).toHaveCount( 0 );
 		} );
 
 		await test.step( 'keep the current schedule after all', async () => {
@@ -573,6 +575,21 @@ test.describe( 'Recurring events', () => {
 			await save( page );
 			await expect( newSchedule ).toHaveCount( 0 );
 			await expect( panel.getByText( '8:00 pm, 2 hours' ) ).toBeVisible();
+		} );
+
+		await test.step( 'read the schedule it had before, also after a reload', async () => {
+			// Ends on its last Monday so far, which depends on the day the test runs.
+			const before = panel.getByRole( 'listitem' ).filter( {
+				hasText: new RegExp( `${ scheduleDay( -42 ).label } to .+: Every week on Monday\\.` ),
+			} );
+
+			await expect( earlier ).toHaveText( 'Earlier schedules (1)' );
+			await openSchedule( page, event.eventId );
+			await expect( earlier ).toHaveText( 'Earlier schedules (1)' );
+			await expect( before ).toHaveCount( 0 );
+			await earlier.click();
+			await expect( before ).toBeVisible();
+			await expect( before ).toContainText( '7:00 pm, 1 hour' );
 		} );
 
 		const visitor = await view( browser, occurrenceUrl( -42 ) );

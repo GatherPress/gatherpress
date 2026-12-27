@@ -57,6 +57,7 @@ import {
 } from '../../helpers/repeat';
 import DateTimeField from '../DateTimeField';
 import DateField from './DateField';
+import EarlierSchedules from './EarlierSchedules';
 import Length from './Length';
 import Preview from './Preview';
 
@@ -321,25 +322,34 @@ const RepeatSchedule = () => {
 		}
 	}, [ isChanging ] );
 
+	// Only a started series has a past its changes keep.
+	const earlierSchedules = isStartedSeries && <EarlierSchedules schedules={ saved.earlier } />;
+
 	if ( mixedAllDay ) {
 		return (
-			<Notice status="info" isDismissible={ false }>
-				{ __(
-					'This series\' current occurrences and its first one differ on all day, so its schedule can\'t be changed here.',
-					'gatherpress',
-				) }
-			</Notice>
+			<VStack spacing={ 4 }>
+				<Notice status="info" isDismissible={ false }>
+					{ __(
+						'This series\' current occurrences and its first one differ on all day, so its schedule can\'t be changed here.',
+						'gatherpress',
+					) }
+				</Notice>
+				{ earlierSchedules }
+			</VStack>
 		);
 	}
 
 	if ( false === saved?.showable ) {
 		return (
-			<Notice status="info" isDismissible={ false }>
-				{ __(
-					'This event has a schedule the editor can\'t show as one pattern, so it can\'t be changed here.',
-					'gatherpress',
-				) }
-			</Notice>
+			<VStack spacing={ 4 }>
+				<Notice status="info" isDismissible={ false }>
+					{ __(
+						'This event has a schedule the editor can\'t show as one pattern, so it can\'t be changed here.',
+						'gatherpress',
+					) }
+				</Notice>
+				{ earlierSchedules }
+			</VStack>
 		);
 	}
 
@@ -621,6 +631,7 @@ const RepeatSchedule = () => {
 					{ scheduledChange }
 				</VStack>
 			) }
+			{ earlierSchedules }
 			{ isStartedSeries && ! isChanging && (
 				<Button
 					ref={ changeRef }
