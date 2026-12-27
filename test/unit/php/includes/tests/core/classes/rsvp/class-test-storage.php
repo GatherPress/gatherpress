@@ -111,6 +111,7 @@ class Test_Storage extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_fresh
+	 * @covers ::forget_rsvps
 	 *
 	 * @return void
 	 */
@@ -144,6 +145,7 @@ class Test_Storage extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_fresh
+	 * @covers ::forget_rsvps
 	 *
 	 * @return void
 	 */
@@ -179,6 +181,13 @@ class Test_Storage extends Base {
 
 		$this->assertSame( Status::ATTENDING, $storage->get( $identity, $provider )->data->status, 'Cached.' );
 		$this->assertSame( Status::NOT_ATTENDING, $storage->get_fresh( $identity, $provider )->data->status );
+
+		// The comment too, since a save writes it back.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->update( $wpdb->comments, array( 'comment_author' => 'Renamed' ), array( 'comment_ID' => $comment_id ) );
+
+		$this->assertNotSame( 'Renamed', $storage->get( $identity, $provider )->comment->comment_author, 'Cached.' );
+		$this->assertSame( 'Renamed', $storage->get_fresh( $identity, $provider )->comment->comment_author );
 	}
 
 	/**

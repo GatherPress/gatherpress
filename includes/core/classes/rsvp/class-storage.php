@@ -152,13 +152,9 @@ final class Storage {
 			return null;
 		}
 
-		$comment_id = (int) $state->comment->comment_ID;
+		$this->forget_rsvps( array( (int) $state->comment->comment_ID ) );
 
-		// The anonymity and the guests are meta, and the status is a term.
-		wp_cache_delete( $comment_id, 'comment_meta' );
-		clean_object_term_cache( $comment_id, 'comment' );
-
-		return self::hydrate( $state->comment, $identity, $provider );
+		return $this->get( $identity, $provider );
 	}
 
 	/**
@@ -340,9 +336,27 @@ final class Storage {
 
 		$ids = array_map( 'intval', $this->rsvp_query->get_rsvps( array( 'fields' => 'ids' ) + $this->query_args() ) );
 
+		$this->forget_rsvps( $ids );
+	}
+
+	/**
+	 * Drop what this request cached about some RSVPs.
+	 *
+	 * A save writes the whole comment back, so one cached before it was
+	 * approved would undo the approval.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $comment_ids The RSVPs' comment IDs.
+	 *
+	 * @return void
+	 */
+	private function forget_rsvps( array $comment_ids ): void {
+		wp_cache_delete_multiple( $comment_ids, 'comment' );
+
 		// The anonymity and the guests are meta, and the status is a term.
-		wp_cache_delete_multiple( $ids, 'comment_meta' );
-		clean_object_term_cache( $ids, 'comment' );
+		wp_cache_delete_multiple( $comment_ids, 'comment_meta' );
+		clean_object_term_cache( $comment_ids, 'comment' );
 	}
 
 	/**

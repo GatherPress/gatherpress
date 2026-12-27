@@ -3012,6 +3012,7 @@ class Test_Rsvp extends Base {
 		$rsvp    = new Rsvp( $post_id );
 		$hides   = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $hidden );
 		$leaves  = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $leaving );
+		$held    = $this->create_rsvp( $post_id, Status::WAITING_LIST, '0', $this->factory->user->create() );
 
 		// So the status they switch to exists.
 		$this->create_rsvp( $post_id, Status::NOT_ATTENDING, '1', $this->factory->user->create() );
@@ -3021,8 +3022,19 @@ class Test_Rsvp extends Base {
 
 		$this->choose_anonymity_before_lock( $post_id, $hidden, true );
 		$this->run_before_lock( fn() => $this->set_status_past_the_cache( $leaves, Status::NOT_ATTENDING ) );
+		$this->run_before_lock(
+			static function () use ( $held ): void {
+				global $wpdb;
 
-		$this->assertSame( 1, $rsvp->check_waiting_list(), 'Only the one still waiting moves up.' );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->update( $wpdb->comments, array( 'comment_approved' => '1' ), array( 'comment_ID' => $held ) );
+			}
+		);
+
+		$this->assertSame( 2, $rsvp->check_waiting_list(), 'Only those still waiting move up.' );
+		$this->assertTrue( is_object_in_term( $held, Status::TAXONOMY, Status::ATTENDING->value ) );
+		clean_comment_cache( $held );
+		$this->assertSame( '1', get_comment( $held )->comment_approved, 'One approved meanwhile stays approved.' );
 		$this->assertTrue( is_object_in_term( $hides, Status::TAXONOMY, Status::ATTENDING->value ) );
 		$this->assertTrue( $rsvp->find( $hidden )->data->anonymous, 'Their name stays hidden.' );
 		$this->assertTrue( is_object_in_term( $leaves, Status::TAXONOMY, Status::NOT_ATTENDING->value ) );

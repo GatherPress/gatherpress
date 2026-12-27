@@ -792,16 +792,17 @@ final class Rsvp {
 	 * @return bool True when the RSVP moved to the waiting list.
 	 */
 	private function enforce_capacity_locked( int $comment_id ): bool {
-		$this->storage->forget_cached();
-
-		if ( ! is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value ) ) {
-			return false;
-		}
-
 		// The capacity as saved now, not as read before waiting for the lock.
 		$this->capacity = $this->fresh_capacity();
 
-		return 0 !== $this->capacity
+		// Without a limit, everyone fits.
+		if ( 0 === $this->capacity ) {
+			return false;
+		}
+
+		$this->storage->forget_cached();
+
+		return is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value )
 			&& $this->count_attendees() > $this->capacity
 			&& $this->move_to_waiting_list( $comment_id );
 	}
