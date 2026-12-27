@@ -161,6 +161,8 @@ final class Field {
 		$can_edit = current_user_can( Event::edit_capability(), $post->ID );
 		$change   = $can_edit ? new Schedule_Change( $post->ID ) : null;
 
+		$schedule['pattern']            = $this->with_venue( $schedule['pattern'], $event, $can_edit );
+		$schedule['scheduled']          = $this->with_venue( $schedule['scheduled'], $event, $can_edit );
 		$schedule['earlier']            = $can_edit ? $this->describe_earlier( $event ) : array();
 		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
 		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
@@ -419,6 +421,18 @@ final class Field {
 				'type'    => array( 'string', 'null' ),
 				'pattern' => '^\\d{4}-\\d{2}-\\d{2}$',
 			),
+			'venue'           => array(
+				'description' => __(
+					'The slug of the venue term the rule\'s occurrences are at, or empty for the event\'s venue.',
+					'gatherpress'
+				),
+				'type'        => 'string',
+			),
+			'venue_name'      => array(
+				'description' => __( 'The name of the rule\'s venue, or empty without one.', 'gatherpress' ),
+				'type'        => 'string',
+				'readonly'    => true,
+			),
 		);
 	}
 
@@ -515,7 +529,7 @@ final class Field {
 			$ends = $last->previous_date( $last->ends_on ?? $last->starts_on );
 
 			$earlier[] = array_merge(
-				(array) $this->describe( $last ),
+				(array) $this->with_venue( $this->describe( $last ), $event, true ),
 				array(
 					'starts_on' => $rules[0]->starts_on->format( Rule::DATE_FORMAT ),
 					'ends_on'   => $ends?->format( Rule::DATE_FORMAT ),
@@ -593,6 +607,37 @@ final class Field {
 			'duration'        => $rule->duration,
 			'is_all_day'      => $rule->is_all_day,
 			'timezone'        => $rule->timezone->getName(),
+			'venue'           => $rule->venue,
+		);
+	}
+
+	/**
+	 * A described rule with its venue's name, or without its venue for anyone who can't edit the event.
+	 *
+	 * The venue can be a draft or have a password, which hides it from viewers.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed>|null $fields   The rule's fields, from `describe()`.
+	 * @param Event                     $event    The event.
+	 * @param bool                      $can_edit Whether the current user can edit the event.
+	 *
+	 * @return array<string, mixed>|null The fields, or null without a rule.
+	 */
+	protected function with_venue( ?array $fields, Event $event, bool $can_edit ): ?array {
+		if ( null === $fields ) {
+			return null;
+		}
+
+		$slug = $can_edit ? (string) $fields['venue'] : '';
+		$term = Venues::get_instance()->term( (int) ( $event->post->ID ?? 0 ), $slug );
+
+		return array_merge(
+			$fields,
+			array(
+				'venue'      => $slug,
+				'venue_name' => $term ? html_entity_decode( $term->name, ENT_QUOTES ) : '',
+			)
 		);
 	}
 

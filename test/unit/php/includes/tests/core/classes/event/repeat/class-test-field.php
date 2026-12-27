@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Repeat\History;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use stdClass;
@@ -534,6 +535,109 @@ class Test_Field extends Base {
 		);
 		$this->assertSame( array( '20:00' ), $schedule['pattern']['times'], 'The rule from tomorrow on.' );
 		$this->assertNull( $schedule['scheduled'], 'The rule ending today is history.' );
+	}
+
+	/**
+	 * A started series moves to another venue from tomorrow, in the same cycle, and only editors are told where.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::with_venue
+	 * @covers ::describe
+	 * @covers ::get_value
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::change_row
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::row
+	 *
+	 * @return void
+	 */
+	public function test_started_series_changes_venue(): void {
+		$this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Park & Garden',
+				'post_name'   => 'park',
+			)
+		);
+
+		$post_id = $this->event();
+
+		// Eight days ago, so the next occurrence of every other week is in six days, not tomorrow or after eight.
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->rule_row( $this->day( -8 ), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2' ) ) )
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$pattern  = $this->schedule( $post_id )['pattern'];
+		$response = $this->save(
+			$post_id,
+			array( Repeat_Field::FIELD => array( 'pattern' => array_merge( $pattern, array( 'venue' => '_park' ) ) ) )
+		);
+		$value    = $response->get_data()[ Repeat_Field::FIELD ];
+		$rules    = ( new Event( $post_id ) )->rules()->all();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertCount( 2, $rules );
+		$this->assertSame( '', $rules[0]->venue );
+		$this->assertSame( '_park', $rules[1]->venue );
+		$this->assertSame( $this->day( 6 ), $rules[1]->starts_on->format( 'Y-m-d' ), 'The same weeks.' );
+
+		$shown = $value['scheduled'] ?? $value['pattern'];
+		$this->assertSame( '_park', $shown['venue'] );
+		$this->assertSame( 'Park & Garden', $shown['venue_name'] );
+
+		$again = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
+		$this->assertSame( 200, $again->get_status() );
+		$this->assertEquals( $rules, ( new Event( $post_id ) )->rules()->all(), 'Sent back, nothing changes.' );
+
+		wp_set_current_user( 0 );
+
+		$public = rest_do_request( new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) ) );
+		$value  = $public->get_data()[ Repeat_Field::FIELD ];
+		$shown  = $value['scheduled'] ?? $value['pattern'];
+		$this->assertSame( '', $shown['venue'], 'The venue can be hidden.' );
+		$this->assertSame( '', $shown['venue_name'] );
+		$this->assertNull(
+			Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'with_venue',
+				array( null, new Event( $post_id ), true )
+			)
+		);
+	}
+
+	/**
+	 * A schedule with a venue that doesn't exist is refused.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::plan
+	 *
+	 * @return void
+	 */
+	public function test_unknown_venue_is_refused(): void {
+		$post_id  = $this->started_series();
+		$rules    = $this->rules( $post_id );
+		$response = $this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'DAILY',
+						'venue'     => '_missing',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( "venue doesn't exist", $response->as_error()->get_error_message() );
+		$this->assertSame( $rules, $this->rules( $post_id ) );
 	}
 
 	/**

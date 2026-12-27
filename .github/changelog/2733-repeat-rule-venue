@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Recurring events: A schedule change can move the event to another venue from its date on, while earlier occurrences keep theirs. Lists filtered by a venue show only the occurrences held there.

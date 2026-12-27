@@ -70,6 +70,12 @@ final class Planner {
 			);
 		}
 
+		if ( ! Venues::get_instance()->is_allowed( $post_id, (string) ( $pattern['venue'] ?? '' ) ) ) {
+			return $this->error(
+				__( "The new schedule's venue doesn't exist. Choose another venue.", 'gatherpress' )
+			);
+		}
+
 		if ( is_array( $pattern ) ) {
 			$pattern          = array_merge( $pattern, array( 'week_start' => $this->week_start( $post_id ) ) );
 			$value['pattern'] = $this->restored_end( $post_id, $pattern, $value );
@@ -655,7 +661,11 @@ final class Planner {
 			return $this->error( __( 'Choose which days the new schedule repeats on.', 'gatherpress' ) );
 		}
 
-		$same  = $current && $this->same_pattern( $this->without_change_id( $current->to_meta() ), $candidate );
+		// Another venue alone doesn't restart the cycle, so every other week stays the same weeks.
+		$same  = $current && $this->same_pattern(
+			array_diff_key( $this->without_change_id( $current->to_meta() ), array( 'venue' => '' ) ),
+			array_diff_key( $candidate, array( 'venue' => '' ) )
+		);
 		$first = $same
 			? Rule::from_meta( array_merge( $current->to_meta(), array( 'ends_on' => null ) ) )?->next_date( $from )
 			: $this->first_date( $pattern, $dates, $from );
@@ -755,6 +765,7 @@ final class Planner {
 			'times'      => $dates['is_all_day'] ? array() : ( $pattern['times'] ?? $times ),
 			'timezone'   => $dates['timezone'],
 			'duration'   => $pattern['duration'] ?? $dates['duration'],
+			'venue'      => $pattern['venue'] ?? '',
 		);
 	}
 

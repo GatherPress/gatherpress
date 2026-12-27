@@ -52,6 +52,8 @@ final class Query {
 	 * @param string                $order   `ASC` or `DESC`.
 	 * @param string                $within  A condition on the index the shown occurrence also meets, such as
 	 *                                       a date window's.
+	 * @param string                $at      A condition on the index for the venues the list is filtered by, from
+	 *                                       `Venue_Filter::sql()`.
 	 *
 	 * @return array<string, string> The clauses.
 	 */
@@ -61,7 +63,8 @@ final class Query {
 		string $column,
 		string $current,
 		string $order,
-		string $within = ''
+		string $within = '',
+		string $at = ''
 	): array {
 		global $wpdb;
 
@@ -108,7 +111,7 @@ final class Query {
 		// of the event's occurrences, which takes minutes on a site with long series.
 		$picked = $wpdb->prepare( 'SELECT %i.post_id, ', $alias ) . $pick
 			. $wpdb->prepare( ' AS picked_occurrence FROM %i AS %i WHERE 1 = 1', Index::table(), $alias )
-			. $condition . $within
+			. $condition . $within . $at
 			. $wpdb->prepare( ' GROUP BY %i.post_id', $alias );
 
 		// An event without an occurrence in the list has no row to join, which a primary list keeps.
@@ -166,10 +169,17 @@ final class Query {
 	 * @param string                $type     The list: `upcoming`, `past` or `all`.
 	 * @param bool                  $by_index Whether the list reads each event's occurrences from the index.
 	 * @param mixed                 $order    The query's `order`, `ASC` or `DESC`.
+	 * @param string                $at       A condition on the index for the venues the list is filtered by.
 	 *
 	 * @return array<string, string> The clauses.
 	 */
-	public static function join_primary_occurrence( array $pieces, string $type, bool $by_index, mixed $order ): array {
+	public static function join_primary_occurrence(
+		array $pieces,
+		string $type,
+		bool $by_index,
+		mixed $order,
+		string $at = ''
+	): array {
 		if ( 'all' !== $type || ! $by_index || str_contains( $pieces['join'], Index::SHOWN_ALIAS ) ) {
 			return $pieces;
 		}
@@ -179,7 +189,9 @@ final class Query {
 			'primary',
 			'datetime_end_gmt',
 			gmdate( Event::DATETIME_FORMAT, time() ),
-			strtoupper( is_string( $order ) ? $order : '' )
+			strtoupper( is_string( $order ) ? $order : '' ),
+			'',
+			$at
 		);
 	}
 }

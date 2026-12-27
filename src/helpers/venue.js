@@ -315,7 +315,7 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
  *                                                     venue post type so the sentinel
  *                                                     filter matches the right term.
  *
- * @return {Array} A list options prepared for a typical combobox, with ID and label.
+ * @return {Array} A list options prepared for a typical combobox, with ID, label and slug.
  */
 export function useVenueOptions(
 	search,
@@ -364,6 +364,7 @@ export function useVenueOptions(
 					return {
 						value: venueObj.id,
 						label: decodeEntities( venueObj.name ),
+						slug: venueObj.slug,
 					};
 				} );
 
@@ -379,6 +380,7 @@ export function useVenueOptions(
 					{
 						value: venue.id,
 						label: decodeEntities( venue.name ),
+						slug: venue.slug,
 					},
 					...fetchedVenues,
 				];
@@ -392,6 +394,29 @@ export function useVenueOptions(
 	);
 
 	return { venueOptions };
+}
+
+/**
+ * The venue term with a slug.
+ *
+ * @since TBD
+ *
+ * @param {string} slug          The term's slug, or empty for none.
+ * @param {string} venuePostType The venue post type.
+ *
+ * @return {Object|undefined} The term, or undefined while it loads, without a slug, or when there is none.
+ */
+export function useVenueTermBySlug( slug, venuePostType ) {
+	return useSelect(
+		( wpSelect ) => slug
+			? wpSelect( coreStore ).getEntityRecords(
+				'taxonomy',
+				getVenueTaxonomy( venuePostType ),
+				{ slug, per_page: 1, context: 'view' },
+			)?.[ 0 ]
+			: undefined,
+		[ slug, venuePostType ],
+	);
 }
 
 /**

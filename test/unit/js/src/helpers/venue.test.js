@@ -58,6 +58,7 @@ import {
 	usePopularVenues,
 	useRefreshPopularVenues,
 	useVenueTaxonomyIds,
+	useVenueTermBySlug,
 	findVenuePostById,
 } from '@src/helpers/venue';
 
@@ -998,8 +999,8 @@ describe( 'useVenueOptions', () => {
 
 	it( 'returns venue options formatted for combobox', () => {
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1015,16 +1016,16 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 1, label: 'Venue One' },
-			{ value: 2, label: 'Venue Two' },
+			{ value: 1, label: 'Venue One', slug: '_one' },
+			{ value: 2, label: 'Venue Two', slug: '_two' },
 		] );
 	} );
 
 	it( 'prepends current venue if not in fetched list', () => {
-		const mockVenue = { id: 99, name: 'Current Venue' };
+		const mockVenue = { id: 99, name: 'Current Venue', slug: '_current' };
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1040,17 +1041,17 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 99, label: 'Current Venue' },
-			{ value: 1, label: 'Venue One' },
-			{ value: 2, label: 'Venue Two' },
+			{ value: 99, label: 'Current Venue', slug: '_current' },
+			{ value: 1, label: 'Venue One', slug: '_one' },
+			{ value: 2, label: 'Venue Two', slug: '_two' },
 		] );
 	} );
 
 	it( 'does not duplicate current venue if already in list', () => {
-		const mockVenue = { id: 1, name: 'Venue One' };
+		const mockVenue = { id: 1, name: 'Venue One', slug: '_one' };
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1066,8 +1067,8 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 1, label: 'Venue One' },
-			{ value: 2, label: 'Venue Two' },
+			{ value: 1, label: 'Venue One', slug: '_one' },
+			{ value: 2, label: 'Venue Two', slug: '_two' },
 		] );
 	} );
 
@@ -1095,7 +1096,7 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 7, label: 'My Venue' },
+			{ value: 7, label: 'My Venue', slug: '_my-venue' },
 		] );
 	} );
 
@@ -1125,7 +1126,7 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 7, label: 'My Venue' },
+			{ value: 7, label: 'My Venue', slug: '_my-venue' },
 		] );
 	} );
 
@@ -1720,3 +1721,40 @@ describe( 'getOnlineEventTermId', () => {
 	} );
 } );
 
+/**
+ * Coverage for useVenueTermBySlug.
+ */
+describe( 'useVenueTermBySlug', () => {
+	const read = ( slug, records ) => {
+		const getEntityRecords = jest.fn( () => records );
+
+		useSelect.mockImplementation( ( callback ) => callback( () => ( { getEntityRecords } ) ) );
+
+		const { result } = renderHook( () => useVenueTermBySlug( slug, 'my_place' ) );
+
+		return { term: result.current, getEntityRecords };
+	};
+
+	it( 'finds the term with the slug in the venue type\'s taxonomy', () => {
+		const { term, getEntityRecords } = read( '_park', [ { id: 8, slug: '_park' } ] );
+
+		expect( term ).toEqual( { id: 8, slug: '_park' } );
+		expect( getEntityRecords ).toHaveBeenCalledWith(
+			'taxonomy',
+			'_my_place',
+			{ slug: '_park', per_page: 1, context: 'view' },
+		);
+	} );
+
+	it( 'has no term while it loads, or when there is none', () => {
+		expect( read( '_park', null ).term ).toBeUndefined();
+		expect( read( '_park', [] ).term ).toBeUndefined();
+	} );
+
+	it( 'asks for nothing without a slug', () => {
+		const { term, getEntityRecords } = read( '', [ { id: 8 } ] );
+
+		expect( term ).toBeUndefined();
+		expect( getEntityRecords ).not.toHaveBeenCalled();
+	} );
+} );

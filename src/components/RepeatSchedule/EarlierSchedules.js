@@ -16,7 +16,7 @@ import { chevronDown, chevronUp } from '@wordpress/icons';
 /**
  * Internal dependencies
  */
-import { earlierTime, summarizeEarlier } from '../../helpers/repeat';
+import { atVenue, earlierTime, summarizeEarlier } from '../../helpers/repeat';
 
 /**
  * The schedules a series had before its current one, to read, in a list that is closed at first.
@@ -60,6 +60,9 @@ const EarlierSchedules = ( { schedules } ) => {
 						<li key={ index } style={ { margin: 0 } }>
 							<Text as="p" style={ { margin: 0 } }>{ summarizeEarlier( schedule ) }</Text>
 							<Text as="p" variant="muted" style={ { margin: 0 } }>{ earlierTime( schedule ) }</Text>
+							{ schedule.venue_name && (
+								<Text as="p" variant="muted" style={ { margin: 0 } }>{ atVenue( schedule ) }</Text>
+							) }
 						</li>
 					) ) }
 				</VStack>

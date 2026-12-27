@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
@@ -697,7 +698,7 @@ final class Editor {
 
 		foreach ( self::taxonomies_of( $series ) as $taxonomy => $field ) {
 			if ( isset( $data[ $field ] ) && array() === $data[ $field ] ) {
-				$data[ $field ] = self::term_ids( $series->ID, $taxonomy );
+				$data[ $field ] = Venues::get_instance()->term_ids_of( $series->ID, $post->post_name, $taxonomy );
 			}
 		}
 
@@ -901,9 +902,10 @@ final class Editor {
 		}
 
 		foreach ( array_keys( self::taxonomies_of( $series ) ) as $taxonomy ) {
-			$own = self::term_ids( $post->ID, $taxonomy );
+			$own      = self::term_ids( $post->ID, $taxonomy );
+			$followed = Venues::get_instance()->term_ids_of( $series->ID, $post->post_name, $taxonomy );
 
-			if ( $own && self::term_ids( $series->ID, $taxonomy ) === $own ) {
+			if ( $own && $followed === $own ) {
 				wp_set_object_terms( $post->ID, array(), $taxonomy );
 			}
 		}

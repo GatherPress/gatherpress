@@ -1091,6 +1091,36 @@ final class Rules {
 	}
 
 	/**
+	 * Follow a venue term's new slug in an event's rules.
+	 *
+	 * Not a schedule change: the rules stay as they are, past ones included.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event's post ID.
+	 * @param string $before  The slug the rules have.
+	 * @param string $after   The slug to give them.
+	 *
+	 * @return void
+	 */
+	public static function rename_venue( int $post_id, string $before, string $after ): void {
+		self::$writing[ $post_id ] = true;
+
+		try {
+			foreach ( (array) get_post_meta( $post_id, self::META_KEY, false ) as $row ) {
+				if ( is_array( $row ) && ( $row['venue'] ?? '' ) === $before ) {
+					$renamed = array_merge( $row, array( 'venue' => $after ) );
+
+					// Slashed, since `update_post_meta()` unslashes the value.
+					update_post_meta( $post_id, self::META_KEY, wp_slash( $renamed ), $row );
+				}
+			}
+		} finally {
+			unset( self::$writing[ $post_id ] );
+		}
+	}
+
+	/**
 	 * The series' first occurrence: the earliest first occurrence of its rules.
 	 *
 	 * @since TBD

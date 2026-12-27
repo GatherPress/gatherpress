@@ -1,0 +1,367 @@
+<?php
+/**
+ * Class handles unit tests for GatherPress\Core\Event\Occurrence\Venue_Filter.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Tests\Core\Event\Occurrence;
+
+use GatherPress\Core\Calendar\Date_Range;
+use GatherPress\Core\Calendar\Projection;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Index;
+use GatherPress\Core\Event\Occurrence\Venue_Filter;
+use GatherPress\Core\Event\Query;
+use GatherPress\Core\Venue;
+use GatherPress\Tests\Base;
+use WP_Post;
+use WP_Query;
+use WP_Term;
+
+/**
+ * Class Test_Venue_Filter.
+ *
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Venue_Filter
+ */
+class Test_Venue_Filter extends Base {
+
+	/**
+	 * The venue taxonomy.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const TAXONOMY = '_gatherpress_venue';
+
+	/**
+	 * The venues' terms, by name.
+	 *
+	 * @since TBD
+	 * @var array<string, WP_Term>
+	 */
+	protected array $terms = array();
+
+	/**
+	 * A weekly event at the hall for two weeks, then at the park for two.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	protected int $series = 0;
+
+	/**
+	 * Create the venues and the event.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		update_option( Index::SCHEMA_OPTION, Index::SCHEMA_VERSION );
+		delete_option( Index::STALE_OPTION );
+
+		foreach ( array( 'hall', 'park', 'cafe' ) as $name ) {
+			$this->factory()->post->create(
+				array(
+					'post_type'  => Venue::POST_TYPE,
+					'post_title' => $name,
+					'post_name'  => $name,
+				)
+			);
+			$this->terms[ $name ] = get_term_by( 'slug', "_{$name}", self::TAXONOMY );
+		}
+
+		$this->series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$row          = array(
+			'starts_on' => $this->day( 1 ),
+			'ends_on'   => $this->day( 14 ),
+			'rrule'     => 'FREQ=WEEKLY',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+		);
+
+		wp_set_object_terms( $this->series, '_hall', self::TAXONOMY );
+		$this->assertTrue(
+			( new Event( $this->series ) )->rules()->replace(
+				array(
+					$row,
+					array_merge(
+						$row,
+						array(
+							'starts_on' => $this->day( 15 ),
+							'ends_on'   => $this->day( 28 ),
+							'venue'     => '_park',
+						)
+					),
+				)
+			)
+		);
+	}
+
+	/**
+	 * A date some days from today.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $days Days from today.
+	 *
+	 * @return string The date, as `Y-m-d`.
+	 */
+	protected function day( int $days ): string {
+		return gmdate( 'Y-m-d', strtotime( "+{$days} days" ) );
+	}
+
+	/**
+	 * The dates an events list shows.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args More query arguments.
+	 *
+	 * @return string[] The dates of its rows, as `Y-m-d`.
+	 */
+	protected function dates( array $args ): array {
+		$query = new WP_Query(
+			array_merge(
+				array(
+					'post_type'              => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM => 'upcoming',
+					'orderby'                => 'datetime',
+					'order'                  => 'ASC',
+					'posts_per_page'         => 20,
+				),
+				$args
+			)
+		);
+
+		return array_map(
+			static fn( WP_Post $post ): string => substr( Current::from_post( $post )['datetime_start'], 0, 10 ),
+			$query->posts
+		);
+	}
+
+	/**
+	 * A term filter.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $name    The venue's name.
+	 * @param array  $changes Fields to replace.
+	 *
+	 * @return array<string, mixed> The filter.
+	 */
+	protected function filter( string $name, array $changes = array() ): array {
+		return array_merge(
+			array(
+				'taxonomy' => self::TAXONOMY,
+				'field'    => 'slug',
+				'terms'    => "_{$name}",
+			),
+			$changes
+		);
+	}
+
+	/**
+	 * Query arguments with term filters.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $filters The term filters.
+	 *
+	 * @return array<string, mixed> The arguments.
+	 */
+	protected function args( array $filters ): array {
+		return array( 'tax_query' => $filters ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+	}
+
+	/**
+	 * A filter for a query's term filters.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $tax_query The term filters.
+	 *
+	 * @return Venue_Filter The filter.
+	 */
+	protected function venue_filter( array $tax_query ): Venue_Filter {
+		$query = new WP_Query();
+		$query->parse_query( $this->args( $tax_query ) );
+		$query->parse_tax_query( $query->query_vars );
+
+		return new Venue_Filter( $query );
+	}
+
+	/**
+	 * Which of the event's occurrences a filter leaves: at the hall, and at the park.
+	 *
+	 * @since TBD
+	 *
+	 * @param Venue_Filter $filter The filter.
+	 *
+	 * @return bool[] Whether it leaves the first, and the last.
+	 */
+	protected function allowed( Venue_Filter $filter ): array {
+		$occurrences = ( new Event( $this->series ) )->occurrences()->in_range(
+			date_create_immutable( $this->day( 0 ) ),
+			date_create_immutable( $this->day( 40 ) )
+		);
+
+		return array( $filter->allows( $occurrences[0] ), $filter->allows( end( $occurrences ) ) );
+	}
+
+	/**
+	 * A condition built from a list's term filters.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::sql
+	 * @covers ::allows
+	 * @covers ::carrying
+	 * @covers ::sets_of
+	 * @covers ::set_of
+	 *
+	 * @return void
+	 */
+	public function test_filters(): void {
+		$hall = $this->terms['hall']->term_id;
+		$park = $this->terms['park']->term_id;
+
+		$at_park = $this->venue_filter( array( $this->filter( 'park' ) ) );
+		$this->assertSame(
+			" AND `i`.venue_term_id IN ( 0, {$park} )"
+			. " AND NOT ( `i`.venue_term_id = 0 AND `i`.post_id IN ( {$this->series} ) )",
+			$at_park->sql( 'i' )
+		);
+		$this->assertSame( array( false, true ), $this->allowed( $at_park ) );
+
+		$at_hall = $this->venue_filter( array( $this->filter( 'hall' ) ) );
+		$this->assertSame( " AND `i`.venue_term_id IN ( 0, {$hall} )", $at_hall->sql( 'i' ) );
+		$this->assertSame( array( true, false ), $this->allowed( $at_hall ) );
+
+		$either = $this->venue_filter(
+			array(
+				'relation' => 'OR',
+				$this->filter( 'hall' ),
+				$this->filter(
+					'park',
+					array(
+						'field' => 'term_id',
+						'terms' => array( $park ),
+					)
+				),
+			)
+		);
+		$this->assertSame( array( true, true ), $this->allowed( $either ) );
+		$this->assertSame( " AND `i`.venue_term_id IN ( 0, {$hall}, {$park} )", $either->sql( 'i' ) );
+
+		$both = $this->venue_filter( array( $this->filter( 'hall' ), $this->filter( 'park' ) ) );
+		$this->assertSame( array( false, false ), $this->allowed( $both ), 'No occurrence is at both.' );
+	}
+
+	/**
+	 * Term filters that don't say which venue an occurrence is at.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::sql
+	 * @covers ::allows
+	 * @covers ::sets_of
+	 * @covers ::set_of
+	 *
+	 * @return void
+	 */
+	public function test_other_filters(): void {
+		$topic   = array(
+			'taxonomy' => 'category',
+			'field'    => 'slug',
+			'terms'    => 'news',
+		);
+		$filters = array(
+			'no terms'           => array(),
+			'another taxonomy'   => array( $topic ),
+			'an excluded venue'  => array( $this->filter( 'park', array( 'operator' => 'NOT IN' ) ) ),
+			'a missing venue'    => array( $this->filter( 'missing' ) ),
+			'a venue or a topic' => array(
+				'relation' => 'OR',
+				$this->filter( 'park' ),
+				$topic,
+			),
+		);
+
+		foreach ( $filters as $name => $tax_query ) {
+			$filter = $this->venue_filter( $tax_query );
+
+			$this->assertSame( '', $filter->sql( 'i' ), $name );
+			$this->assertSame( array( true, true ), $this->allowed( $filter ), $name );
+		}
+
+		$this->assertSame( '', ( new Venue_Filter( null ) )->sql( 'i' ) );
+	}
+
+	/**
+	 * A list filtered by a venue has only the occurrences there, whether it shows each one or the event once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Query
+	 * @covers \GatherPress\Core\Event\Occurrence\Query
+	 *
+	 * @return void
+	 */
+	public function test_lists(): void {
+		$at = fn( string $name ): array => $this->args( array( $this->filter( $name ) ) );
+
+		$this->assertSame( array( $this->day( 1 ), $this->day( 8 ) ), $this->dates( $at( 'hall' ) ) );
+		$this->assertSame( array( $this->day( 15 ), $this->day( 22 ) ), $this->dates( $at( 'park' ) ) );
+		$this->assertSame( array(), $this->dates( $at( 'cafe' ) ) );
+		$this->assertCount( 4, $this->dates( array() ) );
+	}
+
+	/**
+	 * A calendar filtered by a venue leaves out projected occurrences somewhere else.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\Projection
+	 *
+	 * @return void
+	 */
+	public function test_calendar_past_the_index(): void {
+		$row = array(
+			'starts_on' => $this->day( 1 ),
+			'rrule'     => 'FREQ=WEEKLY',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+			'venue'     => '_park',
+		);
+		( new Event( $this->series ) )->rules()->replace( array( $row ) );
+
+		$month  = Index::get_instance()->horizon()->modify( 'first day of this month' )->modify( '+3 months' );
+		$range  = Date_Range::from_attributes( array( 'selectedDate' => $month->format( 'Y-m-d' ) ) );
+		$counts = array();
+
+		foreach ( array( 'hall', 'park' ) as $name ) {
+			$counts[ $name ] = count(
+				( new Projection( $range ) )->add_entries(
+					array(),
+					$this->args( array( $this->filter( $name ) ) ) + array(
+						'post_type'      => Event::POST_TYPE,
+						'posts_per_page' => 100,
+					)
+				)
+			);
+		}
+
+		$this->assertSame( 0, $counts['hall'] );
+		$this->assertGreaterThan( 0, $counts['park'] );
+	}
+}

@@ -4,6 +4,7 @@ const { createPerson, openAs } = require( '../helpers/people' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
+const { createVenue, getCalendarLocation, VENUE_BLOCK } = require( '../helpers/venue' );
 const {
 	moveOccurrence,
 	openOccurrence,
@@ -29,6 +30,7 @@ test.describe( 'Recurring events', () => {
 	let other;
 	let contexts;
 	let pageId;
+	let venueIds;
 
 	const label = ( offset ) => `${ scheduleDay( offset ).label } 7:00 pm`;
 	const seed = async ( rsvps = [], options = {} ) => {
@@ -123,6 +125,7 @@ test.describe( 'Recurring events', () => {
 		other = null;
 		contexts = [];
 		pageId = null;
+		venueIds = [];
 	} );
 
 	test.afterEach( async () => {
@@ -132,6 +135,14 @@ test.describe( 'Recurring events', () => {
 
 		if ( pageId ) {
 			await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
+		}
+
+		for ( const id of venueIds ) {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_venues/${ id }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
 		}
 	} );
 
@@ -654,6 +665,51 @@ test.describe( 'Recurring events', () => {
 		await expect( eventDate( visitor ) ).toContainText( label( -42 ) );
 		await visitor.goto( occurrenceUrl( 0 ) );
 		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
+	} );
+
+	test( 'an organizer moves a series to another venue, and its past occurrences keep theirs', async ( { page, browser } ) => {
+		const suffix = Date.now();
+		const hall = await createVenue( requestUtils, { title: `Town Hall ${ suffix }`, address: '1 Main Street' } );
+		const theater = await createVenue( requestUtils, { title: `Theater ${ suffix }`, address: '2 Stage Lane' } );
+
+		venueIds = [ hall.id, theater.id ];
+		await seed( [], { first: -42, content: VENUE_BLOCK } );
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { _gatherpress_venue: [ hall.termId ] },
+		} );
+		await openSchedule( page, event.eventId );
+
+		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
+		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
+		const picker = newSchedule.getByRole( 'combobox', { name: 'Venue' } );
+
+		await panel.getByRole( 'button', { name: 'Change the schedule' } ).click();
+		await picker.click();
+		await picker.fill( `Theater ${ suffix }` );
+		await page.getByRole( 'option', { name: `Theater ${ suffix }` } ).click();
+		await save( page );
+		await expect( newSchedule ).toHaveCount( 0 );
+		await expect( panel.getByText( `At Theater ${ suffix }` ) ).toBeVisible();
+
+		await test.step( "the event's own venue is still the first one", async () => {
+			await openSchedule( page, event.eventId );
+			await expect( panel.getByText( `At Theater ${ suffix }` ) ).toBeVisible();
+			await openPanel( page, 'Venue settings' );
+			await expect( page.getByRole( 'combobox', { name: 'Choose a Venue' } ) ).toHaveValue( `Town Hall ${ suffix }` );
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( -42 ) );
+		const venue = visitor.locator( '.wp-block-gatherpress-venue' );
+
+		await expect( venue ).toContainText( `Town Hall ${ suffix }` );
+		expect( await getCalendarLocation( visitor ) ).toBe( `Town Hall ${ suffix }, 1 Main Street` );
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( venue ).toContainText( `Theater ${ suffix }` );
+		await expect( venue ).toContainText( '2 Stage Lane' );
+		await expect( venue ).not.toContainText( 'Town Hall' );
+		expect( await getCalendarLocation( visitor ) ).toBe( `Theater ${ suffix }, 2 Stage Lane` );
 	} );
 
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
