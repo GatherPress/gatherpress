@@ -60,7 +60,7 @@ class Test_Permalink extends Base {
 	 * @covers ::id
 	 * @covers ::remember
 	 * @covers ::remembered
-	 * @covers \GatherPress\Core\Event\Occurrence\Move_Changes::compare
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
 	 *
 	 * @return void
 	 */

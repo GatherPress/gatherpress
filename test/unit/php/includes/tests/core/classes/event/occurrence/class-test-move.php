@@ -12,7 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Move;
-use GatherPress\Core\Event\Occurrence\Move_Changes;
+use GatherPress\Core\Event\Occurrence\Move_Observer;
 use GatherPress\Core\Event\Occurrence\Move_Field;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Status;
@@ -136,7 +136,7 @@ class Test_Move extends Base {
 		$this->assertFalse( Move::set( $override, null ) );
 
 		// The write never came, so nothing compared what was noted for it.
-		Utility::set_and_get_hidden_property( Move_Changes::get_instance(), 'before', array() );
+		Utility::set_and_get_hidden_property( Move_Observer::get_instance(), 'before', array() );
 	}
 
 	/**

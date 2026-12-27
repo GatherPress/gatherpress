@@ -178,7 +178,7 @@ final class Move {
 		$write = static function () use ( $override, $own ): bool {
 			// Meta doesn't change when the override was modified, which a calendar entry's sequence is read from.
 			// First, so a move that is stored never lacks it.
-			Move_Changes::mark_modified( $override->ID );
+			Move_Observer::mark_modified( $override->ID );
 
 			if ( $own ) {
 				update_post_meta( $override->ID, self::META_KEY, $own );

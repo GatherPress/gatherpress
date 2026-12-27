@@ -1945,7 +1945,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::record_move
 	 * @covers ::take_recorded
 	 * @covers \GatherPress\Core\Event\Change::leave_emailed_dates
-	 * @covers \GatherPress\Core\Event\Occurrence\Move_Changes::compare
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
 	 *
 	 * @return void
 	 */
@@ -2132,7 +2132,7 @@ class Test_Schedule_Notifier extends Base {
 	 *
 	 * @covers ::record_move
 	 * @covers \GatherPress\Core\Event\Occurrence\Move::set
-	 * @covers \GatherPress\Core\Event\Occurrence\Move_Changes::compare
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
 	 *
 	 * @return void
 	 */

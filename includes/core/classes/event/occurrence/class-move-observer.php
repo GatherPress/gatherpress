@@ -17,7 +17,7 @@ use GatherPress\Core\Traits\Singleton;
 use WP_Post;
 
 /**
- * Class Move_Changes.
+ * Class Move_Observer.
  *
  * An occurrence moves when its override's dates change, and when an override
  * that has some is published, switched to a draft or deleted. Whichever it
@@ -26,7 +26,7 @@ use WP_Post;
  *
  * @since TBD
  */
-final class Move_Changes {
+final class Move_Observer {
 
 	/**
 	 * Enforces a single instance of this class.

@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Event\Occurrence\Move_Changes.
+ * Class handles unit tests for GatherPress\Core\Event\Occurrence\Move_Observer.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -9,18 +9,18 @@
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Move_Changes;
+use GatherPress\Core\Event\Occurrence\Move_Observer;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
 /**
- * Class Test_Move_Changes.
+ * Class Test_Move_Observer.
  *
- * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Move_Changes
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Move_Observer
  */
-class Test_Move_Changes extends Base {
+class Test_Move_Observer extends Base {
 
 	use Move_Fixture;
 
@@ -43,7 +43,7 @@ class Test_Move_Changes extends Base {
 	 * @return void
 	 */
 	public function test_setup_hooks(): void {
-		$instance = Move_Changes::get_instance();
+		$instance = Move_Observer::get_instance();
 		$hooks    = array();
 
 		foreach (
@@ -135,7 +135,7 @@ class Test_Move_Changes extends Base {
 		wp_delete_post( $override, true );
 		$this->assertArrayNotHasKey(
 			$override,
-			Utility::get_hidden_property( Move_Changes::get_instance(), 'before' ),
+			Utility::get_hidden_property( Move_Observer::get_instance(), 'before' ),
 			'Nothing is left to compare.'
 		);
 	}

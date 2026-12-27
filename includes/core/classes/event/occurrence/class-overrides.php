@@ -873,7 +873,7 @@ final class Overrides {
 
 		// Still running while `delete_for_series()` deletes a series' overrides.
 		if ( $series && ! doing_action( 'before_delete_post' ) ) {
-			Move_Changes::mark_modified( $series->ID );
+			Move_Observer::mark_modified( $series->ID );
 		}
 	}
 
