@@ -30,7 +30,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-schedule-change.php:969](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-schedule-change.php#L969)
+- [includes/core/classes/rsvp/class-schedule-change.php:1110](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-schedule-change.php#L1110)
 ```php
 do_action( 'gatherpress_rsvp_schedule_changed', $comment_id, $outcome, $moved_to, $this->post_id )
 ```
