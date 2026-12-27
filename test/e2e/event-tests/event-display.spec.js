@@ -232,8 +232,12 @@ test.describe( 'Event display', () => {
 			const editorList = await openList( eventId );
 
 			await expect( exclude ).toBeChecked();
-			await expect( editorList.getByText( original ) ).toBeVisible();
-			await expect( editorList.getByText( copy ) ).toHaveCount( 0 );
+
+			// The editor also keeps a hidden preview of the event whose blocks it shows for editing.
+			const shown = editorList.locator( 'h3' ).filter( { visible: true } );
+
+			await expect( shown.filter( { hasText: original } ) ).toBeVisible();
+			await expect( shown.filter( { hasText: copy } ) ).toHaveCount( 0 );
 		} finally {
 			await requestUtils.rest( {
 				path: `/wp/v2/gatherpress_events/${ originalId }`,
