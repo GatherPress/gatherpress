@@ -11,6 +11,7 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
 
@@ -70,12 +71,17 @@ final class Export extends Migrate {
 	 * Sets up the necessary hooks for the export process.
 	 *
 	 * @since 0.30.0
+	 * @since TBD    Exports the occurrence each comment on a repeating event is for.
 	 *
 	 * @return void
 	 */
 	public function export(): void {
+		// Left behind by an export that was interrupted.
+		delete_metadata( 'comment', 0, Occurrence_Link::EXPORT_META, '', true );
+
 		add_action( 'the_post', array( $this, 'prepare' ) );
 		add_filter( 'wxr_export_skip_postmeta', array( $this, 'extend' ), 10, 3 );
+		add_filter( 'wxr_export_skip_commentmeta', array( $this, 'remove_comment_meta' ), 10, 3 );
 	}
 
 	/**
@@ -87,6 +93,7 @@ final class Export extends Migrate {
 	 * Fires once the post data has been set up.
 	 *
 	 * @since 0.30.0
+	 * @since TBD    Adds the occurrence of each comment on a repeating event as temporary comment meta.
 	 *
 	 * @param  WP_Post $post  The Post object (passed by reference).
 	 *
@@ -95,7 +102,34 @@ final class Export extends Migrate {
 	public function prepare( WP_Post $post ): void {
 		if ( Validate::event_post_id( $post->ID ) ) {
 			add_post_meta( $post->ID, self::POST_META, true );
+			Occurrence_Link::get_instance()->add_export_meta( $post->ID );
 		}
+	}
+
+	/**
+	 * Removes a comment's temporary meta once the export has read it.
+	 *
+	 * WordPress has no action for each exported comment, and no filter for one
+	 * without meta. So the occurrence is saved as meta just before the event's
+	 * comments are read, and WordPress writes it to the file like any other.
+	 *
+	 * Hooked to `wxr_export_skip_commentmeta`.
+	 *
+	 * @since TBD
+	 *
+	 * @param  mixed  $skip     Whether to skip the current comment meta.
+	 * @param  string $meta_key Current meta key.
+	 * @param  object $meta     Current meta object.
+	 * @phpstan-param object{meta_id: int|string} $meta
+	 *
+	 * @return mixed            Whether to skip the current comment meta, unchanged.
+	 */
+	public function remove_comment_meta( mixed $skip, string $meta_key, object $meta ): mixed {
+		if ( Occurrence_Link::EXPORT_META === $meta_key ) {
+			delete_metadata_by_mid( 'comment', (int) $meta->meta_id );
+		}
+
+		return $skip;
 	}
 
 	/**

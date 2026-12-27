@@ -11,6 +11,8 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -117,10 +119,49 @@ final class Import extends Migrate {
 	/**
 	 * Import all custom data.
 	 *
+	 * @since TBD Imports the occurrence each comment on a repeating event is for.
+	 *
 	 * @return void
 	 */
 	public function extend(): void {
 		add_filter( 'add_post_metadata', array( $this, 'run' ), 10, 4 );
+		add_filter( 'add_comment_metadata', array( $this, 'link_comment' ), 10, 4 );
+	}
+
+	/**
+	 * Link an imported comment to its occurrence, instead of saving that as comment meta.
+	 *
+	 * The importer adds an event's comments before its repeat rules, so whether the
+	 * event has the occurrence can't be checked here. The site keeps the links of
+	 * occurrences an event no longer has, so an import does too.
+	 *
+	 * Hooked to `add_comment_metadata`.
+	 *
+	 * @since TBD
+	 *
+	 * @param  mixed  $check      Whether to allow adding metadata for the given type.
+	 * @param  int    $comment_id ID of the comment the metadata is for.
+	 * @param  string $meta_key   Metadata key.
+	 * @param  mixed  $meta_value Metadata value.
+	 *
+	 * @return mixed              False for a comment's occurrence, so it isn't saved as meta, otherwise unchanged.
+	 */
+	public function link_comment( mixed $check, int $comment_id, string $meta_key, mixed $meta_value ): mixed {
+		if ( Occurrence_Link::EXPORT_META !== $meta_key ) {
+			return $check;
+		}
+
+		$post_id = (int) ( get_comment( $comment_id )->comment_post_ID ?? 0 );
+
+		if (
+			is_string( $meta_value )
+			&& 1 === preg_match( '/^' . Occurrence_Pages::KEY_PATTERN . '$/D', $meta_value )
+			&& Validate::event_post_id( $post_id )
+		) {
+			Occurrence_Link::get_instance()->link( $comment_id, $post_id, $meta_value );
+		}
+
+		return false;
 	}
 
 	/**

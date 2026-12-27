@@ -14,7 +14,7 @@ Everything WordPress already handles comes along for free, because events and ve
 - What single occurrences of a repeating event change, when you export **All content**. An export of only events leaves them out. See [Per-occurrence overrides](../data-model/README.md#per-occurrence-overrides)
 - All the post meta listed in the [data model](../data-model/README.md): RSVP limits, the online-event link, venue address and coordinates
 
-**RSVPs do not.** They are comments, and WordPress's exporter does not carry comments for custom post types in a form GatherPress can restore. An imported event arrives with no responses.
+**RSVPs do only in part.** They are comments, so WordPress carries the comment itself, its meta, and the occurrence of a repeating event it's for (see [Which occurrence a comment is for](#which-occurrence-a-comment-is-for)). It does not carry a comment's terms, and an RSVP's status is one. So an imported RSVP has no status, and an imported event shows no attendees.
 
 The interesting case is the one in between: an event's dates.
 
@@ -43,6 +43,15 @@ The marker exists because WordPress's exporter has no per-post action to hook. W
 3. That adds a short-circuiting `add_post_metadata` filter. When a pseudo-post-meta key comes past, its import callback runs and the filter returns early, so WordPress never writes the fake key to `wp_postmeta`.
 
 Both sides gate on **post type support**, not on the `gatherpress_event` slug. A companion plugin's own event post type round-trips its dates too, as long as it declares `gatherpress-event-date`.
+
+## Which occurrence a comment is for
+
+An RSVP to a repeating event, and any other comment on one, belongs to one of its occurrences. The link is in the [`gatherpress_occurrence_comments` table](../data-model/README.md#comment-occurrences), so it travels as if it were comment meta, `gatherpress_recurrence_id`:
+
+- **Exporting.** `wxr_export_skip_commentmeta` only fires for a comment that has meta, so there is nothing to hook for one without. Instead, `Core\Export` saves each linked comment's recurrence ID as real comment meta on `the_post`, just before WordPress reads the event's comments, and deletes each one as it is exported. An export that is interrupted can leave some behind, which the next one deletes before it starts.
+- **Importing.** `Core\Import` hooks `add_comment_metadata`, links the new comment to that occurrence, and stops WordPress from saving the meta.
+
+The importer adds an event's comments before its repeat rules, so the occurrence can't be checked against them. A link to an occurrence the event doesn't have is kept, as it is on the original site. A comment without a link has no meta in the file, and belongs to the event's first occurrence on both sites.
 
 ## Carrying your own data
 

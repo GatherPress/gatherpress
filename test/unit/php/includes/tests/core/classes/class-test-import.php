@@ -9,7 +9,10 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Import;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -176,6 +179,117 @@ class Test_Import extends Base {
 			10,
 			has_filter( 'add_post_metadata', array( $instance, 'run' ) ),
 			'Failed to assert that the "add_post_metadata" filter was added.'
+		);
+
+		$this->assertSame(
+			10,
+			has_filter( 'add_comment_metadata', array( $instance, 'link_comment' ) ),
+			'Failed to assert that the "add_comment_metadata" filter was added.'
+		);
+	}
+
+	/**
+	 * An imported comment is linked to its occurrence, which it keeps once the event's rules are imported.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link_comment
+	 *
+	 * @return void
+	 */
+	public function test_link_comment(): void {
+		$link       = Occurrence_Link::get_instance();
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$link->maybe_install();
+		Import::get_instance()->extend();
+
+		add_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, '20270111T190000' );
+		add_comment_meta( $comment_id, 'other', 'value' );
+
+		$this->assertSame(
+			array(),
+			get_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, false ),
+			'The occurrence should not be saved as comment meta.'
+		);
+		$this->assertSame( 'value', get_comment_meta( $comment_id, 'other', true ), 'Other meta should be saved.' );
+
+		// The importer adds the event's dates and rules after its comments.
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2027-01-04 19:00:00',
+				'datetime_end'   => '2027-01-04 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2027-01-04',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			)
+		);
+
+		$this->assertSame( '20270104T190000', $link->first_occurrence( $post_id ) );
+		$this->assertSame(
+			'20270111T190000',
+			$link->occurrence_of( $comment_id ),
+			'The RSVP should be for its own occurrence, not the first.'
+		);
+	}
+
+	/**
+	 * Values that aren't an occurrence, and comments that aren't on an event, get no link.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link_comment
+	 *
+	 * @dataProvider data_link_comment_refused
+	 *
+	 * @param string $post_type The commented post's type.
+	 * @param mixed  $value     The value in the file.
+	 *
+	 * @return void
+	 */
+	public function test_link_comment_refused( string $post_type, mixed $value ): void {
+		$link       = Occurrence_Link::get_instance();
+		$post_id    = $this->factory()->post->create( array( 'post_type' => $post_type ) );
+		$comment_id = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+
+		$link->maybe_install();
+
+		$this->assertFalse(
+			Import::get_instance()->link_comment( null, $comment_id, Occurrence_Link::EXPORT_META, $value ),
+			'The value should not be saved as comment meta.'
+		);
+		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ), 'There should be no link.' );
+	}
+
+	/**
+	 * Data provider for test_link_comment_refused.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, mixed}>
+	 */
+	public static function data_link_comment_refused(): array {
+		return array(
+			'not a date'      => array( Event::POST_TYPE, 'tomorrow' ),
+			'a trailing line' => array( Event::POST_TYPE, "20270111T190000\n" ),
+			'not a string'    => array( Event::POST_TYPE, array( '20270111T190000' ) ),
+			'not on an event' => array( 'post', '20270111T190000' ),
 		);
 	}
 

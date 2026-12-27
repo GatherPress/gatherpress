@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+RSVPs and comments on a repeating event keep the date they're for when you move it with WordPress's Export and Import tools, instead of all going to its first date.
