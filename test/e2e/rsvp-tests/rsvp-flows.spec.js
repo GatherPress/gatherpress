@@ -119,6 +119,43 @@ test.describe( 'RSVP flows', () => {
 		await expect( rsvpForm( page ).getByText( /check your email/ ) ).toBeVisible();
 	};
 
+	/**
+	 * Hold what the blocks do as a page starts, until `finishStarting()` is called in it, as on a busy device.
+	 *
+	 * They read the data the page came with after a frame, or 35 or 100 ms without one. Click from the page
+	 * meanwhile, since Playwright waits for frames before it clicks.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object} page The page, before it loads.
+	 */
+	const holdStart = ( page ) =>
+		page.addInitScript( () => {
+			const { requestAnimationFrame: nextFrame, setTimeout: wait } = window;
+			let held = [];
+
+			window.requestAnimationFrame = ( callback ) => {
+				if ( ! held ) {
+					return nextFrame( callback );
+				}
+
+				held.push( callback );
+
+				// Not the ID of a real frame, which the page could cancel with it.
+				return 0;
+			};
+			window.setTimeout = ( callback, delay, ...args ) =>
+				held && [ 35, 100 ].includes( delay ) ? 0 : wait( callback, delay, ...args );
+			// A click before the buttons work would submit the form for browsers without JavaScript.
+			window.addEventListener( 'submit', ( event ) => event.preventDefault() );
+			window.finishStarting = () => {
+				const callbacks = held;
+
+				held = null;
+				callbacks.forEach( ( callback ) => nextFrame( callback ) );
+			};
+		} );
+
 	const openRsvpsScreen = ( page, eventId ) =>
 		page.goto( `/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp&post_id=${ eventId }` );
 
@@ -533,6 +570,63 @@ test.describe( 'RSVP flows', () => {
 		await expect( shown ).toHaveCount( 2 );
 	} );
 
+	test( 'an RSVP made before the page has fully started still shows', async ( { browser } ) => {
+		const eventId = await seedEvent();
+		const member = await openAs( browser, eventId, 'Uma' );
+
+		await holdStart( member );
+		await member.reload();
+
+		const dialog = member.getByRole( 'dialog', { name: 'RSVP to this event' } );
+
+		// Clicked from the page, since Playwright waits for frames before it clicks.
+		await expect( async () => {
+			await rsvpBlock( member )
+				.getByRole( 'button', { name: 'RSVP', exact: true } )
+				.evaluate( ( button ) => button.click() );
+			await expect( dialog ).toBeVisible( { timeout: 500 } );
+		} ).toPass( { timeout: 10000 } );
+		await dialog
+			.getByRole( 'button', { name: 'Attend', exact: true } )
+			.evaluate( ( button ) => button.click() );
+		await expect( member.getByText( 'Your RSVP was updated.' ) ).toBeAttached();
+		await member.evaluate( () => window.finishStarting() );
+
+		await expect( member.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
+		await expect( status( member, 'Attending' ) ).toBeVisible();
+		await expect( attendees( member ) ).toContainText( 'Attending (1)' );
+	} );
+
+	test( 'an RSVP made before the page has fully started keeps the anonymous choice', async ( { browser } ) => {
+		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
+		const member = await openAs( browser, eventId, 'Vic' );
+
+		await requestUtils.rest( {
+			path: '/gatherpress/v1/event/rsvp',
+			method: 'POST',
+			data: { post_id: eventId, user_id: userIds.at( -1 ), status: 'not_attending', anonymous: 1 },
+		} );
+		await holdStart( member );
+		await member.reload();
+
+		const dialog = member.getByRole( 'dialog' );
+
+		await expect( async () => {
+			await rsvpBlock( member )
+				.getByRole( 'button', { name: 'Edit RSVP' } )
+				.evaluate( ( button ) => button.click() );
+			await expect( dialog ).toBeVisible( { timeout: 500 } );
+		} ).toPass( { timeout: 10000 } );
+		await dialog.getByRole( 'button', { name: 'Attending', exact: true } ).evaluate( ( button ) => button.click() );
+		await expect( member.getByText( 'Your RSVP was updated.' ) ).toBeAttached();
+
+		const visitor = await openAs( browser, eventId );
+
+		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
+		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+		await expect( attendees( visitor ) ).not.toContainText( 'Vic' );
+	} );
+
 	test( 'a visitor is asked to log in, and comes back to the event', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent() );
 		const eventUrl = page.url();
@@ -543,6 +637,30 @@ test.describe( 'RSVP flows', () => {
 		const { searchParams } = new URL( await link.getAttribute( 'href' ) );
 
 		expect( searchParams.get( 'redirect_to' ) ).toBe( eventUrl );
+	} );
+
+	test( 'without JavaScript, the RSVP Form shows only the message that applies', async ( { browser } ) => {
+		const eventId = await seedEvent();
+		const context = await browser.newContext( {
+			baseURL: test.info().project.use.baseURL,
+			javaScriptEnabled: false,
+			storageState: { cookies: [], origins: [] },
+		} );
+
+		contexts.push( context );
+
+		const page = await context.newPage();
+		const messages = page.getByText( /^(Thank you for your RSVP|This event has|RSVPs (open|closed) on)/ );
+		const shown = messages.filter( { visible: true } );
+
+		await page.goto( `/?p=${ eventId }` );
+		await expect( rsvpForm( page ).getByRole( 'textbox', { name: 'Email' } ) ).toBeVisible();
+		await expect( messages ).not.toHaveCount( 0 );
+		await expect( shown ).toHaveCount( 0 );
+
+		await page.goto( `/?p=${ eventId }&gatherpress_rsvp_success=true` );
+		await expect( shown ).toHaveText( [ 'Thank you for your RSVP!' ] );
+		await expect( rsvpForm( page ).getByRole( 'textbox', { name: 'Email' } ) ).toBeHidden();
 	} );
 
 	test( 'a visitor RSVPs by email, and is attending only after confirming', async ( { browser } ) => {

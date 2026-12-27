@@ -529,6 +529,58 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'an organizer changes a series under way, and its past occurrences stay as they were', async ( { page, browser } ) => {
+		// Its first Monday is always past, and the first of next month always to come.
+		await seed( [], { first: -42 } );
+		await openSchedule( page, event.eventId );
+
+		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
+		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
+		const change = panel.getByRole( 'button', { name: 'Change the schedule' } );
+		const start = newSchedule.getByRole( 'button', { name: /^Date & time start/ } );
+		const pickHour = async ( hour ) => {
+			await start.click();
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).fill( hour );
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).press( 'Enter' );
+			await expect( start ).toContainText( `${ hour }:00 pm` );
+			// Closes the picker, which covers the fields below.
+			await page.keyboard.press( 'Escape' );
+		};
+
+		await test.step( 'the event opens with its current schedule, and no change', async () => {
+			await expect( panel.getByText( '7:00 pm, 1 hour' ) ).toBeVisible();
+			await expect( panel.getByText( 'This is the first date of the series.' ) ).toBeVisible();
+			await expect( panel.getByRole( 'combobox', { name: 'Duration' } ) ).toBeDisabled();
+			await expect( panel.getByRole( 'combobox', { name: 'Time Zone', exact: true } ) ).toBeDisabled();
+			await expect( newSchedule ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'keep the current schedule after all', async () => {
+			await change.click();
+			await pickHour( '9' );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toBeVisible();
+			await newSchedule.getByRole( 'button', { name: 'Keep the current schedule' } ).click();
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'start an hour later from tomorrow, for longer', async () => {
+			await change.click();
+			await expect( start ).toContainText( '7:00 pm' );
+			await pickHour( '8' );
+			await newSchedule.getByRole( 'combobox', { name: 'Duration' } ).selectOption( '2 hours' );
+			await save( page );
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( '8:00 pm, 2 hours' ) ).toBeVisible();
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( -42 ) );
+
+		await expect( eventDate( visitor ) ).toContainText( label( -42 ) );
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
+	} );
+
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
 		await seed( [ [ 'Ann', 7 ] ], { weekdays: [ 'MO', 'TH' ] } );
 

@@ -1,17 +1,8 @@
 /**
- * External dependencies
- */
-import moment from 'moment';
-
-/**
  * WordPress dependencies
  */
 import {
-	BaseControl,
 	Button,
-	DatePicker,
-	DateTimePicker,
-	Dropdown,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
@@ -21,57 +12,9 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { dateLabelFormat, dateTimeLabelFormat } from '../../helpers/datetime';
-import { getStartOfWeek, is12HourTime } from '../../helpers/editor';
 import { getOccurrenceSeries } from '../../helpers/event';
+import DateTimeField from '../DateTimeField';
 import { withEnd, withStart } from './helpers';
-
-/**
- * A date of an occurrence, and the picker that changes it.
- *
- * @since TBD
- *
- * @param {Object}   props          Component properties.
- * @param {string}   props.id       The button's ID.
- * @param {string}   props.label    What the date is.
- * @param {string}   props.value    The local date and time.
- * @param {boolean}  props.isAllDay Whether the occurrence is all day, so there is no time to pick.
- * @param {Function} props.onChange Called with the date and time picked.
- *
- * @return {JSX.Element} The control.
- */
-const DateControl = ( { id, label, value, isAllDay, onChange } ) => (
-	<Dropdown
-		popoverProps={ { placement: 'bottom-end' } }
-		renderToggle={ ( { isOpen, onToggle } ) => (
-			<div>
-				<BaseControl.VisualLabel id={ `${ id }-label` }>{ label }</BaseControl.VisualLabel>
-				{ /* The label alone would replace the date as the button's name. */ }
-				<Button
-					id={ id }
-					aria-labelledby={ `${ id }-label ${ id }` }
-					aria-expanded={ isOpen }
-					onClick={ onToggle }
-					variant="link"
-				>
-					{ moment.utc( value ).format( isAllDay ? dateLabelFormat() : dateTimeLabelFormat() ) }
-				</Button>
-			</div>
-		) }
-		renderContent={ () =>
-			isAllDay ? (
-				<DatePicker currentDate={ value } onChange={ onChange } startOfWeek={ getStartOfWeek() } />
-			) : (
-				<DateTimePicker
-					currentDate={ value }
-					onChange={ onChange }
-					is12Hour={ is12HourTime() }
-					startOfWeek={ getStartOfWeek() }
-				/>
-			)
-		}
-	/>
-);
 
 /**
  * When one occurrence of a repeating event starts and ends.
@@ -115,18 +58,22 @@ const OccurrenceDates = () => {
 
 	return (
 		<VStack spacing={ 3 }>
-			<DateControl
+			<DateTimeField
 				id="gatherpress-occurrence-start"
 				label={ isAllDay ? __( 'Date start', 'gatherpress' ) : __( 'Date & time start', 'gatherpress' ) }
 				value={ dates.start }
-				isAllDay={ isAllDay }
+				// The dates are local already, so no timezone may shift them.
+				timezone="UTC"
+				isDateOnly={ isAllDay }
 				onChange={ ( picked ) => update( withStart( dates, picked, isAllDay, seconds ) ) }
 			/>
-			<DateControl
+			<DateTimeField
 				id="gatherpress-occurrence-end"
 				label={ isAllDay ? __( 'Date end', 'gatherpress' ) : __( 'Date & time end', 'gatherpress' ) }
 				value={ dates.end }
-				isAllDay={ isAllDay }
+				// The dates are local already, so no timezone may shift them.
+				timezone="UTC"
+				isDateOnly={ isAllDay }
 				onChange={ ( picked ) => update( withEnd( dates, picked, isAllDay, seconds ) ) }
 			/>
 			{ hasMoved && (

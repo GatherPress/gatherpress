@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Show only the RSVP Form message that applies when a browser has no JavaScript. Before, every message showed at once, including that the event is canceled.

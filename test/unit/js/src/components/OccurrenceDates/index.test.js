@@ -18,6 +18,7 @@ import OccurrenceDates from '@src/components/OccurrenceDates';
 jest.mock( '@wordpress/data', () => ( { useDispatch: jest.fn(), useSelect: jest.fn() } ) );
 jest.mock( '@src/helpers/editor', () => ( { getStartOfWeek: () => 1, is12HourTime: () => true } ) );
 jest.mock( '@src/helpers/datetime', () => ( {
+	createMomentWithTimezone: ( date ) => jest.requireActual( 'moment' ).utc( date ),
 	dateTimeDatabaseFormat: 'YYYY-MM-DD HH:mm:ss',
 	dateLabelFormat: () => 'MMMM D, YYYY',
 	dateTimeLabelFormat: () => 'MMMM D, YYYY h:mm a',
@@ -28,6 +29,7 @@ jest.mock( '@src/helpers/event', () => ( {
 	getOccurrenceSeries: ( select ) => select( 'core/editor' ).getCurrentPostAttribute( 'gatherpress_series' ),
 } ) );
 jest.mock( '@wordpress/components', () => {
+	const { forwardRef } = jest.requireActual( 'react' );
 	// Pickers that pick January 14 at 6:00 pm.
 	const picker = ( name ) => ( { currentDate, onChange, is12Hour, startOfWeek } ) => (
 		<button
@@ -42,12 +44,11 @@ jest.mock( '@wordpress/components', () => {
 	);
 
 	return {
-		BaseControl: { VisualLabel: ( { id, children } ) => <span id={ id }>{ children }</span> },
-		Button: ( { children, variant: _variant, ...props } ) => (
-			<button type="button" { ...props }>
+		Button: forwardRef( ( { children, variant: _variant, accessibleWhenDisabled: _accessible, ...props }, ref ) => (
+			<button type="button" ref={ ref } { ...props }>
 				{ children }
 			</button>
-		),
+		) ),
 		DatePicker: picker( 'Date picker' ),
 		DateTimePicker: picker( 'Date and time picker' ),
 		Dropdown: ( { renderToggle, renderContent } ) => (
@@ -56,6 +57,9 @@ jest.mock( '@wordpress/components', () => {
 				{ renderContent() }
 			</div>
 		),
+		Flex: ( { children } ) => <div>{ children }</div>,
+		FlexItem: ( { children } ) => <div>{ children }</div>,
+		PanelRow: ( { children } ) => <div>{ children }</div>,
 		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 	};
 } );

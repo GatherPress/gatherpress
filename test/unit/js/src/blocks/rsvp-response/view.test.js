@@ -334,6 +334,15 @@ describe( 'The dropdown that filters the attendee list', () => {
 		getContext.mockReturnValue( { postId: 7 } );
 	} );
 
+	it( 'keeps the counts of an RSVP saved before the list started', () => {
+		state.posts = {
+			7: { eventResponses: { attending: 4, waitingList: 0, notAttending: 0 }, rsvpSelection: 'attending', isSaved: true },
+		};
+		show( { attending: 3 } );
+
+		expect( trigger().textContent ).toBe( 'Attending (4)' );
+	} );
+
 	it( 'has each response with its count, and hides those nobody gave', () => {
 		show( { attending: 0, waiting_list: 2, not_attending: 0 } );
 

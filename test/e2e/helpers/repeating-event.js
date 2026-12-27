@@ -27,7 +27,7 @@ function scheduleDay( offset ) {
 }
 
 /**
- * Creates a published event that repeats weekly at 7:00 pm, from the first Monday of next month.
+ * Creates a published event that repeats weekly at 7:00 pm, by default from the first Monday of next month.
  *
  * @since TBD
  *
@@ -37,14 +37,15 @@ function scheduleDay( offset ) {
  * @param {string[]} options.weekdays The days it repeats on, such as `[ 'MO' ]`.
  * @param {number}   options.capacity The attendee limit, or 0 for none.
  * @param {string}   options.content  The event's block markup.
+ * @param {number}   options.first    The first occurrence's day, as `scheduleDay()` takes it. With -42 it has passed.
  *
  * @return {Promise<number>} The event's post ID.
  */
 async function createRepeatingEvent(
 	requestUtils,
-	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT },
+	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT, first = 0 },
 ) {
-	const { iso } = scheduleDay( 0 );
+	const { iso } = scheduleDay( first );
 	const { id } = await requestUtils.rest( {
 		path: '/wp/v2/gatherpress_events',
 		method: 'POST',

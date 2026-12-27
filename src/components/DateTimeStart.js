@@ -1,15 +1,6 @@
 /**
  * WordPress dependencies
  */
-import {
-	Button,
-	DateTimePicker,
-	DatePicker,
-	Dropdown,
-	Flex,
-	FlexItem,
-	PanelRow,
-} from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { useEffect } from '@wordpress/element';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -17,26 +8,24 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { getStartOfWeek, is12HourTime } from '../helpers/editor';
 import { hasEventPastNotice } from '../helpers/event';
 import { FROZEN_NOTE_ID, useIsStartedSeries } from '../helpers/repeat';
 import {
 	createMomentWithTimezone,
 	dateTimeDatabaseFormat,
-	dateLabelFormat,
 	toDayStart,
-	dateTimeLabelFormat,
 	dateTimeOffset,
 	getTimezone,
 	updateDateTimeStart,
 	useMatchedDuration,
 } from '../helpers/datetime';
+import DateTimeField from './DateTimeField';
 
 /**
  * DateTimeStart component for GatherPress.
  *
  * This component manages the selection of the start date and time. It uses
- * DateTimeStartPicker for the user to pick the date and time. The selected
+ * DateTimeField for the user to pick the date and time. The selected
  * values are formatted and saved. The component subscribes to the saveDateTime
  * function and triggers the hasEventPastNotice function to handle any event past notices.
  *
@@ -98,63 +87,16 @@ const DateTimeStart = () => {
 	}, [ dateTimeStart, duration, setDateTimeStart, setDateTimeEnd ] );
 
 	return (
-		<PanelRow>
-			<Flex direction="column" gap="1">
-				<FlexItem>
-					<h3 style={ { marginBottom: 0 } }>
-						<label
-							id="gatherpress-datetime-start-label"
-							htmlFor="gatherpress-datetime-start"
-						>
-							{ isAllDay
-								? __( 'Date start', 'gatherpress' )
-								: __( 'Date & time start', 'gatherpress' ) }
-						</label>
-					</h3>
-				</FlexItem>
-				<FlexItem>
-					<Dropdown
-						popoverProps={ { placement: 'bottom-end' } }
-						renderToggle={ ( { isOpen, onToggle } ) => (
-							// The label alone would replace the date as the
-							// button's name; name it with the label and the date.
-							<Button
-								id="gatherpress-datetime-start"
-								disabled={ frozen }
-								accessibleWhenDisabled
-								aria-describedby={ frozen ? FROZEN_NOTE_ID : undefined }
-								aria-labelledby="gatherpress-datetime-start-label gatherpress-datetime-start-value"
-								onClick={ onToggle }
-								aria-expanded={ isOpen }
-								variant="link"
-							>
-								<span id="gatherpress-datetime-start-value">
-									{ createMomentWithTimezone( dateTimeStart, getTimezone() ).format(
-										isAllDay ? dateLabelFormat() : dateTimeLabelFormat(),
-									) }
-								</span>
-							</Button>
-						) }
-						renderContent={ () => (
-							isAllDay ? (
-								<DatePicker
-									currentDate={ dateTimeStart }
-									onChange={ ( date ) => pickStart( toDayStart( date ) ) }
-									startOfWeek={ getStartOfWeek() }
-								/>
-							) : (
-								<DateTimePicker
-									currentDate={ dateTimeStart }
-									onChange={ pickStart }
-									is12Hour={ is12HourTime() }
-									startOfWeek={ getStartOfWeek() }
-								/>
-							)
-						) }
-					/>
-				</FlexItem>
-			</Flex>
-		</PanelRow>
+		<DateTimeField
+			id="gatherpress-datetime-start"
+			label={ isAllDay ? __( 'Date start', 'gatherpress' ) : __( 'Date & time start', 'gatherpress' ) }
+			value={ dateTimeStart }
+			timezone={ getTimezone() }
+			onChange={ ( date ) => pickStart( isAllDay ? toDayStart( date ) : date ) }
+			isDateOnly={ isAllDay }
+			disabled={ frozen }
+			describedBy={ frozen ? FROZEN_NOTE_ID : undefined }
+		/>
 	);
 };
 
