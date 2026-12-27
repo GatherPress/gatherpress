@@ -1,8 +1,9 @@
 name: Tests
 
-# The PHPUnit and Jest suites and the PR coverage check in one workflow, so
-# each suite runs once per push. The coverage check reads the coverage files
-# the suite jobs upload instead of running the suites again.
+# The PHPUnit and Jest suites, the PR coverage check and the SonarCloud scan in
+# one workflow, so each suite runs once per push. The check and the scan read the
+# coverage files the suite jobs upload instead of running the suites again.
+# Pull requests get the check, and develop and main get the scan.
 #
 # Why pull_request (not pull_request_target)?
 #
@@ -21,6 +22,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - develop
       - main
   pull_request:
     paths:
@@ -248,7 +250,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-coverage
-          path: coverage/clover.xml
+          path: |
+            coverage/clover.xml
+            coverage/lcov.info
+            test-report.xml
           if-no-files-found: ignore
 
   check-coverage:
@@ -284,7 +289,7 @@ jobs:
         continue-on-error: true  # A missing file is reported by the check below.
         with:
           name: js-coverage
-          path: coverage
+          path: .
 
       - name: Validate coverage configuration
         run: php .github/scripts/validate-coverage-config.php
@@ -335,3 +340,121 @@ jobs:
         run: |
           echo "One or more coverage checks failed. See the PR comment for details."
           exit 1
+
+  sonarcloud:
+    name: SonarCloud Scan
+    # Skipped when a suite fails, so SonarCloud never gets a partial report.
+    needs: [ php-coverage, test-js ]
+    # A run started by hand scans too, since it cancels a push's run on the same branch.
+    # The private repository has no SonarCloud project.
+    if: >-
+      ${{ github.event_name != 'pull_request'
+      && contains( fromJSON( '["refs/heads/develop", "refs/heads/main"]' ), github.ref )
+      && github.repository == 'GatherPress/gatherpress' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # Disable shallow clone for SonarCloud analysis
+          fetch-tags: true  # Explicitly fetch all tags
+
+      - name: Ensure full git history for SonarCloud
+        run: |
+          # Configure git to never use shallow clones
+          git config --global fetch.unshallow true
+          # Check if currently shallow
+          IS_SHALLOW=$(git rev-parse --is-shallow-repository)
+          echo "Initially shallow: $IS_SHALLOW"
+
+          if [ "$IS_SHALLOW" = "true" ]; then
+            echo "Removing shallow clone indicators..."
+            # Remove shallow file and grafts
+            rm -f .git/shallow .git/info/grafts
+            # Update git config
+            git config --local core.repositoryformatversion 0
+          fi
+
+          # Fetch complete history with all refs
+          echo "Fetching full history..."
+          git fetch --prune --unshallow 2>/dev/null || echo "Already unshallowed"
+          git fetch --all --tags --prune --force
+          git fetch origin +refs/heads/*:refs/remotes/origin/* --force
+
+          # Force git to recognize full history
+          git reflog expire --expire=now --all
+          git gc --prune=now
+
+          # Repair git worktree to ensure proper state detection
+          git worktree repair 2>/dev/null || echo "Worktree repair not needed"
+
+          # Ensure proper HEAD configuration for SonarCloud
+          git symbolic-ref HEAD "refs/heads/${GITHUB_REF##*/}" 2>/dev/null || echo "HEAD already configured"
+
+          # Final verification
+          IS_SHALLOW=$(git rev-parse --is-shallow-repository)
+          echo "After processing - Is shallow: $IS_SHALLOW"
+          if [ "$IS_SHALLOW" = "true" ]; then
+            echo "ERROR: Repository is still shallow after all attempts!"
+            exit 1
+          fi
+
+          # Show repository stats
+          echo "=== Repository Statistics ==="
+          echo "Total commits: $(git rev-list --all --count)"
+          echo "Total branches: $(git branch -a | wc -l)"
+          echo "Total tags: $(git tag | wc -l)"
+          echo "Git directory size: $(du -sh .git | cut -f1)"
+          echo "HEAD: $(git symbolic-ref HEAD 2>/dev/null || echo 'detached')"
+          echo "Recent commits:"
+          git log --oneline -n 5
+
+      - name: Install NodeJS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      # Some of SonarCloud's JavaScript rules read the packages' types.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: node_modules-cache
+        with:
+          path: |
+            ./node_modules
+          key: ${{ runner.os }}-node_modules-${{ hashFiles('.nvmrc', 'package-lock.json', 'patches/**') }}
+
+      - name: NPM install
+        if: steps.node_modules-cache.outputs.cache-hit != 'true'
+        run: npm install
+
+      # Without these, the scan would report no coverage at all, so a missing one fails the job.
+      - name: Download PHP coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: php-coverage
+          path: .
+
+      - name: Download JavaScript coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: js-coverage
+          path: .
+
+      - name: Check that every report is there
+        run: |
+          for report in coverage.xml coverage-multisite.xml coverage/lcov.info test-report.xml; do
+            if [ ! -s "$report" ]; then
+              echo "::error::$report is missing or empty."
+              exit 1
+            fi
+          done
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@ffc3010689be73b8e5ae0c57ce35968afd7909e8 # v5.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GIT_DEPTH: 0
+        with:
+          args: >
+            -Dsonar.scm.revision=${{ github.sha }}
