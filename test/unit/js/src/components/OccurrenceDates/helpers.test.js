@@ -23,6 +23,15 @@ describe( 'withStart', () => {
 		expect( withStart( EVENING, '2099-03-07T23:30:00', false ).end ).toBe( '2099-03-08 01:00:00' );
 	} );
 
+	it( 'lasts as long as scheduled when the clocks go back during it', () => {
+		const repeated = { start: '2026-11-01 01:30:00', end: '2026-11-01 01:30:00' };
+
+		expect( withStart( repeated, '2026-11-02T01:30:00', false, 3600 ) ).toEqual( {
+			start: '2026-11-02 01:30:00',
+			end: '2026-11-02 02:30:00',
+		} );
+	} );
+
 	it( 'moves whole days when it is all day', () => {
 		expect( withStart( TWO_DAYS, '2099-01-20T15:00:00', true ) ).toEqual( {
 			start: '2099-01-20 00:00:00',

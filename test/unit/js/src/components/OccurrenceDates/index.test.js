@@ -60,7 +60,12 @@ jest.mock( '@wordpress/components', () => {
 	};
 } );
 
-const SCHEDULED = { start: '2099-01-12 19:00:00', end: '2099-01-12 20:00:00', date: 'January 12, 2099 7:00 pm' };
+const SCHEDULED = {
+	start: '2099-01-12 19:00:00',
+	end: '2099-01-12 20:00:00',
+	date: 'January 12, 2099 7:00 pm',
+	seconds: 3600,
+};
 const MOVED = { start: '2099-01-13 19:00:00', end: '2099-01-13 20:00:00' };
 const NONE = { start: '', end: '' };
 const NOTE = /people attending or on the waiting list get an email/;

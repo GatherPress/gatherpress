@@ -327,6 +327,9 @@ final class Schedule_Notifier {
 			: array_keys( $this->occurrences_of( $post_id, $rules ), $was->recurrence_id, true );
 
 		foreach ( $affected as $comment_id ) {
+			// Read from the database, since the email of an earlier move can have used up a record this request cached.
+			wp_cache_delete( $comment_id, 'comment_meta' );
+
 			if ( ! get_comment_meta( $comment_id, self::HEARD_META_KEY, true ) ) {
 				add_comment_meta( $comment_id, self::HEARD_META_KEY, self::moment( $was ), true );
 			}

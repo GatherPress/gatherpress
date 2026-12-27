@@ -1240,11 +1240,12 @@ class Test_Changes extends Base {
 	}
 
 	/**
-	 * The preview says attendees are emailed when stopping the repeat puts a moved first occurrence back.
+	 * The preview lists a moved first occurrence that stopping the repeat puts back, and says attendees are emailed.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::changes
+	 * @covers ::put_back
 	 *
 	 * @return void
 	 */
@@ -1265,6 +1266,12 @@ class Test_Changes extends Base {
 				)
 			)
 		);
-		$this->assertTrue( $this->preview_data( $post_id, $stop, $this->meta() )['notifies'] );
+
+		$preview = $this->preview_data( $post_id, $stop, $this->meta() );
+
+		$this->assertTrue( $preview['notifies'] );
+		$this->assertSame( 1, $preview['moved']['total'] );
+		$this->assertStringContainsString( 'January 7, 2099', $preview['moved']['occurrences'][0]['from']['label'] );
+		$this->assertStringContainsString( 'January 5, 2099', $preview['moved']['occurrences'][0]['to']['label'] );
 	}
 }

@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
 
@@ -163,7 +164,10 @@ final class Move_Changes {
 			return;
 		}
 
-		Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
+		$record = static fn() => Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
+
+		// Waits for an email being queued, which would drop what this records. Recorded anyway if that takes long.
+		( new Lock( $now->series_post_id, 'rules' ) )->run( $record, $record );
 
 		// The entry can show another occurrence now, whose own changes are older, and a client ignores an entry
 		// whose sequence dropped.
@@ -171,18 +175,18 @@ final class Move_Changes {
 	}
 
 	/**
-	 * Set when a series was last modified to now.
+	 * Set when a series, or an override, was last modified to now.
 	 *
 	 * Saving the post instead would filter its content for the current user, who
 	 * may not be allowed the HTML that someone else put there.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $series_id The event post ID.
+	 * @param int $post_id The post ID.
 	 *
 	 * @return void
 	 */
-	public static function mark_modified( int $series_id ): void {
+	public static function mark_modified( int $post_id ): void {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The post's cache is cleaned below.
@@ -192,9 +196,9 @@ final class Move_Changes {
 				'post_modified'     => current_time( 'mysql' ),
 				'post_modified_gmt' => current_time( 'mysql', true ),
 			),
-			array( 'ID' => $series_id )
+			array( 'ID' => $post_id )
 		);
 
-		clean_post_cache( $series_id );
+		clean_post_cache( $post_id );
 	}
 }

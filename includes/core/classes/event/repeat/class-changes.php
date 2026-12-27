@@ -212,11 +212,10 @@ final class Changes {
 			),
 			self::moved( $before, $after, $map )
 		);
+		$pairs   = $next ? $pairs : $this->put_back( $before, $moves );
 		// One that moved on its own keeps its date when the change carries it along.
-		$pairs = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
-		$told  = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
-		// An event that stops repeating is back at its saved dates, even if its first occurrence had moved.
-		$told   = $next ? $told : array_map( 'strtoupper', array_map( 'strval', array_keys( $moves ) ) );
+		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
 		$counts = Occurrence_Link::get_instance()
 			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
 		$rsvps  = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
@@ -249,6 +248,26 @@ final class Changes {
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
+	}
+
+	/**
+	 * The occurrence an event that stops repeating is left with, when it had moved and goes back to its saved start.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence>                $before The schedule's occurrences, by ID.
+	 * @param array<int|string, array<string, string>> $moves  The dates of each occurrence that moved on its own.
+	 * @phpstan-param array<int|string, array{start: string, end: string}> $moves
+	 *
+	 * @return array<int, Occurrence[]> The occurrence where it is and where it goes back to, or empty without one.
+	 */
+	protected function put_back( array $before, array $moves ): array {
+		$first = $before[ Occurrence_Link::get_instance()->first_occurrence( $this->post_id ) ] ?? null;
+		$moved = $first ? self::at( $first, $first, $moves ) : null;
+
+		return $moved && $moved->start->getTimestamp() !== $first->start->getTimestamp()
+			? array( array( $moved, $first ) )
+			: array();
 	}
 
 	/**

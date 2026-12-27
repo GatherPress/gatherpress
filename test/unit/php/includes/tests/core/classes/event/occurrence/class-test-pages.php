@@ -2318,7 +2318,13 @@ class Test_Pages extends Base {
 		$this->assertSame( '20261218T190000', $next( '2026-12-16' ), 'Not where it was scheduled.' );
 		$this->assertNull( $event->occurrences()->moved_from( $day( '2026-12-18' ) ) );
 
-		$this->go_to( add_query_arg( Occurrence_Pages::REMOVED_ARG, '20261214', $plain ) );
+		$this->go_to( $plain );
+		setup_postdata( get_post( $series ) );
+		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208' ) );
+		$this->assertStringContainsString( 'no longer on the schedule', $instance->add_notice( '' ), 'One that was.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261214' ) );
 		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'It was not removed.' );
 	}
 

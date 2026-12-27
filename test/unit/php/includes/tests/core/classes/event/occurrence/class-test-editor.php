@@ -632,9 +632,10 @@ class Test_Editor extends Base {
 					'timezone'      => $date['timezone'],
 				),
 				'scheduled'      => array(
-					'start' => $date['datetime_start'],
-					'end'   => $date['datetime_end'],
-					'date'  => '2099-01-05 19:00',
+					'start'   => $date['datetime_start'],
+					'end'     => $date['datetime_end'],
+					'date'    => '2099-01-05 19:00',
+					'seconds' => 3600,
 				),
 				'notifies'       => true,
 			),

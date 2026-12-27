@@ -577,9 +577,11 @@ final class Editor {
 			),
 			// Where the event's schedule has it, which it goes back to without dates of its own.
 			'scheduled'      => array(
-				'start' => $scheduled->start->format( Event::DATETIME_FORMAT ),
-				'end'   => $scheduled->end->format( Event::DATETIME_FORMAT ),
-				'date'  => self::label( $scheduled ),
+				'start'   => $scheduled->start->format( Event::DATETIME_FORMAT ),
+				'end'     => $scheduled->end->format( Event::DATETIME_FORMAT ),
+				'date'    => self::label( $scheduled ),
+				// Its local end can be before its local start when the clocks go back in between.
+				'seconds' => $scheduled->end->getTimestamp() - $scheduled->start->getTimestamp(),
 			),
 			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),
 		);

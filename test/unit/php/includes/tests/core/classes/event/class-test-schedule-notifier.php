@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Settings;
@@ -2122,5 +2123,44 @@ class Test_Schedule_Notifier extends Base {
 
 		$this->deliver( $post_id );
 		$this->assertSame( array(), $this->recipients() );
+	}
+
+	/**
+	 * A move waits for the event's lock, so an email being queued can't drop what it records.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::set
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Changes::compare
+	 *
+	 * @return void
+	 */
+	public function test_moves_hold_the_lock(): void {
+		$post_id = $this->series();
+		$locks   = array();
+		$name    = ( new Lock( $post_id, 'rules' ) )->name;
+		$comment = $this->rsvp( $post_id, '20990119T190000', 'member@example.org' );
+		$note    = static function ( mixed $check, int $object_id, string $meta_key ) use ( &$locks, $name ): mixed {
+			if ( in_array( $meta_key, array( Move::META_KEY, Schedule_Notifier::HEARD_META_KEY ), true ) ) {
+				$locks[ $meta_key ] = isset( Utility::get_hidden_static_property( Lock::class, 'held' )[ $name ] );
+			}
+
+			return $check;
+		};
+
+		add_filter( 'add_post_metadata', $note, 10, 3 );
+		add_filter( 'update_post_metadata', $note, 10, 3 );
+		add_filter( 'add_comment_metadata', $note, 10, 3 );
+		$this->move( $post_id, '20990119T190000', '2099-01-20 18:00:00', '2099-01-20 19:00:00' );
+
+		$this->assertNotEmpty( get_comment_meta( $comment, Schedule_Notifier::HEARD_META_KEY, true ) );
+		$this->assertSame(
+			array(
+				Move::META_KEY                    => true,
+				Schedule_Notifier::HEARD_META_KEY => true,
+			),
+			$locks
+		);
 	}
 }

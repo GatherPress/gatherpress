@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp\Lock;
 use WP_Post;
 
 /**
@@ -151,8 +152,8 @@ final class Move {
 	 *                                             schedule's.
 	 * @phpstan-param Dates|null $dates
 	 *
-	 * @return bool True if the dates were stored, or false for dates it can't have or an occurrence that isn't on the
-	 *              schedule.
+	 * @return bool True if the dates were stored, or false for dates it can't have, an occurrence that isn't on the
+	 *              schedule, or while another save of the event holds its lock.
 	 */
 	public static function set( WP_Post $override, ?array $dates ): bool {
 		$scheduled = self::scheduled( $override );
@@ -173,15 +174,22 @@ final class Move {
 			return true;
 		}
 
-		if ( $own ) {
-			update_post_meta( $override->ID, self::META_KEY, $own );
-		} else {
-			delete_post_meta( $override->ID, self::META_KEY );
-		}
+		$write = static function () use ( $override, $own ): bool {
+			// Meta doesn't change when the override was modified, which a calendar entry's sequence is read from.
+			// First, so a move that is stored never lacks it.
+			Move_Changes::mark_modified( $override->ID );
 
-		// Meta doesn't change when the override was modified, which a calendar entry's sequence is read from.
-		return self::own( $override ) === $own
-			&& ! is_wp_error( wp_update_post( array( 'ID' => $override->ID ), true ) );
+			if ( $own ) {
+				update_post_meta( $override->ID, self::META_KEY, $own );
+			} else {
+				delete_post_meta( $override->ID, self::META_KEY );
+			}
+
+			return self::own( $override ) === $own;
+		};
+
+		// The email about an earlier move is queued under this lock too, so it can't drop what this one records.
+		return (bool) ( new Lock( $scheduled->series_post_id, 'rules' ) )->run( $write );
 	}
 
 	/**

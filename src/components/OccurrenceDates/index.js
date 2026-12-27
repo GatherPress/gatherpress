@@ -98,7 +98,7 @@ const OccurrenceDates = () => {
 		return null;
 	}
 
-	const { start, end, date } = series.scheduled;
+	const { start, end, date, seconds } = series.scheduled;
 	const scheduled = { start, end };
 	const hasMoved = Boolean( own?.start );
 	const dates = hasMoved ? own : scheduled;
@@ -120,14 +120,14 @@ const OccurrenceDates = () => {
 				label={ isAllDay ? __( 'Date start', 'gatherpress' ) : __( 'Date & time start', 'gatherpress' ) }
 				value={ dates.start }
 				isAllDay={ isAllDay }
-				onChange={ ( picked ) => update( withStart( dates, picked, isAllDay ) ) }
+				onChange={ ( picked ) => update( withStart( dates, picked, isAllDay, seconds ) ) }
 			/>
 			<DateControl
 				id="gatherpress-occurrence-end"
 				label={ isAllDay ? __( 'Date end', 'gatherpress' ) : __( 'Date & time end', 'gatherpress' ) }
 				value={ dates.end }
 				isAllDay={ isAllDay }
-				onChange={ ( picked ) => update( withEnd( dates, picked, isAllDay ) ) }
+				onChange={ ( picked ) => update( withEnd( dates, picked, isAllDay, seconds ) ) }
 			/>
 			{ hasMoved && (
 				<>

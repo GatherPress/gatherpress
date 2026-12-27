@@ -85,7 +85,9 @@ Move one occurrence to another date or time, such as a meeting pushed back a day
 
 The occurrence keeps its page, its RSVPs and its comments, so links to it still work. Its page, event lists, the Occurrence Selector and the calendar show the new date, and its reminders and RSVP window follow it. Because its link doesn't change, the link still has the original date in it.
 
-A few minutes after you save, people attending or on the waiting list get an email with the old and new date. See [Emails](./emails.md).
+A few minutes after you save a new start, people attending or on the waiting list get an email with the old and new date. If you change only the end, nothing is sent on its own, and the editor offers to tell them instead. See [Emails](./emails.md).
+
+The Event Date block shows the new date as soon as you choose it. **Preview** shows it before you publish an occurrence's first changes. After that, it shows the saved date until you save.
 
 To put the occurrence back, click **Use the scheduled date** and save. If you change the event's schedule later, an occurrence you moved stays on the date you gave it, unless the change removes it.
 

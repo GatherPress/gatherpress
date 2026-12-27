@@ -11,17 +11,24 @@ import { dateTimeDatabaseFormat, toDayEnd, toDayStart } from '../../helpers/date
 /**
  * How long dates last, in milliseconds by the clock.
  *
- * Read as UTC, so a clock change between them doesn't count.
+ * Read as UTC, so a clock change between them doesn't count. When the clocks
+ * go back in between, the end can be at or before the start by the clock, so
+ * the length is the time that passes.
  *
  * @since TBD
  *
  * @param {Object} dates       The dates.
  * @param {string} dates.start The local start.
  * @param {string} dates.end   The local end.
+ * @param {number} seconds     How long the schedule has the occurrence last, in seconds.
  *
  * @return {number} The length.
  */
-const lengthOf = ( { start, end } ) => moment.utc( end ).diff( moment.utc( start ) );
+const lengthOf = ( { start, end }, seconds ) => {
+	const length = moment.utc( end ).diff( moment.utc( start ) );
+
+	return 0 < length ? length : seconds * 1000;
+};
 
 /**
  * A local date and time, some time later.
@@ -44,13 +51,14 @@ const later = ( dateTime, length ) =>
  * @param {Object}  dates    The occurrence's dates, as `start` and `end`.
  * @param {string}  picked   The start picked.
  * @param {boolean} isAllDay Whether the occurrence is all day.
+ * @param {number}  seconds  How long the schedule has the occurrence last, in seconds.
  *
  * @return {Object} The new dates.
  */
-export function withStart( dates, picked, isAllDay ) {
+export function withStart( dates, picked, isAllDay, seconds ) {
 	const start = isAllDay ? toDayStart( picked ) : later( picked, 0 );
 
-	return { start, end: later( start, lengthOf( dates ) ) };
+	return { start, end: later( start, lengthOf( dates, seconds ) ) };
 }
 
 /**
@@ -61,11 +69,12 @@ export function withStart( dates, picked, isAllDay ) {
  * @param {Object}  dates    The occurrence's dates, as `start` and `end`.
  * @param {string}  picked   The end picked.
  * @param {boolean} isAllDay Whether the occurrence is all day.
+ * @param {number}  seconds  How long the schedule has the occurrence last, in seconds.
  *
  * @return {Object} The new dates.
  */
-export function withEnd( dates, picked, isAllDay ) {
+export function withEnd( dates, picked, isAllDay, seconds ) {
 	const end = isAllDay ? toDayEnd( picked ) : later( picked, 0 );
 
-	return { start: end > dates.start ? dates.start : later( end, -lengthOf( dates ) ), end };
+	return { start: end > dates.start ? dates.start : later( end, -lengthOf( dates, seconds ) ), end };
 }
