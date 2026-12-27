@@ -613,6 +613,11 @@ class Test_Venues extends Base {
 		$this->assertSame( '_park', $file[1][1]['venue'] );
 		$this->assertSame( '_park', $file[2][1] );
 		$this->assertSame( '7', $export( 'other', '7' ) );
+
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- A row, not a query.
+		$broken = (object) array( 'meta_value' => 'a:1:{broken}' );
+		Venues::get_instance()->export( false, Rules::META_KEY, $broken );
+		$this->assertSame( 'a:1:{broken}', $broken->meta_value, 'Left as it is.' );
 		$this->assertSame( (string) Venues::MISSING, $export( Venues::META_KEY, '999999' ) );
 
 		// The same venue has another ID where the file is imported.
@@ -635,6 +640,10 @@ class Test_Venues extends Base {
 			Venues::sanitize( '_gone', Venues::META_KEY, 'post', Event::POST_TYPE ),
 			"Not the event's venue."
 		);
+
+		$copy = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		add_post_meta( $copy, Venues::META_KEY, (string) $here );
+		$this->assertSame( array( '_park' ), $this->carried( $copy ), 'Copied by another plugin, as it was read.' );
 	}
 
 	/**
@@ -880,6 +889,17 @@ class Test_Venues extends Base {
 		$this->assertFalse( $venues->is_allowed( $post_id, $online['term_id'] ), 'Not a venue.' );
 		$this->assertFalse( $venues->is_allowed( $post_id, $this->factory()->category->create() ), 'A category.' );
 		$this->assertFalse( $venues->is_allowed( $post, $park ), 'Not an event.' );
+
+		wp_update_post(
+			array(
+				'ID'          => get_page_by_path( 'park', OBJECT, Venue::POST_TYPE )->ID,
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		$this->assertFalse( $venues->is_allowed( $post_id, $park ), "A venue the author can't open." );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue( $venues->is_allowed( $post_id, $park ) );
 		$this->assertNull( $venues->term( $post, $park ) );
 		$this->assertSame( array( self::TAXONOMY ), Venues::taxonomies() );
 	}

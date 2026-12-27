@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility;
 use WP_Error;
 use WP_REST_Request;
 use WP_Term;
@@ -250,7 +251,8 @@ final class Venues {
 	 * Whether a repeat rule of an event can have a venue.
 	 *
 	 * One the event's rules already have is allowed even once it's deleted, so
-	 * the schedule can still be saved.
+	 * the schedule can still be saved. One the current user can't open isn't, since
+	 * the schedule would tell them its name.
 	 *
 	 * @since TBD
 	 *
@@ -270,7 +272,8 @@ final class Venues {
 
 		return $term instanceof WP_Term
 			&& in_array( $term->taxonomy, $taxonomies, true )
-			&& Venue_Setup::get_instance()->is_venue_term_slug( $term->slug );
+			&& Venue_Setup::get_instance()->is_venue_term_slug( $term->slug )
+			&& ! Visibility::get_instance()->is_venue_term_hidden_from_viewer( $term );
 	}
 
 	/**
@@ -510,12 +513,11 @@ final class Venues {
 		};
 
 		if ( is_array( $value ) && isset( $value['venue'] ) ) {
-			$value['venue'] = $name( $value['venue'] );
+			$value['venue']   = $name( $value['venue'] );
+			$meta->meta_value = maybe_serialize( $value );
 		} elseif ( self::META_KEY === $meta_key ) {
-			$value = $name( $value );
+			$meta->meta_value = $name( $value );
 		}
-
-		$meta->meta_value = maybe_serialize( $value );
 
 		return $skip;
 	}
@@ -544,8 +546,11 @@ final class Venues {
 			return $value;
 		}
 
-		$term    = get_term_by( 'slug', $slug, self::taxonomy_for( $post_type ) );
-		$term_id = $term instanceof WP_Term ? $term->term_id : self::MISSING;
+		// Meta is read back as a string, so a plugin that copies an event's meta saves an ID as one. A venue's slug
+		// starts with an underscore.
+		$term    = is_numeric( $slug ) ? null : get_term_by( 'slug', $slug, self::taxonomy_for( $post_type ) );
+		$missing = is_numeric( $slug ) ? (int) $slug : self::MISSING;
+		$term_id = $term instanceof WP_Term ? $term->term_id : $missing;
 
 		return is_array( $value ) ? array_merge( $value, array( 'venue' => $term_id ) ) : $term_id;
 	}

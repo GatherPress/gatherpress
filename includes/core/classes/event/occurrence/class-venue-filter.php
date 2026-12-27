@@ -40,10 +40,10 @@ final class Venue_Filter {
 	private readonly array $sets;
 
 	/**
-	 * The events that have a set's venues only for their rules, by the set's index, once read.
+	 * The events that have a set's venues only for their rules, as keys, by the set's index, once read.
 	 *
 	 * @since TBD
-	 * @var array<int, int[]>
+	 * @var array<int, array<int, int>>
 	 */
 	private array $carrying = array();
 
@@ -103,7 +103,7 @@ final class Venue_Filter {
 
 		foreach ( $this->sets as $index => $term_ids ) {
 			$is_there = 0 === $term_id
-				? ! in_array( $occurrence->series_post_id, $this->carrying( $index ), true )
+				? ! isset( $this->carrying( $index )[ $occurrence->series_post_id ] )
 				: in_array( $term_id, $term_ids, true );
 
 			if ( ! $is_there ) {
@@ -121,10 +121,10 @@ final class Venue_Filter {
 	 *
 	 * @param int $index The set's index.
 	 *
-	 * @return int[] The events' post IDs.
+	 * @return array<int, int> The events' post IDs, as the keys, since a calendar asks for each of its occurrences.
 	 */
 	private function carrying( int $index ): array {
-		$this->carrying[ $index ] ??= Venues::only_carrying( $this->sets[ $index ] );
+		$this->carrying[ $index ] ??= array_flip( Venues::only_carrying( $this->sets[ $index ] ) );
 
 		return $this->carrying[ $index ];
 	}
