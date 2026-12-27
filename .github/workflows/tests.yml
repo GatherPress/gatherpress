@@ -52,8 +52,6 @@ permissions:
 jobs:
   test-php:
     name: ${{ matrix.php_versions }} on ${{ matrix.os }}
-    # Each pull request into develop has run these, and the scan doesn't use them.
-    if: ${{ github.ref != 'refs/heads/develop' || github.event_name != 'push' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
