@@ -3695,6 +3695,83 @@ class Test_List_Table extends Base {
 	}
 
 	/**
+	 * The events and occurrences of a page of RSVPs load together, however many events the RSVPs are for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_rsvps
+	 * @covers ::load_events
+	 * @covers ::column_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_events_and_occurrences_load_together(): void {
+		global $wpdb;
+
+		Occurrence_Link::get_instance()->maybe_install();
+		wp_delete_comment( (int) $this->rsvp['comment_ID'], true );
+
+		foreach ( range( 1, 6 ) as $number ) {
+			$post_id = $this->factory()->post->create(
+				array(
+					'post_type'   => Event::POST_TYPE,
+					'post_status' => 'draft',
+					'post_title'  => "Series {$number}",
+				)
+			);
+
+			( new Event( $post_id ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			);
+			wp_publish_post( $post_id );
+
+			$comment_id = (int) $this->factory()->comment->create(
+				array(
+					'comment_post_ID' => $post_id,
+					'comment_type'    => Rsvp::COMMENT_TYPE,
+				)
+			);
+
+			Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+		}
+
+		$table  = new List_Table();
+		$render = static function ( int $per_page ) use ( $table, $wpdb ): array {
+			wp_cache_flush();
+			wp_load_alloptions();
+
+			$before = $wpdb->num_queries;
+			$cells  = array_map(
+				static fn( array $item ): string => $table->column_default( $item, 'event' )
+					. $table->column_occurrence( $item ),
+				Utility::invoke_hidden_method( $table, 'get_rsvps', array( $per_page ) )
+			);
+
+			return array( $wpdb->num_queries - $before, $cells );
+		};
+
+		list( $few, $cells ) = $render( 2 );
+		list( $many, $all )  = $render( 6 );
+
+		$this->assertCount( 2, $cells );
+		$this->assertCount( 6, $all );
+		$this->assertSame( $few, $many, 'More RSVPs, each for another event, cost no more queries.' );
+
+		foreach ( $all as $cell ) {
+			$this->assertMatchesRegularExpression( '/>Series \d<\/a>/', $cell );
+			$this->assertStringContainsString( '12', $cell, 'The occurrence of the RSVP, not the first.' );
+		}
+	}
+
+	/**
 	 * A repeating event's RSVPs show their occurrence, and the list narrows to one occurrence when asked.
 	 *
 	 * @since TBD
@@ -3961,6 +4038,11 @@ class Test_List_Table extends Base {
 			'<a href="' . esc_url( admin_url( 'user-edit.php?user_id=' . $user_id ) ) . '">',
 			$this->list_table->column_attendee( $row )
 		);
+		$this->assertMatchesRegularExpression(
+			'#<a[^>]* href="[^"]*user-edit\.php\?user_id=' . $user_id . '"[^>]*>\s*<img #',
+			$this->list_table->column_attendee( $row ),
+			'The avatar links to the account too.'
+		);
 
 		// An editor manages RSVPs but can't edit other users.
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
@@ -3975,6 +4057,7 @@ class Test_List_Table extends Base {
 			$cell,
 			'The name does not link to the public author page instead.'
 		);
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
 	}
 
 	/**
@@ -4134,6 +4217,146 @@ class Test_List_Table extends Base {
 		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
 		$this->assertStringContainsString( 'Submitted Name', $cell );
 		$this->assertStringContainsString( esc_url( get_edit_user_link( $user_id ) ), $cell );
+	}
+
+	/**
+	 * The avatar and name of an attendee without an account link to the profile URL the provider gives.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_links_to_the_provider_profile_url(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$cell = $this->render_url_attendee( 'https://social.example.test/@remote' );
+		$href = 'href="https://social\.example\.test/@remote"';
+
+		$this->assertMatchesRegularExpression(
+			'#<a ' . $href . ' aria-hidden="true" tabindex="-1">\s*<img #',
+			$cell,
+			'The avatar links to the profile, and only the name link is announced and focusable.'
+		);
+		$this->assertMatchesRegularExpression(
+			'#<a ' . $href . '>\s*Remote Person#',
+			$cell,
+			'The name links to the profile.'
+		);
+	}
+
+	/**
+	 * A profile URL that isn't a web address leaves the avatar and name unlinked.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_does_not_link_to_other_schemes(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$cell = $this->render_url_attendee( 'javascript://social.example.test/remote' );
+
+		$this->assertStringContainsString( 'Remote Person', $cell );
+		$this->assertStringNotContainsString( 'href=""', $cell );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Remote Person#', $cell, 'The name is unlinked.' );
+	}
+
+	/**
+	 * The avatar and name are unlinked when the provider has no profile URL.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_without_a_profile_url_is_unlinked(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$row  = $this->with_state(
+			$this->make_user_rsvp(
+				Status::ATTENDING,
+				array(
+					'user_id'              => 0,
+					'comment_author'       => 'Email Person',
+					'comment_author_email' => 'email-person@example.test',
+				)
+			)
+		);
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertStringContainsString( 'Email Person', $cell );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Email Person#', $cell, 'The name is unlinked.' );
+	}
+
+	/**
+	 * Render the attendee cell of an RSVP without an account, from a provider that identifies people by URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $profile_url The attendee's profile URL.
+	 *
+	 * @return string The cell's markup.
+	 */
+	private function render_url_attendee( string $profile_url ): string {
+		$provider = new class() extends Provider {
+
+			/**
+			 * The provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'list-table-url';
+			}
+
+			/**
+			 * The identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::URL;
+			}
+
+			/**
+			 * The label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'Remote';
+			}
+		};
+
+		$comment_id = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'              => 0,
+				'comment_author'       => 'Remote Person',
+				'comment_author_email' => '',
+				'comment_author_url'   => $profile_url,
+			)
+		);
+		wp_set_object_terms( $comment_id, 'list-table-url', Provider::TAXONOMY );
+
+		$registry  = Provider_Registry::get_instance();
+		$providers = $registry->get_all();
+		$registry->register( $provider );
+
+		try {
+			$row = $this->with_state( $comment_id );
+
+			$this->assertInstanceOf( State::class, $row['state'] );
+
+			return $this->list_table->column_attendee( $row );
+		} finally {
+			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
+		}
 	}
 
 	/**

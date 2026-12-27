@@ -58,6 +58,7 @@ import {
 	usePopularVenues,
 	useRefreshPopularVenues,
 	useVenueTaxonomyIds,
+	useVenueTerm,
 	findVenuePostById,
 } from '@src/helpers/venue';
 
@@ -751,7 +752,10 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( eventTerms ).not.toHaveBeenCalled();
 	} );
 
-	it( 'gives no venue for an occurrence whose only own venue term is the online one', () => {
+	it.each( [
+		[ 'whose only own venue term is the online one', [ 3 ] ],
+		[ "whose schedule's venue was deleted", [] ],
+	] )( 'gives no venue for an occurrence %s', ( name, terms ) => {
 		useSelect.mockImplementation( ( callback ) =>
 			callback(
 				jest.fn( ( store ) =>
@@ -772,7 +776,7 @@ describe( 'GetVenuePostFromEventId', () => {
 		);
 
 		const { result } = renderHook( () =>
-			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3 ] } ),
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: terms } ),
 		);
 
 		expect( result.current ).toBeUndefined();
@@ -998,8 +1002,8 @@ describe( 'useVenueOptions', () => {
 
 	it( 'returns venue options formatted for combobox', () => {
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1021,10 +1025,10 @@ describe( 'useVenueOptions', () => {
 	} );
 
 	it( 'prepends current venue if not in fetched list', () => {
-		const mockVenue = { id: 99, name: 'Current Venue' };
+		const mockVenue = { id: 99, name: 'Current Venue', slug: '_current' };
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1047,10 +1051,10 @@ describe( 'useVenueOptions', () => {
 	} );
 
 	it( 'does not duplicate current venue if already in list', () => {
-		const mockVenue = { id: 1, name: 'Venue One' };
+		const mockVenue = { id: 1, name: 'Venue One', slug: '_one' };
 		const mockVenues = [
-			{ id: 1, name: 'Venue One' },
-			{ id: 2, name: 'Venue Two' },
+			{ id: 1, name: 'Venue One', slug: '_one' },
+			{ id: 2, name: 'Venue Two', slug: '_two' },
 		];
 
 		useSelect.mockImplementation( ( callback ) => {
@@ -1720,3 +1724,40 @@ describe( 'getOnlineEventTermId', () => {
 	} );
 } );
 
+/**
+ * Coverage for useVenueTerm.
+ */
+describe( 'useVenueTerm', () => {
+	const read = ( termId, records ) => {
+		const getEntityRecords = jest.fn( () => records );
+
+		useSelect.mockImplementation( ( callback ) => callback( () => ( { getEntityRecords } ) ) );
+
+		const { result } = renderHook( () => useVenueTerm( termId, 'my_place' ) );
+
+		return { term: result.current, getEntityRecords };
+	};
+
+	it( 'finds the term in the venue type\'s taxonomy', () => {
+		const { term, getEntityRecords } = read( 8, [ { id: 8, slug: '_park' } ] );
+
+		expect( term ).toEqual( { id: 8, slug: '_park' } );
+		expect( getEntityRecords ).toHaveBeenCalledWith(
+			'taxonomy',
+			'_my_place',
+			{ include: [ 8 ], per_page: 1, context: 'view' },
+		);
+	} );
+
+	it( 'tells a term that is loading from one that does not exist', () => {
+		expect( read( 8, null ).term ).toBeUndefined();
+		expect( read( 8, [] ).term ).toBeNull();
+	} );
+
+	it( 'asks for nothing without an ID', () => {
+		const { term, getEntityRecords } = read( 0, [ { id: 8 } ] );
+
+		expect( term ).toBeUndefined();
+		expect( getEntityRecords ).not.toHaveBeenCalled();
+	} );
+} );

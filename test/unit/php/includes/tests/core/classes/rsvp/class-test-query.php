@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -56,6 +57,95 @@ class Test_Query extends Base {
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Counts approved and pending RSVPs of several events together, by the occurrence each is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::count_by_event
+	 *
+	 * @return void
+	 */
+	public function test_count_by_event(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$link     = Occurrence_Link::get_instance();
+
+		$link->maybe_install();
+
+		list( $first, $second, $none ) = $this->factory()->post->create_many(
+			3,
+			array( 'post_type' => Event::POST_TYPE )
+		);
+
+		$add = fn( int $post_id, string $approved, string $type = Rsvp::COMMENT_TYPE ): int =>
+			(int) $this->factory()->comment->create(
+				array(
+					'comment_post_ID'  => $post_id,
+					'comment_type'     => $type,
+					'comment_approved' => $approved,
+				)
+			);
+
+		$add( $first, '1' );
+		$add( $first, '0' );
+		$add( $first, 'spam' );
+		$add( $first, '1', 'comment' );
+		$link->link( $add( $first, '1' ), $first, '20990112' );
+		$link->link( $add( $first, '1' ), $first, '20990112' );
+		$add( $second, '0' );
+
+		$before = $wpdb->num_queries;
+		$counts = $instance->count_by_event( array( $first, $second, $none ) );
+
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+		$this->assertEquals(
+			array(
+				$first  => array(
+					''         => array(
+						'approved' => 1,
+						'pending'  => 1,
+					),
+					'20990112' => array(
+						'approved' => 2,
+						'pending'  => 0,
+					),
+				),
+				$second => array(
+					'' => array(
+						'approved' => 0,
+						'pending'  => 1,
+					),
+				),
+				$none   => array(),
+			),
+			$counts
+		);
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$without_table = $instance->count_by_event( array( $first ) );
+		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
+
+		$this->assertEquals(
+			array(
+				$first => array(
+					'' => array(
+						'approved' => 3,
+						'pending'  => 1,
+					),
+				),
+			),
+			$without_table,
+			'Every RSVP, before occurrences are recorded.'
+		);
+
+		$before = $wpdb->num_queries;
+
+		$this->assertSame( array(), $instance->count_by_event( array() ) );
+		$this->assertSame( $before, $wpdb->num_queries, 'No events, no query.' );
 	}
 
 	/**
@@ -862,5 +952,88 @@ class Test_Query extends Base {
 			$result['where'],
 			'Where should remain unchanged when tax_query is empty'
 		);
+	}
+
+	/**
+	 * The number of queries stays the same with more RSVPs, each from its own account.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_rsvps
+	 * @covers ::prime
+	 *
+	 * @return void
+	 */
+	public function test_get_rsvps_loads_accounts_together(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$queries  = array();
+
+		foreach ( array( 1, 4 ) as $total ) {
+			$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+			$urls    = array();
+
+			foreach ( $this->factory->user->create_many( $total ) as $user_id ) {
+				( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+				$urls[] = get_author_posts_url( $user_id );
+			}
+
+			wp_cache_flush();
+			// Read once for each request, whatever the number of RSVPs.
+			wp_load_alloptions();
+
+			$lookups = 0;
+			$count   = static function ( string $query ) use ( $wpdb, &$lookups ): string {
+				$lookups += (int) preg_match( "/^\s*SELECT\s.*{$wpdb->comments}\.comment_ID\s+FROM/s", $query );
+
+				return $query;
+			};
+
+			add_filter( 'query', $count );
+			$before    = $wpdb->num_queries;
+			$rsvps     = $instance->get_rsvps( array( 'post_id' => $post_id ) );
+			$queries[] = $wpdb->num_queries - $before;
+			remove_filter( 'query', $count );
+
+			$this->assertSame( 1, $lookups, 'The RSVPs are looked up once.' );
+
+			$this->assertEqualsCanonicalizing( $urls, wp_list_pluck( $rsvps, 'comment_author_url' ) );
+		}
+
+		$this->assertSame( $queries[0], $queries[1] );
+	}
+
+	/**
+	 * Loading RSVPs together skips what isn't an ID or was deleted, and loads nothing twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 *
+	 * @return void
+	 */
+	public function test_prime(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$post_id  = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$user_id  = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+
+		$rsvp->save( $user_id, 'attending' );
+		$comment = $rsvp->find( $user_id )->comment;
+
+		wp_cache_flush();
+		$instance->prime( array( $comment->comment_ID, PHP_INT_MAX, $comment, 'x' ) );
+
+		$this->assertNotFalse( wp_cache_get( $comment->comment_ID, 'comment' ) );
+		$this->assertNotFalse( wp_cache_get( $user_id, 'users' ) );
+		$this->assertNotFalse( wp_cache_get( $user_id, 'user_meta' ) );
+
+		$before = $wpdb->num_queries;
+		$instance->prime( array( $comment->comment_ID ) );
+		$instance->prime( array() );
+		$this->assertSame( $before, $wpdb->num_queries );
 	}
 }

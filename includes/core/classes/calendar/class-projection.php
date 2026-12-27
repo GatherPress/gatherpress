@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Repeat\Rules;
 use WP_Query;
@@ -68,6 +69,14 @@ final class Projection {
 	const BATCH = 100;
 
 	/**
+	 * The venues the calendar is filtered by, once its events are read.
+	 *
+	 * @since TBD
+	 * @var Venue_Filter|null
+	 */
+	private ?Venue_Filter $venue_filter = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @since TBD
@@ -114,7 +123,11 @@ final class Projection {
 			foreach ( ( new Event( $post_id ) )->occurrences()->in_range( $range[0], $range[1] ) as $occurrence ) {
 				$key = $post_id . ':' . $occurrence->recurrence_id;
 
-				if ( isset( $known[ $key ] ) || ! $this->shows( $occurrence ) ) {
+				if (
+					isset( $known[ $key ] )
+					|| ! $this->shows( $occurrence )
+					|| false === $this->venue_filter?->allows( $occurrence )
+				) {
 					continue;
 				}
 
@@ -249,13 +262,17 @@ final class Projection {
 		do {
 			++$query_args['paged'];
 
-			$batch  = wp_parse_id_list( ( new WP_Query( $query_args ) )->posts );
+			$query  = new WP_Query( $query_args );
+			$batch  = wp_parse_id_list( $query->posts );
 			$series = array_merge( $series, $batch );
 
 			// A query for IDs reads no meta, and each event's rules are meta: one read for the batch.
 			update_postmeta_cache( $batch );
 			$more = self::BATCH === count( $batch );
 		} while ( $more );
+
+		// Read from the query, since a venue can come as an argument the events query turns into terms.
+		$this->venue_filter = new Venue_Filter( $query );
 
 		return $series;
 	}

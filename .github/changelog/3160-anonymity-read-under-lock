@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep an attendee's choice to be anonymous when they make it at the same moment an organizer changes their RSVP.

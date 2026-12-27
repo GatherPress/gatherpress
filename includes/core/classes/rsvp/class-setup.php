@@ -108,6 +108,8 @@ final class Setup {
 	 * @since TBD    Instantiates Rest_Api.
 	 * @since TBD    Instantiates External_Id.
 	 * @since TBD    Instantiates Schedule_Change_Email.
+	 * @since TBD    Instantiates Schedule_Change_Job.
+	 * @since TBD    Instantiates Counts.
 	 *
 	 * @return void
 	 */
@@ -116,6 +118,7 @@ final class Setup {
 		Check_In_Registry::get_instance();
 		Cleanup::get_instance();
 		Comment_Access::get_instance();
+		Counts::get_instance();
 		Email::get_instance();
 		External_Id::get_instance();
 		Flag_Setup::get_instance();
@@ -126,6 +129,7 @@ final class Setup {
 		Provider_Registry::get_instance();
 		Rest_Api::get_instance();
 		Schedule_Change_Email::get_instance();
+		Schedule_Change_Job::get_instance();
 		Waiting_List::get_instance();
 	}
 

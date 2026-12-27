@@ -221,7 +221,9 @@ describe( 'expandEventOccurrences', () => {
 			7: [],
 		} );
 
-		expect( expanded ).toHaveLength( 4 );
+		// Two occurrences and the event without a list; an event with an empty list has none to show.
+		expect( expanded ).toHaveLength( 3 );
+		expect( expanded ).not.toContain( empty );
 		expect( expanded[ 1 ] ).toMatchObject( {
 			id: 5,
 			gatherpress_recurrence_id: '20261223',
@@ -234,7 +236,6 @@ describe( 'expandEventOccurrences', () => {
 		} );
 		expect( expanded[ 0 ] ).not.toHaveProperty( 'gatherpress_occurrence_override' );
 		expect( expanded[ 2 ] ).toBe( other );
-		expect( expanded[ 3 ] ).toBe( empty );
 		expect( post.meta.gatherpress_datetime_start ).toBe( '2026-12-02 18:00:00' );
 	} );
 

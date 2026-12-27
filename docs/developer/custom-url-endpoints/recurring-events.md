@@ -64,7 +64,9 @@ importers.
 under way, its rules can't be replaced. A change starts tomorrow or later: it
 ends the rules running then on the day before, removes rules that hadn't
 started, and adds the new ones, so past occurrences keep the rules that produced
-them.
+them. Nor does a rename: `Event\Occurrence\Titles` keeps the title each past
+occurrence had, unless the organizer renames them too. Other content isn't
+versioned, so a change to the description shows on past occurrences.
 
 ### Occurrences and the index
 

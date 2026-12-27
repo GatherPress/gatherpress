@@ -30,7 +30,8 @@ use WP_Term;
  * a title, content, an excerpt, terms such as a venue, and post meta such as
  * a featured image or an online link. While the series shows that occurrence, each
  * of those reads comes from the override when it sets it, and from the
- * series when it doesn't.
+ * series when it doesn't. A past occurrence without a title of its own has the
+ * one its series had then, which `Titles` keeps.
  *
  * An override is a child of its series, named by the occurrence's recurrence ID.
  * Its post type doesn't declare event dates, so it never gets a row in the
@@ -120,6 +121,7 @@ final class Overrides {
 		Aliases::META_KEY,
 		Change::META_KEY,
 		Move::META_KEY,
+		Titles::META_KEY,
 	);
 
 	/**
@@ -400,12 +402,45 @@ final class Overrides {
 			return null;
 		}
 
-		$occurrence = ( $post instanceof WP_Post ? Current::from_post( $post ) : null )
-			?? Current::get_instance()->get( $post_id );
-
-		$override = null === $occurrence ? null : $this->find( $post_id, $occurrence['recurrence_id'] );
+		$occurrence = self::shown_occurrence( $post );
+		$override   = null === $occurrence ? null : $this->find( $post_id, $occurrence['recurrence_id'] );
 
 		return $override ? Editor::get_instance()->shown( $override ) : null;
+	}
+
+	/**
+	 * The occurrence a series is showing.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|int $post The event post, or its ID. A post carrying an occurrence, as a list row does, shows that
+	 *                          occurrence.
+	 *
+	 * @return array<string, string>|null The occurrence, keyed by `Current::FIELDS`, or null when none is shown.
+	 */
+	private static function shown_occurrence( WP_Post|int $post ): ?array {
+		return $post instanceof WP_Post
+			? Current::from_post( $post ) ?? Current::get_instance()->get( $post->ID )
+			: Current::get_instance()->get( $post );
+	}
+
+	/**
+	 * The title of the occurrence a series is showing, where it isn't the series' own.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|int $post The event post, or its ID, as `current()` takes it.
+	 *
+	 * @return string The title the occurrence sets, or else the one its series had when it ended, as stored. An empty
+	 *                string when it shows the series' title.
+	 */
+	public function own_title( WP_Post|int $post ): string {
+		$own        = $this->current( $post )->post_title ?? '';
+		$occurrence = '' === $own ? self::shown_occurrence( $post ) : null;
+
+		return $occurrence
+			? Titles::at( $post instanceof WP_Post ? $post->ID : $post, $occurrence['datetime_end_gmt'] )
+			: $own;
 	}
 
 	/**
@@ -425,7 +460,7 @@ final class Overrides {
 	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
 	 */
 	public function latest_change( WP_Post $post ): string {
-		$occurrence = Current::from_post( $post ) ?? Current::get_instance()->get( $post->ID );
+		$occurrence = self::shown_occurrence( $post );
 
 		if ( null === $occurrence ) {
 			return '';
@@ -943,7 +978,7 @@ final class Overrides {
 	}
 
 	/**
-	 * An occurrence's own title.
+	 * An occurrence's own title, or the one its series had when it ended.
 	 *
 	 * Hooked to `the_title`. The occurrence's title goes through `get_the_title()`,
 	 * so it gets the event's Protected or Private label and the same title
@@ -956,23 +991,18 @@ final class Overrides {
 	 * @param string $title   The title.
 	 * @param mixed  $post_id The post ID. Some callers leave it out or pass null.
 	 *
-	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
+	 * @return string The occurrence's title when it has one and the event's password isn't needed, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
-		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
-		$post     = $override ? get_post( (int) $post_id ) : null;
+		$own  = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->own_title( (int) $post_id ) : '';
+		$post = '' !== $own ? get_post( (int) $post_id ) : null;
 
-		if (
-			! $override
-			|| '' === $override->post_title
-			|| ! $post instanceof WP_Post
-			|| post_password_required( $post )
-		) {
+		if ( ! $post instanceof WP_Post || post_password_required( $post ) ) {
 			return $title;
 		}
 
 		$post             = clone $post;
-		$post->post_title = $override->post_title;
+		$post->post_title = $own;
 		$this->titling    = true;
 
 		try {
@@ -993,14 +1023,12 @@ final class Overrides {
 	 * @param string  $title The title.
 	 * @param WP_Post $post  The post.
 	 *
-	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
+	 * @return string The occurrence's title when it has one and the event's password isn't needed, or the title.
 	 */
 	public function single_title( string $title, WP_Post $post ): string {
-		$override = $this->current( $post );
+		$own = $this->own_title( $post );
 
-		return $override && '' !== $override->post_title && ! post_password_required( $post )
-			? $override->post_title
-			: $title;
+		return '' !== $own && ! post_password_required( $post ) ? $own : $title;
 	}
 
 	/**

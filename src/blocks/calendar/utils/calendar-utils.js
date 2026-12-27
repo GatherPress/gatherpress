@@ -158,7 +158,8 @@ export function expandEventOccurrences( posts, dates ) {
 	return posts.flatMap( ( post ) => {
 		const listed = dates[ post?.id ];
 
-		if ( ! listed?.length ) {
+		// An empty list is no occurrence to show, such as when the calendar is filtered by another venue.
+		if ( ! listed ) {
 			return [ post ];
 		}
 

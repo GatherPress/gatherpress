@@ -1,9 +1,10 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { createPerson, openAs } = require( '../helpers/people' );
-const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
+const { attend: rsvpFor, deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
+const { createVenue, getCalendarLocation, VENUE_BLOCK } = require( '../helpers/venue' );
 const {
 	moveOccurrence,
 	openOccurrence,
@@ -26,8 +27,10 @@ test.describe( 'Recurring events', () => {
 	let requestUtils;
 	let content;
 	let event;
+	let other;
 	let contexts;
 	let pageId;
+	let venueIds;
 
 	const label = ( offset ) => `${ scheduleDay( offset ).label } 7:00 pm`;
 	const seed = async ( rsvps = [], options = {} ) => {
@@ -119,16 +122,27 @@ test.describe( 'Recurring events', () => {
 
 	test.beforeEach( () => {
 		event = null;
+		other = null;
 		contexts = [];
 		pageId = null;
+		venueIds = [];
 	} );
 
 	test.afterEach( async () => {
 		await Promise.all( contexts.map( ( context ) => context.close() ) );
 		await deleteEvent( requestUtils, event );
+		await deleteEvent( requestUtils, other );
 
 		if ( pageId ) {
 			await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
+		}
+
+		for ( const id of venueIds ) {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_venues/${ id }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
 		}
 	} );
 
@@ -488,6 +502,101 @@ test.describe( 'Recurring events', () => {
 		await expect( attendees( bob ).getByRole( 'link', { name: 'Ann', exact: true } ) ).toBeVisible();
 	} );
 
+	test( 'an organizer sees the RSVPs of each event and occurrence apart in the admin lists', async ( { page } ) => {
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Bob', 7 ],
+		] );
+
+		// Listed on the same page, so the lists read both events' RSVPs together.
+		other = await seedEvent( requestUtils, 'Film night', [
+			[ 'Cat', 0 ],
+			[ 'Dan', 0 ],
+			[ 'Eve', 0 ],
+		] );
+
+		const row = ( { eventId } ) => page.locator( `#post-${ eventId }` );
+		const count = ( { eventId } ) => row( { eventId } ).getByRole( 'link', { name: / approved RSVPs?$/ } );
+
+		await test.step( 'the Events list counts the RSVPs of the occurrence each row shows', async () => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event' );
+			await expect( count( event ) ).toHaveText( '1 approved RSVP' );
+			await expect( count( other ) ).toHaveText( '3 approved RSVPs' );
+		} );
+
+		await test.step( 'picking another occurrence counts its RSVPs instead', async () => {
+			await row( event ).locator( '.gatherpress-row-occurrence' ).getByRole( 'button' ).click();
+			await row( event ).getByRole( 'combobox' ).fill( scheduleDay( 7 ).label );
+			await page.getByRole( 'option', { name: scheduleDay( 7 ).label } ).click();
+			await expect( count( event ) ).toHaveText( '2 approved RSVPs' );
+			await expect( count( other ) ).toHaveText( '3 approved RSVPs' );
+		} );
+
+		await test.step( 'the RSVPs screen names the event and occurrence of each RSVP', async () => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp' );
+
+			for ( const [ { title, people }, name, offset ] of [
+				[ event, 'Ann', 0 ],
+				[ event, 'Ann', 7 ],
+				[ event, 'Bob', 7 ],
+				[ other, 'Cat', 0 ],
+				[ other, 'Dan', 0 ],
+				[ other, 'Eve', 0 ],
+			] ) {
+				await expect(
+					page
+						.locator( 'tr.gatherpress-rsvp' )
+						.filter( { hasText: people[ name ].email } )
+						.filter( { has: page.getByRole( 'link', { name: title, exact: true } ) } )
+						.filter( { hasText: label( offset ) } ),
+					`${ name }, ${ title }, ${ label( offset ) }`,
+				).toHaveCount( 1 );
+			}
+		} );
+	} );
+
+	test( 'an organizer sorts events by the RSVPs their rows show, also after more people RSVP', async ( { page } ) => {
+		// More RSVPs than the other event in all, but only one for the occurrence its row shows.
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Bob', 7 ],
+			[ 'Cat', 7 ],
+		] );
+
+		other = await seedEvent( requestUtils, 'Film night', [
+			[ 'Dan', 0 ],
+			[ 'Eve', 0 ],
+		] );
+
+		// The rows of both events, whichever others the site has.
+		const rows = page.locator( `#post-${ event.eventId }, #post-${ other.eventId }` );
+		const sortByRsvps = async ( direction ) => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event' );
+			await page.locator( 'thead' ).getByRole( 'link', { name: /^RSVPs/ } ).click();
+
+			if ( 'desc' === direction ) {
+				await page.locator( 'thead' ).getByRole( 'link', { name: /^RSVPs/ } ).click();
+			}
+
+			await expect( page ).toHaveURL( new RegExp( `orderby=rsvps&order=${ direction }` ) );
+		};
+
+		await test.step( 'the event with more RSVPs for the occurrence shown is first', async () => {
+			await sortByRsvps( 'desc' );
+			await expect( rows ).toContainText( [ other.title, event.title ] );
+		} );
+
+		await test.step( 'two more RSVPs for that occurrence put the other event first', async () => {
+			await rsvpFor( requestUtils, event.eventId, event.people.Bob.id, 0 );
+			await rsvpFor( requestUtils, event.eventId, event.people.Cat.id, 0 );
+			await sortByRsvps( 'desc' );
+			await expect( rows ).toContainText( [ event.title, other.title ] );
+			await expect( rows.first().getByRole( 'link', { name: '3 approved RSVPs' } ) ).toBeVisible();
+		} );
+	} );
+
 	test( 'a comment shows only on the occurrence it was made on', async ( { page, browser } ) => {
 		await seed();
 
@@ -599,6 +708,107 @@ test.describe( 'Recurring events', () => {
 		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
 	} );
 
+	test( 'an organizer moves a series to another venue, and its past occurrences keep theirs', async ( { page, browser } ) => {
+		const suffix = Date.now();
+		const hall = await createVenue( requestUtils, { title: `Town Hall ${ suffix }`, address: '1 Main Street' } );
+
+		venueIds.push( hall.id );
+
+		const theater = await createVenue( requestUtils, { title: `Theater ${ suffix }`, address: '2 Stage Lane' } );
+
+		venueIds.push( theater.id );
+		await seed( [], { first: -42, content: VENUE_BLOCK } );
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { _gatherpress_venue: [ hall.termId ] },
+		} );
+		await openSchedule( page, event.eventId );
+
+		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
+		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
+		const picker = newSchedule.getByRole( 'combobox', { name: 'Venue' } );
+
+		await panel.getByRole( 'button', { name: 'Change the schedule' } ).click();
+		await picker.click();
+		await picker.fill( `Theater ${ suffix }` );
+		await page.getByRole( 'option', { name: `Theater ${ suffix }` } ).click();
+		await save( page );
+		await expect( newSchedule ).toHaveCount( 0 );
+		await expect( panel.getByText( `At Theater ${ suffix }` ) ).toBeVisible();
+
+		await test.step( "the event's own venue is still the first one", async () => {
+			await openSchedule( page, event.eventId );
+			await expect( panel.getByText( `At Theater ${ suffix }` ) ).toBeVisible();
+			await openPanel( page, 'Venue settings' );
+			await expect( page.getByRole( 'combobox', { name: 'Choose a Venue' } ) ).toHaveValue( `Town Hall ${ suffix }` );
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( -42 ) );
+		const venue = visitor.locator( '.wp-block-gatherpress-venue' );
+
+		await expect( venue ).toContainText( `Town Hall ${ suffix }` );
+		expect( await getCalendarLocation( visitor ) ).toBe( `Town Hall ${ suffix }, 1 Main Street` );
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( venue ).toContainText( `Theater ${ suffix }` );
+		await expect( venue ).toContainText( '2 Stage Lane' );
+		await expect( venue ).not.toContainText( 'Town Hall' );
+		expect( await getCalendarLocation( visitor ) ).toBe( `Theater ${ suffix }, 2 Stage Lane` );
+
+		await test.step( 'the schedule keeps the venue once it is trashed and restored', async () => {
+			const path = `/wp/v2/gatherpress_venues/${ theater.id }`;
+
+			await requestUtils.rest( { path, method: 'DELETE' } );
+			await visitor.reload();
+			await expect( venue ).toHaveCount( 0 );
+			await requestUtils.rest( { path, method: 'POST', data: { status: 'publish' } } );
+			await visitor.reload();
+			await expect( venue ).toContainText( '2 Stage Lane' );
+		} );
+	} );
+
+	test( 'an organizer renames a series under way, and chooses whether its past occurrences are renamed too', async ( { page, browser } ) => {
+		await seed( [], { first: -42 } );
+
+		const old = event.title;
+		const renamed = `Mystery readers ${ Date.now() }`;
+		// The address keeps the event's first title.
+		const [ past, upcoming ] = [ occurrenceUrl( -42 ), occurrenceUrl( 0 ) ];
+		const visitor = await view( browser, past );
+		const heading = visitor.getByRole( 'heading', { level: 1 } );
+		const rename = page.getByRole( 'button', { name: 'Rename them too' } );
+
+		await expect( heading ).toHaveText( old );
+
+		await test.step( 'rename the event, which its past occurrences do not follow', async () => {
+			await openSchedule( page, event.eventId );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'textbox', { name: 'Add title' } )
+				.fill( renamed );
+			await save( page );
+			await expect(
+				page
+					.getByRole( 'region', { name: 'Editor content' } )
+					.getByText( `Past occurrences keep the title "${ old }".` ),
+			).toBeVisible();
+			await visitor.goto( upcoming );
+			await expect( heading ).toHaveText( renamed );
+			await visitor.goto( past );
+			await expect( heading ).toHaveText( old );
+		} );
+
+		await test.step( 'rename them too', async () => {
+			await rename.click();
+			await expect(
+				page.getByTestId( 'snackbar' ).filter( { hasText: `Past occurrences renamed to "${ renamed }".` } ),
+			).toBeVisible();
+			await expect( rename ).toHaveCount( 0 );
+			await visitor.reload();
+			await expect( heading ).toHaveText( renamed );
+		} );
+	} );
+
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
 		await seed( [ [ 'Ann', 7 ] ], { weekdays: [ 'MO', 'TH' ] } );
 
@@ -700,6 +910,62 @@ test.describe( 'Recurring events', () => {
 		await expect( dialog ).toContainText( label( 7 ) );
 		await dialog.getByRole( 'link', { name: event.title } ).click();
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
+	} );
+
+	test( 'the frame of each embedded occurrence names its date', async ( { browser } ) => {
+		await seed();
+
+		const { baseURL } = test.info().project.use;
+		const plainUrl = occurrenceUrl( 0 ).replace( `${ occurrenceKey( 0 ) }/`, '' );
+		const urls = [ occurrenceUrl( 0 ), occurrenceUrl( 7 ), plainUrl ].map( ( path ) => new URL( path, baseURL ).href );
+		const names = [
+			`“${ event.title }, ${ scheduleDay( 0 ).label }”`,
+			`“${ event.title }, ${ scheduleDay( 7 ).label }”`,
+			`“${ event.title }”`,
+		];
+
+		pageId = await createPage(
+			urls
+				.map(
+					( url ) =>
+						`<!-- wp:embed ${ JSON.stringify( { url, type: 'wp-embed' } ) } -->\n` +
+						`<figure class="wp-block-embed is-type-wp-embed"><div class="wp-block-embed__wrapper">\n${ url }\n</div></figure>\n` +
+						'<!-- /wp:embed -->',
+				)
+				.join( '\n\n' ),
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const frames = visitor.locator( 'iframe.wp-embedded-content' );
+
+		await test.step( 'on the same site', async () => {
+			await expect( frames ).toHaveCount( names.length );
+
+			for ( const [ index, name ] of names.entries() ) {
+				await expect( frames.nth( index ) ).toHaveAttribute( 'title', new RegExp( `^${ name } — ` ) );
+			}
+		} );
+
+		await test.step( 'on another site, which finds the embed in the page', async () => {
+			// The plain URL's page goes to the next occurrence, so another site embeds that one.
+			for ( const [ url, name ] of [ [ urls[ 0 ], names[ 0 ] ], [ urls[ 1 ], names[ 1 ] ], [ urls[ 2 ], names[ 0 ] ] ] ) {
+				await visitor.goto( url );
+
+				const endpoint = await visitor
+					.locator( 'link[type="application/json+oembed"]' )
+					.first()
+					.getAttribute( 'href' );
+				const response = await visitor.request.get( endpoint );
+				const { html } = await response.json();
+				const title = await visitor.evaluate(
+					( markup ) =>
+						new window.DOMParser().parseFromString( markup, 'text/html' ).querySelector( 'iframe' ).title,
+					html,
+				);
+
+				expect( title ).toMatch( new RegExp( `^${ name } — ` ) );
+			}
+		} );
 	} );
 
 	test( 'an event list shows every occurrence, or each event once', async ( { page, browser } ) => {

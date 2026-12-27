@@ -26,7 +26,12 @@ add_filter(
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
 
-- [includes/core/classes/event/occurrence/class-occurrence.php:121](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L121)
+- [includes/core/classes/event/occurrence/class-occurrence.php:126](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L126)
+```php
+apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
+```
+
+- [includes/core/classes/event/occurrence/class-embed.php:248](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-embed.php#L248)
 ```php
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```

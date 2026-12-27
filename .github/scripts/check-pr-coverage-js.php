@@ -1,14 +1,13 @@
 #!/usr/bin/env php
 <?php
 /**
- * Check JavaScript test coverage for files changed in a Pull Request.
+ * Check the JavaScript test coverage on a Pull Request.
  *
  * This script:
  * 1. Reads centralized coverage configuration from .github/coverage-config.json
- * 2. Gets list of changed JavaScript files in the PR (from git diff)
- * 3. Parses coverage/clover.xml to check coverage for those files
- * 4. Shows uncovered line numbers for files that don't meet minimum coverage
- * 5. Exits with error code if any changed files don't meet minimum coverage
+ * 2. Parses coverage/clover.xml to check the lines and branches of every file in src
+ * 3. Shows uncovered line numbers for files that don't meet minimum coverage
+ * 4. Exits with error code if any file doesn't meet minimum coverage
  *
  * @package GatherPress
  *
@@ -88,11 +87,6 @@ function glob_to_regex( string $pattern ): string {
  * @return bool True if file should be excluded.
  */
 function should_exclude_file( string $file, array $exclude_patterns ): bool {
-	// Always exclude test files.
-	if ( strpos( $file, 'test/' ) === 0 || strpos( $file, '/test/' ) !== false ) {
-		return true;
-	}
-
 	foreach ( $exclude_patterns as $pattern ) {
 		$pattern = convert_sonar_pattern( $pattern );
 
@@ -108,32 +102,30 @@ function should_exclude_file( string $file, array $exclude_patterns ): bool {
 }
 
 /**
- * Get list of JavaScript files changed in the PR.
+ * Get every JavaScript and TypeScript file in src.
  *
- * @param string $base_ref Base branch (e.g., 'develop').
- * @return array List of changed JavaScript file paths.
+ * All of them, not only the changed ones: deleting a test, or changing what one file does
+ * with another, lowers the coverage of files the PR doesn't touch.
+ *
+ * @return array List of file paths, relative to the plugin.
  */
-function get_changed_js_files( string $base_ref ): array {
-	// Get list of changed files from git diff.
-	exec( "git diff --name-only origin/{$base_ref}...HEAD", $output, $return_code );
+function get_js_files(): array {
+	$root  = dirname( __DIR__, 2 ) . '/';
+	$files = array();
 
-	if ( $return_code !== 0 ) {
-		echo "❌ Error: Failed to get changed files from git\n";
-		exit( 1 );
+	foreach (
+		new RecursiveIteratorIterator(
+			new RecursiveDirectoryIterator( $root . 'src', FilesystemIterator::SKIP_DOTS )
+		) as $file
+	) {
+		if ( preg_match( '/\.(?:[cm]?js|jsx|tsx?)$/', $file->getFilename() ) ) {
+			$files[] = substr( $file->getPathname(), strlen( $root ) );
+		}
 	}
 
-	// Filter to only JavaScript/TypeScript files in src directory that still exist.
-	$js_files = array_filter(
-		$output,
-		function ( $file ) {
-			return ( str_starts_with( $file, 'src/' ) &&
-				file_exists( $file ) &&
-				( str_ends_with( $file, '.js' ) || str_ends_with( $file, '.jsx' ) ||
-					str_ends_with( $file, '.ts' ) || str_ends_with( $file, '.tsx' ) ) );
-		}
-	);
+	sort( $files );
 
-	return array_values( $js_files );
+	return $files;
 }
 
 /**
@@ -141,7 +133,8 @@ function get_changed_js_files( string $base_ref ): array {
  *
  * @param SimpleXMLElement $coverage_xml Coverage XML data.
  * @param string           $file_path    File path to get coverage for.
- * @return array|null Coverage data with 'covered', 'total', 'percentage', 'uncovered_lines'.
+ * @return array|null Coverage data with 'covered', 'total', 'percentage', 'uncovered_lines', or null for a file that
+ *                    isn't in the report. Statements and branches both count, as they do in SonarCloud.
  */
 function get_file_coverage( SimpleXMLElement $coverage_xml, string $file_path ): ?array {
 	// Normalize file path for comparison.
@@ -160,24 +153,18 @@ function get_file_coverage( SimpleXMLElement $coverage_xml, string $file_path ):
 				continue;
 			}
 
-			$total   = (int) $metrics['statements'];
-			$covered = (int) $metrics['coveredstatements'];
+			$total   = (int) $metrics['statements'] + (int) $metrics['conditionals'];
+			$covered = (int) $metrics['coveredstatements'] + (int) $metrics['coveredconditionals'];
 
-			if ( $total === 0 ) {
-				return null;
-			}
-
-			$percentage = ( $covered / $total ) * 100;
+			// A file with nothing to run, such as one that only re-exports, has nothing to cover.
+			$percentage = $total === 0 ? 100 : ( $covered / $total ) * 100;
 
 			// Extract uncovered line numbers.
 			$uncovered_lines = array();
 			foreach ( $file->line as $line ) {
-				$line_num = (int) $line['num'];
-				$count    = (int) $line['count'];
-
-				// Line is uncovered if count is 0 and type is stmt (statement).
-				if ( $count === 0 && (string) $line['type'] === 'stmt' ) {
-					$uncovered_lines[] = $line_num;
+				// A branch line gives how many of its branches no test takes as `falsecount`.
+				if ( (int) $line['count'] === 0 || (int) $line['falsecount'] > 0 ) {
+					$uncovered_lines[] = (int) $line['num'];
 				}
 			}
 
@@ -246,44 +233,10 @@ function main(): void {
 	echo "  Minimum coverage: {$min_coverage}%\n";
 	echo '  Exclude patterns: ' . count( $exclude_patterns ) . " patterns\n\n";
 
-	// Get base branch from environment variable or default to 'develop'.
-	$base_ref = getenv( 'GITHUB_BASE_REF' ) ?: 'develop';
+	$files          = get_js_files();
+	$files_to_check = array_filter( $files, fn( $file ) => ! should_exclude_file( $file, $exclude_patterns ) );
 
-	echo "Checking coverage for JavaScript files changed from origin/{$base_ref}...\n\n";
-
-	// Get changed JavaScript files.
-	$changed_files = get_changed_js_files( $base_ref );
-
-	if ( empty( $changed_files ) ) {
-		echo "✅ No JavaScript files changed in this PR.\n";
-		exit( 0 );
-	}
-
-	echo 'Found ' . count( $changed_files ) . " changed JavaScript file(s):\n";
-	foreach ( $changed_files as $file ) {
-		echo "  - {$file}\n";
-	}
-	echo "\n";
-
-	// Filter out excluded files before loading coverage.
-	$files_to_check = array_filter(
-		$changed_files,
-		function ( $file ) use ( $exclude_patterns ) {
-			return ! should_exclude_file( $file, $exclude_patterns );
-		}
-	);
-
-	if ( empty( $files_to_check ) ) {
-		echo "✅ All changed JavaScript files are excluded from coverage checks.\n";
-		echo "Changed files match exclusion patterns from .github/coverage-config.json\n";
-		exit( 0 );
-	}
-
-	echo 'Files requiring coverage check: ' . count( $files_to_check ) . "\n";
-	foreach ( $files_to_check as $file ) {
-		echo "  - {$file}\n";
-	}
-	echo "\n";
+	echo 'Checking the coverage of ' . count( $files_to_check ) . " JavaScript files...\n\n";
 
 	// Load coverage XML.
 	$coverage_file = __DIR__ . '/../../coverage/clover.xml';
@@ -313,7 +266,6 @@ function main(): void {
 
 		if ( $coverage === null ) {
 			// File not in coverage report - this means no test imports it.
-			// This is a failure because changed files should have test coverage.
 			$missing_coverage[] = $file;
 			echo "❌ {$file} - Not in coverage report (no test imports this file)\n";
 			continue;
@@ -335,18 +287,18 @@ function main(): void {
 
 			$line_ranges = format_line_ranges( $coverage['uncovered_lines'] );
 
-			echo "❌ {$file} - {$percentage}% coverage ({$covered}/{$total} statements)\n";
-			if ( ! empty( $line_ranges ) ) {
-				echo "   Uncovered lines: {$line_ranges}\n";
-			}
+			echo "❌ {$file} - {$percentage}% coverage ({$covered}/{$total} lines and branches)\n";
+			// The report has no line for some branches, such as a parameter's default value that no test uses.
+			echo empty( $line_ranges )
+				? "   A branch isn't covered. Run `npm run test:unit:js`, and see its Uncovered Line #s column.\n"
+				: "   Lines not fully covered: {$line_ranges}\n";
 		} else {
 			$passed_files[] = $file;
-			echo "✅ {$file} - {$percentage}% coverage ({$covered}/{$total} statements)\n";
 		}
 	}
 
 	// Count excluded files.
-	$excluded_count = count( $changed_files ) - count( $files_to_check );
+	$excluded_count = count( $files ) - count( $files_to_check );
 
 	// Summary.
 	echo "\n=== Summary ===\n";
@@ -364,12 +316,13 @@ function main(): void {
 
 			foreach ( $failed_files as $failed ) {
 				echo "File: {$failed['file']}\n";
-				echo "  Coverage: {$failed['percentage']}% ({$failed['covered']}/{$failed['total']} statements)\n";
+				echo "  Coverage: {$failed['percentage']}% "
+					. "({$failed['covered']}/{$failed['total']} lines and branches)\n";
 				echo "  Required: {$min_coverage}%\n";
 
 				if ( ! empty( $failed['uncovered_lines'] ) ) {
 					$line_ranges = format_line_ranges( $failed['uncovered_lines'] );
-					echo "  Uncovered lines: {$line_ranges}\n";
+					echo "  Lines not fully covered: {$line_ranges}\n";
 					echo '  Total uncovered: ' . count( $failed['uncovered_lines'] ) . " lines\n";
 				}
 
@@ -395,7 +348,7 @@ function main(): void {
 		exit( 1 );
 	}
 
-	echo "✅ All changed JavaScript files meet the minimum coverage requirement of {$min_coverage}%\n";
+	echo "✅ All JavaScript files meet the minimum coverage requirement of {$min_coverage}%\n";
 	exit( 0 );
 }
 

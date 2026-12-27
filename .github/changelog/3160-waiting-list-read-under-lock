@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep someone on the waiting list anonymous, and leave out someone who just left it, when a spot opens at the same moment.

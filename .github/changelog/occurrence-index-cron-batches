@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Recurring events: Sites with many repeating events have their occurrences ready to list much sooner after updating, since each scheduled task works through as many events as it has time for.

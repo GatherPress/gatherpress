@@ -464,6 +464,13 @@ Based on WordPress Coding Standards (WPCS), always ensure:
 
 Coverage gaps flagged by SonarCloud or the `test:unit:js` / `test:unit:php` coverage reports must be closed before merging. Add the tests, don't suppress. `@codeCoverageIgnore` is reserved for genuinely unreachable/untestable code (the existing uses on missing-GD branches, unwritable filesystem branches) and is not a shortcut for "I didn't write the test yet."
 
+**Every file in `src/` counts, including `edit.js`, `view.js` and components.** The pull request check asks for 100% of the lines and branches in all of our JavaScript, not only the files you change, and SonarCloud counts the same files on `develop`. To get a pull request through, write the test. Don't add the file to `excludePatterns` in `.github/coverage-config.json`, and don't add an `istanbul ignore` comment, which has the same rule as `@codeCoverageIgnore` above.
+
+**Every bug fix comes with a test that fails without the fix.** Coverage shows that a line ran, not that it did the right thing, so a bug can sit in a fully covered file. Write the test from what was reported, take the fix out to see it fail, then put the fix back. That keeps the bug from coming back unnoticed.
+
+- ✅ Good: a test named for what went wrong, such as an anonymous attendee's name showing in the list, that fails on `develop` and passes on the branch.
+- ❌ Bad: a test that only calls the changed function and passes with or without the fix.
+
 **Multisite test group**: GatherPress runs two separate PHPUnit test suites in CI. A standard single-site run and a multisite run. Tests that require a multisite WordPress environment are annotated with `@group multisite`. The standard `phpunit.xml.dist` excludes this group so it does not run locally via `npm run test:unit:php`, but CI runs it separately and merges the coverage data before the PR coverage check.
 
 - **Never remove `@group multisite`** from test classes that carry it: those tests exist and run in CI.
@@ -514,7 +521,9 @@ Unit tests can all pass while the feature is broken for the person using it. **A
 - fixes a bug that only shows when the editor, the saved data and the public page work together, or
 - changes who gets an email, or when.
 
-It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully. When a change looks like it needs one and you leave it out, say why in the pull request.
+It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully.
+
+**The `E2E test` workflow checks this.** It fails a pull request into `develop` that changes code in `src/`, `includes/` or `uninstall.php` without adding to a spec in `test/e2e/`. Changes to only styles or comments pass. When a change doesn't need a test, say why in the pull request and add the `Skip E2E` label. Don't add the label because a test is hard to write, and don't make an empty edit to a spec to get through.
 
 - **Test what GatherPress does, never WordPress core or the browser.** If the test would still pass with GatherPress's code broken, it doesn't belong.
 - **Extend the spec that covers the area** before adding a file. `test/e2e/README.md` says what each one covers.
@@ -735,7 +744,7 @@ The full release runbook lives at [`docs/contributor/release-process.md`](docs/c
 
 **State**: `@wordpress/env` is on `^11.13.0` with a local patch at `patches/@wordpress+env+11.13.0.patch` applied during `npm install` via the `postinstall` hook (uses [`patch-package`](https://www.npmjs.com/package/patch-package)). The patch adds two `composer global config` lines before the wp-env Docker image's `composer global require phpunit` step so Composer's audit does not block install on advisories `PKSA-5jz8-6tcw-pbk4` / `PKSA-z3gr-8qht-p93v`.
 
-**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:unit:php` and the CI workflows that use it (`tests.yml`, `sonarcloud.yml`, `e2e-tests.yml`).
+**Why it's needed**: Without the patch, the wp-env Docker build fails before the test container is ready, which breaks `npm run test:unit:php` and the CI workflows that use it (`tests.yml`, `e2e-tests.yml`).
 
 **Action Required**:
 

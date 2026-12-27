@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Repeat\Venues as Rule_Venues;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
@@ -570,7 +571,8 @@ class Test_Events extends Base {
 		$expected = array_filter(
 			array_merge(
 				array_keys( get_registered_meta_keys( 'post', Event::POST_TYPE ) ),
-				Occurrence_Overrides::SERIES_META
+				Occurrence_Overrides::SERIES_META,
+				array( Rule_Venues::META_KEY )
 			),
 			static fn( string $key ): bool => str_contains( $key, 'gatherpress_' )
 		);

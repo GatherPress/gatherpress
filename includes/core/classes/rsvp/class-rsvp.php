@@ -206,6 +206,15 @@ final class Rsvp {
 	private bool $is_organizer = false;
 
 	/**
+	 * Whether a save may only change an RSVP that exists, not add one.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $is_change_only = false;
+
+	/**
 	 * The occurrence itself, looked up on first use. False until then.
 	 *
 	 * @since TBD
@@ -386,12 +395,14 @@ final class Rsvp {
 	 * This method updates the database accordingly to reflect the new RSVP status.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes null for the anonymity, to keep what is saved.
 	 *
 	 * @param int|string $identifier      Identifier of the person whose RSVP status is being updated.
 	 * @param string     $status          The new RSVP status for the user. Acceptable values are 'attending',
 	 *                                    'not_attending', or 'waiting_list'.
-	 * @param int        $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
-	 *                                    Accepts 1 for true (anonymous) and 0 for false (not anonymous). Default 0.
+	 * @param int|null   $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
+	 *                                    Accepts 1 for true (anonymous), 0 for false (not anonymous), and null to
+	 *                                    keep what the person chose, as saved once the lock is held. Default 0.
 	 * @param int        $guests          Optional. The number of guests the user plans to bring along. Default 0.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault Associative array containing the event ID ('post_id'),
@@ -407,7 +418,7 @@ final class Rsvp {
 	public function save(
 		mixed $identifier,
 		string $status,
-		int $anonymous = 0,
+		?int $anonymous = 0,
 		int $guests = 0,
 	): array {
 		$identity = $this->resolve_identity( $identifier );
@@ -425,7 +436,7 @@ final class Rsvp {
 
 		$status = Status::try_from( $status );
 		$data   = new Data( $identity, $status, $guests, (bool) $anonymous );
-		$intent = new Intent( $data, $provider );
+		$intent = new Intent( $data, $provider, null === $anonymous );
 		$state  = $this->process( $intent );
 		$post   = $this->post;
 
@@ -447,7 +458,9 @@ final class Rsvp {
 	 * moves to the waiting list once the event is full. A request to be
 	 * anonymous is refused, and nothing is saved, when the event does not allow
 	 * anonymous RSVPs, since saving it would publish a name the responder wanted
-	 * hidden. Someone who is anonymous already stays anonymous there.
+	 * hidden. Someone who is anonymous already stays anonymous there. An intent
+	 * that keeps the anonymity takes the one saved once the lock is held, and
+	 * is never refused for it.
 	 *
 	 * An RSVP to an occurrence of a repeating event first waits out any schedule
 	 * change, taking the schedule's lock before the RSVP lock, the order of
@@ -517,7 +530,8 @@ final class Rsvp {
 				$recurrence_id = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
 				$rsvp          = new self( $post_id, $recurrence_id );
 
-				$rsvp->is_organizer = $this->is_organizer;
+				$rsvp->is_organizer   = $this->is_organizer;
+				$rsvp->is_change_only = $this->is_change_only;
 
 				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
 			}
@@ -533,6 +547,7 @@ final class Rsvp {
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
 	 * @since TBD    Refuses an anonymous response the event does not allow.
+	 * @since TBD    Reads the current response past this request's cache, and keeps its anonymity when asked to.
 	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
@@ -545,8 +560,9 @@ final class Rsvp {
 		// The capacity as saved now, not as read before waiting for the lock.
 		$this->capacity = $this->fresh_capacity();
 
-		// Get current/prior RSVP response.
-		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
+		// The current/prior response, also as saved now, so a name its owner hid meanwhile stays hidden.
+		$current_response = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
+		$intent           = $intent->settle_anonymity( $current_response );
 
 		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
 		$window_state = $this->holding_state();
@@ -554,9 +570,11 @@ final class Rsvp {
 		$anonymity = new Anonymity( $this );
 
 		// Before RSVPs open, and once they close, only someone who already has a place can change it.
-		// Someone who asked to be anonymous must not have their name published instead.
+		// Someone who asked to be anonymous must not have their name published instead, and an RSVP removed
+		// meanwhile isn't added again by someone who may only change it.
 		if (
-			( '' !== $window_state && ! $this->has_place( $current_response ) )
+			( $this->is_change_only && null === $current_response )
+			|| ( '' !== $window_state && ! $this->has_place( $current_response ) )
 			|| ( $intent->data->anonymous && $anonymity->is_refused( $current_response, $intent->data->status ) )
 		) {
 			return null;
@@ -612,12 +630,16 @@ final class Rsvp {
 	 * Promote pending RSVPs from the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the RSVPs again once the lock is held.
 	 *
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
 	private function promote_waiting_list(): int {
 		// Another request may have changed the capacity since this one read it.
 		$this->capacity = $this->fresh_capacity();
+
+		// Someone waiting may have left or hidden their name meanwhile. Moving them up saves their whole RSVP.
+		$this->storage->forget_cached();
 
 		$states    = $this->storage->all();
 		$responses = new Collection( $states );
@@ -763,21 +785,24 @@ final class Rsvp {
 	 * Moves an attending RSVP to the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Reads the capacity again once the lock is held.
+	 * @since TBD    Reads the capacity and the RSVPs again once the lock is held.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
 	 * @return bool True when the RSVP moved to the waiting list.
 	 */
 	private function enforce_capacity_locked( int $comment_id ): bool {
-		if ( ! is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value ) ) {
-			return false;
-		}
-
 		// The capacity as saved now, not as read before waiting for the lock.
 		$this->capacity = $this->fresh_capacity();
 
-		return 0 !== $this->capacity
+		// Without a limit, everyone fits.
+		if ( 0 === $this->capacity ) {
+			return false;
+		}
+
+		$this->storage->forget_cached();
+
+		return is_object_in_term( $comment_id, Status::TAXONOMY, Status::ATTENDING->value )
 			&& $this->count_attendees() > $this->capacity
 			&& $this->move_to_waiting_list( $comment_id );
 	}
@@ -1395,6 +1420,22 @@ final class Rsvp {
 	 */
 	public function as_organizer(): self {
 		$this->is_organizer = true;
+
+		return $this;
+	}
+
+	/**
+	 * Refuses a save that would add an RSVP, for someone who may only change one.
+	 *
+	 * Asked once the save holds the lock, since the RSVP can be removed after
+	 * the caller checked that it exists.
+	 *
+	 * @since TBD
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function only_changing(): self {
+		$this->is_change_only = true;
 
 		return $this;
 	}

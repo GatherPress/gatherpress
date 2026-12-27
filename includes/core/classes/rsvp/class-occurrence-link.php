@@ -206,6 +206,9 @@ final class Occurrence_Link {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking the table now exists.
 		if ( self::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
 			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+
+			// RSVPs counted without this table have no occurrence.
+			Counts::get_instance()->invalidate();
 		}
 	}
 
@@ -457,6 +460,7 @@ final class Occurrence_Link {
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return $relinked;
@@ -533,6 +537,43 @@ final class Occurrence_Link {
 		$post_id = $comment instanceof WP_Comment ? (int) $comment->comment_post_ID : 0;
 
 		return $this->applies_to( $post_id ) ? $this->linked_occurrence( $comment_id, $post_id ) : null;
+	}
+
+	/**
+	 * The occurrences RSVPs are for, read together.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $comments The RSVP comments.
+	 *
+	 * @return array<int, string|null> The recurrence IDs, by comment ID, with null for an RSVP whose event isn't kept
+	 *                                 per occurrence.
+	 */
+	public function occurrences_of( array $comments ): array {
+		$found = array();
+		$dated = array();
+
+		foreach ( $comments as $comment ) {
+			if ( ! $comment instanceof WP_Comment ) {
+				continue;
+			}
+
+			$comment_id           = (int) $comment->comment_ID;
+			$post_id              = (int) $comment->comment_post_ID;
+			$found[ $comment_id ] = null;
+
+			if ( $this->applies_to( $post_id ) ) {
+				$dated[ $comment_id ] = $post_id;
+			}
+		}
+
+		$linked = $dated ? $this->linked_occurrences( array_keys( $dated ) ) : array();
+
+		foreach ( $dated as $comment_id => $post_id ) {
+			$found[ $comment_id ] = $linked[ $comment_id ] ?? $this->first_occurrence( $post_id );
+		}
+
+		return $found;
 	}
 
 	/**
@@ -836,6 +877,7 @@ final class Occurrence_Link {
 		);
 
 		clean_comment_cache( $comment_id );
+		Counts::get_instance()->mark( $post_id );
 
 		return false !== $linked;
 	}
@@ -1092,6 +1134,7 @@ final class Occurrence_Link {
 		);
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return false !== $deleted;

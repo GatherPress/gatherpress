@@ -36,6 +36,23 @@ async function openSchedule( page, eventId ) {
 }
 
 /**
+ * Changes how many weeks apart a weekly schedule repeats.
+ *
+ * @since TBD
+ *
+ * @param {Object} page  The page.
+ * @param {number} weeks How many weeks.
+ *
+ * @return {Promise<void>}
+ */
+async function repeatEveryWeeks( page, weeks ) {
+	const interval = page.getByRole( 'spinbutton', { name: 'Every how many weeks' } );
+
+	await interval.fill( String( weeks ) );
+	await interval.blur();
+}
+
+/**
  * Repeats every four weeks instead of every week.
  *
  * @since TBD
@@ -44,12 +61,7 @@ async function openSchedule( page, eventId ) {
  *
  * @return {Promise<void>}
  */
-async function repeatEveryFourWeeks( page ) {
-	const interval = page.getByRole( 'spinbutton', { name: 'Every how many weeks' } );
-
-	await interval.fill( '4' );
-	await interval.blur();
-}
+const repeatEveryFourWeeks = async ( page ) => repeatEveryWeeks( page, 4 );
 
 /**
  * Turns weekdays of a weekly schedule on or off.
@@ -149,4 +161,4 @@ async function save( page ) {
 	await expect( page.getByTestId( 'snackbar' ).filter( { hasText: /updated/i } ).first() ).toBeVisible();
 }
 
-module.exports = { moveOccurrence, openOccurrence, openPanel, openSchedule, publish, repeatEveryFourWeeks, save, toggleWeekdays };
+module.exports = { moveOccurrence, openOccurrence, openPanel, openSchedule, publish, repeatEveryFourWeeks, repeatEveryWeeks, save, toggleWeekdays };
