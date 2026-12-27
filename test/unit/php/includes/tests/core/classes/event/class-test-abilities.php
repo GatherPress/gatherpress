@@ -199,6 +199,9 @@ class Test_Abilities extends Base {
 	 * @return void
 	 */
 	public function test_get_upcoming_events_describes_the_event(): void {
+		// An administrator's title is saved as typed, with a `<` that isn't encoded.
+		kses_remove_filters();
+
 		$instance = Abilities::get_instance();
 		$post     = $this->mock->post(
 			array(
