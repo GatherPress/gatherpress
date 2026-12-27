@@ -653,7 +653,13 @@ final class Field {
 	 * @return bool|WP_Error True once written, or why it couldn't be.
 	 */
 	protected function apply( int $post_id, array $plan, array $choices = array() ): bool|WP_Error {
-		$rules = ( new Event( $post_id ) )->rules();
+		$rules  = ( new Event( $post_id ) )->rules();
+		$venues = Venues::get_instance()->planned( $post_id, $plan['rows'] ?? array() );
+
+		// A venue renamed since the schedule was checked. The client has its old name, so it reloads.
+		if ( null === $venues ) {
+			return $this->changed();
+		}
 
 		// A save that changes no rules writes nothing another save could undo. Any other is checked and
 		// written under the rules lock, so no other save changes the rules in between.
@@ -666,7 +672,26 @@ final class Field {
 				)
 			);
 
+		if ( true === $result ) {
+			Venues::get_instance()->follow_planned( $post_id, $venues );
+		}
+
 		return is_wp_error( $result ) ? $this->with_status( $result ) : $result;
+	}
+
+	/**
+	 * The error for a schedule another save has changed since this one was planned.
+	 *
+	 * @since TBD
+	 *
+	 * @return WP_Error The error.
+	 */
+	protected function changed(): WP_Error {
+		return new WP_Error(
+			'gatherpress_repeat_changed',
+			__( 'Another save changed this schedule. Reload the event and try again.', 'gatherpress' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	/**
@@ -716,11 +741,7 @@ final class Field {
 
 		// A plan built on rules another save has changed since would undo that save, so the client reloads.
 		if ( isset( $plan['rules'] ) && $plan['rules'] !== $this->planner->rows_of( $rules->all() ) ) {
-			return new WP_Error(
-				'gatherpress_repeat_changed',
-				__( 'Another save changed this schedule. Reload the event and try again.', 'gatherpress' ),
-				array( 'status' => 409 )
-			);
+			return $this->changed();
 		}
 
 		return match ( $plan['action'] ) {

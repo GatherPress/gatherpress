@@ -259,6 +259,69 @@ final class Venues {
 	}
 
 	/**
+	 * The terms of the venues planned rules name, read again from the database.
+	 *
+	 * Another request can rename a venue after a schedule was checked. The IDs
+	 * let `follow_planned()` find one renamed while the rules are written.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                              $post_id The event's post ID.
+	 * @param array<int, array<string, mixed>> $rows    The planned rules' rows.
+	 *
+	 * @return array<string, int>|null Term IDs by slug, or null if a rule can't have its venue any more.
+	 */
+	public function planned( int $post_id, array $rows ): ?array {
+		$slugs = array_unique( array_filter( array_map( 'strval', array_column( $rows, 'venue' ) ) ) );
+		$ids   = array();
+
+		if ( $slugs ) {
+			// This request has looked the terms up before, and would get the same answer from its cache.
+			wp_cache_set_terms_last_changed();
+		}
+
+		foreach ( $slugs as $slug ) {
+			if ( ! $this->is_allowed( $post_id, $slug ) ) {
+				return null;
+			}
+
+			$term = $this->term( $post_id, $slug );
+
+			// A deleted venue a rule keeps has no term.
+			if ( $term ) {
+				$ids[ $slug ] = $term->term_id;
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Follow venues renamed while the rules that name them were being written.
+	 *
+	 * Runs once the rules are committed. A rename that looked for events before
+	 * then missed this one, but had changed the term already, so it shows here.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                $post_id The event's post ID.
+	 * @param array<string, int> $planned Term IDs by slug, from `planned()`.
+	 *
+	 * @return void
+	 */
+	public function follow_planned( int $post_id, array $planned ): void {
+		foreach ( $planned as $slug => $term_id ) {
+			clean_term_cache( $term_id, self::taxonomy_of( $post_id ) );
+
+			$term = get_term( $term_id );
+
+			if ( $term instanceof WP_Term && $slug !== $term->slug ) {
+				$this->rename( $post_id, $slug, $term->slug );
+			}
+		}
+	}
+
+	/**
 	 * The venue term a repeat rule of an event names.
 	 *
 	 * @since TBD
@@ -523,13 +586,7 @@ final class Venues {
 		update_meta_cache( 'post', $post_ids );
 
 		foreach ( $post_ids as $post_id ) {
-			if ( in_array( $before, self::rule_venues( $post_id ), true ) ) {
-				( new Event( $post_id ) )->rules()->rename_venue( $before, $term->slug );
-			}
-
-			if ( in_array( $before, self::carried( $post_id ), true ) ) {
-				update_post_meta( $post_id, self::META_KEY, $term->slug, $before );
-			}
+			$this->rename( $post_id, $before, $term->slug );
 		}
 	}
 
@@ -593,6 +650,27 @@ final class Venues {
 	}
 
 	/**
+	 * Give an event's rules, and the meta that marks their terms, a venue's new slug.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event's post ID.
+	 * @param string $before  The slug the venue had.
+	 * @param string $after   The slug it has.
+	 *
+	 * @return void
+	 */
+	protected function rename( int $post_id, string $before, string $after ): void {
+		if ( in_array( $before, self::rule_venues( $post_id ), true ) ) {
+			( new Event( $post_id ) )->rules()->rename_venue( $before, $after );
+		}
+
+		if ( in_array( $before, self::carried( $post_id ), true ) ) {
+			update_post_meta( $post_id, self::META_KEY, $after, $before );
+		}
+	}
+
+	/**
 	 * Give an event the terms of its rules' venues that aren't its own, and take off those no rule has any more.
 	 *
 	 * The meta also names a venue that was deleted, for as long as a rule does.
@@ -619,6 +697,7 @@ final class Venues {
 		}
 
 		$gone          = array_diff( $before, $venues );
+		$removed       = array_values( array_diff( $gone, $own ) );
 		$is_written    = true;
 		$this->writing = true;
 
@@ -630,20 +709,23 @@ final class Venues {
 
 			if ( $is_written ) {
 				wp_set_object_terms( $post_id, $ids, $taxonomy, true );
-				wp_remove_object_terms( $post_id, array_values( array_diff( $gone, $own ) ), $taxonomy );
+				wp_remove_object_terms( $post_id, $removed, $taxonomy );
 
-				foreach ( $gone as $slug ) {
-					delete_post_meta( $post_id, self::META_KEY, $slug );
-				}
+				// Read back, since core doesn't report a term it couldn't insert or delete.
+				$stored     = self::stored( $post_id );
+				$is_written = ! array_diff( $ids, array_column( $stored, 'term_id' ) )
+					&& ! array_intersect( $removed, array_column( $stored, 'slug' ) );
+			}
+
+			// Kept for a term that is still there, which would otherwise be the event's own.
+			foreach ( $is_written ? $gone : array() as $slug ) {
+				$is_written = delete_post_meta( $post_id, self::META_KEY, $slug ) && $is_written;
 			}
 		} finally {
 			$this->writing = false;
 		}
 
-		// Read back, since core doesn't report a term it couldn't insert.
-		return $is_written
-			&& ! array_diff( $ids, array_column( self::stored( $post_id ), 'term_id' ) )
-			&& ! array_diff( self::carried( $post_id ), $venues );
+		return $is_written;
 	}
 
 	/**

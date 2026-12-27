@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Fields;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Repeat\Field;
 use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Venue;
@@ -570,6 +571,98 @@ class Test_Venues extends Base {
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
 		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
 		$this->assertSame( 'as given', Venues::get_instance()->follow_rules( 'as given', $post_id ) );
+	}
+
+	/**
+	 * A venue term that can't be taken off undoes the change, rather than becoming the event's own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_failed_removal_undoes_the_change(): void {
+		$this->venue( 'hall' );
+		$this->venue( 'park' );
+
+		global $wpdb;
+
+		$post_id = $this->series();
+		$keep    = static fn( string $sql ): string =>
+			str_starts_with( $sql, "DELETE FROM $wpdb->term_relationships" ) ? 'DO 0' : $sql;
+
+		add_filter( 'query', $keep );
+		$refused = ( new Event( $post_id ) )->rules()->replace( $this->rows( '' ) );
+		remove_filter( 'query', $keep );
+		clean_object_term_cache( $post_id, Event::POST_TYPE );
+
+		$this->assertInstanceOf( WP_Error::class, $refused );
+		$this->assertSame( array( '_park' ), $this->carried( $post_id ), "Still marked as a rule's." );
+		$this->assertSame( array( '_hall', '_park' ), $this->stored( $post_id ) );
+	}
+
+	/**
+	 * A schedule that chooses a venue another request renames meanwhile never keeps the old slug.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::planned
+	 * @covers ::follow_planned
+	 * @covers ::rename
+	 * @covers \GatherPress\Core\Event\Repeat\Field::apply
+	 * @covers \GatherPress\Core\Event\Repeat\Field::changed
+	 *
+	 * @return void
+	 */
+	public function test_rename_while_choosing_a_venue(): void {
+		global $wpdb;
+
+		$this->venue( 'hall' );
+
+		$park    = $this->venue( 'park' );
+		$post_id = $this->series( '' );
+		$plan    = array(
+			'action' => 'replace',
+			'rows'   => $this->rows( '_park' ),
+		);
+		$field   = Field::get_instance();
+		$apply   = static fn(): mixed => Utility::invoke_hidden_method( $field, 'apply', array( $post_id, $plan ) );
+		// Another request's rename, which finds no event with the venue yet and skips this request's cache.
+		$rename = static fn( string $slug ) => $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->terms,
+			array( 'slug' => $slug ),
+			array( 'term_id' => $park->term_id )
+		);
+
+		get_term_by( 'slug', '_park', self::TAXONOMY );
+		$rename( '_garden' );
+		$refused = $apply();
+		$this->assertInstanceOf( WP_Error::class, $refused, 'Renamed before the write.' );
+		$this->assertSame( 'gatherpress_repeat_changed', $refused->get_error_code() );
+
+		$rename( '_park' );
+
+		$during = static function ( mixed $carried ) use ( $rename ): mixed {
+			$rename( '_garden' );
+
+			return $carried;
+		};
+
+		add_filter( 'gatherpress_event_rules_written', $during, 99 );
+		$this->assertTrue( $apply() );
+		remove_filter( 'gatherpress_event_rules_written', $during, 99 );
+
+		$rules = ( new Event( $post_id ) )->rules()->all();
+		$this->assertSame( '_garden', $rules[1]->venue, 'Renamed during the write.' );
+		$this->assertSame( array( '_garden' ), $this->carried( $post_id ) );
+
+		wp_delete_term( $park->term_id, self::TAXONOMY );
+		$this->assertSame(
+			array(),
+			Venues::get_instance()->planned( $post_id, $this->rows( '_garden' ) ),
+			'A deleted venue a rule keeps.'
+		);
 	}
 
 	/**
