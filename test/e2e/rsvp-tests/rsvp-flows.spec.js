@@ -472,7 +472,12 @@ test.describe( 'RSVP flows', () => {
 			await expect( showAll ).toBeHidden();
 
 			await seedRsvps( eventId, [ 'Sol', 'Tam' ] );
+
+			// The page asks for the attendees once its buttons work.
+			const ready = visitor.waitForResponse( /event\/rsvp-status-html/ );
+
 			await visitor.reload();
+			await ready;
 			await expect( shown ).toHaveCount( 2 );
 			await showAll.click();
 			await expect( shown ).toHaveCount( 3 );
@@ -508,7 +513,12 @@ test.describe( 'RSVP flows', () => {
 			await clicked;
 			await route.continue();
 		} );
+
+		// The page asks for them once its buttons work.
+		const ready = visitor.waitForRequest( /event\/rsvp-status-html/ );
+
 		await visitor.reload();
+		await ready;
 		await attendees( visitor ).getByRole( 'button', { name: 'Show all' } ).click();
 		await expect( shown ).toHaveCount( 3 );
 

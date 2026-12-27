@@ -125,7 +125,7 @@ const { state } = store( 'gatherpress', {
 					// `res.content` is rendered by GatherPress's own `/rsvp-status-html` endpoint.
 					element.ref.before( buildTrustedHtml( res.content ) );
 
-					// The same list stays as the visitor left it. Another one starts with its first attendees.
+					// The same list stays as the viewer left it. Another one starts with its first attendees.
 					const isSameList =
 						status === ( listedStatus.get( rsvpResponseElement ) ?? 'attending' );
 

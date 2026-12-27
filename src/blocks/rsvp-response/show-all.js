@@ -1,5 +1,5 @@
 /**
- * Whether the visitor chose to show every attendee of a limited list.
+ * Whether the viewer chose to show every attendee of a limited list.
  *
  * @since TBD
  *
@@ -7,13 +7,7 @@
  *
  * @return {boolean} True after "Show all", until "Show fewer".
  */
-export function isShowingAll( rsvpResponseElement ) {
-	const link = rsvpResponseElement.querySelector(
-		'.wp-block-gatherpress-rsvp-response-toggle a[role="button"]',
-	);
-
-	return !! link && link.getAttribute( 'aria-label' ) === link.dataset.showFewer;
-}
+export const isShowingAll = ( rsvpResponseElement ) => 'true' === rsvpResponseElement.dataset.showingAll;
 
 /**
  * Show every attendee of a limited list, or only the first ones.
@@ -40,6 +34,7 @@ export function setShowAll( rsvpResponseElement, showAll ) {
 	const hasMore = attendees.length > visible;
 	const isExpanded = showAll && hasMore;
 
+	rsvpResponseElement.dataset.showingAll = String( isExpanded );
 	attendees.forEach( ( attendee, index ) =>
 		attendee.classList.toggle( 'gatherpress--is-hidden', ! isExpanded && index >= visible ),
 	);

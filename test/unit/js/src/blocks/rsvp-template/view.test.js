@@ -258,7 +258,7 @@ describe( 'rsvp-template renderBlocks', () => {
 
 	it( 'keeps an expanded list expanded when it refreshes, and starts another list with its first people', async () => {
 		document.body.innerHTML = `
-			<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="1">
+			<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="1" data-showing-all="true">
 				<div class="gatherpress--rsvp-responses"><div class="template"></div></div>
 				<div class="wp-block-gatherpress-rsvp-response-toggle">
 					<a role="button" aria-label="Show fewer" data-show-all="Show all" data-show-fewer="Show fewer">Show fewer</a>
@@ -291,7 +291,7 @@ describe( 'rsvp-template renderBlocks', () => {
 		expect( link.textContent ).toBe( 'Show all' );
 
 		// Expanded again, the waiting list stays that way too.
-		link.setAttribute( 'aria-label', 'Show fewer' );
+		document.querySelector( '.wp-block-gatherpress-rsvp-response' ).dataset.showingAll = 'true';
 		expect( await refresh( 'waiting_list' ) ).toBe( 2 );
 	} );
 
