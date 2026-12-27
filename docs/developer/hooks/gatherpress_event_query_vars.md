@@ -42,7 +42,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-query.php:396](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-query.php#L396)
+- [includes/core/classes/event/class-query.php:397](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-query.php#L397)
 ```php
 apply_filters(
 				'gatherpress_event_query_vars',
