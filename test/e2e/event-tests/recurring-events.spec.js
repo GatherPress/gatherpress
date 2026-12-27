@@ -331,6 +331,53 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
 	} );
 
+	test( 'an organizer gives one occurrence its own value of a plugin field', async ( { page, browser } ) => {
+		const setPlugin = ( state ) =>
+			requestUtils.rest( {
+				path: '/wp/v2/plugins/gatherpress-e2e-event-field/event-field',
+				method: 'PUT',
+				data: { status: state },
+			} );
+		const setSpeaker = ( name ) =>
+			requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				method: 'POST',
+				data: { meta: { e2e_speaker: name } },
+			} );
+		const binding = JSON.stringify( {
+			metadata: { bindings: { content: { source: 'core/post-meta', args: { key: 'e2e_speaker' } } } },
+		} );
+
+		await setPlugin( 'active' );
+
+		try {
+			await seed( [], { content: `<!-- wp:paragraph ${ binding } --><p></p><!-- /wp:paragraph -->` } );
+			await setSpeaker( 'Ada Lovelace' );
+
+			await test.step( 'change the speaker, which starts as the one of the event', async () => {
+				await openOccurrence( page, event.eventId, label( 7 ) );
+
+				const speaker = page.frameLocator( 'iframe[name="editor-canvas"]' ).getByText( 'Ada Lovelace' );
+
+				await expect( speaker ).toBeVisible();
+				await speaker.fill( 'Grace Hopper' );
+				await publish( page );
+			} );
+
+			await test.step( 'only that occurrence shows it, and the others still follow the event', async () => {
+				await setSpeaker( 'Annie Easley' );
+
+				const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+				await expect( visitor.getByText( 'Grace Hopper' ) ).toBeVisible();
+				await visitor.goto( occurrenceUrl( 14 ) );
+				await expect( visitor.getByText( 'Annie Easley' ) ).toBeVisible();
+			} );
+		} finally {
+			await setPlugin( 'inactive' );
+		}
+	} );
+
 	test( 'an organizer cancels one occurrence, and the others still take RSVPs', async ( { page, browser } ) => {
 		await seed();
 		await openOccurrence( page, event.eventId, label( 0 ) );

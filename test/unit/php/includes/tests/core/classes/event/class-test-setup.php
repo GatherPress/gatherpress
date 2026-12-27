@@ -14,6 +14,8 @@ use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
+use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -93,6 +95,8 @@ class Test_Setup extends Base {
 			Occurrence_Comments::class       => array( 'the_comments', 'remember_occurrences' ),
 			Occurrence_Comments_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
 			Current_Occurrence::class        => array( 'the_post', 'track_row' ),
+			Occurrence_Custom_Fields::class  => array( 'wp_loaded', 'register' ),
+			Occurrence_Import::class         => array( 'wp_import_insert_post', 'remember' ),
 			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
 			Meta::class                      => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),

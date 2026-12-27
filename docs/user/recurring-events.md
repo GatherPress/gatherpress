@@ -57,7 +57,7 @@ RSVPs from people who aren't attending, and those waiting for approval, stay wit
 
 ## Edit one occurrence
 
-Give one occurrence its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's.
+Give one occurrence its own title, description, excerpt, featured image, venue, online event link or RSVP settings, for example a guest speaker or another room one week. Everything you don't change stays the same as the event's. Fields another plugin adds to events can be changed for one occurrence too, if the plugin shows them in the occurrence's editor.
 
 1. Open the occurrence in the editor. Either:
    * in the event's **Repeat schedule** panel, search for the occurrence under **Edit an occurrence**, choose it, and click **Edit** (**View** opens its page in a new tab); or
