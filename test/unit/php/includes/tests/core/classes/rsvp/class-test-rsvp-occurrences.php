@@ -1963,6 +1963,36 @@ class Test_Rsvp_Occurrences extends Base {
 	}
 
 	/**
+	 * An occurrence's RSVP removed before the lock isn't added again by a save that may only change one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::locked
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::only_changing
+	 *
+	 * @return void
+	 */
+	public function test_only_changing_an_rsvp_to_an_occurrence(): void {
+		$series = $this->series();
+		$user   = $this->user();
+		$date   = '20990112T190000';
+		$rsvp   = new Rsvp( $series, $date );
+
+		$rsvp->save( $user, 'attending' );
+
+		$changed = ( new Rsvp( $series, $date ) )->only_changing()->save( $user, 'not_attending' );
+
+		$this->assertSame( 'not_attending', $changed['status'], 'One that exists is changed.' );
+
+		$this->run_before_lock( static fn() => $rsvp->save( $user, 'no_status' ) );
+
+		$refused = ( new Rsvp( $series, $date ) )->only_changing()->save( $user, 'attending' );
+
+		$this->assertSame( 0, $refused['post_id'] );
+		$this->assertNull( $rsvp->get( $user ) );
+	}
+
+	/**
 	 * For an occurrence a schedule change moved before the lock, the code is handed the RSVPs of the occurrence it
 	 * moved to.
 	 *

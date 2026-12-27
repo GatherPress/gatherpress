@@ -648,7 +648,8 @@ final class Rest_Api {
 		if ( $is_organizer ) {
 			$rsvp->as_organizer();
 
-			$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $asked_hidden );
+			// Left out, the save keeps what the attendee chose, which they can change until the save holds the lock.
+			$anonymous = null === $asked_hidden ? null : $anonymous;
 		}
 
 		$user_identifier = $user_id;
@@ -661,7 +662,7 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
-		$asks_anonymous = 0 !== $anonymous;
+		$asks_anonymous = (bool) $anonymous;
 		$is_refused     = $asks_anonymous
 			&& ( new Anonymity( $rsvp ) )->is_refused_for( $user_identifier, $status );
 		$refusal        = array();
@@ -673,6 +674,10 @@ final class Rest_Api {
 		if ( $this->takes_rsvp( $rsvp, $event, $user_identifier, null !== $rsvp_token ) ) {
 			if ( 'attending' !== $status ) {
 				$guests = 0;
+			}
+
+			if ( $this->may_only_change( $rsvp, $post_id, $is_managing_other, null !== $rsvp_token ) ) {
+				$rsvp->only_changing();
 			}
 
 			$requested   = $status;
@@ -720,7 +725,8 @@ final class Rest_Api {
 			'success'     => $success,
 			'status'      => $status,
 			'guests'      => $guests,
-			'anonymous'   => $anonymous,
+			// Still null when an organizer didn't say and nothing was saved.
+			'anonymous'   => $anonymous ?? (int) $rsvp->find( $user_identifier )?->data->anonymous,
 			'responses'   => $responses,
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		) + $refusal;
@@ -1133,6 +1139,29 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Whether a request may change an RSVP that exists, but not add one.
+	 *
+	 * True for a session where guests can't RSVP, and for someone who manages
+	 * the event but may not add other users to it (see `can_manage_rsvp()`).
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp              The RSVPs of the event, or of the occurrence asked for.
+	 * @param int  $post_id           The event's post ID.
+	 * @param bool $is_managing_other Whether the current user is responding for someone else.
+	 * @param bool $has_session       Whether an RSVP session identifies the person.
+	 *
+	 * @return bool True when it may only change an RSVP.
+	 */
+	private function may_only_change( Rsvp $rsvp, int $post_id, bool $is_managing_other, bool $has_session ): bool {
+		return ( $has_session && ! $rsvp->allows_open_rsvp() )
+			|| (
+				$is_managing_other
+				&& ! Event_Rest_Api::can_email_all_users( (string) get_post_type( $post_id ) )
+			);
+	}
+
+	/**
 	 * Whether a save stored what was asked for.
 	 *
 	 * A failed save and a removal both return the default record, which names
@@ -1208,7 +1237,7 @@ final class Rest_Api {
 	 * @param string|int           $identifier The user ID or email address.
 	 * @param array<string, mixed> $params     The request parameters.
 	 * @param string               $status     The RSVP status.
-	 * @param int                  $anonymous  Whether the RSVP is anonymous.
+	 * @param int|null             $anonymous  Whether the RSVP is anonymous, or null to keep what is saved.
 	 * @param int                  $guests     The number of guests.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
@@ -1218,7 +1247,7 @@ final class Rest_Api {
 		string|int $identifier,
 		array $params,
 		string $status,
-		int $anonymous,
+		?int $anonymous,
 		int $guests
 	): array {
 		$page  = sanitize_text_field( (string) ( $params['save_page'] ?? '' ) );
@@ -1259,7 +1288,7 @@ final class Rest_Api {
 	 * @param string     $page       The page the save comes from.
 	 * @param int        $order      The save's order on that page.
 	 * @param string     $status     The RSVP status.
-	 * @param int        $anonymous  Whether the RSVP is anonymous.
+	 * @param int|null   $anonymous  Whether the RSVP is anonymous, or null to keep what is saved.
 	 * @param int        $guests     The number of guests.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
@@ -1270,7 +1299,7 @@ final class Rest_Api {
 		string $page,
 		int $order,
 		string $status,
-		int $anonymous,
+		?int $anonymous,
 		int $guests
 	): array {
 		$state = $rsvp->find( $identifier );

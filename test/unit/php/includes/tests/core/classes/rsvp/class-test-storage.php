@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Comment_Access;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -102,6 +103,91 @@ class Test_Storage extends Base {
 		Storage::hydrate_many( $comments );
 
 		return $wpdb->num_queries - $before;
+	}
+
+	/**
+	 * A fresh read finds what another request saved after this one cached the RSVP, or that there was none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_fresh
+	 * @covers ::forget_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_get_fresh_reads_past_the_cache(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$user_id  = $this->factory->user->create();
+		$identity = new Identity( Identity_Type::WP_USER_ID, $user_id );
+		$provider = new User();
+		$lock     = new Lock( $event_id );
+
+		$this->assertNull( $storage->get_fresh( $identity, $provider ) );
+		$this->assertNull( $storage->get( $identity, $provider ) );
+
+		$this->choose_anonymity_before_lock( $event_id, $user_id, false );
+		$lock->run( '__return_true' );
+
+		$this->assertNull( $storage->get( $identity, $provider ), 'Cached as having no RSVP.' );
+		$this->assertFalse( $storage->get_fresh( $identity, $provider )->data->anonymous );
+
+		$this->choose_anonymity_before_lock( $event_id, $user_id, true );
+		$lock->run( '__return_true' );
+
+		$this->assertFalse( $storage->get( $identity, $provider )->data->anonymous, 'Cached as listed by name.' );
+		$this->assertTrue( $storage->get_fresh( $identity, $provider )->data->anonymous );
+	}
+
+	/**
+	 * A fresh read has the status another request saved after this one cached it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_fresh
+	 * @covers ::forget_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_get_fresh_reads_the_status_past_the_cache(): void {
+		global $wpdb;
+
+		list( , $storage ) = $this->make_storage();
+
+		$user_id    = $this->factory->user->create();
+		$identity   = new Identity( Identity_Type::WP_USER_ID, $user_id );
+		$provider   = new User();
+		$state      = $storage->save( $this->user_intent( $user_id, Status::ATTENDING ), null );
+		$comment_id = (int) $state->comment->comment_ID;
+		$other      = $storage->save(
+			$this->user_intent( $this->factory->user->create(), Status::NOT_ATTENDING ),
+			null
+		);
+		$attending  = wp_get_object_terms( $comment_id, Status::TAXONOMY );
+		$declined   = wp_get_object_terms( (int) $other->comment->comment_ID, Status::TAXONOMY );
+
+		update_object_term_cache( array( $comment_id ), 'comment' );
+
+		// As another request writes it, without clearing what this one cached.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->update(
+			$wpdb->term_relationships,
+			array( 'term_taxonomy_id' => $declined[0]->term_taxonomy_id ),
+			array(
+				'object_id'        => $comment_id,
+				'term_taxonomy_id' => $attending[0]->term_taxonomy_id,
+			)
+		);
+
+		$this->assertSame( Status::ATTENDING, $storage->get( $identity, $provider )->data->status, 'Cached.' );
+		$this->assertSame( Status::NOT_ATTENDING, $storage->get_fresh( $identity, $provider )->data->status );
+
+		// The comment too, since a save writes it back.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->update( $wpdb->comments, array( 'comment_author' => 'Renamed' ), array( 'comment_ID' => $comment_id ) );
+
+		$this->assertNotSame( 'Renamed', $storage->get( $identity, $provider )->comment->comment_author, 'Cached.' );
+		$this->assertSame( 'Renamed', $storage->get_fresh( $identity, $provider )->comment->comment_author );
 	}
 
 	/**

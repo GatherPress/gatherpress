@@ -9,6 +9,7 @@
 namespace GatherPress\Tests;
 
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Token;
 use PMC\Unit_Test\Base as PMC_Base;
 use ReflectionException;
@@ -355,6 +356,86 @@ abstract class Base extends PMC_Base {
 	 */
 	public function unset_fn_return( string $function_name ): void {
 		unset( $GLOBALS[ 'gatherpress_test_' . $function_name . '_mock' ] );
+	}
+
+	/**
+	 * Save someone's choice to be anonymous as another request would, just before the next lock is taken.
+	 *
+	 * Written to the database only, since another request doesn't clear what this one cached.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $post_id   The event's post ID.
+	 * @param int  $user_id   The user. One without an RSVP gets a new one.
+	 * @param bool $anonymous Whether they choose to be anonymous.
+	 *
+	 * @return void
+	 */
+	protected function choose_anonymity_before_lock( int $post_id, int $user_id, bool $anonymous ): void {
+		$choose = static function () use ( $post_id, $user_id, $anonymous ): void {
+			global $wpdb;
+
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- As another request writes it.
+			$comment_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND user_id = %d",
+					$post_id,
+					$user_id
+				)
+			);
+
+			if ( ! $comment_id ) {
+				$wpdb->insert(
+					$wpdb->comments,
+					array(
+						'comment_post_ID'  => $post_id,
+						'user_id'          => $user_id,
+						'comment_type'     => Rsvp::COMMENT_TYPE,
+						'comment_approved' => '1',
+						'comment_content'  => '',
+						'comment_author'   => 'Someone',
+					)
+				);
+
+				$comment_id = (int) $wpdb->insert_id;
+			}
+
+			$meta = array(
+				'comment_id' => $comment_id,
+				'meta_key'   => Rsvp::ANONYMOUS_META_KEY,
+			);
+
+			$wpdb->delete( $wpdb->commentmeta, $meta );
+
+			if ( $anonymous ) {
+				$wpdb->insert( $wpdb->commentmeta, $meta + array( 'meta_value' => '1' ) );
+			}
+			// phpcs:enable
+		};
+
+		$this->run_before_lock( $choose );
+	}
+
+	/**
+	 * Run a callback once, just before the next lock is taken, as another request could.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback The code to run.
+	 *
+	 * @return void
+	 */
+	protected function run_before_lock( callable $callback ): void {
+		$run = static function ( string $query ) use ( &$run, $callback ): string {
+			if ( str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				remove_filter( 'query', $run );
+				$callback();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $run );
 	}
 
 	/**
