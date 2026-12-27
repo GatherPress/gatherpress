@@ -533,6 +533,7 @@ final class Rsvp {
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
+	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -564,8 +565,8 @@ final class Rsvp {
 			$current_response ? (int) $current_response->comment->comment_ID : null
 		);
 
-		// Not on a promotion off the waiting list, which the attendee didn't make.
-		if ( $current_response && $state instanceof State ) {
+		// Here rather than in `Storage`, since a promotion off the waiting list isn't the attendee's own change.
+		if ( $current_response && ! $this->is_organizer && $state instanceof State ) {
 			Schedule_Notifier::get_instance()->forget_returned( (int) $state->comment->comment_ID );
 		}
 

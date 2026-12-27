@@ -595,7 +595,7 @@ final class Schedule_Notifier {
 	 *
 	 * An event taken back to draft or canceled before the email went out gets those
 	 * records back, so they're told once it's published or back on. So does an RSVP
-	 * the email left out because the schedule changed again, see `people()`.
+	 * the email left out for now, see `held()`.
 	 *
 	 * @since TBD
 	 *
@@ -609,22 +609,26 @@ final class Schedule_Notifier {
 			return;
 		}
 
-		$waits = $this->is_enabled() && ! $this->notifies( (int) ( $payload['post_id'] ?? 0 ) );
+		$post_id = (int) ( $payload['post_id'] ?? 0 );
+		$waits   = $this->is_enabled() && ! $this->notifies( $post_id );
+		$moved   = $this->moved_in( $payload );
+		$held    = $this->held( $post_id, $moved );
 
-		// Still here when an RSVP provider told them its own way, without composing the email.
+		// Still here when an RSVP provider told them its own way, without composing the email. That can't be told
+		// apart from someone who refuses the email, who would refuse a later one too.
 		$told = array();
 
 		foreach ( $this->people( $payload ) as $person ) {
 			$told += $person['changes'];
 		}
 
-		foreach ( $this->moved_in( $payload ) as $comment_id => $change ) {
+		foreach ( $moved as $comment_id => $change ) {
 			if ( isset( $told[ $comment_id ] ) ) {
 				$this->mark_told( $comment_id, $change );
 				continue;
 			}
 
-			if ( $waits || metadata_exists( 'comment', $comment_id, self::HEARD_META_KEY ) ) {
+			if ( $waits || in_array( $comment_id, $held, true ) ) {
 				// Starts from what they last heard, even if a later change left a record too.
 				update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['from'] );
 			}
@@ -634,7 +638,40 @@ final class Schedule_Notifier {
 	}
 
 	/**
+	 * The RSVPs a queued email leaves out for now, since what it says about them may no longer hold.
+	 *
+	 * Those with a record of a newer change, whose own comparison starts from what
+	 * the attendee last heard, and those whose new occurrence was canceled since,
+	 * who are told once it's back on.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                              $post_id The event post ID.
+	 * @param array<int, array<string, mixed>> $moved   What the email says about each RSVP, by comment ID.
+	 * @phpstan-param array<int, Moved> $moved
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	protected function held( int $post_id, array $moved ): array {
+		if ( ! $moved ) {
+			return array();
+		}
+
+		$statuses = Occurrence_Status::of_occurrences( $post_id );
+		$canceled = array_filter(
+			$moved,
+			static fn( array $change ): bool => null !== $change['to']
+				&& Status::STATUS_CANCELED === ( $statuses[ strtolower( $change['to']['id'] ) ] ?? '' )
+		);
+
+		return array_merge( array_keys( $canceled ), $this->with_meta( $post_id, self::HEARD_META_KEY ) );
+	}
+
+	/**
 	 * Use up what an email says about an RSVP, and note whether its attendee now knows its occurrence as gone.
+	 *
+	 * A newer change can have dropped or replaced what it says after the batch was
+	 * looked up. Then this is what they heard last, so it's compared again.
 	 *
 	 * @since TBD
 	 *
@@ -646,7 +683,10 @@ final class Schedule_Notifier {
 	 */
 	protected function mark_told( int $comment_id, array $change ): void {
 		// Only this email's, since a later one can have replaced it.
-		delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
+		if ( ! delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change ) ) {
+			update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['to'] ?? $change['from'] );
+			$this->schedule( (int) get_comment( $comment_id )?->comment_post_ID );
+		}
 
 		if ( null === $change['to'] ) {
 			update_comment_meta( $comment_id, self::REMOVED_META_KEY, $change['from'] );
@@ -800,8 +840,9 @@ final class Schedule_Notifier {
 			return null;
 		}
 
-		// An unsent email still says where it is, or it ended, so they have nowhere to be.
-		if ( ( ! is_array( $gone ) && $start === $heard['start'] ) || $ends <= time() ) {
+		// It ended, so they have nowhere to be. An unsent email that is right again is still queued anew, since
+		// its batches can have left this RSVP out while its record waited.
+		if ( $ends <= time() ) {
 			return null;
 		}
 
@@ -969,8 +1010,7 @@ final class Schedule_Notifier {
 	 * The people a queued email goes to, each with what changed for them.
 	 *
 	 * Nobody, if the event was taken back to draft or canceled, or the setting turned off, since it was queued.
-	 * An RSVP with a record of a newer change is left out, since what the email says about it may no longer
-	 * hold. That change's own comparison starts from what its attendee last heard, see `forget_sent()`.
+	 * An RSVP the email shouldn't mention for now is left out, see `held()`.
 	 *
 	 * @since TBD
 	 *
@@ -991,7 +1031,7 @@ final class Schedule_Notifier {
 		$email  = Email::get_instance();
 		$ids    = array_diff(
 			array_intersect( array_keys( $moved ), $this->attending( $post_id ) ),
-			$this->with_meta( $post_id, self::HEARD_META_KEY )
+			$this->held( $post_id, $moved )
 		);
 		$rows   = $email->recipients_of( $post_id, $ids );
 		$keys   = array();

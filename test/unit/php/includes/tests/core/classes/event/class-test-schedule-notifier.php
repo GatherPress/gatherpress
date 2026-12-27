@@ -503,6 +503,12 @@ class Test_Schedule_Notifier extends Base {
 		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
 		$this->assertSame( $unsent['from'], $compare()['from'] );
 
+		$this->assertSame(
+			$unsent['from'],
+			$compare( array( 'start' => $now->start->getTimestamp() ) )['from'],
+			'That email is right again, but may have left them out.'
+		);
+
 		$unsent['from']['start'] = $now->start->getTimestamp();
 
 		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
@@ -1128,6 +1134,259 @@ class Test_Schedule_Notifier extends Base {
 		$this->deliver( $post_id );
 
 		$this->assertSame( array( 'same@example.test' ), $this->recipients() );
+	}
+
+	/**
+	 * Someone whose RSVP an organizer changed is still told that their date is back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_of_an_rsvp_the_organizer_changed(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->replace( $post_id, array() );
+		( new Rsvp( $post_id, '20990126T190000' ) )->as_organizer()->save( 'one@example.test', 'attending' );
+		$this->deliver( $post_id );
+
+		$this->assertCount( 2, $this->sent );
+		$this->assertStringContainsString( 'is back on the schedule.', $this->sent[1]['message'] );
+	}
+
+	/**
+	 * An email that a newer change overtook, and that is right again, goes out once, even to someone it skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::people
+	 *
+	 * @return void
+	 */
+	public function test_overtaken_email_that_is_right_again(): void {
+		$post_id    = $this->series();
+		$notifier   = Schedule_Notifier::get_instance();
+		$comment_id = $this->rsvp( $post_id, '20990119T190000', 'one@example.test' );
+		$job        = static fn(): string => get_comment_meta(
+			$comment_id,
+			Schedule_Notifier::MOVED_META_KEY,
+			true
+		)['job'];
+
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$notifier->notify( $post_id );
+
+		$first = $job();
+
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-07' ) );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$notifier->notify( $post_id );
+		$this->assertNotSame( $first, $job(), 'The first email can be past them already.' );
+
+		$this->send_mail();
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'January 19, 2099 7:00 pm moved to January 20, 2099 7:00 pm.',
+			$this->sent[0]['message']
+		);
+	}
+
+	/**
+	 * Someone with one date back and another removed gets one email that says both.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compose
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_one_date_back_and_another_removed(): void {
+		$post_id = $this->series( array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO,TH' ) );
+
+		$this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$this->rsvp( $post_id, '20990129T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'rrule' => 'FREQ=WEEKLY;BYDAY=MO' ) );
+		$this->deliver( $post_id );
+		$this->replace(
+			$post_id,
+			array(
+				'starts_on' => '2099-01-08',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=TH',
+			)
+		);
+		$this->deliver( $post_id );
+
+		$this->assertCount( 2, $this->sent );
+		$this->assertStringContainsString( 'Your RSVP for Weekly meetup changed', $this->sent[1]['subject'] );
+		$this->assertMatchesRegularExpression(
+			'/January 26, 2099 7:00 pm is no longer on the schedule\..*'
+				. 'January 29, 2099 7:00 pm is back on the schedule\./s',
+			$this->sent[1]['message']
+		);
+	}
+
+	/**
+	 * A date that's canceled after the email that it's back was queued is told once it's back on.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::held
+	 * @covers ::people
+	 * @covers ::forget_sent
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_canceled_after_queuing(): void {
+		$post_id  = $this->series();
+		$notifier = Schedule_Notifier::get_instance();
+
+		$this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->replace( $post_id, array() );
+		$notifier->notify( $post_id );
+
+		$override = get_post( Overrides::get_instance()->save( $post_id, '20990126T190000' ) );
+
+		Occurrence_Status::set( $override, Status::STATUS_CANCELED );
+		$this->send_mail();
+		$this->deliver( $post_id );
+		$this->assertCount( 1, $this->sent, 'Only that it was removed.' );
+
+		Occurrence_Status::set( $override, Status::STATUS_SCHEDULED );
+		$this->deliver( $post_id );
+		$this->assertCount( 2, $this->sent );
+		$this->assertStringContainsString( 'is back on the schedule.', $this->sent[1]['message'] );
+	}
+
+	/**
+	 * An email that a change overtakes while its batch runs is put right by the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_told
+	 * @covers ::compose
+	 *
+	 * @return void
+	 */
+	public function test_overtaken_while_sending(): void {
+		$post_id    = $this->series();
+		$notifier   = Schedule_Notifier::get_instance();
+		$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		// The batch is looked up, the date comes and goes, and only then the email is composed.
+		$overtake = function ( array $schedule ) use ( $post_id, $notifier, $comment_id ): void {
+			$payload = array(
+				'post_id' => $post_id,
+				'job'     => get_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, true )['job'],
+			);
+			$rows    = Utility::invoke_hidden_method( $notifier, 'recipients', array( $payload ) );
+
+			$this->replace( $post_id, $schedule );
+			$notifier->notify( $post_id );
+			Utility::invoke_hidden_method( $notifier, 'compose', array( $rows[0], $payload ) );
+		};
+
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$notifier->notify( $post_id );
+		$overtake( array() );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		$notifier->notify( $post_id );
+		$this->assertSame(
+			'20990126T190000',
+			get_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, true )['to']['id'],
+			'They heard that it was gone, so they hear that it\'s back.'
+		);
+
+		$overtake( array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString( 'is no longer on the schedule.', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * Which RSVPs an email leaves out, called directly, since xdebug misses it when `people()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::held
+	 *
+	 * @return void
+	 */
+	public function test_held(): void {
+		$post_id = $this->series();
+		$ids     = array(
+			$this->rsvp( $post_id, '20990119T190000', 'one@example.test' ),
+			$this->rsvp( $post_id, '20990126T190000', 'two@example.test' ),
+			$this->rsvp( $post_id, '20990202T190000', 'three@example.test' ),
+		);
+		$held    = static fn( array $moved ): array => Utility::invoke_hidden_method(
+			Schedule_Notifier::get_instance(),
+			'held',
+			array( $post_id, $moved )
+		);
+
+		Occurrence_Status::set(
+			get_post( Overrides::get_instance()->save( $post_id, '20990119T190000' ) ),
+			Status::STATUS_CANCELED
+		);
+		update_comment_meta( $ids[1], Schedule_Notifier::HEARD_META_KEY, array( 'start' => 1 ) );
+
+		$this->assertSame( array(), $held( array() ) );
+		$this->assertSame(
+			array( $ids[0], $ids[1] ),
+			$held(
+				array(
+					$ids[0] => array( 'to' => array( 'id' => '20990119T190000' ) ),
+					$ids[1] => array( 'to' => null ),
+					$ids[2] => array( 'to' => array( 'id' => '20990202T190000' ) ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * What an email leaves behind, called directly, since xdebug misses it when `compose()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_told
+	 * @covers ::is_back
+	 *
+	 * @return void
+	 */
+	public function test_mark_told(): void {
+		$comment_id = $this->rsvp( $this->series(), '20990126T190000', 'one@example.test' );
+		$gone       = array(
+			'from' => array( 'start' => 1 ),
+			'to'   => null,
+		);
+		$back       = array( 'to' => $gone['from'] ) + $gone;
+		$call       = static fn( string $method, array $args ) => Utility::invoke_hidden_method(
+			Schedule_Notifier::get_instance(),
+			$method,
+			$args
+		);
+
+		$call( 'mark_told', array( $comment_id, $gone ) );
+		$this->assertSame(
+			$gone['from'],
+			get_comment_meta( $comment_id, Schedule_Notifier::REMOVED_META_KEY, true )
+		);
+
+		$call( 'mark_told', array( $comment_id, $back ) );
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::REMOVED_META_KEY ) );
+
+		$this->assertFalse( $call( 'is_back', array( $gone ) ) );
+		$this->assertTrue( $call( 'is_back', array( $back ) ) );
+		$this->assertFalse( $call( 'is_back', array( array( 'to' => array( 'start' => 2 ) ) + $gone ) ) );
 	}
 
 	/**

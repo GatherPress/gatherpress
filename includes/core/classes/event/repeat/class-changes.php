@@ -227,7 +227,7 @@ final class Changes {
 				$this->post_id,
 				$previous,
 				$this->to_tell( $before, $after, $removed, $map ),
-				$this->not_canceled( $this->added( $before, $after, $map, null ) )
+				$this->returning( $held, $next )
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
@@ -285,6 +285,29 @@ final class Changes {
 		);
 
 		return $this->not_canceled( $removed + $map + $retimed );
+	}
+
+	/**
+	 * The occurrences with RSVPs that the change would bring back, however far ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $held The recurrence IDs of occurrences with RSVPs.
+	 * @param Rule[]   $next The rules the plan would leave.
+	 *
+	 * @return string[] Their recurrence IDs, without those canceled on their own.
+	 */
+	protected function returning( array $held, array $next ): array {
+		$current   = $this->event->occurrences();
+		$returning = array_filter(
+			$held,
+			fn( string $id ): bool => null === $current->find( $id ) && array_filter(
+				$next,
+				fn( Rule $rule ): bool => null !== $rule->find( $id, $this->post_id, Status::STATUS_SCHEDULED )
+			)
+		);
+
+		return $this->not_canceled( array_flip( $returning ) );
 	}
 
 	/**
