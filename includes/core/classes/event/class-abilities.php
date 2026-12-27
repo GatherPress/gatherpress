@@ -15,6 +15,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -180,7 +181,7 @@ final class Abilities {
 	 * List upcoming events.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Lists a repeating event with its next date.
+	 * @since TBD    Lists a repeating event with its next occurrence.
 	 *
 	 * @param mixed $input Input passed to the ability.
 	 *
@@ -208,7 +209,7 @@ final class Abilities {
 		foreach ( $post_ids as $post_id ) {
 			$event = new Event( $post_id );
 
-			// A series is upcoming by its next date, so that is the date it lists, not its first.
+			// A series is upcoming by its next occurrence, so that is the occurrence it lists, not its first.
 			$datetime = Current_Occurrence::get_instance()->with(
 				$post_id,
 				$event->occurrences()->primary(),

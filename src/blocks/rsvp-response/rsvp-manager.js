@@ -12,6 +12,7 @@ import { store as coreStore } from '@wordpress/core-data';
  * Internal dependencies
  */
 import { EVENT_REST_API } from '../../helpers/namespace';
+import { getFromConfig } from '../../helpers/editor-settings';
 
 /**
  * Component for displaying and managing RSVP responses.
@@ -83,12 +84,19 @@ const RsvpManager = ( { defaultStatus, setDefaultStatus } ) => {
 
 	const attendees = rsvpResponse[ defaultStatus ].records;
 
+	// Adding a member takes the same right as emailing all users.
+	const canAddMembers = Boolean( getFromConfig( 'canEmailAllUsers' ) );
+	const addMembersNote = __(
+		'You can remove members. Only someone who can edit all events can add them.',
+		'gatherpress',
+	);
+
 	/**
 	 * Reduces the userList to an object mapping usernames to user objects.
 	 * This provides convenient lookup from username to full user data.
 	 */
 	const userSuggestions =
-		userList?.reduce(
+		( canAddMembers ? userList : [] )?.reduce(
 			( accumulator, user ) => ( {
 				...accumulator,
 				[ user.username ]: user,
@@ -99,10 +107,10 @@ const RsvpManager = ( { defaultStatus, setDefaultStatus } ) => {
 	/**
 	 * Updates the RSVP status for a user attending the given event.
 	 *
-	 * @param {number} userId               - The ID of the user to update.
-	 * @param {string} [status='attending'] - The RSVP status to set (attending or remove).
+	 * @param {number} userId - The ID of the user to update.
+	 * @param {string} status - The RSVP status to set, or 'no_status' to remove.
 	 */
-	const updateRsvpStatus = ( userId, status = 'attending' ) => {
+	const updateRsvpStatus = ( userId, status ) => {
 		apiFetch( {
 			path: EVENT_REST_API + '/rsvp',
 			method: 'POST',
@@ -210,6 +218,9 @@ const RsvpManager = ( { defaultStatus, setDefaultStatus } ) => {
 				onChange={ changeRsvp }
 				suggestions={ Object.keys( userSuggestions ) }
 				maxSuggestions={ 20 }
+				// In `help`, the input points to the note with `aria-describedby`,
+				// so a screen reader announces it. WordPress 7.0 ignores `help`.
+				help={ canAddMembers ? undefined : addMembersNote }
 			/>
 		</>
 	);

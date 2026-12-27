@@ -10,8 +10,9 @@ import {
 	activateOnSpace as activateOnSpaceHelper,
 	initPostContext,
 	postKey,
+	takeStartingData,
 } from '../../helpers/interactivity';
-import { toCamelCase } from '../../helpers/globals';
+import { isShowingAll, setShowAll } from './show-all';
 
 const { state, actions } = store( 'gatherpress', {
 	state: {
@@ -24,81 +25,24 @@ const { state, actions } = store( 'gatherpress', {
 		processRsvpSelection( event ) {
 			// Call the linkHandler action to handle the default link behavior.
 			actions.linkHandler( event );
-			const element = getElement();
-			const status = element?.ref?.dataset?.status;
+			const { status } = getElement().ref.dataset;
+			const context = getContext();
 
-			if ( status ) {
-				const context = getContext();
-				const postId = context?.postId || 0;
+			if ( status && context?.postId ) {
 				const stateKey = postKey( context );
 
 				initPostContext( state, stateKey );
-
-				if ( postId ) {
-					state.posts[ stateKey ].rsvpSelection = status;
-				}
+				state.posts[ stateKey ].rsvpSelection = status;
 			}
 		},
 		toggleRsvpVisibility( event ) {
 			event.preventDefault();
 
-			const element = getElement();
-			const rsvpResponseElement = element.ref.closest(
+			const rsvpResponseElement = getElement().ref.closest(
 				'.wp-block-gatherpress-rsvp-response',
 			);
-			const limitEnabled =
-				'1' === rsvpResponseElement.dataset.limitEnabled;
 
-			if ( ! limitEnabled ) {
-				return;
-			}
-
-			const limit = parseInt( rsvpResponseElement.dataset.limit, 10 ) || 8;
-			const rsvpResponsesElement = rsvpResponseElement.querySelector(
-				'.gatherpress--rsvp-responses',
-			);
-
-			if ( ! rsvpResponsesElement ) {
-				return;
-			}
-
-			const showAll =
-				element.ref.getAttribute( 'aria-label' ) ===
-				element.ref.dataset.showAll;
-
-			// Update the aria-label and inner text for the toggle link.
-			if ( showAll ) {
-				element.ref.setAttribute(
-					'aria-label',
-					element.ref.dataset.showFewer,
-				);
-				element.ref.textContent = element.ref.dataset.showFewer;
-
-				// Show all RSVP responses by removing the 'gatherpress--is-hidden' class.
-				const hiddenElements = rsvpResponsesElement.querySelectorAll(
-					'[data-id].gatherpress--is-hidden',
-				);
-				hiddenElements.forEach( ( el ) =>
-					el.classList.remove( 'gatherpress--is-hidden' ),
-				);
-			} else {
-				element.ref.setAttribute(
-					'aria-label',
-					element.ref.dataset.showAll,
-				);
-				element.ref.textContent = element.ref.dataset.showAll;
-
-				// Show only up to the limit and hide the rest.
-				const rsvpItems =
-					rsvpResponsesElement.querySelectorAll( '[data-id]' );
-				rsvpItems.forEach( ( el, index ) => {
-					if ( index >= limit ) {
-						el.classList.add( 'gatherpress--is-hidden' );
-					} else {
-						el.classList.remove( 'gatherpress--is-hidden' );
-					}
-				} );
-			}
+			setShowAll( rsvpResponseElement, ! isShowingAll( rsvpResponseElement ) );
 		},
 	},
 	callbacks: {
@@ -112,26 +56,21 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			const counts = rsvpResponseElement.dataset.counts
-				? JSON.parse( rsvpResponseElement.dataset.counts )
-				: null;
-
-			// Delete attribute after setting variable. This is just to kick things off...
-			delete rsvpResponseElement.dataset.counts;
+			const counts = takeStartingData( state, stateKey, rsvpResponseElement, 'counts' );
 
 			if ( counts ) {
 				state.posts[ stateKey ] = {
 					...state.posts[ stateKey ],
 					eventResponses: {
-						attending: counts?.attending || 0,
-						waitingList: counts?.waiting_list || 0,
-						notAttending: counts?.not_attending || 0,
+						attending: counts.attending || 0,
+						waitingList: counts.waiting_list || 0,
+						notAttending: counts.not_attending || 0,
 					},
 				};
 			}
 
 			// Check if the `data-label` attribute is already set.
-			if ( element?.ref && ! element.ref.dataset.label ) {
+			if ( ! element.ref.dataset.label ) {
 				// Set `data-label` to the element's text content.
 				const textContent = element.ref.textContent.trim();
 				if ( textContent ) {
@@ -141,7 +80,7 @@ const { state, actions } = store( 'gatherpress', {
 
 			// Fetch the current label and responses data.
 			const parentElement = element.ref.parentElement;
-			const classList = parentElement?.classList || [];
+			const { classList } = parentElement;
 			const dataLabel = element.ref.dataset.label;
 			const activeElement =
 				element.ref.dataset.status ===
@@ -237,43 +176,8 @@ const { state, actions } = store( 'gatherpress', {
 			}
 		},
 		showHideToggle() {
-			const element = getElement();
-			const rsvpResponseElement = element.ref.closest(
-				'.wp-block-gatherpress-rsvp-response',
-			);
-			const limitEnabled =
-				'1' === rsvpResponseElement.dataset.limitEnabled;
-
-			if ( ! limitEnabled ) {
-				return;
-			}
-
-			const stateKey = postKey( getContext() );
-
-			const rsvpSelection = toCamelCase(
-				state.posts[ stateKey ]?.rsvpSelection ?? 'attending',
-			);
-			const count =
-				state.posts[ stateKey ]?.eventResponses?.[ rsvpSelection ] ?? 0;
-			const limit = parseInt( rsvpResponseElement.dataset.limit, 10 ) || 8;
-
-			// If the count is less than or equal to the limit, apply the class.
-			if ( count <= limit ) {
-				element.ref.classList.add( 'gatherpress--is-hidden' );
-			} else {
-				element.ref.classList.remove( 'gatherpress--is-hidden' );
-			}
-
-			// Reset the anchor.
-			const anchorElement = element.ref.querySelector( 'a[role="button"]' );
-
-			if ( anchorElement ) {
-				anchorElement.setAttribute(
-					'aria-label',
-					anchorElement.dataset.showAll,
-				);
-				anchorElement.textContent = anchorElement.dataset.showAll;
-			}
+			// For the attendees the page came with. The RSVP Template block does it again when it lists others.
+			setShowAll( getElement().ref.closest( '.wp-block-gatherpress-rsvp-response' ), false );
 		},
 	},
 } );

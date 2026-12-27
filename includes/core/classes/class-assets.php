@@ -12,6 +12,7 @@ namespace GatherPress\Core;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Error;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -90,14 +91,6 @@ final class Assets {
 	 * @var string[]
 	 */
 	protected array $block_variation_names = array();
-
-	/**
-	 * Flag indicating whether tooltip frontend assets have been enqueued.
-	 *
-	 * @since 0.37.0
-	 * @var bool
-	 */
-	protected bool $tooltip_assets_enqueued = false;
 
 	/**
 	 * Class constructor.
@@ -242,17 +235,17 @@ final class Assets {
 						'gatherpress'
 					),
 					'rsvpNotAttending'      => __( 'Your RSVP was updated. You are not attending.', 'gatherpress' ),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpAttendingOn'       => __(
 						'Your RSVP for %s was updated. You are attending.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpWaitingListOn'     => __(
 						'Your RSVP for %s was updated. You are on the waiting list.',
 						'gatherpress'
 					),
-					/* translators: %s: The date of a repeating event, such as December 11, 2026. */
+					/* translators: %s: The occurrence of a repeating event, such as December 11, 2026. */
 					'rsvpNotAttendingOn'    => __(
 						'Your RSVP for %s was updated. You are not attending.',
 						'gatherpress'
@@ -390,19 +383,15 @@ final class Assets {
 	 * Register and enqueue tooltip frontend assets.
 	 *
 	 * Enqueues the tooltip view script which initializes CSS custom properties
-	 * from data attributes for custom tooltip colors.
+	 * from data attributes for custom tooltip colors. Safe to call for every
+	 * tooltip, and has to be: WordPress drops what a block enqueued when the
+	 * block turns out empty, so a later one has to ask again.
 	 *
 	 * @since 0.34.0
 	 *
 	 * @return void
 	 */
-	protected function enqueue_tooltip_assets(): void {
-		if ( $this->tooltip_assets_enqueued ) {
-			return;
-		}
-
-		$this->tooltip_assets_enqueued = true;
-
+	public function enqueue_tooltip_assets(): void {
 		// Enqueue utility styles which include tooltip styles.
 		wp_enqueue_style( 'gatherpress-utility-style' );
 
@@ -594,7 +583,10 @@ final class Assets {
 	 * @return void
 	 */
 	public function event_communication_modal(): void {
-		if ( post_type_supports( (string) get_post_type(), Event::SUPPORT ) ) {
+		$post_type = (string) get_post_type();
+
+		// One occurrence's editor offers to tell its attendees about a change to its status.
+		if ( post_type_supports( $post_type, Event::SUPPORT ) || Occurrence_Overrides::POST_TYPE === $post_type ) {
 			echo '<div id="gatherpress-event-communication-modal"></div>';
 		}
 	}

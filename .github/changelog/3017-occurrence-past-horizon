@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Lists that show each event once now show a repeating event's next occurrence that goes ahead when it is more than 12 months away and every earlier one is canceled, as the event's own link does.

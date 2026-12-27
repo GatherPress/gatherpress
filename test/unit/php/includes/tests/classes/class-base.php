@@ -184,6 +184,24 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Give a comment a status `wp_set_comment_status()` doesn't know.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The comment ID.
+	 * @param string $status     The `comment_approved` value.
+	 *
+	 * @return void
+	 */
+	public function set_comment_status( int $comment_id, string $status ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row, with its cache cleared.
+		$wpdb->update( $wpdb->comments, array( 'comment_approved' => $status ), array( 'comment_ID' => $comment_id ) );
+		clean_comment_cache( $comment_id );
+	}
+
+	/**
 	 * Run every queued Mailer job, including the batches they queue, as cron would.
 	 *
 	 * @since 0.37.0
@@ -225,6 +243,52 @@ abstract class Base extends PMC_Base {
 			10,
 			3
 		);
+	}
+
+	/**
+	 * Run a callback as if the browser sent the request with a method and origin.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string   $method   The real HTTP method.
+	 * @param callable $callback The callback to run.
+	 * @param string   $origin   Optional. The `Origin` header. Default none.
+	 *
+	 * @return mixed The callback's result.
+	 */
+	public function with_request_method( string $method, callable $callback, string $origin = '' ): mixed {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_SERVER['HTTP_ORIGIN']    = $origin;
+
+		try {
+			return $callback();
+		} finally {
+			$_SERVER = $server;
+		}
+	}
+
+	/**
+	 * Put the fixed occurrences tests use, in 2099, within the occurrence index's horizon.
+	 *
+	 * An occurrence of a repeating event past the horizon takes no RSVPs, so a
+	 * test that responds to one first extends the horizon. WordPress removes
+	 * the filter after the test.
+	 *
+	 * Only as far as a test needs, and only in tests that need it: each save
+	 * of a repeating event without an end stores every occurrence up to the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $year The last year to include.
+	 *
+	 * @return void
+	 */
+	public function extend_index_horizon( int $year = 2099 ): void {
+		$months = ( $year + 1 - (int) gmdate( 'Y' ) ) * 12;
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => $months );
 	}
 
 	/**
@@ -291,5 +355,28 @@ abstract class Base extends PMC_Base {
 	 */
 	public function unset_fn_return( string $function_name ): void {
 		unset( $GLOBALS[ 'gatherpress_test_' . $function_name . '_mock' ] );
+	}
+
+	/**
+	 * Remove every hook an object registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param object $instance The object.
+	 *
+	 * @return void
+	 */
+	protected function remove_hooks_of( object $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook => $filters ) {
+			foreach ( $filters->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $hook, $callback['function'], $priority );
+					}
+				}
+			}
+		}
 	}
 }

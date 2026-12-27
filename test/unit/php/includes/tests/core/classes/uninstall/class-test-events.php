@@ -9,7 +9,10 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Uninstall\Events;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Venue;
@@ -218,6 +221,12 @@ class Test_Events extends Base {
 			array( 'post_type' => Event::POST_TYPE )
 		);
 
+		$default_option = 'default_term_' . Event::TAXONOMY_STATUS;
+		$term_id        = (int) self::factory()->term->create( array( 'taxonomy' => Event::TAXONOMY_STATUS ) );
+
+		wp_set_object_terms( $event_id, array( $term_id ), Event::TAXONOMY_STATUS );
+		update_option( $default_option, $term_id );
+
 		$this->assertSame(
 			array(),
 			$this->drop_statements( $this->capture_run() ),
@@ -227,6 +236,19 @@ class Test_Events extends Base {
 			1,
 			$this->count_posts( $event_id ),
 			'A task that was never opted in to must remove nothing.'
+		);
+
+		clean_object_term_cache( $event_id, Event::POST_TYPE );
+
+		$this->assertSame(
+			array( $term_id ),
+			wp_get_object_terms( $event_id, Event::TAXONOMY_STATUS, array( 'fields' => 'ids' ) ),
+			'The event keeps its status.'
+		);
+		$this->assertSame(
+			$term_id,
+			(int) get_option( $default_option ),
+			'The option naming the default status stays.'
 		);
 	}
 
@@ -305,7 +327,92 @@ class Test_Events extends Base {
 	}
 
 	/**
-	 * The event date table and the date index are dropped with the events.
+	 * Each event's per-occurrence overrides go with it, meta included.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_posts
+	 *
+	 * @return void
+	 */
+	public function test_removes_occurrence_overrides(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$event_id    = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override_id = (int) self::factory()->post->create(
+			array(
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_status' => Occurrence_Overrides::STATUS,
+				'post_parent' => $event_id,
+			)
+		);
+
+		update_post_meta( $override_id, 'gatherpress_online_event_link', 'https://example.com/live' );
+
+		( new Events() )->run();
+
+		$this->assertSame( 0, $this->count_posts( $override_id ), 'The override goes with its event.' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$meta_rows = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE post_id = %d", $override_id )
+		);
+
+		$this->assertSame( 0, $meta_rows, 'And so does its meta.' );
+	}
+
+	/**
+	 * The status terms go with the events, and so does core's record of the default one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers \GatherPress\Core\Uninstall\Taxonomy_Cleanup::remove
+	 *
+	 * @return void
+	 */
+	public function test_removes_event_status_terms(): void {
+		global $wpdb;
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$default_option = 'default_term_' . Event::TAXONOMY_STATUS;
+		$event_id       = (int) self::factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$term_id        = (int) self::factory()->term->create( array( 'taxonomy' => Event::TAXONOMY_STATUS ) );
+		$category_id    = (int) self::factory()->term->create( array( 'taxonomy' => 'category' ) );
+
+		wp_set_object_terms( $event_id, array( $term_id ), Event::TAXONOMY_STATUS );
+		update_option( $default_option, $term_id );
+
+		( new Events() )->run();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows were deleted.
+		$taxonomy_rows = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->term_taxonomy} WHERE taxonomy = %s",
+				Event::TAXONOMY_STATUS
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying which rows were deleted.
+		$term_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT term_id FROM {$wpdb->terms} WHERE term_id IN ( %d, %d )",
+				$term_id,
+				$category_id
+			)
+		);
+
+		$this->assertSame( 0, $taxonomy_rows, 'No status outlives the events it described.' );
+		$this->assertSame( array( (string) $category_id ), $term_ids, 'The status term goes and the category stays.' );
+		$this->assertFalse( get_option( $default_option ), 'The option naming the default status goes too.' );
+	}
+
+	/**
+	 * The event date table and the occurrence index are dropped with the events.
 	 *
 	 * @covers ::uninstall_site
 	 * @covers ::drop_table
@@ -341,7 +448,7 @@ class Test_Events extends Base {
 				static fn( string $query ): bool => str_contains( $query, 'DROP TABLE IF EXISTS' )
 					&& str_contains( $query, $index )
 			),
-			'One drop is issued for the date index of this site.'
+			'One drop is issued for the occurrence index of this site.'
 		);
 	}
 
@@ -422,6 +529,181 @@ class Test_Events extends Base {
 			1,
 			(int) get_term( $term_id, 'category' )->count,
 			'Subtracting a draft would push the count below what core stored.'
+		);
+	}
+
+	/**
+	 * The meta keys a post still has, read from the table since the task deletes with SQL.
+	 *
+	 * Leaves out the two keys WordPress adds to a post when it's published.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return string[] The meta keys, sorted.
+	 */
+	protected function stored_keys( int $post_id ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows in a test.
+		return $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT meta_key FROM {$wpdb->postmeta}
+				WHERE post_id = %d AND meta_key NOT IN ( '_pingme', '_encloseme' )
+				ORDER BY meta_key",
+				$post_id
+			)
+		);
+	}
+
+	/**
+	 * Every key GatherPress registers for events, or keeps for a whole series, is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::meta_keys
+	 *
+	 * @return void
+	 */
+	public function test_meta_keys_cover_the_registered_event_meta(): void {
+		$expected = array_filter(
+			array_merge(
+				array_keys( get_registered_meta_keys( 'post', Event::POST_TYPE ) ),
+				Occurrence_Overrides::SERIES_META
+			),
+			static fn( string $key ): bool => str_contains( $key, 'gatherpress_' )
+		);
+
+		$this->assertContains( 'gatherpress_capacity', $expected, 'The event meta is registered.' );
+		$this->assertSame(
+			array(),
+			// An occurrence's own dates are on its override, a post that is removed.
+			array_values( array_diff( $expected, Events::meta_keys(), array( Move::META_KEY ) ) ),
+			'A key added to events has to be added to the uninstall task too.'
+		);
+		$this->assertSame(
+			array(),
+			array_intersect( Events::meta_keys(), Geo_Sync::FIELDS ),
+			'The shared location keys are not removed by name alone.'
+		);
+	}
+
+	/**
+	 * Another plugin's event stays, and loses only GatherPress's event meta.
+	 *
+	 * The post type isn't registered when the task runs, as in a real uninstall.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_locations
+	 * @covers \GatherPress\Core\Uninstall\Post_Type::remove_meta
+	 *
+	 * @return void
+	 */
+	public function test_removes_event_meta_from_other_plugins_posts(): void {
+		register_post_type( 'unit_talk' );
+
+		$this->arm_uninstall( Preferences::TASK_EVENTS );
+
+		$talk_id = (int) self::factory()->post->create( array( 'post_type' => 'unit_talk' ) );
+		$kept    = array( 'gatherpress_address', 'gatherpress_companion_note', 'talk_speaker' );
+
+		foreach ( array_merge( Events::meta_keys(), Geo_Sync::FIELDS, $kept ) as $meta_key ) {
+			add_post_meta( $talk_id, $meta_key, '1' );
+		}
+
+		// With a venue, its location goes too, which only works before its dates are removed.
+		$term_id = (int) self::factory()->term->create( array( 'taxonomy' => Venue::TAXONOMY ) );
+		wp_set_object_terms( $talk_id, array( $term_id ), Venue::TAXONOMY );
+
+		unregister_post_type( 'unit_talk' );
+
+		( new Events() )->run();
+
+		$this->assertSame( 1, $this->count_posts( $talk_id ), 'The post belongs to the other plugin, so it stays.' );
+		$this->assertSame(
+			$kept,
+			$this->stored_keys( $talk_id ),
+			'Venue details, a companion plugin\'s meta and the other plugin\'s own meta stay.'
+		);
+	}
+
+	/**
+	 * Another plugin's event keeps its meta when events were not opted in to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 *
+	 * @return void
+	 */
+	public function test_leaves_other_plugins_event_meta_without_opt_in(): void {
+		register_post_type( 'unit_talk' );
+
+		$talk_id = (int) self::factory()->post->create( array( 'post_type' => 'unit_talk' ) );
+
+		add_post_meta( $talk_id, 'gatherpress_capacity', 5 );
+
+		unregister_post_type( 'unit_talk' );
+
+		( new Events() )->run();
+
+		$this->assertSame( array( 'gatherpress_capacity' ), $this->stored_keys( $talk_id ), 'Nothing is removed.' );
+	}
+
+	/**
+	 * A location only goes from an event that copied it from a venue.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove_locations
+	 *
+	 * @return void
+	 */
+	public function test_remove_locations_only_from_events_with_a_venue(): void {
+		register_post_type( 'unit_talk' );
+
+		$term_id  = (int) self::factory()->term->create( array( 'taxonomy' => Venue::TAXONOMY ) );
+		$category = (int) self::factory()->term->create( array( 'taxonomy' => 'category' ) );
+		$ids      = array();
+
+		foreach ( array( 'at_venue', 'no_venue', 'no_date' ) as $name ) {
+			$ids[ $name ] = (int) self::factory()->post->create( array( 'post_type' => 'unit_talk' ) );
+
+			foreach ( Geo_Sync::FIELDS as $geo_key ) {
+				add_post_meta( $ids[ $name ], $geo_key, '1' );
+			}
+		}
+
+		add_post_meta( $ids['at_venue'], 'gatherpress_datetime_start_gmt', '2030-01-01 10:00:00' );
+		add_post_meta( $ids['no_venue'], 'gatherpress_datetime_start_gmt', '2030-01-01 10:00:00' );
+		wp_set_object_terms( $ids['at_venue'], array( $term_id ), Venue::TAXONOMY );
+		wp_set_object_terms( $ids['no_venue'], array( $category ), 'category' );
+		wp_set_object_terms( $ids['no_date'], array( $term_id ), Venue::TAXONOMY );
+
+		unregister_post_type( 'unit_talk' );
+
+		Utility::invoke_hidden_method( new Events(), 'remove_locations' );
+
+		$geo_keys = Geo_Sync::FIELDS;
+		sort( $geo_keys );
+
+		$this->assertSame(
+			array( 'gatherpress_datetime_start_gmt' ),
+			$this->stored_keys( $ids['at_venue'] ),
+			'GatherPress copied this location from the venue.'
+		);
+		$this->assertSame(
+			array( 'gatherpress_datetime_start_gmt', ...$geo_keys ),
+			$this->stored_keys( $ids['no_venue'] ),
+			'Without a venue, another plugin may have written the location.'
+		);
+		$this->assertSame(
+			$geo_keys,
+			$this->stored_keys( $ids['no_date'] ),
+			'A post that is not a GatherPress event keeps its location.'
 		);
 	}
 

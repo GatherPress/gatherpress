@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The sitewide iCal calendar feed now loads with index.php permalinks on servers that do not set PATH_INFO.

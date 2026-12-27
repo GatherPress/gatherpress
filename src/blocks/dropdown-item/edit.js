@@ -88,69 +88,28 @@ const Edit = ( {
 				tagName="div"
 				value={ richTextValue }
 				onChange={ ( value ) => {
-					// Parse the content and clean it up.
-					const parser = new DOMParser();
-					const parsedDoc = parser.parseFromString(
-						value,
-						'text/html',
-					);
-					const anchors = parsedDoc.querySelectorAll( 'a' );
+					// An item is one link around plain text.
+					const { body } = new DOMParser().parseFromString( value, 'text/html' );
+					const link = body.querySelector( 'a' );
+					const cleanText = body.textContent.trim();
+					const anchor = document.createElement( 'a' );
 
-					// Default fallback anchor tag.
-					let openingTag = '<a href="#">';
-					const closingTag = '</a>';
-
-					if ( 0 < anchors.length ) {
-						// Extract the opening tag from the first anchor.
-						const firstAnchor = anchors[ 0 ];
-
-						// Capture attributes.
-						const href = firstAnchor.getAttribute( 'href' ) || '#';
-						const rel = firstAnchor.getAttribute( 'rel' );
-						const target = firstAnchor.getAttribute( 'target' );
-
-						// Start building the opening tag.
-						openingTag = `<a href="${ href }"`;
-
-						// Add rel attribute if it exits.
-						if ( rel ) {
-							openingTag += ` rel="${ rel }"`;
+					anchor.setAttribute( 'href', link?.getAttribute( 'href' ) || '#' );
+					[ 'rel', 'target' ].forEach( ( name ) => {
+						if ( link?.getAttribute( name ) ) {
+							anchor.setAttribute( name, link.getAttribute( name ) );
 						}
+					} );
+					anchor.textContent = cleanText;
 
-						// Add target attribute if it exists.
-						if ( target ) {
-							openingTag += ` target="${ target }"`;
-						}
-
-						// Close the opening tag.
-						openingTag += '>';
-					}
-
-					// Remove all markup and clean text.
-					const cleanText = parsedDoc.body.textContent.trim();
-
-					// Wrap the clean text with the anchor tags.
-					let newText;
-					if ( cleanText ) {
-						newText = `${ openingTag }${ cleanText }${ closingTag }`;
-					} else {
-						newText = '';
-					}
-
-					// Update attributes with the cleaned-up values.
-					setAttributes( { text: newText } );
-
-					// Update metadata for List View.
-					dispatch( 'core/block-editor' ).updateBlockAttributes(
-						clientId,
-						{
-							metadata: {
-								name:
-									cleanText ||
-									__( 'Dropdown Item', 'gatherpress' ),
-							},
+					// The metadata's name is what the List View shows. What else it holds stays.
+					setAttributes( {
+						text: cleanText ? anchor.outerHTML : '',
+						metadata: {
+							...attributes.metadata,
+							name: cleanText || __( 'Dropdown Item', 'gatherpress' ),
 						},
-					);
+					} );
 				} }
 				placeholder={ __( 'Item Text…', 'gatherpress' ) }
 				allowedFormats={ [ 'core/link' ] }
@@ -167,25 +126,9 @@ const Edit = ( {
 					if ( 'Backspace' === event.key && ! attributes.text ) {
 						event.preventDefault();
 
-						// Retrieve block order and index.
-						const { getBlockOrder, getBlockIndex } =
-							select( 'core/block-editor' );
-						const { removeBlock, selectBlock } =
-							dispatch( 'core/block-editor' );
-
-						const blockOrder = getBlockOrder();
-						const currentIndex = getBlockIndex( clientId );
-
-						// Check if there's a previous block.
-						if ( 0 < currentIndex ) {
-							const previousBlockId =
-								blockOrder[ currentIndex - 1 ];
-
-							// Focus the previous block and set the caret to the end.
-							selectBlock( previousBlockId, -1 );
-
-							// Remove the current block.
-							removeBlock( clientId );
+						// Removing it selects the item before it, so the first one stays.
+						if ( 0 < select( 'core/block-editor' ).getBlockIndex( clientId ) ) {
+							dispatch( 'core/block-editor' ).removeBlock( clientId );
 						}
 					}
 				} }

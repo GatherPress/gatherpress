@@ -56,7 +56,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/class-setup.php:699](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/class-setup.php#L699)
+- [includes/core/classes/venue/class-setup.php:712](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/class-setup.php#L712)
 ```php
 apply_filters( 'gatherpress_venue_starter_patterns', $patterns, $post_types )
 ```

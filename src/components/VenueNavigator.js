@@ -12,24 +12,28 @@ import { useState, useCallback, useMemo } from '@wordpress/element';
  */
 import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
 import CreateVenueForm from './VenueForm';
-import { VenueComboboxProvider } from './VenueComboboxProvider';
+import { VenueTermsCombobox } from './VenueTermsCombobox';
 import PopularVenues from './PopularVenues';
-import { isPostTypeSupporting } from '../helpers/event';
+import { getEventPostType } from '../helpers/event';
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
 
 /**
+ * Chooses or creates the venue of the event being edited.
+ *
+ * @since TBD In one occurrence's editor, uses its event's post type, and saves the occurrence's venue.
  *
  * @param {Object} props Properties of the 'gatherpress/venue'-block.
  *
  * @return {Component} A Navigator component to be rendered.
  */
-export default function VenueNavigator( props = null ) {
-	// Use context post type if provided, otherwise fall back to the editor's current post type.
+export default function VenueNavigator( props ) {
+	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	// This is necessary because VenueNavigator can be rendered from slotfill.js without any props.
+	// In one occurrence's editor, that's its repeating event's post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			select( 'core/editor' )?.getCurrentPostType(),
+			getEventPostType( select ),
 		[ props?.context?.postType ],
 	);
 	const venuePostType = getVenuePostType( currentPostType );
@@ -58,10 +62,6 @@ export default function VenueNavigator( props = null ) {
 	}, [ venuePostType ] );
 
 	const [ search, setSearch ] = useState( '' );
-
-	// Check if we're in a venue-supporting context to show popular venues.
-	// When used in panel context, props may be null, so check current editor post type.
-	const isEventContext = isPostTypeSupporting( 'gatherpress-venue', props?.context?.postType );
 
 	// Get current venue and update function for event context.
 	const cId = getCurrentContextualPostId( props?.context?.postId );
@@ -94,16 +94,12 @@ export default function VenueNavigator( props = null ) {
 	// Handler for popular venue selection.
 	const handlePopularVenueSelect = useCallback(
 		( venueId ) => {
-			if ( isEventContext && updateVenueTaxonomyIds ) {
-				let save = [ venueId ];
-				// Preserve online-event term if it was set.
-				if ( hasOnlineEventTerm && onlineEventTermId ) {
-					save = [ ...save, onlineEventTermId ];
-				}
-				updateVenueTaxonomyIds( save );
-			}
+			// Preserve online-event term if it was set.
+			updateVenueTaxonomyIds(
+				hasOnlineEventTerm ? [ venueId, onlineEventTermId ] : [ venueId ],
+			);
 		},
-		[ isEventContext, updateVenueTaxonomyIds, hasOnlineEventTerm, onlineEventTermId ],
+		[ updateVenueTaxonomyIds, hasOnlineEventTerm, onlineEventTermId ],
 	);
 
 	return (
@@ -119,18 +115,18 @@ export default function VenueNavigator( props = null ) {
 					padding: '.1em',
 				} }
 			>
-				<VenueComboboxProvider
+				<VenueTermsCombobox
 					{ ...props }
 					search={ search }
 					setSearch={ setSearch }
 				/>
-				{ isEventContext && (
-					<PopularVenues
-						onSelect={ handlePopularVenueSelect }
-						currentId={ venueTaxonomyIds?.[ 0 ] }
-						venuePostType={ venuePostType }
-					/>
-				) }
+				<PopularVenues
+					onSelect={ handlePopularVenueSelect }
+					currentId={ venueTaxonomyIds?.find(
+						( id ) => String( id ) !== String( onlineEventTermId ),
+					) }
+					venuePostType={ venuePostType }
+				/>
 				{ userCanEdit && (
 					<Navigator.Button
 						path="/new"

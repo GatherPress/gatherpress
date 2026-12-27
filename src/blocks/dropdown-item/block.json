@@ -14,7 +14,7 @@
 		}
 	},
 	"parent": ["gatherpress/dropdown"],
-	"usesContext": ["postId"],
+	"usesContext": ["postId", "gatherpress/rsvpResponses"],
 	"supports": {
 		"color": {
 			"background": true,

@@ -11,6 +11,12 @@
 
 namespace GatherPress\Core\Rsvp;
 
+use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
 
@@ -93,6 +99,27 @@ final class Rsvp {
 	public const SUPPORT = 'gatherpress-rsvp';
 
 	/**
+	 * The event meta key for how long before it starts an event, or each of its occurrences, opens for RSVPs.
+	 *
+	 * A value `Window_Offset` reads, such as `2*168` for 2 weeks. Empty or unset is open once published.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
+
+	/**
+	 * The event meta key for how long before it starts an event, or each of its occurrences, closes for RSVPs.
+	 *
+	 * A value `Window_Offset` reads, such as `2*24` for 2 days. 0 of any unit is when the event starts. Empty or
+	 * unset is when it ends.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	public const CLOSES_BEFORE_META = 'gatherpress_rsvp_closes_before';
+
+	/**
 	 * Comment meta key flagging a response as anonymous.
 	 *
 	 * @since 0.35.1
@@ -103,10 +130,15 @@ final class Rsvp {
 	/**
 	 * Default response for calling the save function.
 	 *
+	 * Public so code that saves through `locked()` can answer the same way
+	 * when a lock is not granted.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Public.
+	 *
 	 * @var RsvpSaveDefault
 	 */
-	private const DEFAULT_SAVE_RESPONSE = array(
+	public const DEFAULT_SAVE_RESPONSE = array(
 		'comment_id' => 0,
 		'post_id'    => 0,
 		'user_id'    => 0,
@@ -156,13 +188,31 @@ final class Rsvp {
 	protected readonly array $providers;
 
 	/**
-	 * The date of a repeating event these RSVPs are for, or null for an event not kept per date.
+	 * The occurrence of a repeating event these RSVPs are for, or null for an event not kept per occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @var string|null
 	 */
 	protected readonly ?string $recurrence_id;
+
+	/**
+	 * Whether an organizer makes these RSVPs, so the RSVP window doesn't hold them back.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $is_organizer = false;
+
+	/**
+	 * The occurrence itself, looked up on first use. False until then.
+	 *
+	 * @since TBD
+	 *
+	 * @var Occurrence|null|false
+	 */
+	private Occurrence|null|false $occurrence = false;
 
 	/**
 	 * Request based cache for whether the attending limit is reached.
@@ -177,49 +227,49 @@ final class Rsvp {
 	 *
 	 * Initializes an RSVP instance for a specific event.
 	 *
-	 * For a repeating event, the RSVPs are one date's: the one asked for, or
-	 * else the date being shown, which is a date page's or a list row's, or
-	 * the event's first date.
+	 * For a repeating event, the RSVPs are one occurrence's: the one asked for, or
+	 * else the occurrence being shown, which is an occurrence page's or a list row's, or
+	 * the event's first occurrence.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
 	 * @param int         $post_id       The event post ID.
-	 * @param string|null $recurrence_id The date's recurrence ID, for a repeating event.
+	 * @param string|null $recurrence_id The occurrence's recurrence ID, for a repeating event.
 	 */
 	public function __construct( int $post_id, ?string $recurrence_id = null ) {
 		$this->recurrence_id = Occurrence_Link::get_instance()->resolve( $post_id, $recurrence_id );
 		$this->post          = get_post( $post_id );
 		$this->storage       = new Storage( $post_id, $this->recurrence_id );
 		$this->lock          = new Lock( $post_id );
-		$this->capacity      = (int) get_post_meta( $post_id, 'gatherpress_capacity', true );
+		$this->capacity      = (int) $this->occurrence_meta( 'gatherpress_capacity' );
 		$this->providers     = Provider_Registry::get_instance()->get_all();
 	}
 
 	/**
-	 * The date of a repeating event these RSVPs are for.
+	 * The occurrence of a repeating event these RSVPs are for.
 	 *
 	 * @since TBD
 	 *
-	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per date.
+	 * @return string|null The recurrence ID, or null for an event whose RSVPs aren't kept per occurrence.
 	 */
 	public function recurrence_id(): ?string {
 		return $this->recurrence_id;
 	}
 
 	/**
-	 * Whether these RSVPs have a date they can be kept for.
+	 * Whether these RSVPs have an occurrence they can be kept for.
 	 *
-	 * True for an event not kept per date, or a date only one moment has.
+	 * True for an event not kept per occurrence, or an occurrence only one moment has.
 	 * Imported rules can give two moments one ID, and RSVPs to it would
 	 * share a roster, so none are read or written for it.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the date names one moment.
+	 * @return bool True when the occurrence names one moment.
 	 */
-	public function has_date(): bool {
-		return $this->storage->has_date();
+	public function has_occurrence(): bool {
+		return $this->storage->has_occurrence();
 	}
 
 	/**
@@ -394,20 +444,20 @@ final class Rsvp {
 	 * The intent passes through the event's business rules before it is
 	 * saved, so the stored response can differ from the one requested. The
 	 * guest count is capped at the event's guest limit, an attending request
-	 * moves to the waiting list once the event is full, and a request to stay
-	 * anonymous is saved as a public response when the event does not allow
-	 * anonymous RSVPs. The response is saved before this returns, so callers
-	 * that must not publish a name the responder wanted hidden have to check
-	 * the `gatherpress_enable_anonymous_rsvp` meta and reject the request
-	 * before calling this.
+	 * moves to the waiting list once the event is full. A request to be
+	 * anonymous is refused, and nothing is saved, when the event does not allow
+	 * anonymous RSVPs, since saving it would publish a name the responder wanted
+	 * hidden. Someone who is anonymous already stays anonymous there.
 	 *
-	 * An RSVP to a date of a repeating event first waits out any schedule
+	 * An RSVP to an occurrence of a repeating event first waits out any schedule
 	 * change, taking the schedule's lock before the RSVP lock, the order of
-	 * every path that takes both, and then takes its date as the change left
-	 * it. So a change can't move the date between the RSVP's check and its save.
+	 * every path that takes both, and then takes its occurrence as the change left
+	 * it. So a change can't move the occurrence between the RSVP's check and its save.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Waits out a schedule change for a date of a repeating event, and follows its date.
+	 * @since TBD    Waits out a schedule change for an occurrence of a repeating event, and follows its occurrence.
+	 * @since TBD    Asks whether RSVP is enabled once the lock is held.
+	 * @since TBD    Refuses an anonymous RSVP the event does not allow, rather than saving it with the name.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -416,49 +466,104 @@ final class Rsvp {
 	public function process( Intent $intent ): State|null {
 		$post_id = $this->post->ID ?? 0;
 
-		// If no valid event or RSVP is disabled for this event return empty default response.
-		if ( 1 > $post_id || ! $this->is_enabled() ) {
+		// Without a valid event there is nothing to respond to.
+		if ( 1 > $post_id ) {
 			return null;
 		}
 
-		// The count the business rules read must not change before the save.
-		if ( null === $this->recurrence_id ) {
-			return $this->lock->run( fn(): ?State => $this->process_locked( $intent ) );
-		}
-
-		$state = ( new Lock( $post_id, 'rules' ) )->run(
-			function () use ( $intent, $post_id ): ?State {
-				// Read from the database, not this request's meta cache, which can predate a change.
-				wp_cache_delete( $post_id, 'post_meta' );
-
-				// A fresh one, since this one's date check may predate the lock.
-				$date = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
-				$rsvp = new self( $post_id, $date );
-
-				return $rsvp->lock->run( fn(): ?State => $rsvp->process_locked( $intent ) );
-			}
+		// RSVP disabled for the event or occurrence gives no response, asked of the occurrence as a schedule change
+		// left it. The count the business rules read must not change before the save.
+		$state = $this->locked(
+			static fn( self $rsvp ): ?State => $rsvp->is_enabled() ? $rsvp->process_locked( $intent ) : null
 		);
 
 		return $state instanceof State ? $state : null;
 	}
 
 	/**
+	 * Run a callback while holding the locks a save to these RSVPs takes.
+	 *
+	 * For an occurrence of a repeating event that is the schedule's lock and then
+	 * the RSVP lock, the order every path that takes both uses; otherwise the
+	 * RSVP lock. A save inside the callback takes them again without waiting,
+	 * since a lock is re-entrant. So work that has to go together with a
+	 * save, such as deciding whether to make it, can't interleave with
+	 * another save to the event.
+	 *
+	 * The callback is handed the RSVPs to work with. For an occurrence that is a
+	 * fresh object for the occurrence as a schedule change left it, since the
+	 * change can move it while this waits for the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @template T
+	 *
+	 * @param callable(self): T $callback The code to run, given the RSVPs to work with.
+	 *
+	 * @return T|null The callback's return value, or null when a lock is not granted.
+	 */
+	public function locked( callable $callback ): mixed {
+		if ( null === $this->recurrence_id ) {
+			return $this->lock->run( fn(): mixed => $callback( $this ) );
+		}
+
+		$post_id = (int) ( $this->post->ID ?? 0 );
+
+		return ( new Lock( $post_id, 'rules' ) )->run(
+			function () use ( $callback, $post_id ): mixed {
+				// Read from the database, not this request's meta cache, which can predate a change.
+				wp_cache_delete( $post_id, 'post_meta' );
+
+				$recurrence_id = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
+				$rsvp          = new self( $post_id, $recurrence_id );
+
+				$rsvp->is_organizer = $this->is_organizer;
+
+				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
+			}
+		);
+	}
+
+	/**
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity again once the lock is held.
+	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
+	 * @since TBD    Refuses a new response before RSVPs open and after they close.
+	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
+	 * @since TBD    Refuses an anonymous response the event does not allow.
+	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
 	 * @return State|null
 	 */
-	private function process_locked( Intent $intent ): ?State {
+	protected function process_locked( Intent $intent ): ?State {
 		$post_id = $this->post->ID ?? 0;
+
+		// The capacity as saved now, not as read before waiting for the lock.
+		$this->capacity = $this->fresh_capacity();
 
 		// Get current/prior RSVP response.
 		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
 
+		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
+		$window_state = $this->holding_state();
+
+		$anonymity = new Anonymity( $this );
+
+		// Before RSVPs open, and once they close, only someone who already has a place can change it.
+		// Someone who asked to be anonymous must not have their name published instead.
+		if (
+			( '' !== $window_state && ! $this->has_place( $current_response ) )
+			|| ( $intent->data->anonymous && $anonymity->is_refused( $current_response, $intent->data->status ) )
+		) {
+			return null;
+		}
+
 		// Apply business logic for RSVP requests.
-		$intent = $this->constrain_rsvp_intent( $intent, $current_response );
+		$intent = $this->constrain_rsvp_intent( $intent, $current_response, $window_state );
 
 		// Persist RSVP comment: Create new RSVP-comment, Update existing one, or delete on invalid status.
 		$state = $this->storage->save(
@@ -466,30 +571,41 @@ final class Rsvp {
 			$current_response ? (int) $current_response->comment->comment_ID : null
 		);
 
+		// Here rather than in `Storage`, since a promotion off the waiting list isn't the attendee's own change.
+		if ( $current_response && ! $this->is_organizer && $state instanceof State ) {
+			Schedule_Notifier::get_instance()->forget_returned( (int) $state->comment->comment_ID );
+		}
+
 		// The next request to take the lock counts from the saved responses.
 		Cache::delete( $post_id );
 
-		if ( is_bool( $state ) ) {
-			return null;
-		}
-
-		if ( ! $this->attending_limit_reached ) {
+		// False when the save failed. A removal answers true, and frees its place like any other change.
+		// A draft or an ended event keeps its waiting list, so no one is told they are attending it.
+		if (
+			false !== $state
+			&& ! $this->attending_limit_reached
+			&& Waiting_List::get_instance()->can_fill( $post_id, $this->recurrence_id )
+		) {
 			$this->check_waiting_list();
 		}
 
-		return $state;
+		return is_bool( $state ) ? null : $state;
 	}
 
 	/**
 	 * Promote pending RSVPs from the waiting list to attending up to the attendance limit.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes what to run when another request holds the lock.
+	 * @since TBD    Moves no one up unless the event is published or private.
+	 *
+	 * @param callable|null $when_busy Optional. Runs instead when the lock can't be had, such as to try again later.
 	 *
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
-	public function check_waiting_list(): int {
+	public function check_waiting_list( ?callable $when_busy = null ): int {
 		// The free spots must not change while they are filled.
-		return (int) $this->lock->run( fn(): int => $this->promote_waiting_list() );
+		return (int) $this->lock->run( fn(): int => $this->promote_waiting_list(), $when_busy );
 	}
 
 	/**
@@ -500,48 +616,22 @@ final class Rsvp {
 	 * @return int Number of RSVPs promoted from the waiting list.
 	 */
 	private function promote_waiting_list(): int {
+		// Another request may have changed the capacity since this one read it.
+		$this->capacity = $this->fresh_capacity();
+
 		$states    = $this->storage->all();
 		$responses = new Collection( $states );
 		$post_id   = $this->post instanceof WP_Post ? $this->post->ID : 0;
 
-		// If no RSVP responses are on the waiting list, quit.
-		if ( ! $responses->has_waiting_list() ) {
+		// Quit if no one is waiting, or if the event was unpublished or canceled while this waited for the lock.
+		if ( ! $responses->has_waiting_list() || ! $this->fresh_has_open_status() || $this->fresh_is_canceled() ) {
 			return 0;
 		}
 
 		$waiting_list = $responses->waiting_list();
 
-		// If there is no attendance limit, promote all from waiting list to attending.
-		if ( 0 === $this->capacity ) {
-			$promoted_count = 0;
-
-			foreach ( $waiting_list as $state ) {
-				$state = $this->storage->save( Intent::attend( $state ), (int) $state->comment->comment_ID );
-
-				if ( $state instanceof State ) {
-					++$promoted_count;
-
-					/**
-					 * Fires after an RSVP moves off the waiting list to attending.
-					 *
-					 * Lets a site act on the freed spot, for example to tell the
-					 * attendee. GatherPress queues a confirmation email here.
-					 *
-					 * @since 0.37.0
-					 *
-					 * @param int   $post_id Event post ID.
-					 * @param State $state   The promoted RSVP.
-					 */
-					do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
-				}
-			}
-
-			Cache::delete( $post_id );
-
-			return $promoted_count;
-		}
-
-		$remaining_spots = $this->capacity - $this->count_attendees();
+		// Without an attendance limit, everyone waiting fits.
+		$remaining_spots = 0 === $this->capacity ? PHP_INT_MAX : $this->capacity - $this->count_attendees();
 
 		// No free spots left.
 		if ( $remaining_spots <= 0 ) {
@@ -574,7 +664,17 @@ final class Rsvp {
 				++$promoted_count;
 				$remaining_spots -= $state->get_attendee_count();
 
-				/** This action is documented in includes/core/classes/rsvp/class-rsvp.php */
+				/**
+				 * Fires after an RSVP moves off the waiting list to attending.
+				 *
+				 * Lets a site act on the freed spot, for example to tell the
+				 * attendee. GatherPress queues a confirmation email here.
+				 *
+				 * @since 0.37.0
+				 *
+				 * @param int   $post_id Event post ID.
+				 * @param State $state   The promoted RSVP.
+				 */
 				do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state );
 			}
 		}
@@ -592,30 +692,34 @@ final class Rsvp {
 	 * left alone until then.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity under the lock only, so one set while the approval waits counts.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
 	 * @return bool True when the RSVP moved to the waiting list.
 	 */
 	public function enforce_capacity( int $comment_id ): bool {
-		if (
-			empty( $this->capacity ) ||
-			'1' !== (string) get_comment( $comment_id )?->comment_approved
-		) {
+		if ( '1' !== (string) get_comment( $comment_id )?->comment_approved ) {
 			return false;
 		}
 
 		// Two approvals at once must not both read a count that includes the other.
 		return (bool) $this->lock->run(
 			fn(): bool => $this->enforce_capacity_locked( $comment_id ),
-			fn(): bool => $this->fall_back_to_waiting_list( $comment_id )
+			// Without a limit, nothing waits.
+			fn(): bool => 0 !== $this->fresh_capacity() && $this->fall_back_to_waiting_list( $comment_id )
 		);
 	}
 
 	/**
 	 * Moves an attending RSVP to the waiting list when its capacity check cannot run, then fills any free spot.
 	 *
+	 * A draft fills its spots once it is published instead. An ended event still
+	 * fills them here, since nothing does later. The first in line moves up,
+	 * who may not be the RSVP moved here.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Leaves the spots of a draft for when it is published.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
@@ -625,7 +729,9 @@ final class Rsvp {
 		$moved = $this->move_to_waiting_list( $comment_id );
 
 		// Another request may have left a spot open at the same time.
-		$this->check_waiting_list();
+		if ( Waiting_List::get_instance()->has_open_status( $this->post->ID ?? 0 ) ) {
+			$this->check_waiting_list();
+		}
 
 		return $moved;
 	}
@@ -657,6 +763,7 @@ final class Rsvp {
 	 * Moves an attending RSVP to the waiting list while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Reads the capacity again once the lock is held.
 	 *
 	 * @param int $comment_id The RSVP comment ID.
 	 *
@@ -667,17 +774,22 @@ final class Rsvp {
 			return false;
 		}
 
-		return $this->count_attendees() > $this->capacity && $this->move_to_waiting_list( $comment_id );
+		// The capacity as saved now, not as read before waiting for the lock.
+		$this->capacity = $this->fresh_capacity();
+
+		return 0 !== $this->capacity
+			&& $this->count_attendees() > $this->capacity
+			&& $this->move_to_waiting_list( $comment_id );
 	}
 
 	/**
 	 * Counts the people attending the event, guests included.
 	 *
-	 * Counted from the comments themselves: an anonymous RSVP's identity is
-	 * withheld from a viewer who cannot manage RSVPs, so storage drops it.
+	 * Counted from the comments themselves, so an RSVP that storage can't
+	 * hydrate still takes its spot.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Counts one date's attendees for a repeating event.
+	 * @since TBD    Counts one occurrence's attendees for a repeating event.
 	 *
 	 * @return int The number of people attending.
 	 */
@@ -703,7 +815,8 @@ final class Rsvp {
 		$count     = 0;
 
 		foreach ( $attending as $id ) {
-			$count += 1 + (int) get_comment_meta( (int) $id, 'gatherpress_rsvp_guests', true );
+			// A negative count saved by an earlier version must not free up spots.
+			$count += 1 + max( 0, (int) get_comment_meta( (int) $id, 'gatherpress_rsvp_guests', true ) );
 		}
 
 		return $count;
@@ -721,8 +834,14 @@ final class Rsvp {
 	 * `per_event_enabled` defaults to enabled, `per_event_disabled` defaults
 	 * to disabled.
 	 *
+	 * An occurrence of a repeating event at or past the occurrence index's horizon never
+	 * has RSVP enabled, unless it is the series' first. The index holds no
+	 * occurrence for it yet, so it opens for RSVPs once the horizon reaches it.
+	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default.
+	 * @since TBD    Tells unset meta from its registered default, and reads an occurrence's own. False for an
+	 *               occurrence of a repeating event at or past the occurrence index's horizon, other than the series'
+	 *               first.
 	 *
 	 * @return bool True if RSVP is enabled for this event, false otherwise.
 	 */
@@ -730,9 +849,11 @@ final class Rsvp {
 		$post_id   = $this->post->ID ?? 0;
 		$rsvp_mode = Settings::get_instance()->get( 'rsvp_mode' );
 
+		// An occurrence past the occurrence index's horizon has no occurrence yet, so there is nothing to respond to.
 		if (
 			'disabled' === $rsvp_mode
 			|| ! post_type_supports( (string) get_post_type( $post_id ), self::SUPPORT )
+			|| $this->is_past_horizon()
 		) {
 			return false;
 		}
@@ -742,11 +863,11 @@ final class Rsvp {
 		}
 
 		// Unset meta falls back to the mode default. Its registered default would otherwise read as enabled.
-		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) ) {
+		if ( ! $this->occurrence_meta_exists( 'gatherpress_enable_rsvp' ) ) {
 			return 'per_event_enabled' === $rsvp_mode;
 		}
 
-		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_rsvp', true );
+		return '0' !== (string) $this->occurrence_meta( 'gatherpress_enable_rsvp' );
 	}
 
 	/**
@@ -757,25 +878,23 @@ final class Rsvp {
 	 * An unset meta is treated as enabled (the default).
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Tells unset meta from its registered default.
+	 * @since TBD    Tells unset meta from its registered default, and reads an occurrence's own.
 	 *
 	 * @return bool True if Open RSVP is enabled for this event, false otherwise.
 	 */
 	public function allows_open_rsvp(): bool {
-		$post_id = $this->post->ID ?? 0;
-
 		// Sitewide gate: if open RSVP is globally disabled, always return false.
 		if ( ! Settings::get_instance()->get( 'enable_open_rsvp' ) ) {
 			return false;
 		}
 
 		// Not explicitly set defaults to enabled. Its registered default hides that from get_post_meta().
-		if ( ! metadata_exists( 'post', $post_id, 'gatherpress_enable_open_rsvp' ) ) {
+		if ( ! $this->occurrence_meta_exists( 'gatherpress_enable_open_rsvp' ) ) {
 			return true;
 		}
 
 		// Per-event override; stored as integer (1 = enabled, 0 = disabled).
-		return '0' !== (string) get_post_meta( $post_id, 'gatherpress_enable_open_rsvp', true );
+		return '0' !== (string) $this->occurrence_meta( 'gatherpress_enable_open_rsvp' );
 	}
 
 	/**
@@ -798,12 +917,13 @@ final class Rsvp {
 	 * @return bool True if the 'attending' limit has been reached, false otherwise.
 	 */
 	public function attending_limit_reached( ?State $current_response, int $guests = 0 ): bool {
-		$responses  = $this->responses();
-		$user_count = 1;
-
+		// Without a limit there is no need to read everyone's responses.
 		if ( empty( $this->capacity ) ) {
 			return false;
 		}
+
+		$responses  = $this->responses();
+		$user_count = 1;
 
 		// If the user record was previously attending adjust numbers to figure out new limit.
 		if ( $current_response && Status::ATTENDING === $current_response->data->status ) {
@@ -825,7 +945,7 @@ final class Rsvp {
 	 * along with counts and additional response data.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Returns one date's responses for a repeating event.
+	 * @since TBD    Returns one occurrence's responses for a repeating event.
 	 *
 	 * @return array<string, RsvpResponseGroup> Response records and counts keyed by 'all' and each RSVP status.
 	 */
@@ -835,7 +955,7 @@ final class Rsvp {
 		// Serialized records vary by capability but the cache key does not, so
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
-		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_date();
+		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_occurrence();
 
 		// Read before the RSVPs, so a value built while they change isn't kept.
 		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
@@ -963,17 +1083,20 @@ final class Rsvp {
 	 * Applies business rules to a request.
 	 *
 	 * Caps guests at the guest limit, moves a new attending request to the
-	 * waiting list when the event is full, and drops the anonymous flag when
-	 * the event does not allow anonymous RSVPs.
+	 * waiting list when the event is full, and keeps the anonymity someone
+	 * has when the event does not allow anonymous RSVPs.
+	 *
+	 * @since TBD Checks the capacity with the guests the guest limit allows.
+	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
+	 * @param string $window_state      What `holding_state()` gives.
 	 *
 	 * @return Intent
 	 */
-	private function constrain_rsvp_intent( Intent $intent, ?State $current_response ): Intent {
-		$post_id     = $this->post->ID ?? 0;
-		$guest_limit = intval( get_post_meta( $post_id, 'gatherpress_guest_limit', true ) );
+	private function constrain_rsvp_intent( Intent $intent, ?State $current_response, string $window_state ): Intent {
+		$guest_limit = $this->guest_limit( $current_response, $window_state );
 
 		$guests    = $intent->data->guests;
 		$anonymous = $intent->data->anonymous;
@@ -983,14 +1106,10 @@ final class Rsvp {
 			$guests = $guest_limit;
 		}
 
-		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true );
-		if ( ! $enable_anonymous_rsvp ) {
-			$anonymous = false;
-		}
+		$anonymous = ( new Anonymity( $this ) )->constrain( $anonymous, $current_response );
 
 		// Constrain based on prior/current response.
-		$limit_reached = $this->attending_limit_reached( $current_response, $intent->data->guests );
+		$limit_reached = $this->attending_limit_reached( $current_response, $guests );
 
 		$this->attending_limit_reached = $limit_reached;
 
@@ -1069,5 +1188,307 @@ final class Rsvp {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The capacity as saved now, the occurrence's own or the event's, read past any cached meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The capacity.
+	 */
+	private function fresh_capacity(): int {
+		$post_id = $this->post->ID ?? 0;
+
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		if ( null !== $this->recurrence_id ) {
+			wp_cache_delete( $post_id, Occurrence_Overrides::CACHE_GROUP );
+
+			$override = Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+
+			if ( $override ) {
+				wp_cache_delete( $override->ID, 'post_meta' );
+			}
+		}
+
+		return (int) $this->occurrence_meta( 'gatherpress_capacity' );
+	}
+
+	/**
+	 * Whether the event's status lets it fill its waiting list, as saved now.
+	 *
+	 * Another request may have switched it to a draft while this one waited
+	 * for the lock, so the cached post is not enough.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for a published or private event that takes RSVPs.
+	 */
+	private function fresh_has_open_status(): bool {
+		// WordPress reads the current post for an ID of 0, so a missing event would get that post's status.
+		if ( ! $this->post instanceof WP_Post ) {
+			return false;
+		}
+
+		wp_cache_delete( $this->post->ID, 'posts' );
+
+		return Waiting_List::get_instance()->has_open_status( $this->post->ID );
+	}
+
+	/**
+	 * Whether the event is canceled as saved now, on these RSVPs' occurrence, read past any cached status.
+	 *
+	 * Call it after `fresh_capacity()`, which forgets the cached overrides and their meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	private function fresh_is_canceled(): bool {
+		$post_id  = $this->post->ID ?? 0;
+		$override = null === $this->recurrence_id
+			? null
+			: Occurrence_Overrides::get_instance()->find( $post_id, $this->recurrence_id );
+
+		if ( $override ) {
+			// Only a published override counts, so its post status is read again too.
+			wp_cache_delete( $override->ID, 'posts' );
+		}
+
+		foreach ( array_filter( array( $post_id, $override?->ID ) ) as $object_id ) {
+			// WordPress caches the query as well as its result, so forgetting the result alone isn't enough.
+			$term_ids = wp_get_object_terms(
+				$object_id,
+				Event::TAXONOMY_STATUS,
+				array(
+					'fields'        => 'ids',
+					'cache_results' => false,
+				)
+			);
+
+			wp_cache_set( $object_id, $term_ids, Event::TAXONOMY_STATUS . '_relationships' );
+		}
+
+		return $this->is_canceled();
+	}
+
+	/**
+	 * A meta value of the event as its occurrence has it, such as one occurrence's own capacity.
+	 *
+	 * An occurrence's own values are read through the event's current occurrence, which a
+	 * request for these RSVPs may not have set, such as an RSVP's approval.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return mixed The value for these RSVPs' occurrence, or the event's.
+	 */
+	public function occurrence_meta( string $meta_key ): mixed {
+		$post_id = $this->post->ID ?? 0;
+
+		return $this->on_occurrence( static fn(): mixed => get_post_meta( $post_id, $meta_key, true ) );
+	}
+
+	/**
+	 * Whether the event as its occurrence has it sets a meta key, the occurrence's own value or the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return bool Whether the key is set for these RSVPs' occurrence.
+	 */
+	private function occurrence_meta_exists( string $meta_key ): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_occurrence( static fn(): bool => metadata_exists( 'post', $post_id, $meta_key ) );
+	}
+
+	/**
+	 * Whether the event is canceled, on these RSVPs' occurrence.
+	 *
+	 * That's the occurrence an RSVP is saved to, which a request for a repeating event may not name.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the occurrence or the whole event is canceled.
+	 */
+	public function is_canceled(): bool {
+		$post_id = $this->post->ID ?? 0;
+
+		return (bool) $this->on_occurrence( static fn(): bool => ( new Event_Status( $post_id ) )->is_canceled() );
+	}
+
+	/**
+	 * Read the event while it shows these RSVPs' occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $read Reads the event.
+	 *
+	 * @return mixed What the read gives.
+	 */
+	private function on_occurrence( callable $read ): mixed {
+		$post_id = $this->post->ID ?? 0;
+
+		return Current_Occurrence::get_instance()->with( $post_id, $this->occurrence(), $read );
+	}
+
+	/**
+	 * These RSVPs' occurrence, looked up once.
+	 *
+	 * @since TBD
+	 *
+	 * @return Occurrence|null The occurrence itself, or null for an event whose RSVPs aren't kept per occurrence, or a
+	 *                         occurrence its schedule doesn't have.
+	 */
+	private function occurrence(): ?Occurrence {
+		if ( false === $this->occurrence ) {
+			$this->occurrence = null === $this->recurrence_id
+				? null
+				: ( new Event( $this->post->ID ?? 0 ) )->occurrences()->find( $this->recurrence_id );
+		}
+
+		return $this->occurrence;
+	}
+
+	/**
+	 * When the event, or its occurrence, takes RSVPs, as of now.
+	 *
+	 * @since TBD
+	 *
+	 * @return Window The window. It's open for an event that sets none, has no start, or has RSVP disabled.
+	 */
+	public function window(): Window {
+		$post_id    = $this->post->ID ?? 0;
+		$opens      = Window_Offset::parse( get_post_meta( $post_id, self::OPENS_BEFORE_META, true ) );
+		$closes     = Window_Offset::parse( get_post_meta( $post_id, self::CLOSES_BEFORE_META, true ), 0 );
+		$occurrence = null;
+
+		if ( ( $opens || $closes ) && $this->is_enabled() ) {
+			$occurrence = null === $this->recurrence_id
+				? ( new Event( $post_id ) )->occurrences()->primary()
+				: $this->occurrence();
+		}
+
+		return new Window(
+			$post_id,
+			$occurrence,
+			null !== $this->recurrence_id,
+			$opens,
+			$closes,
+			fn( callable $read ): mixed => $this->on_occurrence( $read )
+		);
+	}
+
+	/**
+	 * Lets these RSVPs be saved outside the window, for someone who manages the event.
+	 *
+	 * An organizer can add someone before RSVPs open or after they close. The
+	 * caller checks that they may.
+	 *
+	 * @since TBD
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function as_organizer(): self {
+		$this->is_organizer = true;
+
+		return $this;
+	}
+
+	/**
+	 * Whether someone can respond now, as far as the RSVP window goes.
+	 *
+	 * Someone who already has a place can change or cancel it before RSVPs
+	 * open, such as when the opening was set after they responded, and after
+	 * they close.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $identifier The user ID or email address.
+	 *
+	 * @return bool True when RSVPs are open, or the person is attending or on the waiting list.
+	 */
+	public function is_open_to( mixed $identifier ): bool {
+		return '' === $this->holding_state() || $this->has_place( $this->find( $identifier ) );
+	}
+
+	/**
+	 * How many guests someone can bring now.
+	 *
+	 * Once RSVPs close, no more than they already bring.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $identifier The user ID or email address.
+	 *
+	 * @return int The number of guests.
+	 */
+	public function guest_limit_for( mixed $identifier ): int {
+		$window_state = $this->holding_state();
+
+		return $this->guest_limit(
+			Window::CLOSED === $window_state ? $this->find( $identifier ) : null,
+			$window_state
+		);
+	}
+
+	/**
+	 * How many guests a response can have.
+	 *
+	 * @since TBD
+	 *
+	 * @param State|null $current_response The response as it is now, or null for none.
+	 * @param string     $window_state     What `holding_state()` gives.
+	 *
+	 * @return int The number of guests.
+	 */
+	private function guest_limit( ?State $current_response, string $window_state ): int {
+		$limit = intval( $this->occurrence_meta( 'gatherpress_guest_limit' ) );
+
+		return Window::CLOSED === $window_state
+			? min( $limit, $current_response->data->guests ?? 0 )
+			: $limit;
+	}
+
+	/**
+	 * The window's state, when it holds back these RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @return string A state of `Window`, or empty when RSVPs are open or an organizer makes them.
+	 */
+	private function holding_state(): string {
+		return $this->is_organizer ? '' : $this->window()->state();
+	}
+
+	/**
+	 * Whether a response holds a place, attending or on the waiting list.
+	 *
+	 * @since TBD
+	 *
+	 * @param State|null $response The response, or null for none.
+	 *
+	 * @return bool True when it holds a place.
+	 */
+	private function has_place( ?State $response ): bool {
+		return in_array( $response?->data->status, array( Status::ATTENDING, Status::WAITING_LIST ), true );
+	}
+
+	/**
+	 * Whether these RSVPs' occurrence is one the occurrence index doesn't reach yet.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True for an occurrence of a repeating event past the horizon, other than the series' first.
+	 */
+	private function is_past_horizon(): bool {
+		$occurrence = $this->occurrence();
+		$event      = new Event( $this->post->ID ?? 0 );
+
+		return null !== $occurrence && ! $event->occurrences()->is_indexed( $occurrence->start );
 	}
 }

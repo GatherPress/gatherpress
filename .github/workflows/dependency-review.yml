@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 'Checkout Repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Dependency Review
-        uses: actions/dependency-review-action@72eb03d02c7872a771aacd928f3123ac62ad6d3a # Version 4.3.3 # https://github.com/actions/dependency-review-action/releases/tag/v4.3.3
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # Version 5.0.1 # https://github.com/actions/dependency-review-action/releases/tag/v5.0.1
         # Version 4.3.4 does not work with invalid license names in the config and since that version,
         # SPDX expression licenses are considered invalid (see: https://github.com/actions/dependency-review-action/issues/792).
         # In short, remove all SPDX expressions from the config!

@@ -31,7 +31,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/settings/class-roles.php:97](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/settings/class-roles.php#L97)
+- [includes/core/classes/settings/class-roles.php:106](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/settings/class-roles.php#L106)
 ```php
 apply_filters( 'gatherpress_roles', $roles )
 ```

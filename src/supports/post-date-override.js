@@ -1,196 +1,182 @@
 /**
  * WordPress dependencies
  */
-import { addFilter } from '@wordpress/hooks';
-import { createHigherOrderComponent } from '@wordpress/compose';
+import { AlignmentControl, BlockControls, InspectorControls, useBlockProps } from '@wordpress/block-editor';
+import { PanelBody, Spinner, ToggleControl } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
-import { useBlockProps } from '@wordpress/block-editor';
+import { addFilter } from '@wordpress/hooks';
+import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
+import { displayDateTime } from '../blocks/event-date/display-date-time';
+import { resolveEventDateData, withOccurrence } from '../blocks/event-date/helpers';
 import { getFromSettings } from '../helpers/editor-settings';
-import { isEventPostType } from '../helpers/event';
-import {
-	convertPHPToMomentFormat,
-	createMomentWithTimezone,
-	getTimezone,
-	getUtcOffset,
-	isManualOffset,
-	removeNonTimePHPFormatChars,
-} from '../helpers/datetime';
-import { __ } from '@wordpress/i18n';
 
 /**
- * Formats event datetime for display, matching the PHP get_display_datetime output.
+ * Whether a Date block shows its post's publish date, rather than its modified date or one picked by hand.
  *
- * @param {string} dateTimeStart - Event start datetime.
- * @param {string} dateTimeEnd   - Event end datetime.
- * @param {string} timezone      - Event timezone.
+ * WordPress binds a block saved before 6.9 to its date as the editor opens. So a block
+ * without a binding or a date was just added, and WordPress's own edit gives it today's.
  *
- * @return {string} Formatted display datetime.
+ * @since TBD
+ *
+ * @param {Object} attributes The block's attributes.
+ *
+ * @return {boolean} True for the publish date.
  */
-const formatEventDateTime = ( dateTimeStart, dateTimeEnd, timezone ) => {
-	const dateFormat = getFromSettings( 'dateFormat' );
-	const timeFormat = getFromSettings( 'timeFormat' );
-	const showTimezone = getFromSettings( 'showTimezone' );
-	const fullFormat = `${ dateFormat } ${ timeFormat }`;
+const isPublishDate = ( attributes ) => {
+	const binding = attributes.metadata?.bindings?.datetime;
 
-	timezone = getTimezone( timezone );
-	let sameStartEndDay = false;
+	return 'core/post-data' === binding?.source && 'date' === binding.args?.field;
+};
 
-	if ( dateTimeStart && dateTimeEnd ) {
-		const sameDayFormat = convertPHPToMomentFormat( dateFormat );
-		sameStartEndDay =
-			createMomentWithTimezone( dateTimeStart, timezone ).format(
-				sameDayFormat,
-			) ===
-			createMomentWithTimezone( dateTimeEnd, timezone ).format(
-				sameDayFormat,
-			);
-	}
+/**
+ * An event's date, in place of its publish date.
+ *
+ * @since TBD
+ *
+ * @param {Object}             props            The component's props.
+ * @param {string|JSX.Element} props.date       The formatted date.
+ * @param {Object}             props.attributes The block's attributes.
+ *
+ * @return {JSX.Element} The date.
+ */
+const EventDate = ( { date, attributes } ) => {
+	// WordPress 7.0 saves the alignment here. Later versions add its class to the block's props.
+	const { isLink, textAlign } = attributes;
+	const blockProps = useBlockProps( { className: textAlign && `has-text-align-${ textAlign }` } );
 
-	const parts = [];
+	return (
+		<div { ...blockProps }>
+			{ isLink ? (
+				<a href="#post-date-pseudo-link" onClick={ ( event ) => event.preventDefault() }>
+					{ date }
+				</a>
+			) : (
+				date
+			) }
+		</div>
+	);
+};
 
-	// Add start date/time.
-	if ( dateTimeStart ) {
-		const startFormat = convertPHPToMomentFormat( fullFormat );
-		parts.push(
-			createMomentWithTimezone( dateTimeStart, timezone ).format(
-				startFormat,
-			),
+/**
+ * The Date block's settings that also apply to an event's date.
+ *
+ * They replace the block's own, which come with its edit. The date's format isn't
+ * among them, as an event's date follows the site's.
+ *
+ * @since TBD
+ *
+ * @param {Object}   props               The component's props.
+ * @param {Object}   props.attributes    The block's attributes.
+ * @param {Function} props.setAttributes Changes the block's attributes.
+ * @param {boolean}  props.hasTextAlign  Whether the block saves its own alignment, as in WordPress 7.0.
+ *
+ * @return {JSX.Element} The settings.
+ */
+const EventDateControls = ( { attributes, setAttributes, hasTextAlign } ) => (
+	<>
+		{ hasTextAlign && (
+			<BlockControls group="block">
+				<AlignmentControl
+					value={ attributes.textAlign }
+					onChange={ ( textAlign ) => setAttributes( { textAlign } ) }
+				/>
+			</BlockControls>
+		) }
+		<InspectorControls>
+			<PanelBody title={ __( 'Settings', 'gatherpress' ) }>
+				<ToggleControl
+					label={ __( 'Link to event', 'gatherpress' ) }
+					checked={ !! attributes.isLink }
+					onChange={ ( isLink ) => setAttributes( { isLink } ) }
+				/>
+			</PanelBody>
+		</InspectorControls>
+	</>
+);
+
+/**
+ * Wrap the Date block's edit, so it shows an event's date instead of its publish date when the site asks for that.
+ *
+ * Shows the event the block is in, such as a Query Loop row's, as
+ * `Event\Setup::render_event_post_date_block()` does on the page.
+ *
+ * @since TBD
+ *
+ * @param {Function} BlockEdit    The block's edit.
+ * @param {boolean}  hasTextAlign Whether the block saves its own alignment, as in WordPress 7.0.
+ *
+ * @return {Function} The edit, showing the event's date.
+ */
+export const withEventDate = ( BlockEdit, hasTextAlign = false ) =>
+	function EventPostDateEdit( props ) {
+		const { attributes, context, setAttributes } = props;
+		const { postId, postType, queryId } = context;
+		const showsEventDate = Boolean( getFromSettings( 'useEventDateForPublish' ) ) && isPublishDate( attributes );
+		const data = useSelect(
+			( select ) => ( showsEventDate ? resolveEventDateData( select, postType, queryId, postId, false ) : {} ),
+			[ showsEventDate, postType, queryId, postId ],
 		);
-	}
+		const { dateTimeStart, dateTimeEnd, timezone, isAllDay, timezonePreference, isLoading } =
+			withOccurrence( data, context[ 'gatherpress/occurrence' ], postId );
 
-	// Determine end format.
-	let endFormat = fullFormat;
-	let showEnd = true;
-
-	if ( dateTimeEnd ) {
-		endFormat = sameStartEndDay
-			? removeNonTimePHPFormatChars( endFormat )
-			: endFormat;
-
-		if ( ! endFormat ) {
-			showEnd = false;
+		// Neither date until the event loads, rather than its publish date first.
+		if ( isLoading ) {
+			return <EventDate date={ <Spinner /> } attributes={ {} } />;
 		}
-	}
 
-	// Add separator if start + end.
-	if ( dateTimeStart && dateTimeEnd && showEnd ) {
-		parts.push( __( 'to', 'gatherpress' ) );
-	}
+		if ( ! showsEventDate || ! dateTimeStart ) {
+			return <BlockEdit { ...props } />;
+		}
 
-	// Add end date/time.
-	if ( dateTimeEnd && showEnd && endFormat ) {
-		const momentEndFormat = convertPHPToMomentFormat( endFormat );
-		parts.push(
-			createMomentWithTimezone( dateTimeEnd, timezone ).format(
-				momentEndFormat,
-			),
+		return (
+			<>
+				<EventDateControls
+					attributes={ attributes }
+					setAttributes={ setAttributes }
+					hasTextAlign={ hasTextAlign }
+				/>
+				<EventDate
+					date={ displayDateTime(
+						dateTimeStart,
+						dateTimeEnd,
+						timezone,
+						'',
+						'',
+						'',
+						'',
+						isAllDay,
+						timezonePreference,
+					) }
+					attributes={ attributes }
+				/>
+			</>
 		);
-	}
-
-	// Add timezone.
-	if ( showTimezone ) {
-		parts.push( formatTimezoneAbbr( timezone, dateTimeEnd || dateTimeStart ) );
-	}
-
-	// Add UTC offset if GMT (invalid site timezone).
-	parts.push( getUtcOffset( timezone ) );
-
-	return parts.filter( Boolean ).join( ' ' );
-};
+	};
 
 /**
- * Render a timezone abbreviation for the display string.
+ * Give the Date block a list row's occurrence, and an edit that shows an event's date.
  *
- * Manual offsets (`+05:30`, `-08:00`) become `GMT+0530` / `GMT-0800`; IANA
- * identifiers resolve through Moment's `z` formatter against a real
- * datetime so DST yields the right abbreviation. Extracted from
- * `formatEventDateTime` to keep that function under SonarCloud's
- * cognitive-complexity threshold.
+ * @since TBD
  *
- * @param {string} timezone Timezone string (IANA or manual offset).
- * @param {string} datetime Datetime to anchor IANA abbreviation against.
+ * @param {Object} settings The block's settings.
+ * @param {string} name     The block's name.
  *
- * @return {string} Timezone abbreviation suitable for the display string.
+ * @return {Object} The settings.
  */
-const formatTimezoneAbbr = ( timezone, datetime ) => {
-	if ( isManualOffset( timezone ) ) {
-		const sign = timezone.charAt( 0 );
-		const offset = timezone.substring( 1 ).replace( ':', '' );
-		return `GMT${ sign }${ offset }`;
+export function addEventDate( settings, name ) {
+	if ( 'core/post-date' !== name ) {
+		return settings;
 	}
 
-	return createMomentWithTimezone( datetime, timezone ).format( 'z' );
-};
+	return {
+		...settings,
+		usesContext: [ ...( settings.usesContext ?? [] ), 'gatherpress/occurrence' ],
+		edit: withEventDate( settings.edit, !! settings.attributes?.textAlign ),
+	};
+}
 
-/**
- * Higher-Order Component to override the core/post-date block display
- * with event datetime when the "Display event date instead of publish date"
- * setting is enabled.
- *
- * @param {Function} BlockEdit - The original BlockEdit component.
- *
- * @return {Function} Enhanced BlockEdit component.
- */
-const withEventPostDateOverride = createHigherOrderComponent(
-	( BlockEdit ) => {
-		return ( props ) => {
-			const { name } = props;
-
-			// Only apply to the core/post-date block.
-			if ( 'core/post-date' !== name ) {
-				return <BlockEdit { ...props } />;
-			}
-
-			// Check if the setting is enabled and we are editing an event.
-			const useEventDateForPublish = getFromSettings(
-				'useEventDateForPublish',
-			);
-
-			if ( ! useEventDateForPublish || ! isEventPostType() ) {
-				return <BlockEdit { ...props } />;
-			}
-
-			// Get event datetime from the gatherpress/datetime store.
-			const { dateTimeStart, dateTimeEnd, timezone } = useSelect(
-				( select ) => {
-					const datetimeStore =
-						select( 'gatherpress/datetime' );
-					return {
-						dateTimeStart:
-							datetimeStore.getDateTimeStart(),
-						dateTimeEnd: datetimeStore.getDateTimeEnd(),
-						timezone: datetimeStore.getTimezone(),
-					};
-				},
-				[],
-			);
-
-			if ( ! dateTimeStart ) {
-				return <BlockEdit { ...props } />;
-			}
-
-			const blockProps = useBlockProps();
-			const displayDate = formatEventDateTime(
-				dateTimeStart,
-				dateTimeEnd,
-				timezone,
-			);
-
-			return <div { ...blockProps }>{ displayDate }</div>;
-		};
-	},
-	'withEventPostDateOverride',
-);
-
-/**
- * Register the HOC as a filter for the BlockEdit component.
- */
-addFilter(
-	'editor.BlockEdit',
-	'gatherpress/with-event-post-date-override',
-	withEventPostDateOverride,
-);
+addFilter( 'blocks.registerBlockType', 'gatherpress/event-post-date', addEventDate );

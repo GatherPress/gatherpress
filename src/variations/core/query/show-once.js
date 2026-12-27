@@ -1,5 +1,5 @@
 /**
- * Whether an Event Query shows each repeating event once rather than once for each date.
+ * Whether an Event Query shows each repeating event once rather than once for each occurrence.
  *
  * It does when its Show Repeating Events Once setting is on, which saves
  * `gatherpress_occurrences` as `0`. A pattern or hand-written block can save

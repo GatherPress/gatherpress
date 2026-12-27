@@ -33,7 +33,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-reminder.php:134](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-reminder.php#L134)
+- [includes/core/classes/event/class-reminder.php:136](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-reminder.php#L136)
 ```php
 apply_filters(
 			'gatherpress_event_reminder_timings',

@@ -13,7 +13,7 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { createMomentWithTimezone, isManualOffset } from './datetime';
+import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
 
 /**
  * The REST field the schedule is read and saved through.
@@ -281,6 +281,79 @@ export function defaultEndDate( date ) {
 }
 
 /**
+ * The order of a date's day, month and year fields, from a date format.
+ *
+ * A part the format leaves out comes after the parts it has.
+ *
+ * @since TBD
+ *
+ * @param {string} format A PHP date format, such as `F j, Y`.
+ *
+ * @return {string[]} `day`, `month` and `year`, in the format's order.
+ */
+export function dateFieldOrder( format ) {
+	// An escaped character is text, not a part of the date.
+	const parts = format.replaceAll( /\\./g, '' );
+	const places = {
+		day: parts.search( /[dj]/ ),
+		month: parts.search( /[FMmn]/ ),
+		year: parts.search( /[Yy]/ ),
+	};
+
+	/**
+	 * Where a part sorts: its place in the format, or last when it's left out.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} part The part.
+	 *
+	 * @return {number} The place.
+	 */
+	const place = ( part ) => ( -1 === places[ part ] ? Infinity : places[ part ] );
+
+	return [ 'day', 'month', 'year' ].sort( ( a, b ) => {
+		if ( place( a ) === place( b ) ) {
+			return 0;
+		}
+
+		return place( a ) < place( b ) ? -1 : 1;
+	} );
+}
+
+/**
+ * The date typed into day, month and year fields.
+ *
+ * A day past the month's end becomes its last day, as February 31 becomes
+ * February 28 or 29.
+ *
+ * @since TBD
+ *
+ * @param {Object} parts       The typed parts.
+ * @param {number} parts.day   The day of the month, from 1.
+ * @param {number} parts.month The month, from 1 to 12.
+ * @param {number} parts.year  The year, from 1 to 9999.
+ *
+ * @return {string|null} The date, as `YYYY-MM-DD`, or null when the parts don't make one.
+ */
+export function typedDate( { day, month, year } ) {
+	if (
+		! [ day, month, year ].every( Number.isInteger ) ||
+		1 > day ||
+		1 > month ||
+		12 < month ||
+		1 > year ||
+		9999 < year
+	) {
+		return null;
+	}
+
+	// Years before 1000 are read as written, which a Date built from numbers wouldn't do.
+	const first = moment.utc( `${ String( year ).padStart( 4, '0' ) }-${ String( month ).padStart( 2, '0' ) }-01` );
+
+	return first.date( Math.min( day, first.daysInMonth() ) ).format( 'YYYY-MM-DD' );
+}
+
+/**
  * The parts of a pattern the editor edits, from a pattern the field read.
  *
  * @since TBD
@@ -495,6 +568,146 @@ export function summarize( pattern ) {
 }
 
 /**
+ * The longest an occurrence can last, in minutes, as the server allows.
+ *
+ * @since TBD
+ *
+ * @type {number}
+ */
+export const MAX_LENGTH = 527040;
+
+/**
+ * The Duration dropdown's preset for a length.
+ *
+ * @since TBD
+ *
+ * @param {number} length The length, in minutes.
+ *
+ * @return {Object|undefined} The option, or undefined when the length is none of them.
+ */
+export function presetFor( length ) {
+	return durationOptions().find( ( { value } ) => value && Math.round( value * 60 ) === length );
+}
+
+/**
+ * A time of day in the site's time format.
+ *
+ * @since TBD
+ *
+ * @param {moment.Moment} time The time, in UTC.
+ *
+ * @return {string} Such as "7:00 pm".
+ */
+const formatTime = ( time ) => dateI18n( getSettings().formats.time, time.toISOString(), true );
+
+/**
+ * A pattern's time of day and length, such as "7:00 pm, 1 hour" or "7:00 pm to 8:45 pm".
+ *
+ * @since TBD
+ *
+ * @param {Object} pattern The pattern, as the field describes a rule.
+ *
+ * @return {string} The start, with the length's name in the Duration dropdown or else the end, or empty without a time.
+ */
+export function timeAndLength( pattern ) {
+	const time = pattern.times?.[ 0 ];
+
+	if ( ! time ) {
+		return '';
+	}
+
+	// A time of day alone: read and formatted in UTC, so no timezone moves it.
+	const start = moment.utc( `2001-01-01T${ time }` );
+	const length = pattern.duration ?? 0;
+
+	if ( ! length ) {
+		return formatTime( start );
+	}
+
+	const preset = presetFor( length );
+
+	if ( preset ) {
+		/* translators: 1: A time of day. 2: A length, such as "1.5 hours". */
+		return sprintf( __( '%1$s, %2$s', 'gatherpress' ), formatTime( start ), preset.label );
+	}
+
+	const end = start.clone().add( length, 'minutes' );
+	/* translators: 1: The time of day something starts. 2: The time of day it ends. */
+	const range = sprintf( __( '%1$s to %2$s', 'gatherpress' ), formatTime( start ), formatTime( end ) );
+	const days = end.clone().startOf( 'day' ).diff( start.clone().startOf( 'day' ), 'days' );
+
+	if ( ! days ) {
+		return range;
+	}
+
+	return sprintf(
+		/* translators: 1: A start and end time, such as "7:00 pm to 1:00 am". 2: A number of days. */
+		_n( '%1$s, %2$d day later', '%1$s, %2$d days later', days, 'gatherpress' ),
+		range,
+		days,
+	);
+}
+
+/**
+ * An earlier schedule's dates and how it repeated, such as "November 2, 2026 to November 30, 2026: Every week on Monday."
+ *
+ * @since TBD
+ *
+ * @param {Object} schedule The schedule, as the field describes one.
+ *
+ * @return {string} The sentence, or only the date for an event that didn't repeat.
+ */
+export function summarizeEarlier( schedule ) {
+	const { starts_on: first, ends_on: last } = schedule;
+	const dates = first === last
+		? formatDate( first )
+		: sprintf(
+			/* translators: 1: The date of a schedule's first occurrence. 2: The date of its last one. */
+			_x( '%1$s to %2$s', 'dates of an earlier schedule', 'gatherpress' ),
+			formatDate( first ),
+			formatDate( last ),
+		);
+
+	if ( ! schedule.frequency ) {
+		return dates;
+	}
+
+	return sprintf(
+		/* translators: 1: A date or range of dates. 2: A repeating pattern, such as "Every week on Monday." */
+		_x( '%1$s: %2$s', 'earlier schedule', 'gatherpress' ),
+		dates,
+		// The dates say when it ended.
+		summarize( { ...schedule, ends_on: null } ),
+	);
+}
+
+/**
+ * An earlier schedule's time of day and length.
+ *
+ * @since TBD
+ *
+ * @param {Object} schedule The schedule, as the field describes one.
+ *
+ * @return {string} Such as "7:00 pm, 1 hour", or what stands in for a time.
+ */
+export function earlierTime( schedule ) {
+	if ( schedule.is_all_day ) {
+		// An all-day length is whole days.
+		const days = Math.round( ( schedule.duration ?? 0 ) / 1440 );
+
+		if ( 1 >= days ) {
+			return __( 'All day', 'gatherpress' );
+		}
+
+		/* translators: %d: How many days each occurrence of an all-day event lasts. */
+		return sprintf( _n( 'All day, %d day', 'All day, %d days', days, 'gatherpress' ), days );
+	}
+
+	// Several times a day, or a time in another timezone than the event's.
+	return schedule.showable ? timeAndLength( schedule ) : __( 'Its times can\'t be shown here.', 'gatherpress' );
+}
+
+/**
  * A list of names joined for a sentence.
  *
  * @since TBD
@@ -542,6 +755,40 @@ export function tomorrowIn( timezone ) {
 }
 
 /**
+ * Whether the edited dates differ from the saved ones: the start, the end or the timezone.
+ *
+ * Each is read, not the whole meta, since the editor writes the meta back
+ * in its own form when an event opens.
+ *
+ * @since TBD
+ *
+ * @param {string|undefined} savedJson  The saved `gatherpress_datetime` meta.
+ * @param {string|undefined} editedJson The edited `gatherpress_datetime` meta.
+ *
+ * @return {boolean} True when a save would change the event's dates.
+ */
+export function datesChanged( savedJson, editedJson ) {
+	if ( ! savedJson || ! editedJson || savedJson === editedJson ) {
+		return false;
+	}
+
+	const read = ( json ) => {
+		try {
+			const { dateTimeStart, dateTimeEnd, timezone } = JSON.parse( json ) ?? {};
+
+			return [ dateTimeStart, dateTimeEnd, timezone ];
+		} catch {
+			// Unreadable meta isn't a change the preview can show.
+			return null;
+		}
+	};
+	const saved = read( savedJson );
+	const edited = read( editedJson );
+
+	return Boolean( saved && edited ) && saved.some( ( part, index ) => part !== edited[ index ] );
+}
+
+/**
  * Whether a saved event was published and its saved start has passed.
  *
  * The saved state decides, as on the server, so the first publish of an
@@ -583,10 +830,11 @@ export function hasStarted( status, savedJson ) {
  * @param {Object}      options        Options.
  * @param {string}      options.from   The date a change to a started series applies, if any.
  * @param {boolean}     options.cancel Whether to cancel a scheduled change.
+ * @param {Object|null} options.rsvps  What happens to the RSVPs of occurrences the change removes, if chosen.
  *
  * @return {Object} The value.
  */
-export function toRequest( pattern, { from = null, cancel = false } = {} ) {
+export function toRequest( pattern, { from = null, cancel = false, rsvps = null } = {} ) {
 	let next = pattern;
 
 	if ( pattern && ! from ) {
@@ -599,6 +847,7 @@ export function toRequest( pattern, { from = null, cancel = false } = {} ) {
 		pattern: next,
 		...( from ? { from } : {} ),
 		...( cancel ? { scheduled: null } : {} ),
+		...( rsvps ? { rsvps } : {} ),
 	};
 }
 

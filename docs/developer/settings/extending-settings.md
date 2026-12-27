@@ -264,6 +264,8 @@ The negation form is what the RSVP settings page uses to hide the mode-dependent
 ),
 ```
 
+Negating an empty value shows a field only once another one has something in it, such as the RSVP window's unit, which hides until its number is filled in: `'rsvp_opens_before' => array( 'not' => '' )`.
+
 The negation form is available since 0.35.0.
 
 #### Hidden ≠ cleared

@@ -221,21 +221,21 @@ describe( 'Filters', () => {
 		await pressFilter();
 	} );
 
-	it( 'offers the filtered repeating event\'s dates', async () => {
+	it( 'offers the filtered repeating event\'s occurrences', async () => {
 		const dates = [
 			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
 			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
 		];
 
 		await renderSettled(
-			<Filters { ...defaults } initialPostId={ 11 } dates={ dates } initialRecurrenceId="20990112T190000" />,
+			<Filters { ...defaults } initialPostId={ 11 } occurrences={ dates } initialRecurrenceId="20990112T190000" />,
 		);
 
-		const select = screen.getByLabelText( 'Filter by event date' );
+		const select = screen.getByLabelText( 'Filter by occurrence' );
 
 		expect( select ).toHaveValue( '20990112T190000' );
 		expect( within( select ).getAllByRole( 'option' ).map( ( option ) => option.textContent ) ).toEqual( [
-			'All event dates',
+			'All occurrences',
 			'January 5, 2099 7:00 pm',
 			'January 12, 2099 7:00 pm',
 		] );
@@ -249,27 +249,27 @@ describe( 'Filters', () => {
 		await pressFilter();
 	} );
 
-	it( 'hides the dates once another event is chosen', async () => {
+	it( 'hides the occurrences once another event is chosen', async () => {
 		const dates = [
 			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
 			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
 		];
 
-		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } dates={ dates } /> );
+		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } occurrences={ dates } /> );
 
-		expect( screen.getByLabelText( 'Filter by event date' ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Filter by occurrence' ) ).toBeInTheDocument();
 
 		await act( async () => {
 			fireEvent.change( screen.getByLabelText( 'Filter by event' ), { target: { value: '12' } } );
 		} );
 
-		expect( screen.queryByLabelText( 'Filter by event date' ) ).not.toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Filter by occurrence' ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'offers no dates for an event that isn\'t kept per date', async () => {
+	it( 'offers no occurrences for an event that isn\'t kept per occurrence', async () => {
 		await renderSettled( <Filters { ...defaults } initialPostId={ 11 } /> );
 
-		expect( screen.queryByLabelText( 'Filter by event date' ) ).not.toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Filter by occurrence' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'reflects an event carried in from the request', async () => {

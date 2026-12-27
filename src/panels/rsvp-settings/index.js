@@ -6,14 +6,16 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
+import { useSelect } from '@wordpress/data';
 import { registerPlugin } from '@wordpress/plugins';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
 
 /**
  * Internal dependencies
  */
-import { isOpenRsvpEnabled, isPerEventRsvpMode, usePostTypeSupports } from '../../helpers/event';
+import { getEventPostType, isOpenRsvpEnabled, isPerEventRsvpMode, usePostTypeSupports } from '../../helpers/event';
 import { getFromSettings } from '../../helpers/editor-settings';
+import RsvpWindow from '../../components/RsvpWindow';
 import AnonymousRsvpPanel from './anonymous-rsvp';
 import EnableOpenRsvpPanel from './enable-open-rsvp';
 import EnableRsvpPanel from './enable-rsvp';
@@ -32,6 +34,7 @@ import { RsvpPluginDocumentSettings } from './slot';
  * controls that have no underlying meta storage.
  *
  * @since 0.34.0
+ * @since TBD Shows in one occurrence's editor, for its event's post type.
  *
  * @return {JSX.Element | null} The JSX element for the RsvpSettings panel if
  * the current post type supports RSVP; otherwise, returns null.
@@ -40,7 +43,9 @@ const RsvpSettings = () => {
 	// Only show per-event RSVP toggle when the admin has set rsvp_mode to per_event.
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';
 	const enableOpenRsvp = getFromSettings( 'enableOpenRsvp' ) ?? true;
-	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp' );
+	// One occurrence of a repeating event can set its own RSVP settings, so its editor shows them too.
+	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
+	const supportsRsvp = usePostTypeSupports( 'gatherpress-rsvp', eventPostType );
 
 	return (
 		supportsRsvp && 'disabled' !== rsvpMode && (
@@ -59,6 +64,7 @@ const RsvpSettings = () => {
 					) }
 					<GuestLimitPanel />
 					<CapacityPanel />
+					<RsvpWindow />
 					<AnonymousRsvpPanel />
 				</VStack>
 			</PluginDocumentSettingPanel>

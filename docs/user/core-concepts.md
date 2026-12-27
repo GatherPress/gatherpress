@@ -45,7 +45,7 @@ Supported patterns:
 
 * Single-date events  
 * Multi-day events: set the end date and time to the end of the event for it to span several days.
-* Recurring events, which repeat daily, weekly, monthly or yearly, with RSVPs for each date. See [Recurring events](./recurring-events.md).
+* Recurring events, which repeat daily, weekly, monthly or yearly, with RSVPs for each occurrence. See [Recurring events](./recurring-events.md).
 * All day events, single or multi-day, which carry a date but no time
 
 Notes:

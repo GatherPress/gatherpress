@@ -53,7 +53,7 @@ export function useBlockInsertion( clientId, insertBlocksAfter ) {
 				}
 
 				const range = selection.getRangeAt( 0 );
-				const textContent = contentElement.textContent || '';
+				const { textContent } = contentElement;
 
 				// Calculate cursor position. The range comes from the
 				// element's own document, since the block renders inside the

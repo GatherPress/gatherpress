@@ -31,7 +31,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-shadow-source.php:170](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L170)
+- [includes/core/classes/class-shadow-source.php:181](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-shadow-source.php#L181)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
@@ -41,7 +41,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:253](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L253)
+- [includes/core/classes/blocks/class-event-query.php:290](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L290)
 ```php
 apply_filters(
 				'gatherpress_query_loop_vars',
@@ -51,7 +51,7 @@ apply_filters(
 			)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:473](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L473)
+- [includes/core/classes/blocks/class-event-query.php:519](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L519)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
@@ -61,7 +61,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-event-query.php:693](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L693)
+- [includes/core/classes/blocks/class-event-query.php:739](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L739)
 ```php
 apply_filters(
 			'gatherpress_query_loop_vars',
@@ -71,7 +71,7 @@ apply_filters(
 		)
 ```
 
-- [includes/core/classes/blocks/class-calendar-query.php:566](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L566)
+- [includes/core/classes/blocks/class-calendar-query.php:681](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L681)
 ```php
 apply_filters( 'gatherpress_query_loop_vars', $query_args, $block_query, false )
 ```

@@ -13,7 +13,10 @@ on:
     workflows: ['Tests']
     types: [completed]
 
+# `actions: read` lists and downloads the upstream run's artifacts. A public
+# repository allows that without it; a private one does not.
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
@@ -29,7 +32,7 @@ jobs:
       - name: Download coverage artifact from upstream workflow
         id: download
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-coverage-results
           # Drop the artifact outside the workspace. The base-repo checkout
@@ -40,61 +43,61 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Read PR metadata from artifact
-        id: meta
-        if: steps.download.outcome == 'success'
-        run: |
-          echo "pr_number=$(cat "$RUNNER_TEMP/artifact/pr-number.txt")" >> "$GITHUB_OUTPUT"
-          echo "php_status=$(cat "$RUNNER_TEMP/artifact/php-status.txt")" >> "$GITHUB_OUTPUT"
-          echo "js_status=$(cat "$RUNNER_TEMP/artifact/js-status.txt")" >> "$GITHUB_OUTPUT"
-
       # Check out the base repo at the default branch (trusted code) so the
-      # github-script step below can require .github/scripts/pr-coverage-comment
-      # from the merged base, never from the PR.
+      # github-script steps below can require .github/scripts/ from the merged
+      # base, never from the PR.
       - name: Checkout base repo
         if: steps.download.outcome == 'success'
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          # Keep the token out of .git/config, since later steps read files
+          # the PR's run produced.
+          persist-credentials: false
 
-      - name: Post coverage comment
+      # Everything in the artifact comes from the PR's own run, whose workflow
+      # files a fork can edit, so the PR number is never read from it. It comes
+      # from the event's head repository, branch and SHA instead. No single
+      # match (a newer push, a closed PR) skips the comment with a notice.
+      - name: Find the PR from the run's head
+        id: pr
         if: steps.download.outcome == 'success'
-        uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ steps.meta.outputs.pr_number }}
-          PHP_STATUS: ${{ steps.meta.outputs.php_status }}
-          JS_STATUS: ${{ steps.meta.outputs.js_status }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const fs = require('fs');
-            const createCoverageComment = require('.github/scripts/pr-coverage-comment');
+            const { resolveWorkflowRunPr } = require('./.github/scripts/workflow-run-pr');
 
-            const artifactDir = `${process.env.RUNNER_TEMP}/artifact`;
-
-            // The fallbacks name the missing file rather than saying the check
-            // "did not run" — the check failing and its output going missing
-            // are different problems, and the old wording hid the second one.
-            let phpOutput;
-            try {
-              phpOutput = fs.readFileSync(`${artifactDir}/php-coverage-output.txt`, 'utf8');
-            } catch {
-              phpOutput = 'No PHP coverage output in the upstream artifact.';
+            const number = await resolveWorkflowRunPr(github, context, core);
+            if (number) {
+              core.setOutput('number', String(number));
             }
 
-            let jsOutput;
-            try {
-              jsOutput = fs.readFileSync(`${artifactDir}/js-coverage-output.txt`, 'utf8');
-            } catch {
-              jsOutput = 'No JavaScript coverage output in the upstream artifact.';
-            }
+      # The statuses and reports are read here, in JavaScript, and passed to
+      # the script as data. They never go through `${{ }}` or a step output.
+      - name: Post coverage comment
+        if: steps.download.outcome == 'success' && steps.pr.outputs.number != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const createCoverageComment = require('./.github/scripts/pr-coverage-comment');
+            const { readCoverageArtifact } = createCoverageComment;
+
+            // Reads only regular files of a bounded size. A missing status
+            // counts as a failure, and a missing report gets a note.
+            const { phpOutput, jsOutput, phpStatus, jsStatus } = readCoverageArtifact(
+              `${process.env.RUNNER_TEMP}/artifact`
+            );
 
             await createCoverageComment(
               github,
               context,
               phpOutput,
               jsOutput,
-              process.env.PHP_STATUS,
-              process.env.JS_STATUS,
+              phpStatus,
+              jsStatus,
               Number(process.env.PR_NUMBER)
             );

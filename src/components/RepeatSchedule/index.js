@@ -5,12 +5,9 @@ import { __, _nx, _x, sprintf } from '@wordpress/i18n';
 import {
 	BaseControl,
 	Button,
-	DatePicker,
-	Dropdown,
 	Notice,
 	RadioControl,
 	SelectControl,
-	TextControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHStack as HStack,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -27,7 +24,7 @@ import {
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useEffect, useRef } from '@wordpress/element';
+import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
 
@@ -39,7 +36,6 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { getStartOfWeek } from '../../helpers/editor';
 import {
 	REPEAT_FIELD,
 	WEEKDAYS,
@@ -47,16 +43,23 @@ import {
 	defaultPattern,
 	editablePattern,
 	formatDate,
+	datesChanged,
 	hasStarted,
 	intervalLabel,
 	matchingChoice,
 	monthlyChoices,
 	monthlyLabel,
 	summarize,
+	timeAndLength,
 	toRequest,
 	tomorrowIn,
 	weekdayName,
 } from '../../helpers/repeat';
+import DateTimeField from '../DateTimeField';
+import DateField from './DateField';
+import EarlierSchedules from './EarlierSchedules';
+import Length from './Length';
+import Preview from './Preview';
 
 /**
  * A weekday's one- or two-letter abbreviation for a compact button.
@@ -119,69 +122,47 @@ const intervalSuffix = ( frequency, count ) => {
 };
 
 /**
- * A date field that opens the same date picker as the event's own dates.
+ * The value the preview asks about: the edited field, or the saved pattern a dates-only edit replans.
  *
  * @since TBD
  *
- * @param {Object}   props             Component props.
- * @param {string}   props.label       The field's label.
- * @param {string}   props.value       The date, as `YYYY-MM-DD`.
- * @param {string}   props.min         The earliest date allowed, as `YYYY-MM-DD`.
- * @param {Function} props.onChange    Called with the picked date, as `YYYY-MM-DD`.
- * @param {string}   props.describedBy The id of an element that describes the field, if any.
+ * @param {Object}      state             The panel's state.
+ * @param {boolean}     state.isEdited    Whether the field is edited.
+ * @param {Object|null} state.edited      The edited field.
+ * @param {boolean}     state.datesEdited Whether only the dates or the all-day flag are edited, on a series that
+ *                                        follows them.
+ * @param {Object}      state.followed    The saved pattern, as the field's value.
+ * @param {boolean}     state.endTooEarly Whether the end comes before the first occurrence, which can't be saved.
  *
- * @return {JSX.Element} The field.
+ * @return {Object|null} The value, or null for no preview.
  */
-const DateField = ( { label, value, min, onChange, describedBy } ) => {
-	const id = useInstanceId( DateField, 'gatherpress-repeat-schedule-date' );
+const previewValue = ( { isEdited, edited, datesEdited, followed, endTooEarly } ) => {
+	if ( endTooEarly ) {
+		return null;
+	}
 
-	return (
-		<BaseControl id={ id } label={ label }>
-			<Dropdown
-				popoverProps={ { placement: 'bottom-end' } }
-				renderToggle={ ( { isOpen, onToggle } ) => (
-					<Button
-						id={ id }
-						variant="link"
-						onClick={ onToggle }
-						aria-expanded={ isOpen }
-						aria-describedby={ describedBy }
-						aria-label={ sprintf(
-						/* translators: 1: A field's label. 2: A date. */
-							__( '%1$s: %2$s', 'gatherpress' ),
-							label,
-							formatDate( value ),
-						) }
-					>
-						{ formatDate( value ) }
-					</Button>
-				) }
-				renderContent={ () => (
-					<DatePicker
-						currentDate={ value }
-						isInvalidDate={ ( date ) => moment( date ).format( 'YYYY-MM-DD' ) < min }
-						onChange={ ( date ) => onChange( moment( date ).format( 'YYYY-MM-DD' ) ) }
-						startOfWeek={ getStartOfWeek() }
-					/>
-				) }
-			/>
-		</BaseControl>
-	);
+	if ( isEdited ) {
+		return edited;
+	}
+
+	return datesEdited ? followed : null;
 };
 
 /**
  * RepeatSchedule component.
  *
  * The Repeat schedule panel's controls: how an event repeats, from its
- * date fields in Event settings, which give the first date, its time,
+ * date fields in Event settings, which give the first occurrence, its time,
  * length and timezone. The schedule saves with the post through the
  * `gatherpress_repeat` REST field, so the Save button, undo and the
  * unsaved-changes warning all cover it.
  *
- * Once a published event's first date has passed, a change applies from a
- * later date, tomorrow by default, and can set a new time and length. The
- * dates before it stay as they were, as the server guarantees. A schedule
- * the editor can't show as one pattern is left alone, with a note.
+ * Once a published event's first occurrence has passed, a change starts a new
+ * schedule from a later date, tomorrow by default, with a time and length of its
+ * own. The occurrences before it stay as they were, as the server guarantees. So
+ * a series under way shows its current schedule to read, and the controls only
+ * once the author chooses to change it. A schedule the editor can't show as one
+ * pattern is left alone, with a note.
  *
  * @since TBD
  *
@@ -191,7 +172,12 @@ const RepeatSchedule = () => {
 	const { editPost, lockPostSaving, unlockPostSaving } = useDispatch( 'core/editor' );
 	const weekdaysId = useInstanceId( RepeatSchedule, 'gatherpress-repeat-schedule-weekdays' );
 	const endErrorId = useInstanceId( RepeatSchedule, 'gatherpress-repeat-schedule-end-error' );
+	const fromHelpId = useInstanceId( RepeatSchedule, 'gatherpress-repeat-schedule-from-help' );
 	const repeatsRef = useRef();
+	const changeRef = useRef();
+	const newScheduleRef = useRef();
+	const wasChangingRef = useRef( null );
+	const [ isOpen, setIsOpen ] = useState( false );
 	const state = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 		const datetime = select( 'gatherpress/datetime' );
@@ -201,14 +187,22 @@ const RepeatSchedule = () => {
 			edited: editor.getEditedPostAttribute( REPEAT_FIELD ),
 			status: editor.getCurrentPostAttribute( 'status' ),
 			savedJson: editor.getCurrentPostAttribute( 'meta' )?.gatherpress_datetime,
+			editedJson: editor.getEditedPostAttribute( 'meta' )?.gatherpress_datetime,
+			savedAllDay: Boolean( editor.getCurrentPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 			dateTimeStart: datetime.getDateTimeStart(),
+			dateTimeEnd: datetime.getDateTimeEnd(),
 			timezone: datetime.getTimezone(),
 			isAllDay: Boolean( editor.getEditedPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 		};
 	}, [] );
-	const { saved, edited, status, savedJson, dateTimeStart, timezone, isAllDay } = state;
+	const { saved, edited, status, savedJson, editedJson, savedAllDay, dateTimeStart, dateTimeEnd, timezone, isAllDay } = state;
 	const started = hasStarted( status, savedJson );
 	const isEdited = edited !== saved;
+	// A save that moves an unstarted series' occurrences, or turns all day on or off, replans it from its saved
+	// pattern, as the server does, so that's what the preview asks about. Kept as one object between renders.
+	const followed = useMemo( () => ( { pattern: saved?.pattern } ), [ saved ] );
+	const datesEdited = ! started && Boolean( saved?.pattern ) && ! saved?.ended &&
+		( datesChanged( savedJson, editedJson ) || savedAllDay !== isAllDay );
 	const tomorrow = tomorrowIn( timezone );
 	// A change date left from before midnight moves to tomorrow.
 	const editedFrom = isEdited && edited?.from;
@@ -216,19 +210,34 @@ const RepeatSchedule = () => {
 	const pattern = isEdited ? edited?.pattern ?? null : editablePattern( saved?.ended ? null : saved?.pattern );
 	// A scheduled change canceled in this edit stays canceled through later edits.
 	const canceled = isEdited && null === edited?.scheduled;
+	// So do the choices for the RSVPs of removed occurrences.
+	const rsvps = isEdited ? edited?.rsvps : null;
 	// A change to a started series begins on its change date, so its end comes after that.
 	const baseDate = started ? from : dateTimeStart;
 	const firstDate = baseDate.slice( 0, 10 );
-	// A started series whose current rule is all day while its first date isn't, or the other way
-	// round, would be saved with the first date's flag, which the server refuses for that rule.
+	// A started series whose current rule is all day while its first occurrence isn't, or the other way
+	// round, would be saved with the first occurrence's flag, which the server refuses for that rule.
 	const mixedAllDay = Boolean( started && saved?.pattern && Boolean( saved.pattern.is_all_day ) !== isAllDay );
 	const readOnly = mixedAllDay || false === saved?.showable;
-	// An end before the first date would be refused, so it can't be saved while the controls show.
+	// An end before the first occurrence would be refused, so it can't be saved while the controls show.
 	const endTooEarly = ! readOnly && Boolean( pattern?.ends_on && pattern.ends_on < firstDate );
+	// A started series shows its saved schedule to read, beside the change being made to it.
+	const isStartedSeries = started && Boolean( saved?.pattern );
+	// Whether it still has occurrences a change can stop, so even that has a date.
+	const isRunning = isStartedSeries && ! saved.ended;
+	// Canceling a scheduled change edits the field too, but leaves the current schedule as it is.
+	const onlyCancels = canceled && from === tomorrow &&
+		JSON.stringify( edited.pattern ) === JSON.stringify( editablePattern( saved?.pattern ) );
+	// An unsaved change stays on show when the panel is closed and opened again, and so does an error to fix.
+	const isChanging = isStartedSeries && ( isOpen || endTooEarly || ( isEdited && ! onlyCancels ) );
+	// A choice doesn't change which occurrences the schedule has, so the preview isn't asked again for one.
+	const asked = previewValue( { isEdited, edited, datesEdited, followed, endTooEarly } );
+	const askedJson = JSON.stringify( asked ? { ...asked, rsvps: undefined } : null );
+	const previewed = useMemo( () => JSON.parse( askedJson ), [ askedJson ] );
 	const endError = started
 		? sprintf(
 			/* translators: %s: A date. */
-			__( 'The end date is before the date changes apply from, %s. Choose a later end date.', 'gatherpress' ),
+			__( 'The end date is before the new schedule starts, %s. Choose a later end date.', 'gatherpress' ),
 			formatDate( firstDate ),
 		)
 		: sprintf(
@@ -251,7 +260,22 @@ const RepeatSchedule = () => {
 	 */
 	const update = ( next, { from: nextFrom = from, cancel = canceled } = {} ) => {
 		editPost( {
-			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel } ),
+			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel, rsvps } ),
+		} );
+	};
+
+	/**
+	 * Save what happens to the RSVPs of removed occurrences with the change that removes them.
+	 *
+	 * @since TBD
+	 *
+	 * @param {Object} choices The choices, as the field's `rsvps`.
+	 *
+	 * @return {void}
+	 */
+	const choose = ( choices ) => {
+		editPost( {
+			[ REPEAT_FIELD ]: toRequest( pattern, { from: started ? from : null, cancel: canceled, rsvps: choices } ),
 		} );
 	};
 
@@ -272,30 +296,60 @@ const RepeatSchedule = () => {
 	useEffect( () => {
 		if ( started && editedFrom && editedFrom < tomorrow ) {
 			editPost( {
-				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled } ),
+				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled, rsvps } ),
 			} );
 		}
-	}, [ started, editedFrom, tomorrow, edited, canceled, editPost ] );
+	}, [ started, editedFrom, tomorrow, edited, canceled, rsvps, editPost ] );
+
+	// Saving, undoing or discarding the change leaves nothing to change, so the current schedule shows alone again.
+	useEffect( () => ( isEdited ? () => setIsOpen( false ) : undefined ), [ isEdited ] );
+
+	// The button and the controls replace each other, so focus goes to what took the place of what had it.
+	useEffect( () => {
+		const wasChanging = wasChangingRef.current;
+
+		wasChangingRef.current = isChanging;
+
+		if ( null === wasChanging || wasChanging === isChanging ) {
+			return;
+		}
+
+		const target = isChanging ? newScheduleRef.current : changeRef.current;
+
+		// Focus is on the body only when what had it is gone; someone who is elsewhere stays there.
+		if ( target && target.ownerDocument.activeElement === target.ownerDocument.body ) {
+			target.focus();
+		}
+	}, [ isChanging ] );
+
+	// Only a started series has a past its changes keep.
+	const earlierSchedules = isStartedSeries && <EarlierSchedules schedules={ saved.earlier } />;
 
 	if ( mixedAllDay ) {
 		return (
-			<Notice status="info" isDismissible={ false }>
-				{ __(
-					'This series\' current dates and its first date differ on all day, so its schedule can\'t be changed here.',
-					'gatherpress',
-				) }
-			</Notice>
+			<VStack spacing={ 4 }>
+				<Notice status="info" isDismissible={ false }>
+					{ __(
+						'This series\' current occurrences and its first one differ on all day, so its schedule can\'t be changed here.',
+						'gatherpress',
+					) }
+				</Notice>
+				{ earlierSchedules }
+			</VStack>
 		);
 	}
 
 	if ( false === saved?.showable ) {
 		return (
-			<Notice status="info" isDismissible={ false }>
-				{ __(
-					'This event has a schedule the editor can\'t show as one pattern, so it can\'t be changed here.',
-					'gatherpress',
-				) }
-			</Notice>
+			<VStack spacing={ 4 }>
+				<Notice status="info" isDismissible={ false }>
+					{ __(
+						'This event has a schedule the editor can\'t show as one pattern, so it can\'t be changed here.',
+						'gatherpress',
+					) }
+				</Notice>
+				{ earlierSchedules }
+			</VStack>
 		);
 	}
 
@@ -310,33 +364,101 @@ const RepeatSchedule = () => {
 	 */
 	const change = ( changes ) => update( { ...pattern, ...changes } );
 	const choices = monthlyChoices( dateTimeStart );
+	// Without a time or length of its own, a pattern has the event's, as the server gives it.
+	const time = pattern?.times?.[ 0 ] ?? dateTimeStart.slice( 11, 16 );
+	const length = pattern?.duration ?? moment.utc( dateTimeEnd ).diff( moment.utc( dateTimeStart ), 'minutes' );
 	const selectedChoice = pattern ? matchingChoice( choices, pattern ) : null;
 	// A started series' pattern can pick a day the change date doesn't offer; it stays a choice.
 	const monthlyOptions = [
 		...( null === selectedChoice ? [ { value: 'current', label: monthlyLabel( pattern ) } ] : [] ),
 		...choices,
 	].map( ( { value, label } ) => ( { value, label } ) );
-	const showScheduled = saved?.scheduled && ! ( isEdited && null === edited?.scheduled );
+	const showScheduled = saved?.scheduled && ! canceled;
+	/* translators: 1: A date. 2: A repeating pattern, such as "Every week on Monday." */
+	const datedSchedule = __( 'From %1$s: %2$s', 'gatherpress' );
+	let summary = summarize( pattern );
+	let newTime = '';
 
-	return (
-		<VStack spacing={ 4 }>
-			{ started && (
-				<Text variant="muted">
-					{ __(
-						'Changes apply from a later date, and earlier dates stay as they were.',
-						'gatherpress',
-					) }
+	if ( isRunning ) {
+		// Until something changes, there's no new schedule to sum up, and the current one is above.
+		summary = isEdited && ! onlyCancels ? sprintf( datedSchedule, formatDate( from ), summary ) : '';
+		// Without its time, a change of only the time would read the same as the current schedule.
+		newTime = summary && pattern && ! isAllDay ? timeAndLength( { times: [ time ], duration: length } ) : '';
+	}
+
+	// A stop has no time, only the date it applies from.
+	const isDateOnly = isAllDay || ! pattern;
+	// The same fields as the event's own date and time, in Event settings.
+	const dateFields = (
+		<>
+			<VStack spacing={ 1 }>
+				<DateTimeField
+					id="gatherpress-repeat-schedule-start"
+					label={ isDateOnly ? __( 'Date start', 'gatherpress' ) : __( 'Date & time start', 'gatherpress' ) }
+					value={ `${ from } ${ time }:00` }
+					timezone={ timezone }
+					isDateOnly={ isDateOnly }
+					isInvalidDate={ ( date ) => moment( date ).format( 'YYYY-MM-DD' ) < tomorrow }
+					describedBy={ fromHelpId }
+					onChange={ ( picked ) => {
+						const date = picked.slice( 0, 10 );
+
+						update(
+							isDateOnly ? pattern : { ...pattern, times: [ picked.slice( 11, 16 ) ] },
+							// The picker's typed fields take an earlier date too.
+							{ from: date >= tomorrow ? date : tomorrow },
+						);
+					} }
+				/>
+				<Text id={ fromHelpId } variant="muted">
+					{ __( 'Occurrences before this date stay as they were.', 'gatherpress' ) }
 				</Text>
+			</VStack>
+			{ ! isDateOnly && (
+				<Length
+					start={ `${ from } ${ time }` }
+					length={ length }
+					timezone={ timezone }
+					onChange={ ( duration ) => change( { duration } ) }
+				/>
 			) }
-			{ saved?.ended && ! isEdited && (
-				<Text variant="muted">
-					{ sprintf(
-						/* translators: %s: A date. */
-						__( 'This series ended on %s.', 'gatherpress' ),
-						formatDate( saved.pattern.ends_on ),
-					) }
-				</Text>
-			) }
+		</>
+	);
+
+	let currentSummary = summarize( editablePattern( saved?.pattern ) );
+
+	// The schedule before it can have no occurrences left while this one is still to start, so it says when it does.
+	// A save that only changed its end starts its rule again, which isn't a schedule still to start.
+	if ( isRunning && ! saved.continues && saved.pattern.starts_on >= tomorrow ) {
+		currentSummary = sprintf( datedSchedule, formatDate( saved.pattern.starts_on ), currentSummary );
+	}
+
+	const scheduledChange = showScheduled && (
+		<VStack spacing={ 1 }>
+			<Text variant="muted">
+				{ sprintf(
+					datedSchedule,
+					formatDate( saved.scheduled.starts_on ),
+					summarize( editablePattern( saved.scheduled ) ),
+				) }
+			</Text>
+			<Button
+				variant="link"
+				isDestructive
+				onClick={ () => {
+					update( pattern ?? editablePattern( saved.pattern ), { cancel: true } );
+					// This button goes with the change, so focus moves to a control that stays.
+					( repeatsRef.current ?? changeRef.current )?.focus();
+					speak( __( 'Scheduled change canceled. Save the event to apply it.', 'gatherpress' ) );
+				} }
+			>
+				{ __( 'Cancel this scheduled change', 'gatherpress' ) }
+			</Button>
+		</VStack>
+	);
+
+	const controls = (
+		<>
 			<SelectControl
 				ref={ repeatsRef }
 				label={ __( 'Repeats', 'gatherpress' ) }
@@ -348,18 +470,22 @@ const RepeatSchedule = () => {
 					{ value: 'MONTHLY', label: __( 'Monthly', 'gatherpress' ) },
 					{ value: 'YEARLY', label: __( 'Yearly', 'gatherpress' ) },
 				] }
-				onChange={ ( frequency ) =>
-					// The event's own date gives a new pattern's day, even on a started series, which keeps
-					// the time and length chosen for the change.
-					update(
-						frequency
-							? {
-								...defaultPattern( frequency, dateTimeStart ),
-								...( started && pattern ? { times: pattern.times, duration: pattern.duration } : {} ),
-							}
-							: null,
-					)
-				}
+				onChange={ ( frequency ) => {
+					if ( ! frequency ) {
+						update( null );
+						return;
+					}
+
+					const current = isRunning ? editablePattern( saved.pattern ) : null;
+					// A change keeps the time and length chosen for it, or the current ones after "Does not repeat".
+					const kept = started ? pattern ?? current : null;
+
+					update( {
+						// Back to how the series repeats, or a new pattern on the event's own date's day.
+						...( frequency === current?.frequency ? current : defaultPattern( frequency, dateTimeStart ) ),
+						...( kept ? { times: kept.times, duration: kept.duration } : {} ),
+					} );
+				} }
 				__next40pxDefaultSize
 			/>
 			{ pattern && (
@@ -424,7 +550,14 @@ const RepeatSchedule = () => {
 									);
 								} ) }
 							</HStack>
-							<Text id={ `${ weekdaysId }__help` } variant="muted">
+							<Text
+								id={ `${ weekdaysId }__help` }
+								as="p"
+								variant="muted"
+								size={ 12 }
+								lineHeight={ 1.5 }
+								style={ { marginTop: '8px' } }
+							>
 								{ __( 'Choose at least one day.', 'gatherpress' ) }
 							</Text>
 						</fieldset>
@@ -445,6 +578,7 @@ const RepeatSchedule = () => {
 					) }
 					<ToggleGroupControl
 						label={ __( 'Ends', 'gatherpress' ) }
+						help={ pattern.ends_on ? undefined : __( 'Keeps repeating. New occurrences are added as time goes on.', 'gatherpress' ) }
 						value={ pattern.ends_on ? 'on' : 'never' }
 						onChange={ ( value ) =>
 							change( { ends_on: 'on' === value ? defaultEndDate( baseDate ) : null } )
@@ -469,70 +603,88 @@ const RepeatSchedule = () => {
 							{ endError }
 						</Text>
 					) }
-					{ started && (
-						<>
-							<DateField
-								label={ __( 'Changes apply from', 'gatherpress' ) }
-								value={ from }
-								min={ tomorrow }
-								onChange={ ( value ) =>
-									update( pattern, { from: value >= tomorrow ? value : tomorrow } )
-								}
-							/>
-							{ ! isAllDay && (
-								<HStack spacing={ 2 } alignment="top">
-									<TextControl
-										type="time"
-										label={ __( 'Time from then on', 'gatherpress' ) }
-										value={ pattern.times?.[ 0 ] ?? '' }
-										onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
-										__next40pxDefaultSize
-									/>
-									<NumberControl
-										label={ __( 'Length in minutes', 'gatherpress' ) }
-										min={ 0 }
-										max={ 527040 }
-										value={ pattern.duration ?? '' }
-										onChange={ ( value ) =>
-											change( {
-												duration: Math.min( 527040, Math.max( 0, parseInt( value, 10 ) || 0 ) ),
-											} )
-										}
-										__next40pxDefaultSize
-									/>
-								</HStack>
-							) }
-						</>
-					) }
+					{ started && ! isRunning && dateFields }
 				</>
 			) }
 			<Text weight={ 500 } aria-live="polite">
-				{ summarize( pattern ) }
+				{ summary }
+				{ newTime && <span style={ { display: 'block' } }>{ newTime }</span> }
 			</Text>
-			{ showScheduled && (
-				<VStack spacing={ 1 }>
-					<Text variant="muted">
-						{ sprintf(
-							/* translators: 1: A date. 2: A repeating pattern, such as "Every week on Monday." */
-							__( 'From %1$s: %2$s', 'gatherpress' ),
-							formatDate( saved.scheduled.starts_on ),
-							summarize( editablePattern( saved.scheduled ) ),
-						) }
+		</>
+	);
+
+	return (
+		<VStack spacing={ 4 }>
+			{ isStartedSeries && (
+				<VStack spacing={ 2 }>
+					<BaseControl.VisualLabel>{ __( 'Current schedule', 'gatherpress' ) }</BaseControl.VisualLabel>
+					<Text>
+						{ saved.ended
+							? sprintf(
+								/* translators: %s: A date. */
+								__( 'This series ended on %s.', 'gatherpress' ),
+								formatDate( saved.pattern.ends_on ),
+							)
+							: currentSummary }
 					</Text>
-					<Button
-						variant="link"
-						isDestructive
-						onClick={ () => {
-							update( pattern ?? editablePattern( saved.pattern ), { cancel: true } );
-							// This button goes with the change, so focus moves to a control that stays.
-							repeatsRef.current?.focus();
-							speak( __( 'Scheduled change canceled. Save the event to apply it.', 'gatherpress' ) );
-						} }
-					>
-						{ __( 'Cancel this scheduled change', 'gatherpress' ) }
-					</Button>
+					{ isRunning && ! isAllDay && <Text>{ timeAndLength( saved.pattern ) }</Text> }
+					{ scheduledChange }
 				</VStack>
 			) }
+			{ earlierSchedules }
+			{ isStartedSeries && ! isChanging && (
+				<Button
+					ref={ changeRef }
+					variant="secondary"
+					onClick={ () => setIsOpen( true ) }
+					style={ { alignSelf: 'flex-start' } }
+					__next40pxDefaultSize
+				>
+					{ __( 'Change the schedule', 'gatherpress' ) }
+				</Button>
+			) }
+			{ isChanging && (
+				// A named group, so assistive technology tells its controls from the current schedule.
+				<fieldset
+					ref={ newScheduleRef }
+					tabIndex={ -1 }
+					style={ {
+						border: 0,
+						borderTop: '1px solid #ddd',
+						margin: 0,
+						minWidth: 0,
+						// Focused only by the button that opens it, and not a control itself.
+						outline: 'none',
+						padding: '16px 0 0',
+					} }
+				>
+					<BaseControl.VisualLabel as="legend" style={ { float: 'left' } }>
+						{ __( 'New schedule', 'gatherpress' ) }
+					</BaseControl.VisualLabel>
+					<VStack spacing={ 4 } style={ { clear: 'both' } }>
+						{ isRunning && dateFields }
+						{ controls }
+						<Button
+							variant="link"
+							onClick={ () => {
+								setIsOpen( false );
+								// A scheduled change canceled apart from this stays canceled. Otherwise it's the
+								// saved value, so the field has no edit left to save.
+								editPost( {
+									[ REPEAT_FIELD ]: canceled
+										? toRequest( editablePattern( saved.pattern ), { from: tomorrow, cancel: true } )
+										: saved,
+								} );
+							} }
+						>
+							{ __( 'Keep the current schedule', 'gatherpress' ) }
+						</Button>
+					</VStack>
+				</fieldset>
+			) }
+			{ ! isStartedSeries && controls }
+			<Preview value={ previewed } choices={ rsvps } onChoose={ choose } />
+			{ ! isStartedSeries && scheduledChange }
 		</VStack>
 	);
 };

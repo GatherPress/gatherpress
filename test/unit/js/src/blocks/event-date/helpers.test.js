@@ -280,6 +280,8 @@ describe( 'resolveEventDateData', () => {
 				isLoading: true,
 				isValidEvent: false,
 			} );
+			// Without asking for it, it would never load.
+			expect( mockCoreStore.getEntityRecord ).toHaveBeenCalledWith( 'postType', 'gatherpress_event', 42 );
 		} );
 
 		it( 'returns isValidEvent false when postId override target is not found', () => {
@@ -626,7 +628,7 @@ describe( 'selectRepeatPattern', () => {
 		expect( selectRepeatPattern( select( null, undefined ), undefined, 3, 9 ) ).toBeNull();
 	} );
 
-	it( 'finds the event an override on a page names, as the date does', () => {
+	it( 'finds the event an override on a page names, as the occurrence does', () => {
 		const lookup = select( null, undefined );
 
 		findEventPostById.mockReturnValue( { gatherpress_repeat: { pattern } } );
@@ -690,16 +692,23 @@ describe( 'withOccurrence', () => {
 		timezone: 'America/Los_Angeles',
 	};
 
-	it( 'keeps the event\'s date outside a dated row', () => {
+	it( 'keeps the event\'s occurrence outside a dated row', () => {
 		expect( withOccurrence( data, undefined, 5 ) ).toBe( data );
 		expect( withOccurrence( data, {}, 5 ) ).toBe( data );
 	} );
 
-	it( 'keeps the date of another event than the row\'s', () => {
+	it( 'keeps the occurrence of another event than the row\'s', () => {
 		expect( withOccurrence( data, occurrence, 9 ) ).toBe( data );
 	} );
 
-	it( 'shows the row\'s date', () => {
+	it( "shows the row's status, or the event's without one", () => {
+		const event = { ...data, status: 'postponed' };
+
+		expect( withOccurrence( event, { ...occurrence, status: 'canceled' }, 5 ).status ).toBe( 'canceled' );
+		expect( withOccurrence( event, occurrence, 5 ).status ).toBe( 'postponed' );
+	} );
+
+	it( 'shows the row\'s occurrence', () => {
 		expect( withOccurrence( data, occurrence, 5 ) ).toEqual( {
 			dateTimeStart: '2026-12-16 00:00:00',
 			dateTimeEnd: '2026-12-16 23:59:59',

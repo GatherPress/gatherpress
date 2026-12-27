@@ -133,7 +133,7 @@ describe( 'AllDay component', () => {
 	} );
 
 	describe( 'turning it on', () => {
-		it( 'snaps the dates to the day boundaries and hides an unset timezone', () => {
+		it( 'snaps the occurrences to the day boundaries and hides an unset timezone', () => {
 			mockEditor(
 				{ gatherpress_is_all_day: false },
 				'2026-12-01 18:00:00',
@@ -175,7 +175,7 @@ describe( 'AllDay component', () => {
 	} );
 
 	describe( 'turning it off', () => {
-		it( 'restores the times it replaced onto the dates selected since', () => {
+		it( 'restores the times it replaced onto the occurrences selected since', () => {
 			const meta = { gatherpress_is_all_day: false };
 			mockEditor( meta, '2026-12-01 18:00:00', '2026-12-01 20:30:00' );
 

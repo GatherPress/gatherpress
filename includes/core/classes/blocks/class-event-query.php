@@ -14,7 +14,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -153,20 +156,31 @@ final class Event_Query {
 			sprintf( 'rest_%s_collection_params', $post_type ),
 			array( $this, 'rest_collection_params' )
 		);
-		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 2 );
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'rest_prepare_occurrence' ), 10, 3 );
 	}
 
 	/**
-	 * Adds the date a row of a list of each date stands for, so the editor's Event Query can show it.
+	 * Adds the occurrence a row of a list of each occurrence stands for, so the editor's Event Query can show it.
+	 *
+	 * When the occurrence has its own title, content, excerpt, featured image, terms
+	 * or meta, they come in `override`, which the editor's blocks show in place
+	 * of the event's, and an edit response's own fields stay the event's. A
+	 * request whose `_fields` leaves out `override` doesn't render them.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_REST_Response $response The response.
-	 * @param WP_Post          $post     The event, with its row's date when the list has one per date.
+	 * @param WP_REST_Response     $response The response.
+	 * @param WP_Post              $post     The event, with its row's occurrence when the list has one per occurrence.
+	 * @param WP_REST_Request|null $request  The request, for what a protected event hides.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
 	 *
 	 * @return WP_REST_Response The response, with `gatherpress_occurrence` for a dated row.
 	 */
-	public function rest_prepare_occurrence( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+	public function rest_prepare_occurrence(
+		WP_REST_Response $response,
+		WP_Post $post,
+		?WP_REST_Request $request = null
+	): WP_REST_Response {
 		$occurrence = Current_Occurrence::from_post( $post );
 
 		if ( null === $occurrence ) {
@@ -181,6 +195,29 @@ final class Event_Query {
 			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
+
+		$overrides = Occurrence_Overrides::get_instance();
+		$status    = Occurrence_Status::own( $overrides->current( $post ) );
+
+		if ( '' !== $status ) {
+			$data['gatherpress_occurrence']['status'] = $status;
+		}
+
+		$fields = $request ? wp_parse_list( $request['_fields'] ?? '' ) : array();
+		// Rendering an occurrence's content runs its blocks, so only for a request that asks for its values.
+		$override = ! $fields || rest_is_field_included( 'gatherpress_occurrence.override', $fields )
+			? Occurrence_Rest_Fields::get_instance()->rest_fields( $post, $request )
+			: array();
+
+		if ( $override ) {
+			$data['gatherpress_occurrence']['override'] = $override;
+		}
+
+		// The editor's record of the event is the event's own, so another occurrence's values don't show on this one.
+		if ( $request && 'edit' === $request['context'] && ( $override || $overrides->current( $post ) ) ) {
+			$data = array_merge( $data, Occurrence_Rest_Fields::get_instance()->own_rest_fields( $post, $request ) );
+		}
+
 		$response->set_data( $data );
 
 		return $response;
@@ -293,13 +330,22 @@ final class Event_Query {
 		if ( isset( $attributes['exclude_current'] ) && boolval( $attributes['exclude_current'] ) ) {
 			$exclude_id = (int) $attributes['exclude_current'];
 
-			// Inside a block template `exclude_current` holds the template
-			// identifier (e.g. "twentytwentyfive//single-gatherpress_event"),
-			// not a post id, so it casts to 0. On a singular page the "current"
-			// post is the queried object, so resolve to it at render time. This
-			// makes "exclude current event" work inside a template too (#1753).
-			if ( $exclude_id <= 0 && is_singular() ) {
-				$exclude_id = get_queried_object_id();
+			$current_id = is_singular() ? get_queried_object_id() : 0;
+
+			// The saved ID is only a fallback for "current". Copying the block, or
+			// the event around it, keeps the ID of the event it came from, so an
+			// event's own page always excludes that event. Inside a block template
+			// the saved value is the template identifier (e.g.
+			// "twentytwentyfive//single-gatherpress_event"), which casts to 0, so
+			// any singular page resolves to its own post there (#1753).
+			if (
+				$current_id > 0
+				&& (
+					$exclude_id <= 0
+					|| post_type_supports( (string) get_post_type( $current_id ), 'gatherpress-event-date' )
+				)
+			) {
+				$exclude_id = $current_id;
 			}
 
 			if ( $exclude_id > 0 ) {
@@ -528,7 +574,7 @@ final class Event_Query {
 			$query_args['include_unfinished'] = $block_query['include_unfinished'];
 		}
 
-		// Each date where the list shows them, unless the block shows each repeating event once.
+		// Each occurrence where the list shows them, unless the block shows each repeating event once.
 		if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
 			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
 		}
@@ -658,7 +704,7 @@ final class Event_Query {
 			$custom_args['include_unfinished'] = $include_unfinished;
 		}
 
-		// The editor preview lists each date only when the block asks, as the front end does.
+		// The editor preview lists each occurrence only when the block asks, as the front end does.
 		$occurrences = $request->get_param( Query::OCCURRENCES_PARAM );
 		if ( null !== $occurrences ) {
 			$custom_args[ Query::OCCURRENCES_PARAM ] = (bool) $occurrences;
@@ -744,7 +790,7 @@ final class Event_Query {
 		);
 
 		$query_params[ Query::OCCURRENCES_PARAM ] = array(
-			'description' => __( 'Whether to list a repeating event once per date', 'gatherpress' ),
+			'description' => __( 'Whether to list a repeating event once per occurrence', 'gatherpress' ),
 			'type'        => 'integer',
 			'enum'        => array( 0, 1 ),
 		);
@@ -841,7 +887,7 @@ final class Event_Query {
 				$query_args['include_unfinished'] = $block_query['include_unfinished'];
 			}
 
-			// Each date where the list shows them, unless the block shows each repeating event once.
+			// Each occurrence where the list shows them, unless the block shows each repeating event once.
 			if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
 				$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
 			}

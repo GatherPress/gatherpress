@@ -14,10 +14,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 /**
  * Class Taxonomy_Cleanup.
  *
- * Three uninstall tasks remove taxonomies: venues own the hidden taxonomy
- * that shadows them, RSVPs own the three that classify them, and topics own
- * theirs. The statements are the same each time, so they live here and take
- * the taxonomy name.
+ * Four uninstall tasks remove taxonomies: events own the hidden taxonomy
+ * that holds their statuses, venues own the one that shadows them, RSVPs own
+ * the three that classify them, and topics own theirs. The statements are the
+ * same each time, so they live here and take the taxonomy name.
  *
  * One taxonomy per call, which keeps every statement's placeholders literal
  * and reviewable. A caller with several taxonomies calls this once each, and
@@ -56,8 +56,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tr FROM %i AS tr'
-				. ' INNER JOIN %i AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+				'DELETE tr FROM %i tr'
+				. ' INNER JOIN %i tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
 				. ' WHERE tt.taxonomy = %s',
 				$wpdb->term_relationships,
 				$wpdb->term_taxonomy,
@@ -71,8 +71,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tm FROM %i AS tm'
-				. ' INNER JOIN %i AS tt ON tt.term_id = tm.term_id'
+				'DELETE tm FROM %i tm'
+				. ' INNER JOIN %i tt ON tt.term_id = tm.term_id'
 				. ' WHERE tt.taxonomy = %s'
 				. ' AND NOT EXISTS ('
 				. ' SELECT 1 FROM ( SELECT term_id, taxonomy FROM %i ) AS other'
@@ -93,8 +93,8 @@ final class Taxonomy_Cleanup {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE t FROM %i AS t'
-				. ' INNER JOIN %i AS tt ON tt.term_id = t.term_id'
+				'DELETE t FROM %i t'
+				. ' INNER JOIN %i tt ON tt.term_id = t.term_id'
 				. ' WHERE tt.taxonomy = %s'
 				. ' AND NOT EXISTS ('
 				. ' SELECT 1 FROM ( SELECT term_id, taxonomy FROM %i ) AS other'
@@ -112,6 +112,10 @@ final class Taxonomy_Cleanup {
 		// outlives the terms it describes. Harmless where the taxonomy was
 		// flat and the option was never written.
 		delete_option( sprintf( '%s_children', $taxonomy ) );
+
+		// The ID of the term core creates for a taxonomy registered with a
+		// `default_term`. It names a term that was just removed.
+		delete_option( sprintf( 'default_term_%s', $taxonomy ) );
 
 		// The taxonomy rows themselves, last: every statement above joins
 		// through this table to decide what it owns.

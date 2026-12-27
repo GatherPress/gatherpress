@@ -10,7 +10,7 @@ The PR coverage check system ensures that new code changes meet minimum test cov
 
 - **Checks only changed files** in Pull Requests (not entire codebase)
 - **Shows uncovered line numbers** so engineers know exactly what needs testing
-- **Centralized configuration** keeps PHPUnit, SonarCloud, and GitHub Actions in sync
+- **Centralized configuration** keeps PHPUnit and GitHub Actions in sync
 - **Exemptions for special cases** like multisite-specific code
 
 ## Files
@@ -37,7 +37,7 @@ Main script that:
 Validation script that ensures coverage exclusions are consistent across:
 - `.github/coverage-config.json` (centralized config)
 - `phpunit.xml.dist` (PHPUnit configuration)
-- `sonar-project.properties` (SonarCloud configuration)
+- `sonar-project.properties` (SonarCloud configuration), which may count more files than the PR check, but never fewer
 
 ## Usage
 
@@ -99,6 +99,8 @@ To exclude a file or directory from coverage checks, add it to `.github/coverage
   ]
 }
 ```
+
+An exclusion here applies only to the PR check. That check asks for 100% of every changed file, so it leaves out JavaScript that still needs tests, mostly in the block editor. SonarCloud counts all of our JavaScript, so its number shows how much is missing. Don't add an exclusion to `sonar-project.properties` to raise that number. When a file reaches 100%, remove it from `excludePatterns` where the patterns allow, so it stays there.
 
 ### Allowing Low Coverage Exceptions
 

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+iCal feed links that use a query string, such as ?feed=ical, now return the calendar instead of a 404.

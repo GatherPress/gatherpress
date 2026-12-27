@@ -138,13 +138,13 @@ use GatherPress\Core\Event\Event;
  */
 public function get_office365_calendar_link(): string {
     $event       = new Event( get_queried_object_id() );
-    $date_start  = $event->get_formatted_datetime( 'Ymd', 'start', false );
+    $occurrence_start  = $event->get_formatted_datetime( 'Ymd', 'start', false );
     $time_start  = $event->get_formatted_datetime( 'His', 'start', false );
     $date_end    = $event->get_formatted_datetime( 'Ymd', 'end', false );
     $time_end    = $event->get_formatted_datetime( 'His', 'end', false );
 
     // Format the start and end datetime in the required format.
-    $startdt = sprintf( '%sT%sZ', $date_start, $time_start );
+    $startdt = sprintf( '%sT%sZ', $occurrence_start, $time_start );
     $enddt   = sprintf( '%sT%sZ', $date_end, $time_end );
 
     $venue       = $event->get_venue_information();

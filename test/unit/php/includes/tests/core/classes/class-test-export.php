@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Export;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;

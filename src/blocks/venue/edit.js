@@ -25,8 +25,9 @@ import { useMemo, useState } from '@wordpress/element';
  * Internal dependencies
  */
 import { getCurrentContextualPostId, hasValidBlockContext, isInFSETemplate, usePostTypeLabel } from '../../helpers/editor';
-import { usePostTypeSupports, findEventPostById, DISABLED_FIELD_OPACITY } from '../../helpers/event';
+import { usePostTypeSupports, findEventPostById, isEditedEvent, DISABLED_FIELD_OPACITY } from '../../helpers/event';
 import { useVenuePostFromTermId, GetVenuePostFromEventId, findVenuePostById, getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../../helpers/venue';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import VenueNavigator from '../../components/VenueNavigator';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
 import { TEMPLATE_WITH_TITLE, TEMPLATE_WITHOUT_TITLE } from './templates/venue-details';
@@ -101,6 +102,15 @@ const Edit = ( props ) => {
 	// that resolution and leave the block permanently dimmed in Query Loops.
 	const isEventContext = usePostTypeSupports( 'gatherpress-venue', context?.postType );
 	const isVenueContext = usePostTypeSupports( 'gatherpress-venue-information', context?.postType );
+
+	// The settings change the post being edited, so they're only for a block showing that event. One in an
+	// Occurrence Selector on a page shows another post's event.
+	const isEditingEvent = useSelect(
+		( select ) =>
+			isEventContext &&
+			isEditedEvent( getCurrentContextualPostId( context?.postId ), isDescendentOfQueryLoop, select ),
+		[ context?.postId, isDescendentOfQueryLoop, isEventContext ],
+	);
 
 	// Resolve the effective post type from context or the current editor post type.
 	const currentEditorPostType = useSelect(
@@ -230,9 +240,11 @@ const Edit = ( props ) => {
 	// resolve the right post type — without it the helper defaults to
 	// gatherpress_venue and the wrong CPT is queried.
 	const venuePostFromTerm = useVenuePostFromTermId( venueTermId, venuePostType );
+	// A row of a list of each occurrence may have its own venue, in its occurrence's override.
 	const venuePostFromEvent = GetVenuePostFromEventId(
 		isDescendentOfQueryLoop ? context?.postId : null,
 		context?.postType,
+		getOccurrenceOverride( context )?.terms,
 	);
 
 	// Use Query Loop result if available, otherwise use direct editing result.
@@ -429,7 +441,7 @@ const Edit = ( props ) => {
 					) ) }
 			</BlockContextProvider>
 			<InspectorControls>
-				{ isVenueSource && ! isDescendentOfQueryLoop && ! isInFSETemplate() && isEventContext && (
+				{ isVenueSource && ! isDescendentOfQueryLoop && ! isInFSETemplate() && isEditingEvent && (
 					<PanelBody
 						title={ sprintf(
 							/* translators: %s: Singular post type label, e.g. "Venue". */

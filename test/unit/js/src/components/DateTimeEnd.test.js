@@ -92,6 +92,7 @@ jest.mock( '@src/helpers/event', () => ( {
 
 jest.mock( '@src/helpers/editor', () => ( {
 	getStartOfWeek: jest.fn( () => 0 ),
+	is12HourTime: jest.fn( () => true ),
 } ) );
 
 let mockFrozen = false;

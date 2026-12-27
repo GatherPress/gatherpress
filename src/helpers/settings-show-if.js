@@ -7,7 +7,7 @@
  * the runtime side: every field with a `show_if` declaration emits a hidden
  * marker (`<input type="hidden" class="gatherpress-show-if-marker" data-show-if='{...}' />`)
  * inside its `<td>`. For each marker we walk up to the row's `<tr>`, locate
- * the controlling input(s) by name, attach `change` listeners, and re-toggle
+ * the controlling input(s) by name, attach `change` and `input` listeners, and re-toggle
  * the `gatherpress-settings-row--hidden` modifier whenever a value changes.
  *
  * Hidden rows still submit their values — visibility is CSS-only, never
@@ -158,6 +158,9 @@ function wireMarker( marker ) {
 
 	controllers.forEach( ( { el } ) => {
 		el.addEventListener( 'change', evaluate );
+		// A typed value fires `change` only when the field loses focus, too
+		// late for Tab to reach the row it shows.
+		el.addEventListener( 'input', evaluate );
 	} );
 
 	// Re-evaluate once on init so the JS-driven state agrees with the
@@ -171,7 +174,7 @@ function wireMarker( marker ) {
  * Initialize all `show_if` field dependencies on the current settings page.
  *
  * Idempotent — calling twice rewires the same markers but the duplicate
- * `change` listeners are deduped by re-using the same `evaluate` closure
+ * listeners are deduped by re-using the same `evaluate` closure
  * reference per marker (a fresh closure is built on each call, so this is
  * NOT truly safe to call twice in the same load; callers should only call
  * once per page load).

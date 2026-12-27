@@ -5,13 +5,13 @@ GatherPress includes a growing list of features to help communities organize and
 ## Current Features
 
 - **Event scheduling**: Set dates, times, and detailed event information.
-- **Recurring events**: Repeat an event daily, weekly, monthly or yearly, on chosen weekdays or a day of the month, until a date or with no end. Each date has its own page, RSVPs, attendee limit, waiting list and reminders, and shows in event lists and the calendar. A schedule change can apply from a later date, keeping the dates before it. See [Recurring events](./user/recurring-events.md).
+- **Recurring events**: Repeat an event daily, weekly, monthly or yearly, on chosen weekdays or a day of the month, until a date or with no end. Each occurrence has its own page, RSVPs, attendee limit, waiting list and reminders, and shows in event lists and the calendar. One occurrence can be changed, moved or canceled without the others. A schedule change can apply from a later date, keeping the occurrences before it. See [Recurring events](./user/recurring-events.md).
 - **Attendee registration**: Let users RSVP to events.
 - **Configurable RSVP Mode**: Control RSVP sitewide with four modes: enabled for all events, per event (default enabled), per event (default disabled), or disabled entirely, with a per-event override toggle in the editor.
 - **Open RSVP support**: Allow non-logged-in users to RSVP to events, with a sitewide on/off control.
 - **Guest support**: Allow attendees to include additional guests.
 - **Anonymous RSVPs**: Optionally list attendees as anonymous (only visible to admins).
-- **Works without JavaScript**: When JavaScript is off or fails to load, the RSVP button still opens its modal by reloading the page, and RSVPs, guests and the anonymous option still save.
+- **Works without JavaScript**: When JavaScript is off or fails to load, the RSVP button still opens its modal by reloading the page, and RSVPs, guests and the anonymous option still save. The Add to Calendar menu opens the same way.
 - **Email notifications**: Send emails to all members, event attendees, non-attendees, or those on the waitlist.
 - **Event reminders**: Email attendees a reminder a day before an event starts, an hour before, or both. Users can opt out in their profile.
 - **Site-wide member email**: Send a message to every member of the site from a dedicated GatherPress settings page, without going through an event. Members who turned event updates off in their profile are skipped.

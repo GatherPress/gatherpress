@@ -24,6 +24,7 @@ spl_autoload_register(
 		$aliases = array(
 			'GatherPress\\Core\\Calendar\\External' => 'GatherPress\\Core\\Calendar\\External\\External',
 			'GatherPress\\Core\\Event'              => 'GatherPress\\Core\\Event\\Event',
+			'GatherPress\\Core\\Event\\Occurrence'  => 'GatherPress\\Core\\Event\\Occurrence\\Occurrence',
 			'GatherPress\\Core\\Rsvp'               => 'GatherPress\\Core\\Rsvp\\Rsvp',
 			'GatherPress\\Core\\Venue'              => 'GatherPress\\Core\\Venue\\Venue',
 			'GatherPress\\Core\\Venue\\Map'         => 'GatherPress\\Core\\Venue\\Map\\Map',

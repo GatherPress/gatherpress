@@ -535,6 +535,32 @@ class Test_Rsvp_Response extends Base {
 	}
 
 	/**
+	 * Tests that only the dropdown changes, not the links and dropdown items around it.
+	 *
+	 * @since TBD
+	 * @covers ::attach_dropdown_interactivity
+	 *
+	 * @return void
+	 */
+	public function test_attach_dropdown_interactivity_leaves_other_links_alone(): void {
+		$instance = Rsvp_Response::get_instance();
+		$link     = '<a href="#" role="button">Show all %d</a>';
+		$dropdown = '<a class="wp-block-gatherpress-dropdown__trigger">Attending (%d)</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div>';
+
+		$this->assertSame(
+			"<div>{$link}</div>",
+			$instance->attach_dropdown_interactivity( "<div>{$link}</div>" ),
+			'A block without its dropdown should be left as it is.'
+		);
+
+		$result = $instance->attach_dropdown_interactivity( "<div>{$link}{$dropdown}</div>" );
+
+		$this->assertStringContainsString( $link, $result, 'A link before the dropdown should be left as it is.' );
+		$this->assertStringContainsString( 'Attending (0)', $result, 'The dropdown should still get its count.' );
+	}
+
+	/**
 	 * Tests with missing data counts.
 	 *
 	 * @since 0.33.0
@@ -635,6 +661,27 @@ class Test_Rsvp_Response extends Base {
 			get_avatar_url( '', array( 'force_default' => true ) ),
 			get_avatar_url( get_comment( $comment_id ) ),
 			'Avatar URL should be the default avatar for anonymous RSVP'
+		);
+	}
+
+	/**
+	 * Tests that an anonymous responder sees their own avatar, and another member doesn't.
+	 *
+	 * @since TBD
+	 * @covers ::modify_avatar_for_gatherpress_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_modify_avatar_for_gatherpress_rsvp_own_anonymous(): void {
+		list( $user_id, $comment_id ) = $this->create_rsvp_comment( true );
+
+		wp_set_current_user( $user_id );
+		$this->assertSame( get_avatar_url( $user_id ), get_avatar_url( get_comment( $comment_id ) ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame(
+			get_avatar_url( '', array( 'force_default' => true ) ),
+			get_avatar_url( get_comment( $comment_id ) )
 		);
 	}
 

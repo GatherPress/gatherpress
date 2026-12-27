@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The "Show all" link of a limited RSVP Response block now shows whenever there are more attendees to list, and works in a block without its filter dropdown. In the editor, the RSVP Count and RSVP Guest Count Display blocks now follow the event they are set to on a page.

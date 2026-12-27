@@ -17,14 +17,13 @@ use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Intent;
-use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
-use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use InvalidArgumentException;
 use WP_Comment;
+use WP_Term;
 
 /**
  * Class Storage.
@@ -69,22 +68,23 @@ final class Storage {
 	protected readonly Query $rsvp_query;
 
 	/**
-	 * Whether the date names one moment, once checked.
+	 * Whether the occurrence names one moment, once checked.
 	 *
 	 * @since TBD
 	 *
 	 * @var bool|null
 	 */
-	protected ?bool $has_date = null;
+	protected ?bool $has_occurrence = null;
 
 	/**
 	 * RSVP Storage constructor.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the date of a repeating event its RSVPs are for.
+	 * @since TBD    Takes the occurrence of a repeating event its RSVPs are for.
 	 *
 	 * @param int         $post_id       The event post ID this storage operates on.
-	 * @param string|null $recurrence_id The date's recurrence ID, for an event whose RSVPs are kept per date.
+	 * @param string|null $recurrence_id The occurrence's recurrence ID, for an event whose RSVPs are kept per
+	 *                                   occurrence.
 	 */
 	public function __construct( protected readonly int $post_id, protected readonly ?string $recurrence_id = null ) {
 		$this->rsvp_query = Query::get_instance();
@@ -94,22 +94,27 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Reads the RSVP for this date of a repeating event.
+	 * @since TBD    Reads the RSVP for this occurrence of a repeating event.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
-	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
+	 * @param Provider|null $provider Optional. The provider that issued the RSVP response. Needed to find an
+	 *                                external ID, which another provider can have too.
+	 * @param string|array  $approval Optional. The comment status to look for, as `WP_Comment_Query` takes it.
+	 *                                Defaults to approved RSVPs only.
+	 *
+	 * @phpstan-param string|string[] $approval
 	 *
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
-	public function get( Identity $identity, ?Provider $provider = null ): ?State {
-		if ( ! $this->has_date() ) {
+	public function get( Identity $identity, ?Provider $provider = null, string|array $approval = 'approve' ): ?State {
+		if ( ! $this->has_occurrence() ) {
 			return null;
 		}
 
-		$args = $this->query_args();
+		$args = array_merge( $this->query_args(), array( 'status' => $approval ) );
 
 		// Add the identity of the RSVP response.
-		$args = wp_parse_args( $this->get_identity_query_args( $identity ), $args );
+		$args = wp_parse_args( $this->get_identity_query_args( $identity, $provider ), $args );
 
 		$rsvp = $this->rsvp_query->get_rsvp( $args );
 
@@ -117,10 +122,11 @@ final class Storage {
 			return null;
 		}
 
-		// The identity already pins the row (a user id or an email is
-		// unique per event); the provider is passed through so hydration
-		// uses it directly instead of re-resolving from the comment.
-		return $this->hydrate( $rsvp, $identity, $provider );
+		// The query already pins the row (a user id or an email is unique
+		// per event, and an external ID per event and provider); the provider
+		// is passed through so hydration uses it directly instead of
+		// re-resolving from the comment.
+		return self::hydrate( $rsvp, $identity, $provider );
 	}
 
 	/**
@@ -129,7 +135,8 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Links the RSVP to this date of a repeating event.
+	 * @since TBD    Links the RSVP to this occurrence of a repeating event.
+	 * @since TBD    Keeps the stored name of an anonymous RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
 	 * @param int|null $comment_id ID of an existing RSVP comment to update.
@@ -137,7 +144,7 @@ final class Storage {
 	 * @return State|bool The saved state, true after a deletion, or false on failure.
 	 */
 	public function save( Intent $intent, ?int $comment_id ): State|bool {
-		if ( ! $this->has_date() ) {
+		if ( ! $this->has_occurrence() ) {
 			return false;
 		}
 
@@ -148,18 +155,22 @@ final class Storage {
 
 		$success = true;
 
+		// A copy, so the names set below don't end up on the caller's identity.
+		$identity = clone $intent->data->identity;
+
 		if ( $comment_id ) {
-			$existing = get_comment( $comment_id );
+			// As stored, since the save writes it back: get_comment() can hand over a name that hides the responder.
+			$existing = Comment_Access::get_stored_comment( $comment_id );
 
 			// The row can be deleted between the lookup and this save.
-			if ( ! $existing instanceof WP_Comment ) {
+			if ( null === $existing ) {
 				return false;
 			}
 
 			$args = $existing->to_array();
 
 			if ( $args['comment_author'] ) {
-				$intent->data->identity->display_name = $args['comment_author'];
+				$identity->display_name = $args['comment_author'];
 			}
 		} else {
 			$args = array(
@@ -170,10 +181,9 @@ final class Storage {
 		}
 
 		// Add the identity of the RSVP response.
-		$args = $this->add_identity_comment_data( $args, $intent->data->identity );
+		$args = $this->add_identity_comment_data( $args, $identity );
 
-		$args['comment_author'] = $intent->data->identity->display_name ??
-			$intent->provider->get_display_name( $intent->data->identity );
+		$args['comment_author'] = $identity->display_name ?? $intent->provider->get_display_name( $identity );
 		$args['comment_type']   = Rsvp::COMMENT_TYPE;
 
 		$args = apply_filters( 'gatherpress_save_rsvp', $args );
@@ -182,18 +192,19 @@ final class Storage {
 			$args       = wp_filter_comment( $args );
 			$comment_id = wp_insert_comment( $args );
 
-			// Before the status term, so a `set_object_terms` callback can read the date.
-			$linked = ! $comment_id || null === $this->recurrence_id
-				|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+			// Before the status term, so a `set_object_terms` callback can read the occurrence.
+			$linked = ! $comment_id || $this->link_new( $comment_id, $identity, $intent->provider );
 
-			// An RSVP without its date would count toward the first date, so it isn't kept.
+			// An RSVP without its occurrence would count toward the first occurrence, and one without its
+			// external ID couldn't be found to change it, so it isn't kept.
 			if ( ! $linked ) {
 				wp_delete_comment( $comment_id, true );
 				$comment_id = 0;
 			}
 		} else {
 			$args['comment_ID'] = $comment_id;
-			$success            = wp_update_comment( $args );
+			$success            = false !== wp_update_comment( $args )
+				&& $this->link_external_id( $comment_id, $identity, $intent->provider );
 		}
 
 		// Insert failure surfaces as a falsy $comment_id; update failure as $success === false.
@@ -228,14 +239,20 @@ final class Storage {
 			return false;
 		}
 
-		return $this->hydrate( $comment, $intent->data->identity, $intent->provider ) ?? false;
+		// The state carries the name the viewer may see, rather than the stored one. An RSVP saved
+		// without a name gets none, so saving the state again doesn't store "Anonymous".
+		if ( ! empty( $args['comment_author'] ) && $comment->comment_author ) {
+			$identity->display_name = $comment->comment_author;
+		}
+
+		return self::hydrate( $comment, $identity, $intent->provider ) ?? false;
 	}
 
 	/**
 	 * Get many RSVP responses, optionally narrowed by comment query args.
 	 *
 	 * Accepts the same arguments as Query::get_rsvps(), but always returns
-	 * states, never a count or ids. The event, its date and the approved status
+	 * states, never a count or ids. The event, its occurrence and the approved status
 	 * always apply and can't be overridden, so a caller can't read RSVPs outside
 	 * this storage's scope. A `number` limits the comments read, so RSVPs that
 	 * can't be hydrated may leave fewer states.
@@ -247,7 +264,7 @@ final class Storage {
 	 * @return State[] The hydrated RSVP states.
 	 */
 	public function get_many( array $args = array() ): array {
-		if ( ! $this->has_date() ) {
+		if ( ! $this->has_occurrence() ) {
 			return array();
 		}
 
@@ -260,24 +277,14 @@ final class Storage {
 		// This storage's scope wins over the caller's args.
 		$args = array_merge( $args, $this->query_args() );
 
-		$states = array();
-
-		foreach ( $this->rsvp_query->get_rsvps( $args ) as $comment ) {
-			$state = $this->hydrate( $comment );
-
-			if ( $state ) {
-				$states[] = $state;
-			}
-		}
-
-		return $states;
+		return array_values( self::hydrate_many( $this->rsvp_query->get_rsvps( $args ) ) );
 	}
 
 	/**
-	 * Get all RSVP responses for the post, or for its date.
+	 * Get all RSVP responses for the post, or for its occurrence.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Reads only this date's RSVPs of a repeating event.
+	 * @since TBD    Reads only this occurrence's RSVPs of a repeating event.
 	 *
 	 * @return State[] The hydrated RSVP states.
 	 */
@@ -286,25 +293,61 @@ final class Storage {
 	}
 
 	/**
-	 * Whether these RSVPs have a date they can be kept for.
+	 * Whether these RSVPs have an occurrence they can be kept for.
 	 *
-	 * True for an event not kept per date, or a date only one moment has.
+	 * True for an event not kept per occurrence, or an occurrence only one moment has.
 	 * Imported rules can give two moments one ID, and RSVPs to it would
 	 * share a roster, so every read and write here refuses it.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True when the date names one moment.
+	 * @return bool True when the occurrence names one moment.
 	 */
-	public function has_date(): bool {
-		$this->has_date ??= null === $this->recurrence_id
-			|| Occurrence_Link::get_instance()->has_date( $this->post_id, $this->recurrence_id );
+	public function has_occurrence(): bool {
+		$this->has_occurrence ??= null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->has_occurrence( $this->post_id, $this->recurrence_id );
 
-		return $this->has_date;
+		return $this->has_occurrence;
 	}
 
 	/**
-	 * The query args for this storage's RSVPs: the event's, and the date's when kept per date.
+	 * Build RSVP states from many comments at once.
+	 *
+	 * Needs only the comments, not an event. Meta, terms and accounts are loaded
+	 * in bulk, so the number of queries doesn't grow with the number of comments.
+	 * Comments that aren't resolvable RSVPs are skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $comments The RSVP comments.
+	 *
+	 * @return array<int, State> The hydrated states, keyed by comment ID.
+	 */
+	public static function hydrate_many( array $comments ): array {
+		$rsvps = array();
+
+		foreach ( $comments as $comment ) {
+			if ( $comment instanceof WP_Comment && Rsvp::is_comment_type( $comment ) ) {
+				$rsvps[ (int) $comment->comment_ID ] = $comment;
+			}
+		}
+
+		if ( empty( $rsvps ) ) {
+			return array();
+		}
+
+		$ids = array_keys( $rsvps );
+
+		// One query each for the meta, the terms and the accounts read below.
+		update_meta_cache( 'comment', $ids );
+		update_object_term_cache( $ids, 'comment' );
+		cache_users( array_unique( array_filter( array_map( 'intval', wp_list_pluck( $rsvps, 'user_id' ) ) ) ) );
+
+		return array_filter( array_map( static fn ( WP_Comment $rsvp ): ?State => self::hydrate( $rsvp ), $rsvps ) );
+	}
+
+	/**
+	 * The query args for this storage's RSVPs: the event's, and the occurrence's when kept per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -334,7 +377,7 @@ final class Storage {
 	 *
 	 * @return State|null The hydrated state, or null when the comment is not a resolvable RSVP.
 	 */
-	private function hydrate(
+	private static function hydrate(
 		WP_Comment $comment,
 		?Identity $identity = null,
 		?Provider $provider = null
@@ -345,7 +388,7 @@ final class Storage {
 
 		// Resolve provider if not given.
 		if ( null === $provider ) {
-			$provider = $this->get_identity_provider( $comment );
+			$provider = Provider_Registry::get_instance()->for_comment( $comment );
 
 			if ( null === $provider ) {
 				return null;
@@ -354,14 +397,14 @@ final class Storage {
 
 		// Resolve identity if not given.
 		if ( null === $identity ) {
-			$identity = $this->get_identity_from_comment( $comment, $provider::get_identity_type() );
+			$identity = self::get_identity_from_comment( $comment, $provider::get_identity_type() );
 
 			if ( null === $identity ) {
 				return null;
 			}
 		}
 
-		$data = $this->hydrate_data( $comment, $identity );
+		$data = self::hydrate_data( $comment, $identity );
 
 		return new State( $data, $provider, $comment );
 	}
@@ -376,12 +419,12 @@ final class Storage {
 	 *
 	 * @return Data The RSVP response data.
 	 */
-	private function hydrate_data( WP_Comment $comment, Identity $identity ): Data {
+	private static function hydrate_data( WP_Comment $comment, Identity $identity ): Data {
 		$timestamp  = $comment->comment_date;
 		$comment_id = (int) $comment->comment_ID;
 		$anonymous  = (bool) get_comment_meta( $comment_id, 'gatherpress_rsvp_anonymous', true );
 		$guests     = (int) get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true );
-		$status     = $this->get_status( $comment_id );
+		$status     = self::get_status( $comment_id );
 
 		return new Data( $identity, $status, $guests, $anonymous, $timestamp );
 	}
@@ -389,25 +432,34 @@ final class Storage {
 	/**
 	 * Read the identity from a comment based on the declared identity type.
 	 *
+	 * The address or URL that says whose RSVP it is comes from the stored
+	 * comment. Read as the current viewer sees it, an anonymous RSVP has
+	 * neither, and the RSVP would drop out of the list, the counts and the
+	 * waiting list. The name stays the one this viewer may see.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Public and static, so the email recipient lists can tell one attendee from another.
+	 *               Reads who an anonymous RSVP belongs to as stored, and external IDs as integers.
 	 *
 	 * @param WP_Comment    $comment       The RSVP comment.
 	 * @param Identity_Type $identity_type The identity type to read.
 	 *
 	 * @return Identity|null The identity, or null when the stored identifier is invalid.
 	 */
-	private function get_identity_from_comment(
+	public static function get_identity_from_comment(
 		WP_Comment $comment,
 		Identity_Type $identity_type
 	): ?Identity {
+		$stored     = Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
 		$identifier = match ( $identity_type ) {
 			Identity_Type::WP_USER_ID  => (int) $comment->user_id,
-			Identity_Type::EMAIL       => $comment->comment_author_email,
-			Identity_Type::URL         => $comment->comment_author_url,
-			Identity_Type::EXTERNAL_ID => get_comment_meta(
-				(int) $comment->comment_ID,
-				self::COMMENT_META_EXTERNAL_ID,
-				true
+			Identity_Type::EMAIL       => $stored->comment_author_email,
+			Identity_Type::URL         => $stored->comment_author_url,
+			// Meta reads back as a string. Anything but a whole number becomes '', which isn't a valid ID.
+			Identity_Type::EXTERNAL_ID => filter_var(
+				get_comment_meta( (int) $comment->comment_ID, self::COMMENT_META_EXTERNAL_ID, true ),
+				FILTER_VALIDATE_INT,
+				array( 'options' => array( 'default' => '' ) )
 			),
 		};
 
@@ -419,8 +471,9 @@ final class Storage {
 
 		// Carry the name the response was saved with. Without it a reader falls
 		// back to the provider's display name, which for an email response is
-		// the address itself.
-		if ( ! empty( $comment->comment_author ) ) {
+		// the address itself. An RSVP saved without a name gets none here, so
+		// a save doesn't store the word an anonymous one is shown with.
+		if ( ! empty( $stored->comment_author ) ) {
 			$identity->display_name = (string) $comment->comment_author;
 		}
 
@@ -428,74 +481,28 @@ final class Storage {
 	}
 
 	/**
-	 * Get the identity provider for an RSVP response.
-	 *
-	 * Falls back to the user or email provider when the comment carries no
-	 * provider term, so RSVPs saved before provider terms existed still resolve.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param WP_Comment $comment The WordPress comment that stores the RSVP response.
-	 *
-	 * @return Provider|null The provider, or null when none can be resolved.
-	 */
-	private function get_identity_provider( WP_Comment $comment ): ?Provider {
-		$comment_id    = intval( $comment->comment_ID );
-		$provider_slug = $this->get_value_from_object_terms( $comment_id, Provider::TAXONOMY );
-
-		if ( $provider_slug && Provider_Registry::get_instance()->is_registered( $provider_slug ) ) {
-			return Provider_Registry::get_instance()->get( $provider_slug );
-		}
-
-		// Fallbacks.
-		if ( $comment->user_id > 0 ) {
-			return Provider_Registry::get_instance()->get( User::get_slug() );
-		}
-
-		if ( is_email( $comment->comment_author_email ) ) {
-			return Provider_Registry::get_instance()->get( Email::get_slug() );
-		}
-
-		return null;
-	}
-
-	/**
 	 * Get the RSVP status stored for a comment.
 	 *
+	 * Reads the term cache first, so a list whose terms were loaded together
+	 * doesn't query per RSVP.
+	 *
 	 * @since 0.35.0
+	 * @since TBD    Public and static, so a list can show the status of an RSVP that has no state.
 	 *
 	 * @param int $comment_id The comment ID of the RSVP response.
 	 *
 	 * @return Status The stored status, or Status::NO_STATUS when none is set.
 	 */
-	private function get_status( int $comment_id ): Status {
-		$status = Status::tryFrom( (string) $this->get_value_from_object_terms( $comment_id, Status::TAXONOMY ) );
+	public static function get_status( int $comment_id ): Status {
+		$terms = get_object_term_cache( $comment_id, Status::TAXONOMY );
 
-		if ( null === $status ) {
-			$status = Status::NO_STATUS;
+		if ( false === $terms ) {
+			$terms = wp_get_object_terms( $comment_id, Status::TAXONOMY );
 		}
 
-		return $status;
-	}
+		$term = is_array( $terms ) ? ( $terms[0] ?? null ) : null;
 
-	/**
-	 * Get a single term slug of a taxonomy for an object.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param int    $id       The object ID.
-	 * @param string $taxonomy The taxonomy of the term.
-	 *
-	 * @return string|null The first term's slug, or null when the object has none.
-	 */
-	private function get_value_from_object_terms( int $id, string $taxonomy ): ?string {
-		$terms = wp_get_object_terms( $id, $taxonomy );
-
-		if ( ! empty( $terms ) && is_array( $terms ) ) {
-			return $terms[0]->slug;
-		}
-
-		return null;
+		return Status::tryFrom( $term instanceof WP_Term ? $term->slug : '' ) ?? Status::NO_STATUS;
 	}
 
 	/**
@@ -503,11 +510,12 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 *
-	 * @param Identity $identity The identity.
+	 * @param Identity      $identity The identity.
+	 * @param Provider|null $provider The provider that issued it, if known.
 	 *
-	 * @return array<array<int|string>|int|string> The comment query args.
+	 * @return array<string, mixed> The comment query args.
 	 */
-	private function get_identity_query_args( Identity $identity ): array {
+	private function get_identity_query_args( Identity $identity, ?Provider $provider ): array {
 		$args = array();
 
 		switch ( $identity->type ) {
@@ -524,8 +532,11 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are matched via comment meta.
-				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
+				// Without a provider this finds no RSVP, since the ID alone doesn't say whose it is.
+				$args[ External_Id::QUERY_VAR ] = array(
+					'provider' => (string) $provider?->get_slug(),
+					'id'       => $identity->value,
+				);
 				break;
 		}
 
@@ -557,11 +568,45 @@ final class Storage {
 				break;
 
 			default:
-				// External identifiers are stored as comment meta.
+				// Read from here. `External_Id` has what it's looked up by.
 				$args['comment_meta'][ self::COMMENT_META_EXTERNAL_ID ] = $identity->value;
 				break;
 		}
 
 		return $args;
+	}
+
+	/**
+	 * Store the occurrence and the external ID a new RSVP is for, when it has them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $comment_id The new RSVP's comment ID.
+	 * @param Identity $identity   The identity.
+	 * @param Provider $provider   The provider that issued it.
+	 *
+	 * @return bool False when either couldn't be stored.
+	 */
+	private function link_new( int $comment_id, Identity $identity, Provider $provider ): bool {
+		$linked = null === $this->recurrence_id
+			|| Occurrence_Link::get_instance()->link( $comment_id, $this->post_id, $this->recurrence_id );
+
+		return $linked && $this->link_external_id( $comment_id, $identity, $provider );
+	}
+
+	/**
+	 * Store what an RSVP with an external ID is looked up by.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $comment_id The RSVP's comment ID.
+	 * @param Identity $identity   The identity.
+	 * @param Provider $provider   The provider that issued it.
+	 *
+	 * @return bool False when it couldn't be stored. True for other identities, which need nothing stored.
+	 */
+	private function link_external_id( int $comment_id, Identity $identity, Provider $provider ): bool {
+		return Identity_Type::EXTERNAL_ID !== $identity->type
+			|| External_Id::get_instance()->link( $comment_id, $provider->get_slug(), (int) $identity->value );
 	}
 }

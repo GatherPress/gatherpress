@@ -11,6 +11,9 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 
 /**
@@ -58,13 +61,30 @@ final class Logistics {
 	 * The dates are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
+	 * For the override of one occurrence of a repeating event, only the dates
+	 * and the status are read: those viewers see, so a draft's own aren't in them.
+	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int $post_id The event post ID, or the ID of an occurrence's override.
 	 *
 	 * @return self The logistics.
 	 */
 	public static function from_post( int $post_id ): self {
+		if ( Occurrence_Overrides::POST_TYPE === get_post_type( $post_id ) ) {
+			$occurrence = Occurrences::of_override( get_post( $post_id ) );
+
+			return $occurrence
+				? new self(
+					$occurrence->start->format( Event::DATETIME_FORMAT ),
+					$occurrence->end->format( Event::DATETIME_FORMAT ),
+					$occurrence->start->getTimezone()->getName(),
+					array(),
+					array( $occurrence->status )
+				)
+				: new self( '', '', '', array(), array() );
+		}
+
 		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( (string) get_post_type( $post_id ) );
 		$terms    = get_the_terms( $post_id, $taxonomy );
 		$venue    = array();
@@ -124,6 +144,19 @@ final class Logistics {
 			'venue'          => $this->venue,
 			'status'         => $this->status,
 		);
+	}
+
+	/**
+	 * Get a copy with the date, time and timezone of other logistics.
+	 *
+	 * @since TBD
+	 *
+	 * @param self $other The logistics to take the dates from.
+	 *
+	 * @return self The copy.
+	 */
+	public function with_dates( self $other ): self {
+		return new self( $other->datetime_start, $other->datetime_end, $other->timezone, $this->venue, $this->status );
 	}
 
 	/**

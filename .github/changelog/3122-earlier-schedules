@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+The Repeat schedule panel lists the schedules a repeating event had before its current one, with their dates.

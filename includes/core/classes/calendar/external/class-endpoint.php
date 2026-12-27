@@ -160,23 +160,23 @@ class Endpoint {
 	 * The method hooks into the `template_redirect` action to handles template loading
 	 * or redirecting based on the endpoint type.
 	 *
+	 * An object with rewrites disabled gets no rule, but a request with the
+	 * endpoint's query var still works, as the calendar links of a single
+	 * event have when WordPress gives it a query string URL. An endpoint whose registration failed does nothing.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Skips a failed registration, and the rule of an object with rewrites disabled.
 	 *
 	 * @return self
 	 */
 	public function init(): self {
-		// Build the regular expression pattern for matching the custom endpoint URL structure.
-		$reg_ex_pattern = $this->get_regex_pattern();
+		if ( ! $this->is_registered() ) {
+			return $this;
+		}
 
-		// Define the URL structure for handling matched requests via query vars.
-		// Example result: 'index.php?gatherpress_event=$matches[1]&gatherpress_ext_calendar=$matches[2]'.
-		$rewrite_url = add_query_arg( $this->get_rewrite_atts(), 'index.php' );
-
-		// Add the rewrite rule to WordPress.
-		add_rewrite_rule( $reg_ex_pattern, $rewrite_url, 'top' );
-
-		// Trigger a flush of rewrite rules.
-		self::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
+		if ( $this->has_rewrites() ) {
+			$this->add_rule();
+		}
 
 		// Allow the custom query variable by filtering the public query vars.
 		add_filter( 'query_vars', array( $this, 'allow_query_vars' ) );
@@ -185,6 +185,50 @@ class Endpoint {
 		add_action( 'template_redirect', array( $this, 'template_redirect' ) );
 
 		return $this;
+	}
+
+	/**
+	 * Whether the constructor accepted the endpoint, so its properties are set.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if the registration was valid.
+	 */
+	protected function is_registered(): bool {
+		return isset( $this->reg_ex );
+	}
+
+	/**
+	 * Whether the endpoint's post type or taxonomy has rewrites, as the sitewide endpoint always does.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool False if the object was registered with `rewrite` set to false.
+	 */
+	protected function has_rewrites(): bool {
+		return ! is_object( $this->type_object ) || false !== $this->type_object->rewrite;
+	}
+
+	/**
+	 * Adds the endpoint's rewrite rule.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function add_rule(): void {
+		// Build the regular expression pattern for matching the custom endpoint URL structure.
+		$reg_ex_pattern = $this->get_regex_pattern();
+
+		// Define the URL structure for handling matched requests via query vars.
+		// Example result: 'index.php?post_type=gatherpress_event&name=$matches[1]&gatherpress_calendar=$matches[2]'.
+		$rewrite_url = add_query_arg( $this->get_rewrite_atts(), 'index.php' );
+
+		// Add the rewrite rule to WordPress.
+		add_rewrite_rule( $reg_ex_pattern, $rewrite_url, 'top' );
+
+		// Trigger a flush of rewrite rules.
+		self::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
 	}
 
 	/**
@@ -228,7 +272,7 @@ class Endpoint {
 		/**
 		 * Rewrite settings of the registered object.
 		 *
-		 * @var array<string, mixed> $rewrite Registration bails on objects with rewrites disabled.
+		 * @var array<string, mixed>|true $rewrite Objects with rewrites disabled get no rule.
 		 */
 		$rewrite = $type_object->rewrite;
 
@@ -242,6 +286,7 @@ class Endpoint {
 	 * Gets the rewrite slug of the post type or taxonomy.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Falls back to the object's name, as WordPress core does.
 	 *
 	 * @return string The rewrite slug.
 	 */
@@ -258,11 +303,12 @@ class Endpoint {
 		/**
 		 * Rewrite settings of the registered object.
 		 *
-		 * @var array<string, mixed> $rewrite Registration bails on objects with rewrites disabled.
+		 * @var array<string, mixed>|true $rewrite Objects with rewrites disabled get no rule.
 		 */
 		$rewrite = $type_object->rewrite;
 
-		return $rewrite['slug'];
+		// With plain permalinks, core leaves the default `true` rather than filling in the slug.
+		return empty( $rewrite['slug'] ) ? $type_object->name : $rewrite['slug'];
 	}
 
 	/**
@@ -276,18 +322,47 @@ class Endpoint {
 	 * @return array<string, string> The rewrite replacement attributes for add_rewrite_rule().
 	 */
 	public function get_rewrite_atts(): array {
+		return array_merge(
+			$this->get_object_atts(),
+			array( $this->query_var => '$matches[2]' )
+		);
+	}
+
+	/**
+	 * Defines the rewrite replacement attributes that find the requested post or term.
+	 *
+	 * A post type or taxonomy can rename its own query var or turn it off, so
+	 * these are the ones WordPress always has. Only a hierarchical post type
+	 * uses its own, if it has one, as core does to find a post by its path.
+	 * Without one, `name` is the path, which `Occurrence\Pages::find_by_path()`
+	 * finds the post by.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string> The attributes, for the slug as the rule's first match.
+	 */
+	protected function get_object_atts(): array {
 		/**
 		 * The registered post type or taxonomy object.
 		 *
 		 * @var WP_Post_Type|WP_Taxonomy $type_object Registration resolved the object before the
 		 *                                           endpoint could initialize, and the object-less
-		 *                                           sitewide endpoint overrides this method.
+		 *                                           sitewide endpoint has no post or term to find.
 		 */
 		$type_object = $this->type_object;
 
+		if ( $type_object instanceof WP_Taxonomy ) {
+			return array(
+				'taxonomy' => $type_object->name,
+				'term'     => '$matches[1]',
+			);
+		}
+
+		$slug_var = $type_object->hierarchical && $type_object->query_var ? (string) $type_object->query_var : 'name';
+
 		return array(
-			$type_object->name => '$matches[1]',
-			$this->query_var   => '$matches[2]',
+			'post_type' => $type_object->name,
+			$slug_var   => '$matches[1]',
 		);
 	}
 
@@ -310,7 +385,9 @@ class Endpoint {
 	public static function maybe_flush_rewrite_rules( string $reg_ex_pattern, string $rewrite_url ): void {
 		$rules = get_option( 'rewrite_rules' );
 
-		if ( ! isset( $rules[ $reg_ex_pattern ] ) || $rules[ $reg_ex_pattern ] !== $rewrite_url ) {
+		// Without an array there are no saved rules to outdate. WordPress saves an empty string with
+		// plain permalinks, so deleting it would have it saved again on every request.
+		if ( is_array( $rules ) && ( $rules[ $reg_ex_pattern ] ?? null ) !== $rewrite_url ) {
 			delete_option( 'rewrite_rules' );
 		}
 	}
@@ -321,7 +398,6 @@ class Endpoint {
 	 * This method ensures that:
 	 * - The action `init` has been fired, meaning the WordPress environment is fully set up.
 	 * - The provided object type (post type or taxonomy) is registered.
-	 * - Rewrites are enabled for the object type (e.g., post type or taxonomy) to support custom endpoints.
 	 *
 	 * If the validation fails, appropriate warnings are triggered using `wp_trigger_error()`.
 	 *
@@ -386,14 +462,6 @@ class Endpoint {
 			return false;
 		}
 
-		if ( false === $this->type_object->rewrite ) {
-			wp_trigger_error(
-				__CLASS__,
-				"called on '$type_name' doesn't work, because this $object_type has rewrites disabled.",
-				E_USER_WARNING
-			);
-			return false;
-		}
 		return true;
 	}
 
@@ -423,6 +491,7 @@ class Endpoint {
 	 * - Loading a custom template if the endpoint defines one.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Also answers a feed requested as `?feed=ical`.
 	 *
 	 * @see https://developer.wordpress.org/reference/hooks/template_redirect/
 	 *
@@ -438,7 +507,7 @@ class Endpoint {
 			wp_list_filter(
 				$this->types,
 				array(
-					'slug' => get_query_var( $this->query_var ),
+					'slug' => $this->get_requested_slug(),
 				)
 			)
 		);
@@ -476,14 +545,43 @@ class Endpoint {
 	 *
 	 * This method uses the validation callback provided during construction
 	 * to ensure that the query is valid. It also checks if the custom query
-	 * variable is populated.
+	 * variable is populated, or the request is the endpoint's feed as `?feed=ical`.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    A feed requested with a query string is valid too.
 	 *
 	 * @return bool True if the query is valid, false otherwise.
 	 */
 	public function is_valid_query(): bool {
-		return ( $this->validation_callback )() && ! empty( get_query_var( $this->query_var ) );
+		return ( $this->validation_callback )() && '' !== $this->get_requested_slug();
+	}
+
+	/**
+	 * Gets the endpoint slug the request asks for.
+	 *
+	 * Rewrite rules set the endpoint's query var. A link WordPress builds with a
+	 * query string, such as `?feed=ical`, only sets `feed`, so a feed endpoint
+	 * takes its own feed slug from it.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The slug, or an empty string if the request is not for this endpoint.
+	 */
+	private function get_requested_slug(): string {
+		$slug = get_query_var( $this->query_var );
+
+		if ( ! is_string( $slug ) ) {
+			// An array or other junk is not a request for this endpoint.
+			return '';
+		}
+
+		if ( '' !== $slug ) {
+			return $slug;
+		}
+
+		$feed = $this->has_feed();
+
+		return ( '' !== $feed && get_query_var( 'feed' ) === $feed ) ? $feed : '';
 	}
 
 	/**

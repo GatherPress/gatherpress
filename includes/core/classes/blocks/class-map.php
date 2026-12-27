@@ -68,7 +68,7 @@ final class Map {
 	/**
 	 * What a randomly ordered loop picked, by loop and page: the rows and how many pages there are.
 	 *
-	 * The rows are the query's own, so an event listed once for each date keeps
+	 * The rows are the query's own, so an event listed once for each occurrence keeps
 	 * the dates that were picked.
 	 *
 	 * @since TBD
@@ -261,9 +261,9 @@ final class Map {
 		// There's no main query to inherit here, so the loop's own query is mapped.
 		$attrs['query']['inherit'] = false;
 
-		// Unless the loop says, a page lists a repeating event once or for each date
+		// Unless the loop says, a page lists a repeating event once or for each occurrence
 		// on its own, which a REST request doesn't, so the editor's map says which.
-		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_date( $attrs['query'] );
+		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_occurrence( $attrs['query'] );
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(
@@ -292,6 +292,40 @@ final class Map {
 		);
 
 		return new WP_REST_Response( self::get_markers( $block ) );
+	}
+
+	/**
+	 * Get where a venue's static map image links to.
+	 *
+	 * A link to a map service is made from the venue shown, not from the link saved
+	 * with the block: that one may be another venue's, or from before it moved.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 * @param string               $latitude   The venue's latitude.
+	 * @param string               $longitude  The venue's longitude.
+	 *
+	 * @return string The URL, or '' for no link.
+	 */
+	public static function get_link( array $attributes, string $latitude, string $longitude ): string {
+		$destination = $attributes['linkDestination'] ?? 'none';
+
+		if ( 'custom' === $destination ) {
+			return (string) ( $attributes['href'] ?? '' );
+		}
+
+		$format = match ( $destination ) {
+			'google'        => 'https://www.google.com/maps/?q=%1$s,%2$s&z=%3$d',
+			'openstreetmap' => 'https://www.openstreetmap.org/?mlat=%1$s&mlon=%2$s#map=%3$d/%1$s/%2$s',
+			default         => '',
+		};
+
+		if ( ! is_numeric( $latitude ) || ! is_numeric( $longitude ) ) {
+			return '';
+		}
+
+		return sprintf( $format, $latitude, $longitude, (int) ( $attributes['zoom'] ?? Options::DEFAULT_ZOOM ) );
 	}
 
 	/**
@@ -533,7 +567,7 @@ final class Map {
 	 *
 	 * @param WP_Block $block A block with the Query Loop context.
 	 *
-	 * @return int[] Post IDs, each once, however many dates a repeating event has.
+	 * @return int[] Post IDs, each once, however many occurrences a repeating event has.
 	 */
 	private function get_post_ids( WP_Block $block ): array {
 		global $wp_query;
@@ -607,7 +641,8 @@ final class Map {
 			return;
 		}
 
-		new WP_Query(
+		// Only fills the post cache, so the result isn't needed.
+		( new WP_Query() )->query(
 			array(
 				'post_type'           => array_keys( $types ),
 				'post_name__in'       => array_map( 'strval', array_keys( $names ) ),
@@ -710,18 +745,18 @@ final class Map {
 	}
 
 	/**
-	 * Whether a page lists each date of a repeating event for a loop that doesn't say.
+	 * Whether a page lists each occurrence of a repeating event for a loop that doesn't say.
 	 *
 	 * It does where it filters by date: upcoming and past loops, and loops with
-	 * a date range. Matches `listsEachDate()` in the editor.
+	 * a date range. Matches `listsEachOccurrence()` in the editor.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $query The Query Loop's query attribute.
 	 *
-	 * @return bool True for a row per date.
+	 * @return bool True for a row per occurrence.
 	 */
-	private static function lists_each_date( array $query ): bool {
+	private static function lists_each_occurrence( array $query ): bool {
 		$type = $query['gatherpress_event_query'] ?? 'upcoming';
 
 		return in_array( $type, array( 'upcoming', 'past' ), true )
@@ -773,6 +808,7 @@ final class Map {
 	 * @return string The key's start.
 	 */
 	private static function loop_key( $query_id, $query ): string {
-		return sprintf( '%s:%s:', (string) $query_id, md5( (string) wp_json_encode( $query ) ) );
+		// md5() here only shortens a key.
+		return sprintf( '%s:%s:', (string) $query_id, md5( (string) wp_json_encode( $query ) ) ); // NOSONAR.
 	}
 }

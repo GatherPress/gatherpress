@@ -12,6 +12,7 @@ jest.mock( '@wordpress/dom-ready', () => jest.fn() );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 let mockIsOpen = true;
 let mockChange = null;
+let mockTitle = 'Event';
 const mockCloseModal = jest.fn();
 const mockRemoveNotice = jest.fn();
 // Lets a test close and reopen the same modal, as the store would.
@@ -38,7 +39,7 @@ jest.mock( '@wordpress/data', () => {
 			getChange: () => mockChange,
 		},
 		'core/editor': {
-			getEditedPostAttribute: () => 'Event',
+			getEditedPostAttribute: () => mockTitle,
 			getCurrentPostId: () => 1,
 		},
 	};
@@ -105,19 +106,19 @@ async function renderModal() {
 }
 
 /**
- * Answer the modal's requests: the event's dates as it opens, and a send.
+ * Answer the modal's requests: the event's occurrences as it opens, and a send.
  *
- * @param {Array}           dates The dates with RSVPs the route returns.
+ * @param {Array}           dates The occurrences with RSVPs the route returns.
  * @param {Promise<Object>} send  The send's result.
  */
 function respond( dates = [], send = Promise.resolve( { success: true } ) ) {
 	apiFetch.mockImplementation( ( { path } ) =>
-		path.includes( '/email-dates' ) ? Promise.resolve( dates ) : send,
+		path.includes( '/email-occurrences' ) ? Promise.resolve( dates ) : send,
 	);
 }
 
 /**
- * The send requests made, leaving out the dates read as the modal opens.
+ * The send requests made, leaving out the occurrences read as the modal opens.
  *
  * @return {Array} The calls.
  */
@@ -133,6 +134,7 @@ describe( 'EventCommunicationModal', () => {
 		jest.clearAllMocks();
 		mockIsOpen = true;
 		mockChange = null;
+		mockTitle = 'Event';
 		respond();
 	} );
 
@@ -169,6 +171,26 @@ describe( 'EventCommunicationModal', () => {
 		expect(
 			screen.getByText( /RSVP status options include both site users/ ),
 		).toBeInTheDocument();
+	} );
+
+	it( 'does nothing on a page without the modal', () => {
+		document.body.innerHTML = '';
+
+		expect( () => mountModal() ).not.toThrow();
+		expect( document.body ).toBeEmptyDOMElement();
+	} );
+
+	it.each( [
+		[ 'Picnic', '📅 Picnic' ],
+		[ undefined, '📅' ],
+	] )( 'suggests a subject from the title %s', async ( title, expected ) => {
+		mockTitle = title;
+
+		await renderModal();
+
+		const { placeholder } = screen.getByRole( 'textbox', { name: 'Subject' } );
+
+		expect( placeholder.trim() ).toBe( expected );
 	} );
 
 	it( 'focuses Subject, the first field, when it opens', async () => {
@@ -288,7 +310,7 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'sends RSVPs of a repeating event to the date chosen', async () => {
+	it( 'sends RSVPs of a repeating event to the occurrence chosen', async () => {
 		const dates = [
 			{ value: '20990105T190000', label: 'January 5, 2099 7:00 pm' },
 			{ value: '20990112T190000', label: 'January 12, 2099 7:00 pm' },
@@ -301,18 +323,18 @@ describe( 'EventCommunicationModal', () => {
 		await renderModal();
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/gatherpress/v1/event/email-dates?post_id=1',
+			path: '/gatherpress/v1/event/email-occurrences?post_id=1',
 		} );
 
-		const date = screen.getByRole( 'combobox', { name: 'Date' } );
+		const date = screen.getByRole( 'combobox', { name: 'Occurrence' } );
 
 		expect( [ ...date.options ].map( ( option ) => option.textContent ) ).toEqual( [
-			'Choose a date',
+			'Choose an occurrence',
 			'January 5, 2099 7:00 pm',
 			'January 12, 2099 7:00 pm',
 		] );
 
-		// All Members isn't about RSVPs, so it needs no date.
+		// All Members isn't about RSVPs, so it needs no occurrence.
 		await act( async () => {
 			fireEvent.click( screen.getByLabelText( 'All Members' ) );
 		} );
@@ -327,7 +349,7 @@ describe( 'EventCommunicationModal', () => {
 		} );
 
 		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( send ).toHaveAccessibleDescription( 'Choose a date for these recipients.' );
+		expect( send ).toHaveAccessibleDescription( 'Choose an occurrence for these recipients.' );
 
 		fireEvent.click( send );
 		expect( confirm ).not.toHaveBeenCalled();
@@ -352,37 +374,37 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'offers no date for an event without dates', async () => {
+	it( 'offers no occurrence for an event without occurrences', async () => {
 		getFromConfig.mockReturnValue( true );
 
 		await renderModal();
 
-		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'combobox', { name: 'Occurrence' } ) ).not.toBeInTheDocument();
 
 		respond( { not: 'a list' } );
 		await renderModal();
 
-		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'combobox', { name: 'Occurrence' } ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'says when the dates can\'t be loaded, sends no date, and loads them on Try again', async () => {
+	it( 'says when the occurrences can\'t be loaded, sends no occurrence, and loads them on Try again', async () => {
 		getFromConfig.mockReturnValue( true );
 		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
 
 		await renderModal();
 		await act( async () => {
-			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Occurrence' } ), {
 				target: { value: '20990105T190000' },
 			} );
 		} );
 
-		// Reopened, the dates fail to load.
+		// Reopened, the occurrences fail to load.
 		apiFetch.mockImplementation( () => Promise.reject( new Error( 'offline' ) ) );
 		await setOpen( false );
 		await setOpen( true );
 
-		expect( screen.getByText( 'The event\'s dates couldn\'t be loaded.' ) ).toBeVisible();
-		expect( screen.queryByRole( 'combobox', { name: 'Date' } ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'The occurrences couldn\'t be loaded.' ) ).toBeVisible();
+		expect( screen.queryByRole( 'combobox', { name: 'Occurrence' } ) ).not.toBeInTheDocument();
 
 		await act( async () => {
 			fireEvent.click( screen.getByLabelText( 'Attending' ) );
@@ -391,9 +413,9 @@ describe( 'EventCommunicationModal', () => {
 		const send = screen.getByRole( 'button', { name: 'Send Email' } );
 
 		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( send ).toHaveAccessibleDescription( 'Load the event\'s dates to send to these recipients.' );
+		expect( send ).toHaveAccessibleDescription( 'Load the occurrences to send to these recipients.' );
 
-		// While the retry is loading, RSVPs still can't be sent without a date.
+		// While the retry is loading, RSVPs still can't be sent without an occurrence.
 		let loaded;
 
 		apiFetch.mockImplementationOnce(
@@ -407,18 +429,18 @@ describe( 'EventCommunicationModal', () => {
 		} );
 
 		expect( send ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( send ).toHaveAccessibleDescription( 'Loading the event\'s dates…' );
+		expect( send ).toHaveAccessibleDescription( 'Loading the occurrences…' );
 
 		await act( async () => {
 			loaded( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
 		} );
 
-		expect( screen.queryByText( 'The event\'s dates couldn\'t be loaded.' ) ).not.toBeInTheDocument();
-		expect( send ).toHaveAccessibleDescription( 'Choose a date for these recipients.' );
-		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
+		expect( screen.queryByText( 'The occurrences couldn\'t be loaded.' ) ).not.toBeInTheDocument();
+		expect( send ).toHaveAccessibleDescription( 'Choose an occurrence for these recipients.' );
+		expect( screen.getByRole( 'combobox', { name: 'Occurrence' } ) ).toHaveValue( '' );
 	} );
 
-	it( 'ignores the dates from an earlier opening', async () => {
+	it( 'ignores the occurrences from an earlier opening', async () => {
 		getFromConfig.mockReturnValue( true );
 
 		let first;
@@ -439,7 +461,7 @@ describe( 'EventCommunicationModal', () => {
 			first( [] );
 		} );
 
-		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'combobox', { name: 'Occurrence' } ) ).toBeInTheDocument();
 
 		// A failure from an earlier opening is ignored too.
 		let failFirst;
@@ -459,15 +481,15 @@ describe( 'EventCommunicationModal', () => {
 			failFirst( new Error( 'offline' ) );
 		} );
 
-		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toBeInTheDocument();
-		expect( screen.queryByText( 'The event\'s dates couldn\'t be loaded.' ) ).not.toBeInTheDocument();
+		expect( screen.getByRole( 'combobox', { name: 'Occurrence' } ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'The occurrences couldn\'t be loaded.' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'says why a send failed, and clears it once one succeeds', async () => {
 		getFromConfig.mockReturnValue( true );
 		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
 
-		respond( [], Promise.reject( { message: 'Choose a date to email its RSVPs.' } ) );
+		respond( [], Promise.reject( { message: 'Choose an occurrence to email its RSVPs.' } ) );
 		await renderModal();
 
 		fireEvent.click( screen.getByLabelText( 'Attending' ) );
@@ -475,7 +497,7 @@ describe( 'EventCommunicationModal', () => {
 			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
 		} );
 
-		expect( screen.getByText( 'Choose a date to email its RSVPs.' ) ).toBeVisible();
+		expect( screen.getByText( 'Choose an occurrence to email its RSVPs.' ) ).toBeVisible();
 
 		respond( [], Promise.reject( {} ) );
 		await act( async () => {
@@ -494,7 +516,7 @@ describe( 'EventCommunicationModal', () => {
 		confirm.mockRestore();
 	} );
 
-	it( 'keeps a chosen date on reopening while the event offers it, and drops it once not', async () => {
+	it( 'keeps a chosen occurrence on reopening while the event offers it, and drops it once not', async () => {
 		const january5 = { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' };
 		const january12 = { value: '20990112T190000', label: 'January 12, 2099 7:00 pm' };
 
@@ -503,7 +525,7 @@ describe( 'EventCommunicationModal', () => {
 
 		await renderModal();
 		await act( async () => {
-			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Occurrence' } ), {
 				target: { value: '20990105T190000' },
 			} );
 		} );
@@ -511,15 +533,15 @@ describe( 'EventCommunicationModal', () => {
 		await setOpen( false );
 		await setOpen( true );
 
-		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '20990105T190000' );
+		expect( screen.getByRole( 'combobox', { name: 'Occurrence' } ) ).toHaveValue( '20990105T190000' );
 
 		respond( [ january12 ] );
 		await setOpen( false );
 		await setOpen( true );
 
-		expect( screen.getByRole( 'combobox', { name: 'Date' } ) ).toHaveValue( '' );
+		expect( screen.getByRole( 'combobox', { name: 'Occurrence' } ) ).toHaveValue( '' );
 
-		// The dropped date isn't what a send would use.
+		// The dropped occurrence isn't what a send would use.
 		await act( async () => {
 			fireEvent.click( screen.getByLabelText( 'Attending' ) );
 		} );
@@ -527,14 +549,14 @@ describe( 'EventCommunicationModal', () => {
 		expect( screen.getByRole( 'button', { name: 'Send Email' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
-	it( 'sends All Members alone without a date, even with one chosen', async () => {
+	it( 'sends All Members alone without an occurrence, even with one chosen', async () => {
 		getFromConfig.mockReturnValue( true );
 		respond( [ { value: '20990105T190000', label: 'January 5, 2099 7:00 pm' } ] );
 		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
 
 		await renderModal();
 		await act( async () => {
-			fireEvent.change( screen.getByRole( 'combobox', { name: 'Date' } ), {
+			fireEvent.change( screen.getByRole( 'combobox', { name: 'Occurrence' } ), {
 				target: { value: '20990105T190000' },
 			} );
 			fireEvent.click( screen.getByLabelText( 'All Members' ) );
@@ -641,7 +663,7 @@ describe( 'EventCommunicationModal for a change', () => {
 		);
 	} );
 
-	it( 'does not offer not attending for a change that is not about the date', async () => {
+	it( 'does not offer not attending for a change that is not about the occurrence', async () => {
 		mockChange = { ...change, keys: [ 'venue' ], offer_not_attending: false };
 
 		await renderModal();
@@ -690,6 +712,26 @@ describe( 'EventCommunicationModal for a change', () => {
 			'gatherpress_event_communication',
 		);
 		expect( mockCloseModal ).toHaveBeenCalledTimes( 1 );
+
+		confirm.mockRestore();
+	} );
+
+	it( 'sends a change to one occurrence for its event and date', async () => {
+		const confirm = jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+
+		mockChange = { ...change, keys: [ 'status' ], post_id: 4, recurrence_id: '20990112T190000' };
+		apiFetch.mockResolvedValue( { success: true } );
+
+		await renderModal();
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Send Email' } ) );
+		} );
+
+		expect( apiFetch.mock.calls.at( -1 )[ 0 ].data ).toMatchObject( {
+			post_id: 4,
+			recurrence_id: '20990112T190000',
+			change: true,
+		} );
 
 		confirm.mockRestore();
 	} );

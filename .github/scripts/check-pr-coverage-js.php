@@ -275,7 +275,7 @@ function main(): void {
 
 	if ( empty( $files_to_check ) ) {
 		echo "✅ All changed JavaScript files are excluded from coverage checks.\n";
-		echo "Changed files match exclusion patterns from sonar-project.properties\n";
+		echo "Changed files match exclusion patterns from .github/coverage-config.json\n";
 		exit( 0 );
 	}
 

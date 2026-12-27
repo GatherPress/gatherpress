@@ -14,9 +14,8 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateTimeImmutable;
-use DateTimeZone;
 use GatherPress\Core\Assets;
+use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
@@ -68,6 +67,20 @@ final class Setup {
 	protected $list_table = null;
 
 	/**
+	 * Post IDs awaiting their RSVP default at shutdown, keyed by site ID.
+	 *
+	 * Keyed by post ID so a post saved more than once in a request is only
+	 * resolved once, and by site so a post inserted inside switch_to_blog()
+	 * is resolved on its own site. See `maybe_set_rsvp_meta_default()` for
+	 * why the default is deferred.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @var array<int, array<int, bool>>
+	 */
+	protected array $pending_rsvp_defaults = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * Instantiates the sibling Rsvp\* singletons before wiring hooks so
@@ -91,6 +104,10 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Instantiates Occurrence_Link.
+	 * @since 0.37.3 Instantiates Comment_Access.
+	 * @since TBD    Instantiates Rest_Api.
+	 * @since TBD    Instantiates External_Id.
+	 * @since TBD    Instantiates Schedule_Change_Email.
 	 *
 	 * @return void
 	 */
@@ -98,13 +115,18 @@ final class Setup {
 		Abilities::get_instance();
 		Check_In_Registry::get_instance();
 		Cleanup::get_instance();
+		Comment_Access::get_instance();
 		Email::get_instance();
+		External_Id::get_instance();
 		Flag_Setup::get_instance();
 		Flag_Rest_Api::get_instance();
 		Form::get_instance();
 		Occurrence_Link::get_instance();
 		Query::get_instance();
 		Provider_Registry::get_instance();
+		Rest_Api::get_instance();
+		Schedule_Change_Email::get_instance();
+		Waiting_List::get_instance();
 	}
 
 	/**
@@ -124,20 +146,24 @@ final class Setup {
 	 * This method adds hooks for different purposes as needed.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.3 Leaves the comment notification and comment text hooks to `Comment_Access`.
+	 * @since TBD    Removes a deleted RSVP's terms.
 	 *
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
+		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
 		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
-		add_action( 'wp_after_insert_post', array( $this, 'maybe_process_waiting_list' ) );
+		// Before the capacity check at 10, so nothing it does reads the old list.
+		add_action( 'transition_comment_status', array( $this, 'clear_responses_cache' ), 9, 3 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
-		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ) );
+		add_action( 'transition_comment_status', array( $this, 'track_unapproval' ), 10, 3 );
+		add_action( 'wp_after_insert_post', array( $this, 'maybe_set_rsvp_meta_default' ), 10, 3 );
 		add_action( 'admin_menu', array( $this, 'add_rsvp_submenu_page' ) );
 		add_filter( 'allowed_block_types_all', array( $this, 'filter_rsvp_block_types' ) );
-		add_filter( 'comment_notification_recipients', array( $this, 'remove_rsvp_notification_emails' ), 10, 2 );
 
 		add_filter(
 			sprintf( 'set_screen_option_%s_per_page', Rsvp::COMMENT_TYPE ),
@@ -147,7 +173,6 @@ final class Setup {
 		);
 		add_filter( 'parent_file', array( $this, 'highlight_admin_menu' ) );
 		add_filter( 'get_comments_number', array( $this, 'adjust_comments_number' ), 10, 2 );
-		add_filter( 'comment_text', array( $this, 'maybe_hide_rsvp_comment_content' ), 10, 2 );
 	}
 
 	/**
@@ -197,6 +222,33 @@ final class Setup {
 				'show_in_rest'       => false,
 			)
 		);
+	}
+
+	/**
+	 * Remove an RSVP's status and provider when it is deleted.
+	 *
+	 * WordPress core deletes a comment's meta with it but never its terms, so
+	 * without this their rows would be left behind, and the counts of the
+	 * status and provider terms would still include the RSVP. `Flag\Setup`
+	 * removes the flags the same way. A trashed RSVP keeps its terms, since
+	 * it can be restored.
+	 *
+	 * The check reads the comment object the action passes, since the row is
+	 * gone by the time `deleted_comment` fires.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|string $comment_id The deleted comment ID.
+	 * @param WP_Comment $comment    The deleted comment.
+	 *
+	 * @return void
+	 */
+	public function delete_terms( $comment_id, WP_Comment $comment ): void {
+		if ( ! Rsvp::is_comment_type( $comment ) ) {
+			return;
+		}
+
+		wp_delete_object_term_relationships( (int) $comment_id, array( Status::TAXONOMY, Provider::TAXONOMY ) );
 	}
 
 	/**
@@ -314,14 +366,36 @@ final class Setup {
 	}
 
 	/**
+	 * Clears an event's stored attendee list when the status of one of its RSVPs changes.
+	 *
+	 * Covers a moderator approving, unapproving, trashing or deleting an RSVP,
+	 * or marking it as spam, on any screen or in code.
+	 *
+	 * @since TBD
+	 *
+	 * @param string     $new_status The new comment status, or `delete` for a deleted comment.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's transition_comment_status hook signature.
+	 *
+	 * @return void
+	 */
+	public function clear_responses_cache( string $new_status, string $old_status, WP_Comment $comment ): void {
+		if ( Rsvp::is_comment_type( $comment ) ) {
+			Cache::delete( (int) $comment->comment_post_ID );
+		}
+	}
+
+	/**
 	 * Keeps a newly approved RSVP within the event's capacity.
 	 *
 	 * Covers every way a pending RSVP gets approved: the email link, the
 	 * comments screen, and code or REST requests that approve comments. For
-	 * a repeating event, the capacity is the RSVP's date's.
+	 * a repeating event, the capacity is the RSVP's occurrence's.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Checks the RSVP's own date of a repeating event.
+	 * @since TBD    Checks the RSVP's own occurrence of a repeating event.
 	 *
 	 * @param string     $new_status The new comment status.
 	 * @param string     $old_status The old comment status.
@@ -338,73 +412,141 @@ final class Setup {
 			return;
 		}
 
-		$comment_id = (int) $comment->comment_ID;
-		$post_id    = (int) $comment->comment_post_ID;
-		$link       = Occurrence_Link::get_instance();
-		$date       = $link->date_of( $comment_id );
+		$comment_id    = (int) $comment->comment_ID;
+		$post_id       = (int) $comment->comment_post_ID;
+		$link          = Occurrence_Link::get_instance();
+		$recurrence_id = $link->occurrence_of( $comment_id );
 
-		// A date taken off the schedule has no capacity, and another date's mustn't decide.
-		if ( null === $date || $link->has_date( $post_id, $date ) ) {
-			( new Rsvp( $post_id, $date ) )->enforce_capacity( $comment_id );
+		// An occurrence taken off the schedule has no capacity, and another occurrence's mustn't decide.
+		if ( null === $recurrence_id || $link->has_occurrence( $post_id, $recurrence_id ) ) {
+			( new Rsvp( $post_id, $recurrence_id ) )->enforce_capacity( $comment_id );
 		}
 	}
 
 	/**
-	 * Process the waiting list for an event after it has been saved.
+	 * Marks an RSVP a moderator unapproved, until it is approved again.
 	 *
-	 * Checks if the saved post is an event and not an autosave,
-	 * then processes any waiting list entries if applicable, on each date
-	 * with RSVPs that hasn't ended for a repeating event.
+	 * An unapproved RSVP has the same comment status as one waiting for its
+	 * emailed link to be opened. The mark is what stops that link, or a fresh
+	 * one from the form, from approving it again.
 	 *
-	 * @since 0.34.0
-	 * @since TBD    Processes each date of a repeating event.
+	 * Any move to unapproved is marked, from approved, spam or trash alike,
+	 * since only a moderator makes one: an RSVP nobody confirmed is saved as
+	 * unapproved and never moves there. So an RSVP a moderator restores from
+	 * spam or trash to unapproved stays off the list until it is approved.
 	 *
-	 * @param int $post_id The ID of the post being saved.
+	 * @since 0.37.3
+	 *
+	 * @param string     $new_status The new comment status.
+	 * @param string     $old_status The old comment status.
+	 * @param WP_Comment $comment    The comment.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's transition_comment_status hook signature.
 	 *
 	 * @return void
 	 */
-	public function maybe_process_waiting_list( int $post_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+	public function track_unapproval( string $new_status, string $old_status, WP_Comment $comment ): void {
+		if ( ! Rsvp::is_comment_type( $comment ) ) {
 			return;
 		}
 
-		$dates = Occurrence_Link::get_instance()->dates_with_rsvps( $post_id );
+		$comment_id = (int) $comment->comment_ID;
 
-		if ( ! $dates ) {
-			( new Rsvp( $post_id ) )->check_waiting_list();
+		if ( 'approved' === $new_status ) {
+			delete_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY );
+		} elseif ( 'unapproved' === $new_status ) {
+			update_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY, '1' );
+		}
+	}
 
+	/**
+	 * Queues the RSVP defaults of a post saved without them.
+	 *
+	 * Runs on wp_after_insert_post. The default is written at shutdown by
+	 * `resolve_pending_rsvp_defaults()` through Rsvp::initialize_enabled().
+	 * A new post gets the site's default RSVP window too, which an existing one
+	 * never does.
+	 *
+	 * @since 0.34.0
+	 * @since 0.37.3 Writes the default at shutdown instead of during the insert.
+	 * @since TBD    Sets when a new post takes RSVPs.
+	 *
+	 * @param int          $post_id The ID of the post being saved.
+	 * @param WP_Post|null $post    The post being saved.
+	 * @param bool         $update  Whether the post existed before.
+	 *
+	 * @return void
+	 */
+	public function maybe_set_rsvp_meta_default( int $post_id, ?WP_Post $post = null, bool $update = false ): void {
+		// Nothing to queue for other post types, or when an existing post's meta is already stored.
+		if (
+			! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
+			|| ( $update && metadata_exists( 'post', $post_id, 'gatherpress_enable_rsvp' ) )
+		) {
 			return;
 		}
 
-		$occurrences = ( new Event( $post_id ) )->occurrences();
-		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		// The editor reads its new post's meta in this same request, before shutdown, and saves it back.
+		if ( ! $update && 'auto-draft' === $post?->post_status ) {
+			Window::initialize( $post_id );
+		}
 
-		foreach ( $dates as $date ) {
-			$occurrence = $occurrences->find( $date );
+		// This hook fires from inside wp_insert_post(), before the caller
+		// writes any meta. Duplicate and import tools copy meta afterwards
+		// with add_post_meta(), which appends: a default seeded here would
+		// leave two rows, the first one winning every single-value read, and
+		// the REST meta update of the copy failing with a 500. Decide at
+		// shutdown instead, as Event\Setup::set_datetimes() does (#2116).
+		$site_id = get_current_blog_id();
+		$is_new  = ! $update || ( $this->pending_rsvp_defaults[ $site_id ][ $post_id ] ?? false );
 
-			// A date that has ended, or that the schedule no longer has, keeps its waiting list.
-			if ( $occurrence && $occurrence->end > $now ) {
-				( new Rsvp( $post_id, $date ) )->check_waiting_list();
+		$this->pending_rsvp_defaults[ $site_id ][ $post_id ] = $is_new;
+
+		add_action( 'shutdown', array( $this, 'resolve_pending_rsvp_defaults' ) );
+	}
+
+	/**
+	 * Writes the RSVP default of every post that is still without one.
+	 *
+	 * Runs on shutdown, once the request's meta writes are done, so a value
+	 * copied or imported after the insert is kept.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return void
+	 */
+	public function resolve_pending_rsvp_defaults(): void {
+		$pending                     = $this->pending_rsvp_defaults;
+		$this->pending_rsvp_defaults = array();
+		$current                     = get_current_blog_id();
+
+		foreach ( $pending as $site_id => $post_ids ) {
+			// The post may have been inserted inside switch_to_blog().
+			$switched = $site_id !== $current;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
+			}
+
+			foreach ( $post_ids as $post_id => $is_new ) {
+				// The post can be gone by shutdown: a duplicate that failed, or
+				// an insert rolled back after this hook ran.
+				if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
+					continue;
+				}
+
+				// Writes only when the meta still does not exist.
+				( new Rsvp( $post_id ) )->initialize_enabled();
+
+				if ( $is_new ) {
+					Window::initialize( $post_id );
+				}
+			}
+
+			if ( $switched ) {
+				restore_current_blog();
 			}
 		}
-	}
-
-	/**
-	 * Delegates to Rsvp::initialize_enabled() for the wp_after_insert_post hook.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param int $post_id The ID of the post being saved.
-	 *
-	 * @return void
-	 */
-	public function maybe_set_rsvp_meta_default( int $post_id ): void {
-		// Skip non-event post types early to avoid an unnecessary Rsvp instantiation.
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		( new Rsvp( $post_id ) )->initialize_enabled();
 	}
 
 	/**
@@ -607,42 +749,16 @@ final class Setup {
 		Utility::render_template(
 			sprintf( '%s/includes/templates/admin/rsvp/list-table.php', GATHERPRESS_CORE_PATH ),
 			array(
-				'rsvp_table'  => $rsvp_table,
-				'search_term' => $search_term,
-				'status'      => $status,
-				'post_id'     => $rsvp_table->get_filtered_post_id(),
-				'responses'   => $rsvp_table->get_filtered_responses(),
-				'check_in'    => Check_In_Controls::get_filtered(),
-				'date'        => $rsvp_table->get_filtered_recurrence_id(),
+				'rsvp_table'    => $rsvp_table,
+				'search_term'   => $search_term,
+				'status'        => $status,
+				'post_id'       => $rsvp_table->get_filtered_post_id(),
+				'responses'     => $rsvp_table->get_filtered_responses(),
+				'check_in'      => Check_In_Controls::get_filtered(),
+				'recurrence_id' => $rsvp_table->get_filtered_recurrence_id(),
 			),
 			true
 		);
-	}
-
-	/**
-	 * Filters the comment content to hide private notes for non-moderators.
-	 *
-	 * Checks if the comment is a GatherPress RSVP comment and applies visibility
-	 * rules based on user permissions. Returns empty string for non-moderators
-	 * to protect private RSVP information.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param string          $comment_content Text of the comment.
-	 * @param WP_Comment|null $comment        The comment object.
-	 *
-	 * @return string Filtered comment text.
-	 */
-	public function maybe_hide_rsvp_comment_content( string $comment_content, ?WP_Comment $comment ): string {
-		if ( null === $comment || ! Rsvp::is_comment_type( $comment ) ) {
-			return $comment_content;
-		}
-
-		if ( ! current_user_can( Rsvp::CAPABILITY ) ) {
-			return '';
-		}
-
-		return $comment_content;
 	}
 
 	/**
@@ -747,32 +863,6 @@ final class Setup {
 	}
 
 	/**
-	 * Removes email notifications for RSVP comments.
-	 *
-	 * Prevents WordPress from sending standard comment notification emails for RSVP submissions.
-	 * RSVPs should not trigger the same notifications as regular comments since they are
-	 * specialized interactions with events rather than commentary. This avoids confusing
-	 * event authors with irrelevant comment notifications.
-	 *
-	 * @todo Implement custom RSVP notification emails for event organizers with relevant
-	 *       information about new RSVPs and changes to existing RSVPs.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param string[] $emails     Array of email addresses to notify.
-	 * @param string   $comment_id The comment ID.
-	 *
-	 * @return string[] Empty array for RSVP comments, original array otherwise.
-	 */
-	public function remove_rsvp_notification_emails( array $emails, string $comment_id ): array {
-		if ( ! Rsvp::is_comment_type( (int) $comment_id ) ) {
-			return $emails;
-		}
-
-		return array();
-	}
-
-	/**
 	 * Turn a magic link into a browser session.
 	 *
 	 * A valid token in the URL moves into a session cookie for that event,
@@ -789,8 +879,12 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
-	 * @since TBD    Confirms a waiting RSVP only when the person presses the button the link opens,
+	 * @since 0.37.2 Confirms a waiting RSVP only when the person presses the button the link opens,
 	 *               and does nothing for an RSVP marked as spam or trashed.
+	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
+	 *               took off the list, redirects to the event without the token.
+	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
+	 *               confirmed, and goes to its own occurrence.
 	 *
 	 * @return void
 	 */
@@ -803,18 +897,26 @@ final class Setup {
 		$post       = $rsvp_token?->get_post();
 		$status     = (string) $rsvp_token?->get_comment()?->comment_approved;
 
-		// A link does nothing for an RSVP a moderator marked as spam or trashed.
-		if ( ! $rsvp_token || ! $post || ! in_array( $status, array( '0', '1' ), true ) ) {
+		if ( ! $rsvp_token || ! $post ) {
 			return;
 		}
 
+		// A link does nothing for an RSVP a moderator marked as spam, trashed or
+		// unapproved, besides taking the token out of the address bar.
+		$moderated = $rsvp_token->is_moderated();
+
+		$is_confirmed = false;
+
 		// An RSVP already confirmed only needs the session.
-		if ( '0' === $status ) {
+		if ( ! $moderated && '0' === $status ) {
+			$this->refuse_after_closing( $rsvp_token, $post );
+
 			if ( ! $this->is_confirm_request() ) {
-				$this->show_confirm_page( $post );
+				$this->show_confirm_page( $post, (int) $rsvp_token->get_comment()?->comment_ID );
 			}
 
 			$rsvp_token->approve_comment();
+			$is_confirmed = true;
 		}
 
 		// The cookie and redirect need headers, which the PHPUnit runner has
@@ -826,11 +928,48 @@ final class Setup {
 		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPUnit annotation.
 		// @codeCoverageIgnoreStart
 		nocache_headers();
-		setcookie( Token::get_cookie_name( $post->ID ), $rsvp_token->get_token_string(), Token::get_cookie_options() );
+
+		if ( ! $moderated ) {
+			setcookie(
+				Token::get_cookie_name( $post->ID ),
+				$rsvp_token->get_token_string(),
+				Token::get_cookie_options()
+			);
+		}
+
 		// 303, so the browser does not send the confirmation again on reload.
-		wp_safe_redirect( (string) get_permalink( $post ), 303 );
+		wp_safe_redirect( $this->get_token_landing_url( $rsvp_token, $post, $is_confirmed ), 303 );
 		exit;
 		// @codeCoverageIgnoreEnd
+	}
+
+	/**
+	 * Builds the event URL a magic link redirects to.
+	 *
+	 * The event's page, or the page of the RSVP's own occurrence for a repeating
+	 * event, as in the link itself. The page that refuses an RSVP after
+	 * closing links there too. Right after the person confirmed, the URL
+	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
+	 * happened (see `Blocks\Rsvp::get_confirmation_markup()`). Approving can
+	 * put the RSVP on the waiting list when the event is full, so the block
+	 * reads the status itself. The token stays off the URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token   The magic link's token.
+	 * @param WP_Post $post         The event.
+	 * @param bool    $is_confirmed Whether this request confirmed the RSVP.
+	 *
+	 * @return string The event URL, with the confirmation argument when the RSVP was just confirmed.
+	 */
+	private function get_token_landing_url( Token $rsvp_token, WP_Post $post, bool $is_confirmed ): string {
+		$comment_id = (int) $rsvp_token->get_comment()?->comment_ID;
+		$url        = (string) Occurrence_Link::get_instance()->with_occurrence_of(
+			$comment_id,
+			static fn(): string => (string) get_permalink( $post )
+		);
+
+		return $is_confirmed ? add_query_arg( Rsvp_Block::CONFIRMED_QUERY_ARG, $comment_id, $url ) : $url;
 	}
 
 	/**
@@ -849,29 +988,97 @@ final class Setup {
 	}
 
 	/**
+	 * Stop with a page saying when RSVPs closed, if they have.
+	 *
+	 * An RSVP counts from when it is confirmed, so one submitted in time is
+	 * too late once the event, or its occurrence, has closed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token The token of an RSVP waiting for confirmation.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function refuse_after_closing( Token $rsvp_token, WP_Post $post ): void {
+		$recurrence_id = Occurrence_Link::get_instance()->occurrence_of(
+			(int) $rsvp_token->get_comment()?->comment_ID
+		);
+		$window        = ( new Rsvp( $post->ID, $recurrence_id ) )->window();
+
+		if ( Window::CLOSED !== $window->state() ) {
+			return;
+		}
+
+		wp_die(
+			esc_html(
+				sprintf(
+					/* translators: %s: When RSVPs closed, such as "RSVPs closed on December 29." */
+					__( '%s Your RSVP wasn\'t confirmed in time.', 'gatherpress' ),
+					$window->message()
+				)
+			),
+			esc_html__( 'RSVPs Closed', 'gatherpress' ),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
+	}
+
+	/**
 	 * Show the page with the button that confirms an RSVP, and stop.
 	 *
+	 * A level-one heading and a link to the event orient the person who
+	 * opened the emailed link. For a repeating event, the link and title
+	 * follow the RSVP's own occurrence, matching the emailed link. The link is a
+	 * plain GET to the event, so following it cannot confirm the RSVP. Only
+	 * the form's POST does.
+	 *
 	 * The form posts back to the link it was opened from, so the token, and
-	 * any date in the URL, come with it. `wp_die()` sends the page with
+	 * any occurrence in the URL, come with it. `wp_die()` sends the page with
 	 * no-cache headers and `noindex`, whatever the request method.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event the RSVP is for.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 * @param int     $comment_id The ID of the RSVP comment.
 	 *
 	 * @return void
 	 */
-	private function show_confirm_page( WP_Post $post ): void {
+	private function show_confirm_page( WP_Post $post, int $comment_id ): void {
+		// Read for the RSVP's own occurrence, which can have its own title and URL.
+		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_occurrence_of(
+			$comment_id,
+			static fn(): array => array(
+				wp_strip_all_tags( get_the_title( $post ) ),
+				(string) get_permalink( $post ),
+			)
+		);
+
+		// An event without a title still needs a complete sentence, and a link with a name.
+		$link_text = __( 'View event', 'gatherpress' );
+		$sentence  = __( 'Press the button to confirm your RSVP.', 'gatherpress' );
+
+		if ( '' !== $event_title ) {
+			$link_text = $event_title;
+			$sentence  = sprintf(
+				/* translators: %s: Event title. */
+				__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
+				$event_title
+			);
+		}
+
 		$message = sprintf(
-			'<p>%1$s</p><form method="post"><input type="hidden" name="%2$s" value="1" />'
-				. '<p><button type="submit" class="button button-large">%3$s</button></p></form>',
-			esc_html(
-				sprintf(
-					/* translators: %s: Event title. */
-					__( 'Press the button to confirm your RSVP for %s.', 'gatherpress' ),
-					wp_strip_all_tags( get_the_title( $post ) )
-				)
-			),
+			'<h1>%1$s</h1><p>%2$s</p><p>%3$s <a href="%4$s">%5$s</a></p>'
+				. '<form method="post"><input type="hidden" name="%6$s" value="1" />'
+				. '<p><button type="submit" class="button button-large">%7$s</button></p></form>',
+			esc_html__( 'Confirm your RSVP', 'gatherpress' ),
+			esc_html( $sentence ),
+			esc_html__( 'See the event before you confirm:', 'gatherpress' ),
+			esc_url( $event_url ),
+			esc_html( $link_text ),
 			esc_attr( self::CONFIRM_FIELD ),
 			esc_html__( 'Confirm RSVP', 'gatherpress' )
 		);

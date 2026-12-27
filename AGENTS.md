@@ -117,13 +117,13 @@ GatherPress uses custom `post_type_supports` to decouple features from specific 
 **Event post type supports** (declared on post types that act as events):
 
 - `gatherpress-event-date`: **Core event identifier.** Datetime storage, the `gatherpress_events` DB table, date-based queries, timezone handling, related blocks (event-date, add-to-calendar), and the Topics taxonomy, which `Topic::register_taxonomy()` attaches to every post type declaring this support at `init` priority 11 (with a `registered_post_type` listener for anything registered later)
-- `gatherpress-rsvp`: Comment-based RSVP system, attendee management, waiting list, RSVP blocks (rsvp, rsvp-form, rsvp-response, rsvp-template)
+- `gatherpress-rsvp`: Comment-based RSVP system, the RSVP settings meta (capacity, guest limit, anonymous and open RSVP, RSVP window), attendee management, waiting list, RSVP blocks (rsvp, rsvp-form, rsvp-response, rsvp-template)
 - `gatherpress-venue`: Association with a venue post type via the `_gatherpress_venue` taxonomy, venue selector in the editor, and venue block rendering
-- `gatherpress-online-event`: Online event link meta (stored on the event), online-event term in the taxonomy, and online-event block rendering
+- `gatherpress-online-event`: Online event link meta (stored on the event), online-event term in the taxonomy, and online-event block rendering. Attendees only get the link when the post type also declares `gatherpress-event-date` and `gatherpress-rsvp`
 
 **Venue post type supports** (declared on post types that act as venues):
 
-- `gatherpress-venue-information`: **Core venue identifier.** Registers five individual editor-writable post meta keys (`gatherpress_address`, `gatherpress_latitude`, `gatherpress_longitude`, `gatherpress_phone`, `gatherpress_website`), all `show_in_rest`, so venue fields can be bound to blocks via `core/post-meta` block bindings. Also registers eight server-populated structured-address meta keys (`gatherpress_house_number`, `gatherpress_street`, `gatherpress_city`, `gatherpress_county`, `gatherpress_state`, `gatherpress_postcode`, `gatherpress_country`, `gatherpress_country_code`) derived from `gatherpress_address` by an async geocode cron handler. These are `show_in_rest` for read access only; REST writes are silently stripped. The unprefixed field list is the `Venue\Meta::STRUCTURED_ADDRESS_FIELDS` constant, single source of truth for registration, REST stripping, the cron write loop, and `Venue::get_information()`. (The companion editor-writable list lives at `Venue\Meta::EDITOR_WRITABLE_FIELDS`.) Meta registration itself lives on `Venue\Meta::register()`, hooked on `registered_post_type` so it fires once per supported post type; `Event\Meta::register()` mirrors the shape for event-date and event-only meta. The cron is gated by `gatherpress_geocode_on_save_enabled` (opt-out) and `gatherpress_async_geocode_pre_enqueue_job` (Action Scheduler short-circuit). Wires up the venue detail blocks. Meta revisions (`revisions_enabled`) are opted-in per post type and only applied when the post type declares `revisions` in its `supports` array. Declaring this support is what makes a post type a venue source. Implicitly declares `gatherpress-shadow-source` via `Venue\Setup::maybe_link_shadow_source_support()` (priority 9 on `registered_post_type`), so the venue's `_gatherpress_venue` taxonomy and term lifecycle wire up automatically without companion plugins having to declare both.
+- `gatherpress-venue-information`: **Core venue identifier.** Registers five individual editor-writable post meta keys (`gatherpress_address`, `gatherpress_latitude`, `gatherpress_longitude`, `gatherpress_phone`, `gatherpress_website`), all `show_in_rest`, so venue fields can be bound to blocks via `core/post-meta` block bindings. Also registers eight server-populated structured-address meta keys (`gatherpress_house_number`, `gatherpress_street`, `gatherpress_city`, `gatherpress_county`, `gatherpress_state`, `gatherpress_postcode`, `gatherpress_country`, `gatherpress_country_code`) derived from `gatherpress_address` by an async geocode cron handler. These are `show_in_rest` for read access only; REST writes are silently stripped. The unprefixed field list is the `Venue\Meta::STRUCTURED_ADDRESS_FIELDS` constant, single source of truth for registration, REST stripping, the cron write loop, and `Venue::get_information()`. (The companion editor-writable list lives at `Venue\Meta::EDITOR_WRITABLE_FIELDS`.) Meta registration itself lives on `Venue\Meta::register()`, hooked on `registered_post_type` so it fires once per supported post type; `Event\Meta::register()` mirrors the shape for event-date, venue-geo, RSVP and online event meta. The cron is gated by `gatherpress_geocode_on_save_enabled` (opt-out) and `gatherpress_async_geocode_pre_enqueue_job` (Action Scheduler short-circuit). Wires up the venue detail blocks. Meta revisions (`revisions_enabled`) are opted-in per post type and only applied when the post type declares `revisions` in its `supports` array. Declaring this support is what makes a post type a venue source. Implicitly declares `gatherpress-shadow-source` via `Venue\Setup::maybe_link_shadow_source_support()` (priority 9 on `registered_post_type`), so the venue's `_gatherpress_venue` taxonomy and term lifecycle wire up automatically without companion plugins having to declare both.
 - `gatherpress-venue-map`: Map display meta (show/zoom/height) and the venue map block
 
 **Shared primitives** (not specific to events or venues):
@@ -266,7 +266,7 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
 ### JavaScript/TypeScript Guidelines
 
 - **No console.log statements**: JavaScript linting will fail if `console.log()` statements are present in the code. For debugging purposes, use proper debugging tools or remove all console statements before committing.
-- **E2E Tests**: E2E tests should focus on testing GatherPress functionality rather than WordPress UI implementation details. Tests should be resilient to development environment JavaScript errors.
+- **E2E Tests**: See [End-to-End Tests](#end-to-end-tests) for when a pull request needs one and what it should test.
 
 ### PHP Coding Standards
 
@@ -393,7 +393,7 @@ Apply to PHP PHPDoc blocks and JS JSDoc blocks alike.
 - **Hook priorities stay as close to the default as the ordering needs.** Leave a callback at 10 unless its order matters. Then move only as far as needed: 9 or 11 to run just before or after the default, 12 to run after something hooked at 11, and `PHP_INT_MIN` or `PHP_INT_MAX` only for truly first or last. Every non-default priority gets a one-line comment naming what it runs before or after.
     - ✅ Good: `// After the date index is joined at 11, so its columns are there to order by.` above `add_filter( 'posts_clauses', array( $this, 'select_entries' ), 12, 2 );`
     - ❌ Bad: an unexplained `5` or `20`.
-- **Refactor rather than add a suppression a refactor avoids.** For example, `WordPress.DB.PreparedSQL.NotPrepared` fires on a format string built by concatenation. Pass a literal to each `$wpdb->prepare()` and concatenate the prepared pieces instead of adding a `phpcs:ignore`. The same goes for PHPMD and SonarCloud limits: never raise or suppress one, refactor the code. The number of public methods on a class is not limited: PHPMD's `TooManyPublicMethods` is off, since a count says little about how well a class is organized.
+- **Refactor rather than add a suppression a refactor avoids.** For example, `WordPress.DB.PreparedSQL.NotPrepared` fires on a format string built by concatenation. Pass a literal to each `$wpdb->prepare()` and concatenate the prepared pieces instead of adding a `phpcs:ignore`. The same goes for PHPMD and SonarCloud limits: never raise or suppress one, refactor the code. The number of methods on a class is not limited: PHPMD's `TooManyMethods` and `TooManyPublicMethods` are off, since a count says little about how well a class is organized.
 - **The global post and nested loops in blocks**: `WP_Block::render()` saves the global `$post` before each dynamic block's render callback and restores it afterward. So a nested Query Loop's `wp_reset_postdata()` does not leak past its block, and the blocks after it see the outer loop's post. A nested loop run outside a block callback, such as in a classic PHP template, or a block that runs its own loop and renders inner blocks within one callback, does leave the post changed.
 - **Method organization**: Place related methods in logically grouped classes (e.g., form-related methods in `Rsvp_Form`)
 - **Singleton pattern**: Many GatherPress classes use the Singleton trait - check if a class has `use Singleton;`
@@ -505,6 +505,24 @@ When writing PHPUnit tests that need WordPress post context:
 - **Meta data setup**: Use `add_post_meta()` instead of factory meta parameter for better test clarity
     - ✅ Good: `add_post_meta( $post_id, 'meta_key', 'value' );`
     - Works better with WordPress testing framework than factory meta arrays
+
+#### End-to-End Tests
+
+Unit tests can all pass while the feature is broken for the person using it. **Add or extend an E2E test in `test/e2e/` when a pull request:**
+
+- changes what an attendee, a visitor or an organizer can do or see,
+- fixes a bug that only shows when the editor, the saved data and the public page work together, or
+- changes who gets an email, or when.
+
+It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully. When a change looks like it needs one and you leave it out, say why in the pull request.
+
+- **Test what GatherPress does, never WordPress core or the browser.** If the test would still pass with GatherPress's code broken, it doesn't belong.
+- **Extend the spec that covers the area** before adding a file. `test/e2e/README.md` says what each one covers.
+- **Use the helpers in `test/e2e/helpers/`** to seed events and members, RSVP, edit a schedule and read emails.
+- **Check that the test can fail.** Take the fix out, or break the code on purpose, and see it fail. Rebuild first if the change is in `src/`, and wait a few seconds after changing PHP, because the test site caches it.
+- Run only the specs your change affects: `npm run test:e2e -- rsvp-flows`. CI runs them all.
+- ✅ Good: a member RSVPs to a full event, and sees that they are on the waiting list.
+- ❌ Bad: the login form works, or the event editor loads.
 
 ### JavaScript Coding Standards
 
@@ -705,6 +723,8 @@ The full release runbook lives at [`docs/contributor/release-process.md`](docs/c
     - **A patch** (`X.Y.1`, `X.Y.2`, …) is a copy of the previous version's file, contributors included. Add anyone who contributed to the patch; never remove anyone.
 - **Distribution has two allowlists**: the GitHub release zip uses `package.json`'s `files` field; the wp.org deploy uses `.distignore`. A new dev/config/tooling file at the repo root must be added to `.distignore` or it ships to wp.org (see #1920 for the precedent).
 - **Patch fixes are born on `develop`** and cherry-picked (`git cherry-pick -x`) to the `version-X.Y.N` branch off `main`. Don't write original fixes on a patch branch unless the bug no longer exists on develop.
+- **Security releases start in a private repository**, which runs no CI. Follow [Security release flow](docs/contributor/release-process.md#security-release-flow): run every check yourself, open the public release PR before the version bump, and stamp each changelog entry with its public PR before the tag. Security patches ship on a Monday.
+- **Workflow changes reach `main` by backport.** Release tags run `main`'s copy of `.github/workflows`. Label a `develop` PR `Backport to main` and `backport-to-main.yml` opens a draft cherry-pick PR to `main` when it merges; merge it with a merge commit. Dependabot's GitHub Actions updates carry the label.
 - **After any release, two loop-closing steps are mandatory**: confirm the auto-opened `release/X.Y.Z` rollup PR auto-merged into develop (its commit is API-signed and auto-merge is pre-enabled; intervene only if it's stuck), and cherry-pick that rollup onto `main` for changelog parity. The release workflow refuses to run a stable tag while a `release/*` PR is still open, so an unmerged rollup blocks the next release instead of double-rolling its changelog.
 - **Agents must not push release tags.** A stable tag push deploys to WordPress.org; that call belongs to the release manager.
 - **GatherPress Alpha** (sibling repo/checkout `../gatherpress-alpha`) is version-locked to core and refuses to run on mismatch. Every core version bump needs its lockstep sync PR.

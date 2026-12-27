@@ -166,4 +166,29 @@ class Test_Taxonomy_Cleanup extends Base {
 			'An option describing terms that no longer exist is litter.'
 		);
 	}
+
+	/**
+	 * The option naming a taxonomy's default term goes with it, and no other taxonomy's does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove
+	 *
+	 * @return void
+	 */
+	public function test_removes_the_default_term_option(): void {
+		update_option( sprintf( 'default_term_%s', Topic::TAXONOMY ), 1 );
+		update_option( 'default_term_unrelated', 1 );
+
+		Taxonomy_Cleanup::remove( Topic::TAXONOMY );
+
+		$this->assertFalse(
+			get_option( sprintf( 'default_term_%s', Topic::TAXONOMY ) ),
+			'An option naming a removed term is litter.'
+		);
+		$this->assertNotFalse(
+			get_option( 'default_term_unrelated' ),
+			'Another taxonomy keeps its default term.'
+		);
+	}
 }

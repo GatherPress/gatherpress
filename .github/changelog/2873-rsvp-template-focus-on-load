@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep keyboard focus where it is when an event opens in the editor with `SCRIPT_DEBUG` on. The RSVP Response block's template takes focus only after you activate an attendee preview.

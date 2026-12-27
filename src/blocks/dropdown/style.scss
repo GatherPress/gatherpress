@@ -1,6 +1,12 @@
 .wp-block-gatherpress-dropdown {
 	position: relative;
 
+	// Without JavaScript, opening and closing the dropdown reloads the page on
+	// its trigger, so leave room above it for its focus outline and the admin bar.
+	&__trigger {
+		scroll-margin-top: calc(var(--wp-admin--admin-bar--height, 0px) + 1rem);
+	}
+
 	&__menu {
 		display: none;
 		overflow: hidden;

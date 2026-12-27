@@ -8,11 +8,17 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Calendar\External;
+use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -572,6 +578,187 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * An event's page leaves the feed link of a venue that is a draft or private
+	 * out of the head for a logged-out viewer, and keeps its topic links.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unpublished_venue(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$topic_id = $this->factory->term->create(
+			array(
+				'taxonomy' => 'gatherpress_topic',
+				'name'     => 'Open Topic',
+			)
+		);
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_post_terms( $event_id, array( $topic_id ), 'gatherpress_topic' );
+
+		$links = function () use ( $event_id ): string {
+			$this->go_to( get_permalink( $event_id ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Shuttered Hall', $links(), 'A published venue has its feed link.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$out = $links();
+
+			$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+			$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': the venue has no feed link.' );
+			$this->assertStringContainsString( 'Open Topic', $out, 'The topic keeps its feed link.' );
+		}
+	}
+
+	/**
+	 * The archive of a venue that is a draft or private has no feed link in its
+	 * head that names the venue for a logged-out viewer, since the archive is a 404.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_alternate_links_leave_out_an_unviewable_venue_archive(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+
+		$links = function (): string {
+			$this->go_to( add_query_arg( Venue::TAXONOMY, '_shuttered-hall', home_url( '/' ) ) );
+			ob_start();
+			Setup::get_instance()->alternate_links();
+
+			return (string) ob_get_clean();
+		};
+
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString(
+			'shuttered-hall',
+			$links(),
+			'The archive has no feed of its own, as its taxonomy has rewrites disabled.'
+		);
+
+		// A site can turn them on with the `gatherpress_shadow_taxonomy_args` filter.
+		$taxonomy          = get_taxonomy( Venue::TAXONOMY );
+		$rewrite           = $taxonomy->rewrite;
+		$taxonomy->rewrite = array( 'slug' => 'at' );
+
+		try {
+			$this->assertStringContainsString( 'Shuttered Hall', $links(), 'An open archive has its feed link.' );
+
+			foreach ( array( 'draft', 'private' ) as $status ) {
+				wp_update_post(
+					array(
+						'ID'          => $venue_id,
+						'post_status' => $status,
+					)
+				);
+
+				$out = $links();
+
+				$this->assertTrue( is_404(), $status . ': the archive is not found.' );
+				$this->assertStringNotContainsString( 'Shuttered Hall', $out, $status . ': the venue is not named.' );
+				$this->assertStringNotContainsString( 'shuttered-hall', $out, $status . ': no feed link names it.' );
+			}
+		} finally {
+			$taxonomy->rewrite = $rewrite;
+		}
+	}
+
+	/**
+	 * The site-wide iCal feed asked for on a hidden venue's archive does not
+	 * narrow to that venue, which would list its events.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::get_queried_tax_query
+	 *
+	 * @return void
+	 */
+	public function test_ical_feed_on_an_unviewable_venue_archive_is_not_narrowed_to_it(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Shuttered Hall',
+				'post_name'  => 'shuttered-hall',
+			)
+		)->get()->ID;
+		$feed_url = add_query_arg(
+			array(
+				Venue::TAXONOMY  => '_shuttered-hall',
+				'feed'           => Setup::ICAL_SLUG,
+				Setup::QUERY_VAR => Setup::ICAL_SLUG,
+			),
+			home_url( '/' )
+		);
+		$clauses  = static fn(): array => Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'get_queried_tax_query'
+		);
+
+		wp_set_post_terms( $event_id, '_shuttered-hall', Venue::TAXONOMY );
+		wp_set_current_user( 0 );
+
+		$this->go_to( $feed_url );
+		$this->assertSame(
+			Venue::TAXONOMY,
+			$clauses()[0]['taxonomy'] ?? '',
+			'A published venue\'s feed is narrowed to it.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $venue_id,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->go_to( $feed_url );
+		$this->assertTrue( is_404(), 'The private venue\'s archive is not found.' );
+		$this->assertNull( get_queried_object(), 'The hidden term is not the queried object.' );
+		$this->assertSame( array(), $clauses(), 'The feed is not narrowed to the hidden venue.' );
+	}
+
+	/**
 	 * A protected event whose post type has no taxonomy besides the venue's
 	 * gets no term links, since an empty taxonomy list would match every term.
 	 *
@@ -734,7 +921,7 @@ class Test_Setup extends Base {
 
 		$this->assertStringStartsWith( "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n", $wrapped );
 		$this->assertStringContainsString( 'PRODID:-//', $wrapped );
-		$this->assertStringEndsWith( 'END:VCALENDAR', $wrapped );
+		$this->assertStringEndsWith( "\r\nEND:VCALENDAR\r\n", $wrapped, 'The last line ends with a line break too.' );
 		$this->assertStringContainsString( "BEGIN:VEVENT\r\nEND:VEVENT", $wrapped );
 	}
 
@@ -876,7 +1063,7 @@ class Test_Setup extends Base {
 
 		$this->assertStringStartsWith( 'BEGIN:VCALENDAR', $file );
 		$this->assertStringContainsString( 'SUMMARY:F Event', $file );
-		$this->assertStringEndsWith( 'END:VCALENDAR', $file );
+		$this->assertStringEndsWith( "END:VEVENT\r\nEND:VCALENDAR\r\n", $file );
 	}
 
 	/**
@@ -963,6 +1150,133 @@ class Test_Setup extends Base {
 			$instance->generate_ics_filename(),
 			'Sitewide feed filename should be the home host with dots replaced.'
 		);
+	}
+
+	/**
+	 * A category or tag of an event post type is offered, negotiated and named like any other term.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::get_calendar_url_for_request
+	 * @covers ::generate_ics_filename
+	 *
+	 * @return void
+	 */
+	public function test_categories_and_tags_have_a_calendar(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		foreach ( array( 'category', 'post_tag' ) as $taxonomy ) {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => $taxonomy ) );
+			$feed = wp_specialchars_decode(
+				get_term_feed_link( $term->term_id, $taxonomy, Setup::ICAL_SLUG )
+			);
+			$this->go_to( get_term_link( $term ) );
+
+			$this->assertFalse( $instance->get_calendar_url_for_request(), 'No event post type has it yet.' );
+
+			register_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+
+			try {
+				$links = Utility::invoke_hidden_method(
+					$instance,
+					'collect_contextual_alternate_links',
+					array( $args )
+				);
+				$urls  = array_map( 'wp_specialchars_decode', array_column( $links, 'url' ) );
+
+				$this->assertSame( array( $feed ), $urls );
+				$this->assertSame( $feed, $instance->get_calendar_url_for_request() );
+				$this->assertSame( $term->slug . '.ics', $instance->generate_ics_filename() );
+			} finally {
+				unregister_taxonomy_for_object_type( $taxonomy, Event::POST_TYPE );
+			}
+		}
+	}
+
+	/**
+	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_term_feed
+	 *
+	 * @return void
+	 */
+	public function test_has_term_feed(): void {
+		$instance = Setup::get_instance();
+
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
+		register_taxonomy(
+			'gp_test_hidden',
+			Event::POST_TYPE,
+			array(
+				'public'             => false,
+				'publicly_queryable' => true,
+			)
+		);
+
+		try {
+			$cases = array(
+				Topic::TAXONOMY      => true,
+				'category'           => false,
+				'gp_test_genre'      => false,
+				'gp_test_unviewable' => false,
+				'gp_test_hidden'     => false,
+				'gp_test_none'       => false,
+			);
+
+			foreach ( $cases as $taxonomy => $expected ) {
+				$this->assertSame(
+					$expected,
+					$instance->has_term_feed( $taxonomy ),
+					sprintf( 'Unexpected result for %s.', $taxonomy )
+				);
+			}
+		} finally {
+			unregister_taxonomy( 'gp_test_hidden' );
+			unregister_taxonomy( 'gp_test_unviewable' );
+			unregister_taxonomy( 'gp_test_genre' );
+		}
+	}
+
+	/**
+	 * A taxonomy with rewrites disabled has no feed endpoint, so nothing links or negotiates to one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::collect_term_alternate_link
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_a_taxonomy_without_a_feed_offers_no_calendar(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+
+		try {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => 'gp_test_genre' ) );
+
+			$this->go_to( home_url( '/?gp_test_genre=' . $term->slug ) );
+
+			$this->assertTrue( is_tax( 'gp_test_genre' ), 'The term still has an archive.' );
+			$this->assertFalse( $instance->get_calendar_url_for_request() );
+			$this->assertSame(
+				array(),
+				Utility::invoke_hidden_method( $instance, 'collect_contextual_alternate_links', array( $args ) )
+			);
+			$this->assertSame(
+				array(),
+				Utility::invoke_hidden_method( $instance, 'collect_term_alternate_link', array( $term, $args ) )
+			);
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
+		}
 	}
 
 	/**
@@ -1455,10 +1769,103 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A `get_terms()` error carries no terms to walk, so the collector emits
+	 * One occurrence's page links to the feed of that occurrence's own venue, and other occurrences to the event's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_event_term_alternate_links
+	 *
+	 * @return void
+	 */
+	public function test_collect_event_term_alternate_links_uses_an_occurrences_venue(): void {
+		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$park     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Series Park',
+				'post_name'  => 'series-park',
+			)
+		)->get()->ID;
+		$hall     = $this->mock->post(
+			array(
+				'post_type'  => Venue::POST_TYPE,
+				'post_title' => 'Occurrence Hall',
+				'post_name'  => 'date-hall',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		Occurrence_Overrides::get_instance()->register_taxonomies();
+		wp_set_post_terms( $event_id, '_series-park', Venue::TAXONOMY );
+
+		$override_id = Occurrence_Overrides::get_instance()->save( $event_id, '20990112T190000' );
+
+		$this->assertIsInt( $override_id );
+		wp_set_post_terms( $override_id, '_date-hall', Venue::TAXONOMY );
+
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+		$urls     = function ( string $recurrence_id ) use ( $instance, $args, $event_id ): array {
+			$occurrence = ( new Event( $event_id ) )->occurrences()->find( $recurrence_id );
+
+			$this->assertNotNull( $occurrence, 'The event has the occurrence.' );
+			Current_Occurrence::get_instance()->set( $event_id, Current_Occurrence::from_occurrence( $occurrence ) );
+
+			return wp_list_pluck(
+				Utility::invoke_hidden_method(
+					$instance,
+					'collect_event_term_alternate_links',
+					array( get_post( $event_id ), $args )
+				),
+				'url'
+			);
+		};
+
+		try {
+			$this->assertSame(
+				array( get_post_comments_feed_link( $hall, Setup::ICAL_SLUG ) ),
+				$urls( '20990112T190000' )
+			);
+			$this->assertSame(
+				array( get_post_comments_feed_link( $park, Setup::ICAL_SLUG ) ),
+				$urls( '20990105T190000' ),
+				'An occurrence without its own venue has the event\'s.'
+			);
+
+			wp_update_post(
+				array(
+					'ID'            => $hall,
+					'post_password' => 'secret',
+				)
+			);
+			wp_set_current_user( 0 );
+
+			$this->assertSame(
+				array(),
+				$urls( '20990112T190000' ),
+				"An occurrence's own password-protected venue isn't linked, nor the event's in its place."
+			);
+		} finally {
+			Current_Occurrence::get_instance()->clear( $event_id );
+		}
+	}
+
+	/**
+	 * A `get_the_terms()` error carries no terms to walk, so the collector emits
 	 * nothing rather than iterating the WP_Error object.
 	 *
 	 * @since 0.36.0
+	 * @since TBD The error comes from `get_the_terms()`.
 	 * @covers ::collect_event_term_alternate_links
 	 *
 	 * @return void
@@ -1479,7 +1886,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
 
-		add_filter( 'get_terms', $error );
+		add_filter( 'get_the_terms', $error );
 
 		$links = Utility::invoke_hidden_method(
 			$instance,
@@ -1487,7 +1894,7 @@ class Test_Setup extends Base {
 			array( get_post( $event_id ), $args )
 		);
 
-		remove_filter( 'get_terms', $error );
+		remove_filter( 'get_the_terms', $error );
 
 		$this->assertSame(
 			array(),
@@ -1734,6 +2141,35 @@ class Test_Setup extends Base {
 			$single,
 			$instance->get_ics_cache_key(),
 			'A post type archive should not share the single-event key.'
+		);
+	}
+
+	/**
+	 * The cache key of a post type archive carries the post type, so two
+	 * archives cannot share one entry.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_cache_key
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_cache_key_varies_by_post_type_archive(): void {
+		$instance = Setup::get_instance();
+		$wp_query = $GLOBALS['wp_query'];
+
+		$wp_query->init();
+		$wp_query->is_post_type_archive = true;
+		$wp_query->queried_object       = get_post_type_object( Event::POST_TYPE );
+
+		$event_key = $instance->get_ics_cache_key();
+
+		$wp_query->queried_object = get_post_type_object( Venue::POST_TYPE );
+
+		$this->assertNotSame(
+			$event_key,
+			$instance->get_ics_cache_key(),
+			'Two post type archives should not share one key.'
 		);
 	}
 
@@ -2290,6 +2726,28 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * With plain permalinks, a topic page negotiates to the topic's feed, not to one that lost its topic.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_get_calendar_url_for_request_topic_with_plain_permalinks(): void {
+		$this->set_permalink_structure( '' );
+
+		$term = $this->factory->term->create_and_get( array( 'taxonomy' => Topic::TAXONOMY ) );
+
+		$this->go_to( home_url( '/?' . Topic::TAXONOMY . '=' . $term->slug ) );
+
+		$this->assertSame(
+			home_url( '/?feed=ical&' . Topic::TAXONOMY . '=' . $term->slug ),
+			Setup::get_instance()->get_calendar_url_for_request()
+		);
+	}
+
+	/**
 	 * Coverage for get_calendar_url_for_request across archive contexts.
 	 *
 	 * @covers ::get_calendar_url_for_request
@@ -2599,22 +3057,24 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A published weekly series that started two weeks ago, with the date index ready.
+	 * A published weekly series that started two weeks ago, with the occurrence index ready.
 	 *
 	 * @since TBD
 	 *
+	 * @param string $post_type The event post type.
+	 *
 	 * @return int The post ID.
 	 */
-	protected function running_series(): int {
+	protected function running_series( string $post_type = 'gatherpress_event' ): int {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$post_id = $this->factory()->post->create(
 			array(
-				'post_type'   => 'gatherpress_event',
+				'post_type'   => $post_type,
 				'post_status' => 'draft',
 			)
 		);
-		$start   = new \DateTimeImmutable( 'today -14 days', new \DateTimeZone( 'America/New_York' ) );
+		$start   = new DateTimeImmutable( 'today -14 days', new DateTimeZone( 'America/New_York' ) );
 
 		( new Event( $post_id ) )->rules()->replace(
 			array(
@@ -2638,7 +3098,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * A series that started already is in the feed with its next date.
+	 * A series that started already is in the feed with its next occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -2646,11 +3106,11 @@ class Test_Setup extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_ical_list_gives_a_series_its_next_date(): void {
+	public function test_get_ical_list_gives_a_series_its_next_occurrence(): void {
 		$post_id = $this->running_series();
-		$utc     = new \DateTimeZone( 'UTC' );
+		$utc     = new DateTimeZone( 'UTC' );
 		$next    = ( new Event( $post_id ) )->occurrences()->primary()->start->setTimezone( $utc );
-		$first   = new \DateTimeImmutable( 'today -14 days 19:00', new \DateTimeZone( 'America/New_York' ) );
+		$first   = new DateTimeImmutable( 'today -14 days 19:00', new DateTimeZone( 'America/New_York' ) );
 
 		$this->go_to( home_url( '/' ) );
 
@@ -2660,7 +3120,274 @@ class Test_Setup extends Base {
 		$this->assertStringNotContainsString(
 			'DTSTART:' . $first->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
 			$list,
-			'Not its first date.'
+			'Not its first occurrence.'
 		);
+	}
+
+	/**
+	 * The key of the first occurrence of `running_series()`, which has passed, so it isn't the series' next.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The key.
+	 */
+	protected function first_key(): string {
+		return ( new DateTimeImmutable( 'today -14 days', new DateTimeZone( 'America/New_York' ) ) )->format( 'Ymd' )
+			. 'T190000';
+	}
+
+	/**
+	 * An occurrence page negotiates to its own iCal download, before `Occurrence_Pages` sets its occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_get_calendar_url_for_request_on_an_occurrence_page(): void {
+		$post_id   = $this->running_series();
+		$key       = $this->first_key();
+		$permalink = get_permalink( $post_id );
+
+		$this->go_to( Occurrence_Pages::url( $permalink, $key ) );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $key ) ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'An occurrence page negotiates to its occurrence\'s download.'
+		);
+
+		$this->go_to( Occurrence_Pages::url( $permalink, '20200106T190000' ) );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'A key the series does not have negotiates to the plain URL\'s download.'
+		);
+
+		$this->go_to( $permalink );
+
+		$this->assertSame(
+			add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ),
+			Setup::get_instance()->get_calendar_url_for_request(),
+			'The plain URL negotiates to its own download.'
+		);
+
+		$this->with_pretty_series(
+			function ( int $post_id ): void {
+				$permalink = get_permalink( $post_id );
+
+				$this->go_to( Occurrence_Pages::url( $permalink, $this->first_key() ) );
+
+				$this->assertSame(
+					$permalink . $this->first_key() . '/ical/',
+					Setup::get_instance()->get_calendar_url_for_request(),
+					'With pretty permalinks, the download is under the occurrence page.'
+				);
+			}
+		);
+	}
+
+	/**
+	 * An occurrence page negotiates only for an occurrence its event has; `Occurrence_Pages` redirects or refuses the
+	 * others first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_negotiated_redirect_url
+	 *
+	 * @return void
+	 */
+	public function test_get_negotiated_redirect_url_on_an_occurrence_page(): void {
+		$permalink = get_permalink( $this->running_series() );
+		$known     = Occurrence_Pages::url( $permalink, $this->first_key() );
+		$day_only  = Occurrence_Pages::url( $permalink, substr( $this->first_key(), 0, 8 ) );
+		$accept    = $_SERVER['HTTP_ACCEPT'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$targets   = array();
+
+		$_SERVER['HTTP_ACCEPT'] = 'text/calendar';
+
+		foreach ( array( $known, $day_only ) as $url ) {
+			$this->go_to( $url );
+
+			$targets[] = Setup::get_instance()->get_negotiated_redirect_url();
+		}
+
+		if ( null === $accept ) {
+			unset( $_SERVER['HTTP_ACCEPT'] );
+		} else {
+			$_SERVER['HTTP_ACCEPT'] = $accept;
+		}
+
+		$this->assertSame( add_query_arg( Setup::QUERY_VAR, 'ical', $known ), $targets[0] );
+		$this->assertFalse(
+			$targets[1],
+			'A date-only URL is redirected to its occurrence\'s page before it negotiates.'
+		);
+	}
+
+	/**
+	 * A preview's download is rendered for its viewer, and stays out of the shared cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_body
+	 * @covers \GatherPress\Core\Calendar\External\Cache::remember
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_body_leaves_previews_out_of_the_cache(): void {
+		$url = add_query_arg(
+			Setup::QUERY_VAR,
+			'ical',
+			Occurrence_Pages::url( get_permalink( $this->running_series() ), $this->first_key() )
+		);
+
+		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$preview = Setup::get_instance()->get_ics_body();
+
+		// Renders only if the preview left nothing in the cache.
+		$this->go_to( $url );
+		Occurrence_Pages::get_instance()->resolve();
+		Cache::get_instance()->remember( Setup::get_instance()->get_ics_cache_key(), static fn(): string => 'cached' );
+
+		$this->assertStringContainsString( 'BEGIN:VEVENT', $preview );
+		$this->assertSame( 'cached', Setup::get_instance()->get_ics_body(), 'The preview should not be cached.' );
+
+		$this->go_to( add_query_arg( 'preview', 'true', $url ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertStringContainsString(
+			'BEGIN:VEVENT',
+			Setup::get_instance()->get_ics_body(),
+			'A preview should not be served from the cache.'
+		);
+	}
+
+	/**
+	 * Each occurrence page of a repeating event caches its own download, so one occurrence's file isn't served for
+	 * another.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ics_cache_key
+	 *
+	 * @return void
+	 */
+	public function test_get_ics_cache_key_follows_the_occurrence(): void {
+		$post_id   = $this->running_series();
+		$permalink = get_permalink( $post_id );
+		$new_york  = new DateTimeZone( 'America/New_York' );
+		$second    = ( new DateTimeImmutable( 'today -7 days', $new_york ) )->format( 'Ymd' ) . 'T190000';
+		$keys      = array();
+
+		foreach ( array( $this->first_key(), $second, $this->first_key() ) as $index => $key ) {
+			$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $key ) ) );
+			Occurrence_Pages::get_instance()->resolve();
+
+			$keys[ $index ] = Setup::get_instance()->get_ics_cache_key();
+		}
+
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', $permalink ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$plain = Setup::get_instance()->get_ics_cache_key();
+
+		$this->assertNotSame( $keys[0], $keys[1], 'Two occurrences should not share a download.' );
+		$this->assertSame( $keys[0], $keys[2], 'The same occurrence should keep its key.' );
+		$this->assertNotContains( $plain, $keys, 'The plain URL, showing the next occurrence, has a key of its own.' );
+
+		$next = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+
+		$this->go_to( add_query_arg( Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $permalink, $next ) ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNotSame(
+			$plain,
+			Setup::get_instance()->get_ics_cache_key(),
+			'The next occurrence\'s page links to itself, so it does not share the plain URL\'s download.'
+		);
+	}
+
+	/**
+	 * An occurrence page's iCal download routes to the event and carries that occurrence, with pretty permalinks.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_page_download_carries_its_occurrence(): void {
+		$this->with_pretty_series(
+			function ( int $post_id ): void {
+				$first = ( new Event( $post_id ) )->occurrences()->find( $this->first_key() );
+				$utc   = new DateTimeZone( 'UTC' );
+
+				$this->go_to( Occurrence_Pages::url( get_permalink( $post_id ), $first->recurrence_id ) . 'ical/' );
+				Occurrence_Pages::get_instance()->resolve();
+
+				$this->assertTrue( is_singular( 'gp_series' ), 'The download is for the event, not a 404.' );
+				$this->assertSame( $post_id, get_queried_object_id() );
+				$this->assertSame( 'ical', get_query_var( Setup::QUERY_VAR ) );
+
+				$ics = ( new External( $post_id ) )->get_ical_event_string();
+
+				$this->assertStringContainsString(
+					'DTSTART:' . $first->start->setTimezone( $utc )->format( 'Ymd\\THis\\Z' ),
+					$ics,
+					'The download carries the occurrence page\'s occurrence.'
+				);
+				$this->assertStringContainsString(
+					'/' . $first->recurrence_id . '/',
+					$ics,
+					'Its URL is the occurrence page.'
+				);
+			}
+		);
+	}
+
+	/**
+	 * Run a callback with pretty permalinks on a running series of an event post type registered for them.
+	 *
+	 * The bundled event post type was registered with plain permalinks, so it has no permastruct.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback Receives the series' post ID.
+	 *
+	 * @return void
+	 */
+	protected function with_pretty_series( callable $callback ): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			register_post_type(
+				'gp_series',
+				array(
+					'public'   => true,
+					'rewrite'  => array( 'slug' => 'series' ),
+					'supports' => array( 'title', 'editor', 'gatherpress-event-date' ),
+				)
+			);
+			Setup::get_instance()->init_events( 'gp_series' );
+			Occurrence_Pages::get_instance()->add_rewrite_rules();
+			$wp_rewrite->flush_rules( false );
+
+			$callback( $this->running_series( 'gp_series' ) );
+		} finally {
+			unregister_post_type( 'gp_series' );
+
+			// Flushing merges the permastructs' rules into the top rules, so put back the ones found.
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
 	}
 }

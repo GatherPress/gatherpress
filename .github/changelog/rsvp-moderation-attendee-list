@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Show the right attendee list to visitors as soon as an organizer approves, unapproves, trashes or deletes an RSVP, or marks it as spam. It could stay out of date for up to 15 minutes.

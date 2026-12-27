@@ -38,7 +38,12 @@ add_filter( 'gatherpress_event_reminders_default_opt_in', '__return_zero' );
 
 ## Redacting RSVP IP addresses and user agents
 
-RSVPs are stored as WordPress comments, so the visitor's IP address and browser user agent are recorded by default. To help comply with GDPR/DSGVO or other privacy regulations, you can redact this information with the same WordPress-native filters that apply to regular comments:
+RSVPs are stored as WordPress comments, but what is recorded depends on how the RSVP is made:
+
+- **RSVP Form block**: The IP address is saved with the RSVP. The browser's user agent is saved only when the form is submitted without JavaScript, because WordPress's own comment handling saves the RSVP then.
+- **Any other RSVP**, such as a logged-in member using the RSVP block: Neither is saved. The IP address is stored as the placeholder `127.0.0.1`.
+
+To help comply with GDPR/DSGVO or other privacy regulations, you can redact this information with the same WordPress-native filters that apply to regular comments:
 
 ```php
 add_filter( 'pre_comment_user_ip', static function () {
@@ -51,6 +56,8 @@ add_filter( 'pre_comment_user_agent', static function () {
 ```
 
 Drop the snippet into a must-use plugin, a site-specific plugin, or your theme's `functions.php`. It applies to all RSVP paths: form submissions, REST/AJAX submissions, and waiting-list promotions.
+
+The snippet does not cover the RSVP Form's 15-second limit between submissions. To enforce it, GatherPress keeps a salted hash of the submitter's IP address, not the address itself, apart from the RSVP. It expires after an hour, though WordPress may take about a day to delete it.
 
 The same mechanism exposes the rest of WordPress's comment-data filters to RSVPs, should you want to sanitize or override them:
 

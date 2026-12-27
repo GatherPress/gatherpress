@@ -11,6 +11,18 @@
 	"attributes": {
 		"fieldType": {
 			"type": "string",
+			"enum": [
+				"text",
+				"email",
+				"tel",
+				"url",
+				"number",
+				"textarea",
+				"checkbox",
+				"radio",
+				"select",
+				"hidden"
+			],
 			"default": "text"
 		},
 		"fieldName": {

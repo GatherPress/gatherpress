@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep an attendee list expanded after "Show all" when the list refreshes, instead of folding it up again.

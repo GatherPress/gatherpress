@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep the anonymous choice and guests of an RSVP that is changed just as the page opens. Before, someone who chose to be anonymous could be listed by name, and a new guest count could be lost.

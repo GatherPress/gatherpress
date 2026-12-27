@@ -25,7 +25,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-utility.php:1277](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L1277)
+- [includes/core/classes/class-utility.php:1185](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L1185)
 ```php
 apply_filters( 'gatherpress_pre_get_wp_referer', null )
 ```

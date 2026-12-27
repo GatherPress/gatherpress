@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Load the tooltip script on every page with a tooltip, so tooltips work with a keyboard, touch and screen readers.

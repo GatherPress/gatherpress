@@ -455,6 +455,23 @@ class Test_General_Block extends Base {
 			$result,
 			'Anonymous field should have hidden class when anonymous RSVP is disabled.'
 		);
+
+		foreach ( array( 'gatherpress_rsvp_anonymous', 'gatherpress_rsvp_form_anonymous' ) as $name ) {
+			$result = $general_block->process_anonymous_field(
+				sprintf(
+					'<div class="gatherpress-rsvp-field-anonymous"><input name="%s" checked></div><input name="email">',
+					$name
+				),
+				$block
+			);
+
+			$this->assertMatchesRegularExpression(
+				sprintf( '/<input (?=[^>]*disabled)[^>]*name="%s"/', $name ),
+				$result,
+				'A hidden field must not be sent.'
+			);
+			$this->assertStringContainsString( '<input name="email">', $result, 'Other fields are left alone.' );
+		}
 	}
 
 	/**
@@ -925,6 +942,53 @@ class Test_General_Block extends Base {
 		$this->assertEmpty(
 			$result,
 			'Block should be empty when venue phone field is empty.'
+		);
+	}
+
+	/**
+	 * Test venue detail field hides a value of a venue the viewer could not open.
+	 *
+	 * @since 0.37.3
+	 * @covers ::process_venue_detail_field
+	 *
+	 * @return void
+	 */
+	public function test_process_venue_detail_field_follows_venue_visibility(): void {
+		$general_block = General_Block::get_instance();
+		$post_id       = $this->factory->post->create(
+			array(
+				'post_type'   => 'gatherpress_venue',
+				'post_status' => 'private',
+			)
+		);
+
+		add_post_meta( $post_id, 'gatherpress_phone', '555-123-4567' );
+
+		$block_content = '<div class="gatherpress--has-venue-phone">Phone content</div>';
+		$block         = array(
+			'attrs' => array(
+				'className' => 'gatherpress--has-venue-phone',
+				'postId'    => $post_id,
+			),
+		);
+
+		wp_set_current_user( 0 );
+		$anonymous = $general_block->process_venue_detail_field( $block_content, $block );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$viewer = $general_block->process_venue_detail_field( $block_content, $block );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame(
+			'',
+			$anonymous,
+			'Failed to assert the block is hidden from a viewer who cannot open the venue.'
+		);
+		$this->assertSame(
+			$block_content,
+			$viewer,
+			'Failed to assert the block shows to a viewer who can read the venue.'
 		);
 	}
 

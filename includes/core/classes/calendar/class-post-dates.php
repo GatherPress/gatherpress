@@ -12,13 +12,13 @@ namespace GatherPress\Core\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use WP_Post;
 
 /**
  * Class Post_Dates.
  *
- * Events use their event dates, or one date of a repeating event. Other
+ * Events use their event dates, or one occurrence of a repeating event. Other
  * posts use their publish date.
  *
  * @since 0.37.0
@@ -91,10 +91,10 @@ final class Post_Dates {
 	 * Constructor.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Takes one date of a repeating event.
+	 * @since TBD    Takes one occurrence of a repeating event.
 	 *
 	 * @param int                        $post_id    Post ID.
-	 * @param array<string, string>|null $occurrence One date of the event, as the date index gives it, or
+	 * @param array<string, string>|null $occurrence One occurrence of the event, as the occurrence index gives it, or
 	 *                                               null for its saved dates.
 	 */
 	public function __construct( public readonly int $post_id, public readonly ?array $occurrence = null ) {

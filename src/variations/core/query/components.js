@@ -11,7 +11,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
 import { applyFilters } from '@wordpress/hooks';
 import { __, _x, sprintf } from '@wordpress/i18n';
@@ -83,7 +83,8 @@ export const EventCountControls = ( { attributes, setAttributes } ) => {
  * the current event from the query results.
  *
  * Looks up the current post's ID and updates the `exclude_current`
- * query param accordingly.
+ * query param accordingly. A block copied from another event still holds that
+ * event's ID, so the control replaces it with the current one.
  *
  * @param {Object}   props
  * @param {Object}   props.attributes    Block attributes.
@@ -97,6 +98,31 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 	const currentPost = useSelect( ( select ) => {
 		return select( 'core/editor' ).getCurrentPost();
 	}, [] );
+	const {
+		__unstableMarkNextChangeAsNotPersistent: markNextChangeAsNotPersistent,
+	} = useDispatch( 'core/block-editor' );
+	const currentPostId = currentPost?.id;
+	const isCopied =
+		!! excludeCurrent && !! currentPostId && excludeCurrent !== currentPostId;
+
+	useEffect( () => {
+		if ( ! isCopied ) {
+			return;
+		}
+
+		// Nobody edited anything, so this must not show unsaved changes or
+		// add a step to undo. The new ID is saved with the next save.
+		markNextChangeAsNotPersistent();
+		setAttributes( {
+			query: { ...attributes.query, exclude_current: currentPostId },
+		} );
+	}, [
+		isCopied,
+		currentPostId,
+		attributes.query,
+		setAttributes,
+		markNextChangeAsNotPersistent,
+	] );
 
 	// Read the singular label so the label reflects what the currently
 	// selected post type is actually called — a custom event-supporting post type with
@@ -107,7 +133,7 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 		__( 'Event', 'gatherpress' ),
 	);
 
-	if ( ! currentPost ) {
+	if ( ! currentPostId ) {
 		return <div>{ __( 'Loading…', 'gatherpress' ) }</div>;
 	}
 
@@ -123,7 +149,7 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 				setAttributes( {
 					query: {
 						...attributes.query,
-						exclude_current: value ? currentPost.id : 0,
+						exclude_current: value ? currentPostId : 0,
 					},
 				} );
 			} }
@@ -216,8 +242,8 @@ export const EventIncludeUnfinishedControls = ( {
  * EventShowOnceControls component
  *
  * Shows a ToggleControl to list a repeating event once rather than once for
- * each date. On, it saves the `gatherpress_occurrences` query param as `0`;
- * off, it removes the param, so the list shows each date as it does by default.
+ * each occurrence. On, it saves the `gatherpress_occurrences` query param as `0`;
+ * off, it removes the param, so the list shows each occurrence as it does by default.
  *
  * @since TBD
  *
@@ -239,12 +265,12 @@ export const EventShowOnceControls = ( { attributes, setAttributes } ) => {
 	const help = checked
 		? sprintf(
 			/* translators: %s: Plural post type label, e.g. "Events". */
-			__( 'Lists repeating %s once each, on their next date.', 'gatherpress' ),
+			__( 'Lists repeating %s once each, on their next occurrence.', 'gatherpress' ),
 			pluralLabel,
 		)
 		: sprintf(
 			/* translators: %s: Plural post type label, e.g. "Events". */
-			__( 'Lists repeating %s once for each date.', 'gatherpress' ),
+			__( 'Lists repeating %s once for each occurrence.', 'gatherpress' ),
 			pluralLabel,
 		);
 

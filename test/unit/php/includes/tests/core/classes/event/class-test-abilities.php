@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use DateTime;
 use GatherPress\Core\Event\Abilities;
 use GatherPress\Core\Event\Event;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Tests\Base;
 
 /**
@@ -497,7 +497,7 @@ class Test_Abilities extends Base {
 	}
 
 	/**
-	 * A published weekly series that started two weeks ago, with the date index ready.
+	 * A published weekly series that started two weeks ago, with the occurrence index ready.
 	 *
 	 * @since TBD
 	 *
@@ -536,7 +536,7 @@ class Test_Abilities extends Base {
 	}
 
 	/**
-	 * A series that started already lists its next date, the one that makes it upcoming.
+	 * A series that started already lists its next occurrence, the one that makes it upcoming.
 	 *
 	 * @since TBD
 	 *
@@ -544,7 +544,7 @@ class Test_Abilities extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_get_upcoming_events_lists_a_series_by_its_next_date(): void {
+	public function test_get_upcoming_events_lists_a_series_by_its_next_occurrence(): void {
 		$post_id = $this->running_series();
 		$next    = ( new Event( $post_id ) )->occurrences()->primary();
 		$events  = array_values(
@@ -559,6 +559,10 @@ class Test_Abilities extends Base {
 			$next->start->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' ),
 			$events[0]['start']
 		);
-		$this->assertGreaterThan( gmdate( 'Y-m-d H:i:s' ), $events[0]['end'], 'Not the first date, two weeks ago.' );
+		$this->assertGreaterThan(
+			gmdate( 'Y-m-d H:i:s' ),
+			$events[0]['end'],
+			'Not the first occurrence, two weeks ago.'
+		);
 	}
 }

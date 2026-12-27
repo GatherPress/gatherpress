@@ -49,6 +49,62 @@ class Test_Event_Cli extends Base {
 		);
 
 		$this->assertSame( $expects, $output, 'Failed to assert output matches.' );
+
+		// The event doesn't allow anonymous RSVPs, so it says so rather than saving the name.
+		$assoc_args['anonymous'] = 1;
+
+		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), array( array(), $assoc_args ) );
+
+		$this->assertSame(
+			sprintf(
+				'Error: Event ID "%1$d" does not allow anonymous RSVPs, so the RSVP for User ID "%2$d" was not saved.',
+				$event->ID,
+				$user->ID
+			),
+			trim( $output )
+		);
+	}
+
+	/**
+	 * A change without `--anonymous` keeps what the attendee chose.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_keeps_an_attendee_anonymous(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$run     = static fn( array $args ): string => Utility::buffer_and_return(
+			array( new Event_Cli(), 'rsvp' ),
+			array(
+				array(),
+				$args + array(
+					'event_id' => $post_id,
+					'user_id'  => $user_id,
+				),
+			)
+		);
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		$rsvp->save( $user_id, 'waiting_list', 1 );
+
+		// WP-CLI runs as nobody.
+		wp_set_current_user( 0 );
+
+		$this->assertStringStartsWith( 'Success:', $run( array() ) );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->assertStringStartsWith( 'Success:', $run( array() ), 'Also once the event stops allowing it.' );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$run( array( 'anonymous' => '0' ) );
+		$this->assertFalse( $rsvp->get( $user_id )['anonymous'], 'Asked for by name.' );
 	}
 
 	/**
@@ -89,7 +145,7 @@ class Test_Event_Cli extends Base {
 	}
 
 	/**
-	 * An RSVP from the command line goes to the date asked for, and a date the event lacks is refused.
+	 * An RSVP from the command line goes to the occurrence asked for, and an occurrence the event lacks is refused.
 	 *
 	 * @since TBD
 	 *
@@ -97,7 +153,9 @@ class Test_Event_Cli extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_rsvp_to_a_date(): void {
+	public function test_rsvp_to_an_occurrence(): void {
+		$this->extend_index_horizon();
+
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$cli_event = new Event_Cli();
@@ -125,9 +183,9 @@ class Test_Event_Cli extends Base {
 		$rsvp = static fn( string $date ): array => array(
 			array(),
 			array(
-				'event_id' => $post_id,
-				'user_id'  => $user->ID,
-				'date'     => $date,
+				'event_id'   => $post_id,
+				'user_id'    => $user->ID,
+				'occurrence' => $date,
 			),
 		);
 
@@ -136,41 +194,41 @@ class Test_Event_Cli extends Base {
 		$this->assertSame(
 			'attending',
 			( new Rsvp( $post_id, '20990112T190000' ) )->get( $user->ID )['status'],
-			'Saved to the date asked for.'
+			'Saved to the occurrence asked for.'
 		);
-		$this->assertNull( ( new Rsvp( $post_id, '20990105T190000' ) )->get( $user->ID ), 'Not the first date.' );
+		$this->assertNull( ( new Rsvp( $post_id, '20990105T190000' ) )->get( $user->ID ), 'Not the first occurrence.' );
 
 		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), $rsvp( '20990113T190000' ) );
 
 		$this->assertSame(
-			sprintf( 'Error: Event ID "%d" has no date "20990113T190000".', $post_id ),
+			sprintf( 'Error: Event ID "%d" has no occurrence "20990113T190000".', $post_id ),
 			trim( $output )
 		);
 		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), $rsvp( '0' ) );
 
-		$this->assertSame( sprintf( 'Error: Event ID "%d" has no date "0".', $post_id ), trim( $output ) );
+		$this->assertSame( sprintf( 'Error: Event ID "%d" has no occurrence "0".', $post_id ), trim( $output ) );
 
-		// A date on an event that doesn't repeat is refused, and nothing is saved.
+		// An occurrence on an event that doesn't repeat is refused, and nothing is saved.
 		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$output  = Utility::buffer_and_return(
 			array( $cli_event, 'rsvp' ),
 			array(
 				array(),
 				array(
-					'event_id' => $one_off,
-					'user_id'  => $user->ID,
-					'date'     => '20990112T190000',
+					'event_id'   => $one_off,
+					'user_id'    => $user->ID,
+					'occurrence' => '20990112T190000',
 				),
 			)
 		);
 
 		$this->assertSame(
-			sprintf( 'Error: Event ID "%d" has no date "20990112T190000".', $one_off ),
+			sprintf( 'Error: Event ID "%d" has no occurrence "20990112T190000".', $one_off ),
 			trim( $output )
 		);
 		$this->assertNull( ( new Rsvp( $one_off ) )->get( $user->ID ) );
 
-		// A save that fails, here as the date link can't be written, is reported.
+		// A save that fails, here as the occurrence link can't be written, is reported.
 		$break  = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO' ) ? 'NOT SQL' : $query;
 		$output = Utility::buffer_and_return(
 			static function () use ( $cli_event, $rsvp, $break ): void {
@@ -192,5 +250,70 @@ class Test_Event_Cli extends Base {
 			sprintf( 'Error: The RSVP for Event ID "%d" could not be saved for User ID "%d".', $post_id, $user->ID ),
 			trim( $output )
 		);
+	}
+
+	/**
+	 * The command line adds someone before RSVPs open and after they close, for one occurrence too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_outside_the_rsvp_window(): void {
+		$this->extend_index_horizon();
+
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$users   = $this->factory()->user->create_many( 3 );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$add     = static fn( int $user_id, array $more = array() ): string => Utility::buffer_and_return(
+			array( new Event_Cli(), 'rsvp' ),
+			array(
+				array(),
+				array(
+					'event_id' => $post_id,
+					'user_id'  => $user_id,
+				) + $more,
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 5 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '1*1' );
+		$this->assertStringStartsWith( 'Success:', $add( $users[0] ), 'Before RSVPs open.' );
+
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '4*1' );
+		$this->assertStringStartsWith( 'Success:', $add( $users[1] ), 'After RSVPs close.' );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $users[0] )['status'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( $users[1] )['status'] );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$date = '20990112T190000';
+
+		$this->assertStringStartsWith(
+			'Success:',
+			$add( $users[2], array( 'occurrence' => $date ) ),
+			'For one occurrence.'
+		);
+		$this->assertSame( 'attending', ( new Rsvp( $post_id, $date ) )->get( $users[2] )['status'] );
 	}
 }

@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
@@ -136,19 +136,25 @@ class Test_Email extends Base {
 			array( array( 'comment_id' => $id ) )
 		);
 
-		$this->assertSame( array(), $recipient( 0 ), 'Without an RSVP there is nobody to send to.' );
-		$this->assertSame(
+		$expected = array(
 			array(
-				array(
-					'is_user'    => false,
-					'user_id'    => 0,
-					'comment_id' => $comment_id,
-					'email'      => 'visitor@example.test',
-					'name'       => 'Visitor',
-				),
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => $comment_id,
+				'email'      => 'visitor@example.test',
+				'name'       => 'Visitor',
+				'provider'   => 'email',
 			),
-			$recipient( $comment_id )
 		);
+
+		$this->assertSame( array(), $recipient( 0 ), 'Without an RSVP there is nobody to send to.' );
+		$this->assertSame( $expected, $recipient( $comment_id ) );
+
+		// The email is sent without a user, as WP-Cron does.
+		update_comment_meta( $comment_id, Rsvp::ANONYMOUS_META_KEY, 1 );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( $expected, $recipient( $comment_id ), 'An anonymous RSVP needs confirming too.' );
 	}
 
 	/**
@@ -186,17 +192,17 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * A repeating event's confirmation shows the RSVP's date, and its link goes to that date's page.
+	 * A repeating event's confirmation shows the RSVP's occurrence, and its link goes to that occurrence's page.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::compose_confirmation_email
 	 * @covers ::confirmation_email
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_confirmation_email_for_a_date(): void {
+	public function test_confirmation_email_for_an_occurrence(): void {
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$post_id = $this->factory->post->create(
@@ -244,7 +250,7 @@ class Test_Email extends Base {
 
 		$this->assertStringContainsString( 'January 12, 2099', $email['body'] );
 		$this->assertStringContainsString( '20990112T190000', $email['body'] );
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence shown is put back.' );
 	}
 
 	/**

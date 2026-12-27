@@ -10,15 +10,25 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Email;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Data;
+use GatherPress\Core\Rsvp\Response\Identity;
+use GatherPress\Core\Rsvp\Response\Identity_Type;
+use GatherPress\Core\Rsvp\Response\Intent;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Storage as Rsvp_Storage;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -40,14 +50,25 @@ class Test_Email extends Base {
 	private array $sent = array();
 
 	/**
+	 * The registered RSVP providers before the test, put back after it.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, Provider>
+	 */
+	private array $providers = array();
+
+	/**
 	 * Capture outgoing mail instead of sending it.
 	 *
 	 * @return void
 	 */
 	public function set_up(): void {
 		parent::set_up();
+		$this->extend_index_horizon();
 
-		$this->sent = array();
+		$this->sent      = array();
+		$this->providers = Utility::get_hidden_property( Provider_Registry::get_instance(), 'providers' );
 
 		add_filter( 'pre_wp_mail', array( $this, 'capture_mail' ), 10, 2 );
 	}
@@ -60,6 +81,8 @@ class Test_Email extends Base {
 	public function tear_down(): void {
 		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ) );
 		wp_unschedule_hook( Mailer::JOB_HOOK );
+		// The provider registry is a singleton, which WordPress doesn't reset between tests.
+		Utility::set_and_get_hidden_property( Provider_Registry::get_instance(), 'providers', $this->providers );
 
 		parent::tear_down();
 	}
@@ -200,16 +223,17 @@ class Test_Email extends Base {
 	 * Check that a change message queues attending and waiting list apart from not attending.
 	 *
 	 * @covers ::send_change_emails
+	 * @covers ::change_payload
 	 *
 	 * @return void
 	 */
 	public function test_send_change_emails_queues_each_group(): void {
 		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$payload = array(
-			'post_id'    => $post_id,
-			'message'    => 'Moved',
-			'subject'    => 'Changed',
-			'every_date' => true,
+			'post_id'          => $post_id,
+			'message'          => 'Moved',
+			'subject'          => 'Changed',
+			'every_occurrence' => true,
 		);
 
 		$this->assertTrue(
@@ -696,6 +720,7 @@ class Test_Email extends Base {
 	 * called by short delegation.
 	 *
 	 * @covers ::get_rsvp_recipients
+	 * @covers ::recipients_of
 	 *
 	 * @return void
 	 */
@@ -721,6 +746,7 @@ class Test_Email extends Base {
 	 * called by short delegation.
 	 *
 	 * @covers ::get_rsvp_recipients
+	 * @covers ::recipients_of
 	 *
 	 * @return void
 	 */
@@ -998,6 +1024,7 @@ class Test_Email extends Base {
 		// User data wins over comment-author fields when user_id resolves.
 		$this->assertSame( 'user-recipient@example.test', $recipient['email'] );
 		$this->assertSame( 'User Recipient', $recipient['name'] );
+		$this->assertSame( 'user', $recipient['provider'] );
 	}
 
 	/**
@@ -1028,17 +1055,357 @@ class Test_Email extends Base {
 		$this->assertSame( 0, $recipient['user_id'] );
 		$this->assertSame( 'anon@example.test', $recipient['email'] );
 		$this->assertSame( 'Anon', $recipient['name'] );
+		$this->assertSame( 'email', $recipient['provider'] );
 	}
 
 	/**
-	 * Direct-invoke coverage for `build_comment_recipient` — returns null
-	 * for a comment with no valid email on file so the caller can skip it.
+	 * Attendees without an account get the event's emails when their RSVP is anonymous too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_recipients
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_recipients_include_an_anonymous_email_attendee(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$rsvp = new Rsvp( $event_id );
+		$rsvp->save( 'open@example.test', 'attending' );
+		$rsvp->save( 'hidden@example.test', 'attending', 1 );
+
+		// Queued emails are sent without a user.
+		wp_set_current_user( 0 );
+
+		$recipients = Email::get_instance()->get_recipients(
+			array(
+				'all'           => false,
+				'attending'     => true,
+				'waiting_list'  => false,
+				'not_attending' => false,
+			),
+			$event_id
+		);
+
+		$this->assertEqualsCanonicalizing(
+			array( 'open@example.test', 'hidden@example.test' ),
+			wp_list_pluck( $recipients, 'email' )
+		);
+	}
+
+	/**
+	 * Direct-invoke coverage for `build_comment_recipient`: keeps an RSVP
+	 * without an email address whose provider reaches people another way.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::build_comment_recipient
 	 *
 	 * @return void
 	 */
-	public function test_build_comment_recipient_returns_null_without_email(): void {
+	public function test_build_comment_recipient_keeps_provider_without_email(): void {
+		$this->register_fediverse_provider();
+
+		$comment_id = $this->save_fediverse_rsvp(
+			$this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ),
+			'https://social.example/users/remote',
+			Status::ATTENDING
+		);
+
+		$recipient = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'build_comment_recipient',
+			array( get_comment( $comment_id ) )
+		);
+
+		$this->assertSame( $comment_id, $recipient['comment_id'] );
+		$this->assertSame( '', $recipient['email'] );
+		$this->assertSame(
+			'fediverse',
+			$recipient['provider'],
+			'The row is kept, and names the provider that reaches it.'
+		);
+	}
+
+	/**
+	 * Direct-invoke coverage for `recipient_key`: an address, lowercased, or else the RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::recipient_key
+	 *
+	 * @return void
+	 */
+	public function test_recipient_key(): void {
+		$this->register_fediverse_provider();
+
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$remote  = $this->save_fediverse_rsvp( $post_id, 'https://social.example/users/ana', Status::ATTENDING );
+		$invalid = $this->factory->comment->create(
+			array(
+				'comment_post_ID'      => $post_id,
+				'comment_author_email' => 'jane@example',
+			)
+		);
+		$key     = static function ( string $email, int $comment_id, string $provider = '' ): string {
+			$row = array(
+				'is_user'    => false,
+				'user_id'    => 0,
+				'comment_id' => $comment_id,
+				'email'      => $email,
+				'name'       => '',
+				'provider'   => $provider,
+			);
+
+			return Utility::invoke_hidden_method( Email::get_instance(), 'recipient_key', array( $row ) );
+		};
+
+		$this->assertSame( 'jane@example.test', $key( 'Jane@Example.test', 3 ) );
+		$this->assertSame(
+			'fediverse:https://social.example/users/ana',
+			$key( '', $remote, 'fediverse' ),
+			'An attendee without an address is keyed by their provider and identity.'
+		);
+		$this->assertSame( '#3', $key( '', 3 ), 'A row naming no provider is keyed by its RSVP.' );
+		$this->assertSame( '#999999', $key( '', 999999, 'fediverse' ), 'So is a row whose RSVP is gone.' );
+		$this->assertSame(
+			"#{$invalid}",
+			$key( 'jane@example', $invalid, 'email' ),
+			'And one whose identity is not valid.'
+		);
+	}
+
+	/**
+	 * An attendee without an email address, attending one occurrence, isn't sent the change message to not attending.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::every_occurrence_recipients
+	 * @covers ::not_attending_any_occurrence
+	 * @covers ::recipient_key
+	 *
+	 * @return void
+	 */
+	public function test_every_occurrence_recipients_tell_attendees_without_email_apart(): void {
+		$this->register_fediverse_provider();
+
+		$post_id = $this->create_weekly_event();
+		$ana     = 'https://social.example/users/ana';
+
+		$first = $this->save_fediverse_rsvp( $post_id, $ana, Status::ATTENDING, '20990105T190000' );
+		$this->save_fediverse_rsvp( $post_id, $ana, Status::ATTENDING, '20990112T190000' );
+		$this->save_fediverse_rsvp( $post_id, $ana, Status::NOT_ATTENDING, '20990119T190000' );
+		$bo = $this->save_fediverse_rsvp(
+			$post_id,
+			'https://social.example/users/bo',
+			Status::NOT_ATTENDING,
+			'20990119T190000'
+		);
+
+		$this->assertSame(
+			array( $first ),
+			array_column(
+				Email::get_instance()->every_occurrence_recipients( array( 'attending' => true ), $post_id ),
+				'comment_id'
+			),
+			'One row for the attendee, however many occurrences they attend.'
+		);
+
+		$recipients = Utility::invoke_hidden_method(
+			Email::get_instance(),
+			'get_event_email_rsvps',
+			array(
+				array(
+					'post_id'          => $post_id,
+					'send'             => array( 'not_attending' => true ),
+					'every_occurrence' => true,
+				),
+			)
+		);
+
+		$this->assertSame(
+			array( $bo ),
+			array_column( $recipients, 'comment_id' ),
+			'Someone attending another occurrence is left out, and a different attendee is not merged with them.'
+		);
+	}
+
+	/**
+	 * Each mail type reaches an RSVP provider that has no email address, with its type and payload.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_email_rsvps
+	 * @covers ::get_change_email_rsvps
+	 * @covers ::get_promoted_attendee
+	 * @covers ::get_reminder_attendees
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_each_mail_type_reaches_a_provider_without_email(): void {
+		$provider   = $this->register_fediverse_provider();
+		$post_id    = $this->create_online_event( 'Standup' );
+		$comment_id = $this->save_fediverse_rsvp( $post_id, 'https://social.example/users/ana', Status::ATTENDING );
+		$jobs       = array(
+			Email::EVENT_TYPE     => array(
+				'post_id' => $post_id,
+				'send'    => array( 'attending' => true ),
+				'message' => 'Bring snacks.',
+				'subject' => '',
+			),
+			Email::CHANGE_TYPE    => array(
+				'post_id' => $post_id,
+				'send'    => array( 'attending' => true ),
+			),
+			Email::PROMOTION_TYPE => array(
+				'post_id'    => $post_id,
+				'comment_id' => $comment_id,
+			),
+			Email::REMINDER_TYPE  => array(
+				'post_id' => $post_id,
+				'start'   => (string) get_post_meta( $post_id, Scheduler::START_META_KEY, true ),
+			),
+		);
+
+		foreach ( $jobs as $type => $payload ) {
+			Mailer::get_instance()->process_job( $type, $payload );
+		}
+
+		$this->assertSame(
+			array( 'event', 'waiting_list_promotion', 'event_reminder' ),
+			array_map( static fn( Notification $notification ): string => $notification->type, $provider->calls ),
+			'The provider skips the change, which it leaves to another channel.'
+		);
+		$this->assertSame( $jobs[ Email::EVENT_TYPE ], $provider->calls[0]->payload );
+		$this->assertSame(
+			array( $comment_id ),
+			array_values( array_unique( array_column( array_column( $provider->calls, 'recipient' ), 'comment_id' ) ) )
+		);
+		$this->assertStringContainsString(
+			'Bring snacks.',
+			$provider->calls[0]->email()['body'],
+			'The email is there if the provider wants it.'
+		);
+		$this->assertSame( array(), $this->sent, 'Nothing is emailed.' );
+	}
+
+	/**
+	 * Register an RSVP provider that reaches people by URL, skips change emails, and records what it delivers.
+	 *
+	 * @since TBD
+	 *
+	 * @return Provider The provider. Its `$calls` property lists the notifications it delivered.
+	 */
+	private function register_fediverse_provider(): Provider {
+		$provider = new class() extends Provider {
+
+			/**
+			 * Notifications delivered.
+			 *
+			 * @var Notification[]
+			 */
+			public array $calls = array();
+
+			/**
+			 * Provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'fediverse';
+			}
+
+			/**
+			 * Identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::URL;
+			}
+
+			/**
+			 * Label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'Fediverse';
+			}
+
+			/**
+			 * Reach everyone, except with change emails.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @return bool
+			 */
+			public function handles_notification( Notification $notification ): bool {
+				return Email::CHANGE_TYPE !== $notification->type;
+			}
+
+			/**
+			 * Record the notification.
+			 *
+			 * @param Notification $notification The notification.
+			 *
+			 * @return bool
+			 */
+			public function notify( Notification $notification ): bool {
+				$this->calls[] = $notification;
+
+				return true;
+			}
+		};
+
+		Provider_Registry::get_instance()->register( $provider );
+
+		return $provider;
+	}
+
+	/**
+	 * Save an RSVP from the fediverse provider, as a companion plugin would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event.
+	 * @param string      $actor         The actor URL.
+	 * @param Status      $status        The answer.
+	 * @param string|null $recurrence_id The occurrence of a repeating event, or null.
+	 *
+	 * @return int The RSVP comment ID.
+	 */
+	private function save_fediverse_rsvp(
+		int $post_id,
+		string $actor,
+		Status $status,
+		?string $recurrence_id = null
+	): int {
+		$state = ( new Rsvp_Storage( $post_id, $recurrence_id ) )->save(
+			new Intent(
+				new Data( new Identity( Identity_Type::URL, $actor ), $status ),
+				Provider_Registry::get_instance()->get( 'fediverse' )
+			),
+			null
+		);
+
+		return (int) $state->comment->comment_ID;
+	}
+
+	/**
+	 * Direct-invoke coverage for `build_comment_recipient` — returns null
+	 * for a comment whose provider can't be resolved: no provider term, no
+	 * user, and no valid email to infer one from.
+	 *
+	 * @covers ::build_comment_recipient
+	 *
+	 * @return void
+	 */
+	public function test_build_comment_recipient_returns_null_without_provider(): void {
 		$instance = Email::get_instance();
 
 		$comment                       = new \stdClass();
@@ -1188,6 +1555,7 @@ class Test_Email extends Base {
 		$rsvp->save( $not_attending_user_id, 'not_attending' );
 
 		// Create anonymous attending RSVP.
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 		$rsvp->save( 'attendee@example.com', 'attending', 1 );
 
 		$send = array(
@@ -1245,10 +1613,13 @@ class Test_Email extends Base {
 		$event_id = $this->mock->post(
 			array( 'post_type' => Event::POST_TYPE )
 		)->get()->ID;
-		$rsvp     = new Rsvp( $event_id );
+		// Force no attendance so responses remain on waiting list, as the capacity is read again under the RSVP lock.
+		$full = static fn( $value, int $object_id, string $meta_key ) => $event_id === $object_id
+			&& 'gatherpress_capacity' === $meta_key ? array( -1 ) : $value;
 
-		// Force no attendance so responses remain on waiting list.
-		Utility::set_and_get_hidden_property( $rsvp, 'capacity', -1 );
+		add_filter( 'get_post_metadata', $full, 10, 3 );
+
+		$rsvp = new Rsvp( $event_id );
 
 		// Create user RSVP.
 		$user_id = $this->factory->user->create(
@@ -1272,6 +1643,7 @@ class Test_Email extends Base {
 		);
 
 		$rsvp->save( 'anonymous@example.com', 'waiting_list' );
+		remove_filter( 'get_post_metadata', $full );
 
 		$send = array(
 			'all'           => false,
@@ -1543,6 +1915,7 @@ class Test_Email extends Base {
 		)->get()->ID;
 		$rsvp     = new Rsvp( $event_id );
 
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 		$rsvp->save( 'attendee@example.com', 'attending', 1 );
 
 		// Append an unresolvable row to the RSVP lookup so a non-comment entry
@@ -2044,17 +2417,17 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * A change message reaches the RSVPs of every date of a repeating event, each person once.
+	 * A change message reaches the RSVPs of every occurrence of a repeating event, each person once.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::send_change_emails
 	 * @covers ::get_change_email_rsvps
-	 * @covers ::every_date_recipients
+	 * @covers ::every_occurrence_recipients
 	 *
 	 * @return void
 	 */
-	public function test_change_emails_reach_every_date(): void {
+	public function test_change_emails_reach_every_occurrence(): void {
 		$post_id = $this->create_weekly_event();
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
@@ -2085,27 +2458,27 @@ class Test_Email extends Base {
 		$this->assertSame(
 			array( 'first@example.test', 'second@example.test' ),
 			$sent,
-			'Every date, one email each however many dates, and not who is not attending.'
+			'Every occurrence, one email each however many occurrences, and not who is not attending.'
 		);
 	}
 
 	/**
-	 * The every-date recipients leave out dates that ended and dates the schedule dropped.
+	 * The every-date recipients leave out occurrences that ended and occurrences the schedule dropped.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::every_date_recipients
+	 * @covers ::every_occurrence_recipients
 	 *
 	 * @return void
 	 */
-	public function test_every_date_recipients_skip_ended_and_removed_dates(): void {
+	public function test_every_occurrence_recipients_skip_ended_and_removed_occurrences(): void {
 		$post_id = $this->create_weekly_event();
 		$event   = new Event( $post_id );
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'next@example.test', 'attending', 0, 0 );
 		( new Rsvp( $post_id, '20990112T190000' ) )->save( 'dropped@example.test', 'attending', 0, 0 );
 
-		// The series moves its start back to 2020, so its first date ended, and stops after 2099-01-05.
+		// The series moves its start back to 2020, so its first occurrence ended, and stops after 2099-01-05.
 		$this->assertTrue(
 			$event->rules()->replace(
 				array(
@@ -2122,23 +2495,23 @@ class Test_Email extends Base {
 		);
 		( new Rsvp( $post_id, '20200106T190000' ) )->save( 'past@example.test', 'attending', 0, 0 );
 
-		$recipients = Email::get_instance()->every_date_recipients( array( 'attending' => true ), $post_id );
+		$recipients = Email::get_instance()->every_occurrence_recipients( array( 'attending' => true ), $post_id );
 
 		$this->assertSame( array( 'next@example.test' ), array_column( $recipients, 'email' ) );
 	}
 
 	/**
-	 * A change's message to not attending leaves out whoever is attending another date.
+	 * A change's message to not attending leaves out whoever is attending another occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_event_email_rsvps
-	 * @covers ::not_attending_any_date
-	 * @covers ::every_date_recipients
+	 * @covers ::not_attending_any_occurrence
+	 * @covers ::every_occurrence_recipients
 	 *
 	 * @return void
 	 */
-	public function test_change_message_to_not_attending_skips_other_dates_attendees(): void {
+	public function test_change_message_to_not_attending_skips_other_occurrences_attendees(): void {
 		$post_id = $this->create_weekly_event();
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
@@ -2150,9 +2523,9 @@ class Test_Email extends Base {
 			'get_event_email_rsvps',
 			array(
 				array(
-					'post_id'    => $post_id,
-					'send'       => array( 'not_attending' => true ),
-					'every_date' => true,
+					'post_id'          => $post_id,
+					'send'             => array( 'not_attending' => true ),
+					'every_occurrence' => true,
 				),
 			)
 		);
@@ -2165,7 +2538,7 @@ class Test_Email extends Base {
 		$this->assertSame(
 			array( 'solo@example.test' ),
 			array_column(
-				Email::get_instance()->every_date_recipients( array( 'attending' => true ), $one_off ),
+				Email::get_instance()->every_occurrence_recipients( array( 'attending' => true ), $one_off ),
 				'email'
 			),
 			"An event that doesn't repeat reads its own RSVPs."
@@ -2173,19 +2546,19 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * The email route sends a repeating event's RSVPs one date, which it needs, and passes it on.
+	 * The email route sends a repeating event's RSVPs one occurrence, which it needs, and passes it on.
 	 *
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Rest_Api::email
 	 * @covers \GatherPress\Core\Event\Rest_Api::email_recurrence_id_arg
-	 * @covers \GatherPress\Core\Event\Rest_Api::email_dates_route
-	 * @covers \GatherPress\Core\Event\Rest_Api::email_dates
+	 * @covers \GatherPress\Core\Event\Rest_Api::email_occurrences_route
+	 * @covers \GatherPress\Core\Event\Rest_Api::email_occurrences
 	 * @covers ::compose_event_email
 	 *
 	 * @return void
 	 */
-	public function test_email_route_sends_one_date(): void {
+	public function test_email_route_sends_one_occurrence(): void {
 		$post_id = $this->create_weekly_event();
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
@@ -2216,32 +2589,39 @@ class Test_Email extends Base {
 
 		$refused = $email( array( 'attending' => true ), null );
 
-		$this->assertSame( 400, $refused->get_status(), 'RSVPs without a date.' );
-		$this->assertSame( 'gatherpress_email_needs_date', $refused->get_data()['code'] );
+		$this->assertSame( 400, $refused->get_status(), 'RSVPs without an occurrence.' );
+		$this->assertSame( 'gatherpress_email_needs_occurrence', $refused->get_data()['code'] );
 
-		$this->assertTrue( $email( array( 'all' => true ), null )->get_data()['success'], 'Every member: no date.' );
+		$this->assertTrue(
+			$email( array( 'all' => true ), null )->get_data()['success'],
+			'Every member: no occurrence.'
+		);
 		$this->run_mail_jobs();
 
 		$this->sent = array();
 		$this->assertTrue( $email( array( 'attending' => true ), '20990112T190000' )->get_data()['success'] );
 		$this->run_mail_jobs();
 
-		$this->assertSame( array( 'second@example.test' ), array_column( $this->sent, 0 ), "That date's attendee." );
+		$this->assertSame(
+			array( 'second@example.test' ),
+			array_column( $this->sent, 0 ),
+			"That occurrence's attendee."
+		);
 		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2] );
 		$this->assertStringContainsString( 'RSVP Now', $this->sent[0][2] );
 
-		// A date the schedule no longer has, with RSVPs: offered, sendable, and with no RSVP button.
+		// An occurrence the schedule no longer has, with RSVPs: offered, sendable, and with no RSVP button.
 		$gone = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'gone@example.test', 'attending', 0, 0 );
 
 		Occurrence_Link::get_instance()->link( $gone['comment_id'], $post_id, '20990113T190000' );
 
-		$dates = new WP_REST_Request( 'GET', '/gatherpress/v1/event/email-dates' );
+		$dates = new WP_REST_Request( 'GET', '/gatherpress/v1/event/email-occurrences' );
 
 		$dates->set_query_params( array( 'post_id' => $post_id ) );
 		$this->assertSame(
 			array( '20990105T190000', '20990112T190000', '20990113T190000' ),
 			array_column( rest_do_request( $dates )->get_data(), 'value' ),
-			'The dates with RSVPs, in order.'
+			'The occurrences with RSVPs, in order.'
 		);
 
 		$this->sent = array();
@@ -2255,10 +2635,10 @@ class Test_Email extends Base {
 		$this->assertSame(
 			400,
 			$email( array( 'attending' => true ), '20990120T190000' )->get_status(),
-			'A date with no RSVPs.'
+			'An occurrence with no RSVPs.'
 		);
 
-		// A one-off event has no dates to offer, and a post that isn't an event is refused.
+		// A one-off event has no occurrences to offer, and a post that isn't an event is refused.
 		$one_off = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$page    = $this->factory->post->create( array( 'post_type' => 'page' ) );
 
@@ -2268,18 +2648,18 @@ class Test_Email extends Base {
 		$this->assertSame( 400, rest_do_request( $dates )->get_status(), 'Not an event.' );
 		$dates->set_query_params( array( 'post_id' => $post_id ) );
 
-		// Someone who can't edit the event learns nothing about its dates.
+		// Someone who can't edit the event learns nothing about its occurrences.
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertSame( 403, rest_do_request( $dates )->get_status() );
 		$this->assertSame(
 			403,
 			$email( array( 'attending' => true ), '20990120T190000' )->get_status(),
-			'Refused for permission, whatever the date.'
+			'Refused for permission, whatever the occurrence.'
 		);
 	}
 
 	/**
-	 * An email to a repeating event's attendees reaches one date's, showing the date.
+	 * An email to a repeating event's attendees reaches one occurrence's, showing the occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -2289,13 +2669,13 @@ class Test_Email extends Base {
 	 * @covers ::rsvp_comment_ids
 	 * @covers ::compose_event_email
 	 * @covers ::build_event_email
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_occurrence
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
-	 * @covers ::date_of
+	 * @covers ::occurrence_of
 	 *
 	 * @return void
 	 */
-	public function test_event_email_per_date(): void {
+	public function test_event_email_per_occurrence(): void {
 		$post_id = $this->create_weekly_event();
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'both@example.test', 'attending', 0, 0 );
@@ -2308,9 +2688,9 @@ class Test_Email extends Base {
 		$to = array_column( $this->sent, 0 );
 		sort( $to );
 
-		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, "The date's attendees." );
-		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2], 'Showing that date.' );
-		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The date shown is put back.' );
+		$this->assertSame( array( 'both@example.test', 'second@example.test' ), $to, "The occurrence's attendees." );
+		$this->assertStringContainsString( 'January 12, 2099', $this->sent[0][2], 'Showing that occurrence.' );
+		$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), 'The occurrence shown is put back.' );
 
 		$this->sent = array();
 		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello' );
@@ -2319,23 +2699,25 @@ class Test_Email extends Base {
 		$to = array_column( $this->sent, 0 );
 		sort( $to );
 
-		// The editor's dialog sends a date. Called without one, the email is for the date Rsvp reads, the first.
-		$this->assertSame( array( 'both@example.test' ), $to, "The first date's attendee only." );
+		// The editor's dialog sends an occurrence. Called without one, the email is for the occurrence Rsvp reads, the
+		// first.
+		$this->assertSame( array( 'both@example.test' ), $to, "The first occurrence's attendee only." );
 		$this->assertStringContainsString( 'January 5, 2099', $this->sent[0][2] );
 	}
 
 	/**
-	 * A reminder queued without a date, before dates were kept, reaches the first date's attendees only.
+	 * A reminder queued without an occurrence, before occurrences were kept, reaches the first occurrence's attendees
+	 * only.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_reminder_attendees
-	 * @covers ::reminder_date
+	 * @covers ::reminder_occurrence
 	 * @covers ::compose_reminder_email
 	 *
 	 * @return void
 	 */
-	public function test_dateless_reminder_is_the_first_dates(): void {
+	public function test_reminder_without_an_occurrence_is_the_first_occurrences(): void {
 		$post_id = $this->create_weekly_event();
 
 		( new Rsvp( $post_id, '20990105T190000' ) )->save( 'first@example.test', 'attending', 0, 0 );
@@ -2355,7 +2737,7 @@ class Test_Email extends Base {
 
 		$this->assertSame( array( 'first@example.test' ), array_column( $reached, 'email' ) );
 
-		// Composed for the first date too, even while another date is shown.
+		// Composed for the first occurrence too, even while another occurrence is shown.
 		Occurrence_Link::get_instance()->show( $post_id, '20990112T190000' );
 
 		$email = Utility::invoke_hidden_method(
@@ -2374,37 +2756,88 @@ class Test_Email extends Base {
 
 		$this->assertStringContainsString( 'January 5, 2099', $email['body'] );
 		$this->assertStringNotContainsString( 'January 12, 2099', $email['body'] );
-		$this->assertStringContainsString( '20990105T190000', $email['body'], "Its RSVP link is the first date's." );
+		$this->assertStringContainsString(
+			'20990105T190000',
+			$email['body'],
+			"Its RSVP link is the first occurrence's."
+		);
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'canceled'
+		);
+
+		$this->assertSame(
+			array(),
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'get_reminder_attendees',
+				array(
+					array(
+						'post_id' => $post_id,
+						'start'   => '2099-01-05 19:00:00',
+					),
+				)
+			),
+			'The first occurrence is canceled on its own.'
+		);
+
+		// The other way around: the event canceled, and this occurrence kept.
+		( new Event_Status( $post_id ) )->set( 'canceled' );
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' ) ),
+			'scheduled'
+		);
+
+		$this->assertCount(
+			1,
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				'get_reminder_attendees',
+				array(
+					array(
+						'post_id'       => $post_id,
+						'start'         => '2099-01-05 19:00:00',
+						'recurrence_id' => '20990105T190000',
+					),
+				)
+			),
+			'An occurrence that goes ahead is reminded.'
+		);
 	}
 
 	/**
-	 * An email to a date the schedule no longer has reaches its RSVPs with the statuses asked for, and shows it.
+	 * An email to an occurrence the schedule no longer has reaches its RSVPs with the statuses asked for, and shows it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::rsvp_comment_ids
 	 * @covers ::linked_comment_ids
 	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::occurrence_for
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_date
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::with_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_email_reaches_a_removed_dates_rsvps(): void {
+	public function test_email_reaches_a_removed_occurrences_rsvps(): void {
 		$post_id = $this->create_weekly_event();
 		$link    = Occurrence_Link::get_instance();
 		$kept    = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'kept@example.test', 'attending', 0, 0 );
 		$moved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'moved@example.test', 'attending', 0, 0 );
 		$away    = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'away@example.test', 'not_attending', 0, 0 );
 
-		// Two RSVPs whose date has since gone from the schedule.
+		// Two RSVPs whose occurrence has since gone from the schedule.
 		$link->link( $moved['comment_id'], $post_id, '20990113T190000' );
 		$link->link( $away['comment_id'], $post_id, '20990113T190000' );
 
 		Email::get_instance()->send_emails( $post_id, array( 'attending' => true ), 'Hello', '', '20990113T190000' );
 		$this->run_mail_jobs();
 
-		$this->assertSame( array( 'moved@example.test' ), array_column( $this->sent, 0 ), "That date's attendee." );
-		$this->assertStringContainsString( 'January 13, 2099', $this->sent[0][2], 'Showing that date.' );
+		$this->assertSame(
+			array( 'moved@example.test' ),
+			array_column( $this->sent, 0 ),
+			"That occurrence's attendee."
+		);
+		$this->assertStringContainsString( 'January 13, 2099', $this->sent[0][2], 'Showing that occurrence.' );
 		$this->assertStringNotContainsString( 'January 5, 2099', $this->sent[0][2] );
 		$this->assertSame(
 			array(),
@@ -2419,7 +2852,7 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * An email queued for a date before a schedule change moved it reaches that occurrence's attendees.
+	 * An email queued for an occurrence before a schedule change moved it reaches that occurrence's attendees.
 	 *
 	 * @since TBD
 	 *
@@ -2427,7 +2860,7 @@ class Test_Email extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_email_follows_a_carried_date(): void {
+	public function test_email_follows_a_carried_occurrence(): void {
 		$post_id = $this->create_weekly_event();
 		$saved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'moved@example.test', 'attending', 0, 0 );
 
@@ -2455,12 +2888,13 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * A reminder queued before a timezone change, which keeps the start but changes the date's ID, still reaches it.
+	 * A reminder queued before a timezone change, which keeps the start but changes the occurrence's ID, still reaches
+	 * it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::get_reminder_attendees
-	 * @covers ::date_start
+	 * @covers ::occurrence_start
 	 *
 	 * @return void
 	 */
@@ -2499,19 +2933,19 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * Promotion and reminder emails for a date reach that date's attendee and check its start.
+	 * Promotion and reminder emails for an occurrence reach that occurrence's attendee and check its start.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::queue_promotion_email
 	 * @covers ::get_promoted_attendee
-	 * @covers ::promoted_date
+	 * @covers ::promoted_occurrence
 	 * @covers ::get_reminder_attendees
-	 * @covers ::date_start
+	 * @covers ::occurrence_start
 	 *
 	 * @return void
 	 */
-	public function test_promotion_and_reminder_per_date(): void {
+	public function test_promotion_and_reminder_per_occurrence(): void {
 		$post_id = $this->create_weekly_event();
 		$saved   = ( new Rsvp( $post_id, '20990112T190000' ) )->save( 'second@example.test', 'attending', 0, 0 );
 		$state   = ( new Rsvp( $post_id, '20990112T190000' ) )->find( 'second@example.test' );
@@ -2538,10 +2972,18 @@ class Test_Email extends Base {
 		$reached = array_column( $attendees( '2099-01-12 19:00:00', '20990112T190000' ), 'email' );
 
 		$this->assertSame( array( 'second@example.test' ), $reached );
-		$this->assertSame( array(), $attendees( '2099-01-12 20:00:00', '20990112T190000' ), 'A moved date: nobody.' );
-		$this->assertSame( array(), $attendees( '2099-01-13 19:00:00', '20990113T190000' ), 'Not its date: nobody.' );
+		$this->assertSame(
+			array(),
+			$attendees( '2099-01-12 20:00:00', '20990112T190000' ),
+			'A moved occurrence: nobody.'
+		);
+		$this->assertSame(
+			array(),
+			$attendees( '2099-01-13 19:00:00', '20990113T190000' ),
+			'Not its occurrence: nobody.'
+		);
 
-		// A date canceled after its reminder was queued.
+		// An occurrence canceled after its reminder was queued.
 		$canceled = static fn( mixed $occurrence, int $id, string $key ): mixed => '20990112T190000' === $key
 			? new Occurrence(
 				$id,
@@ -2560,25 +3002,25 @@ class Test_Email extends Base {
 	}
 
 	/**
-	 * A payload names a date only for a repeating event's email.
+	 * A payload names an occurrence only for a repeating event's email.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::date_payload
-	 * @covers ::date_of
+	 * @covers ::occurrence_payload
+	 * @covers ::occurrence_of
 	 *
 	 * @return void
 	 */
-	public function test_date_payload(): void {
+	public function test_occurrence_payload(): void {
 		$email = Email::get_instance();
 
-		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'date_payload', array( null ) ) );
+		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'occurrence_payload', array( null ) ) );
 		$this->assertSame(
 			array( 'recurrence_id' => '20990112T190000' ),
-			Utility::invoke_hidden_method( $email, 'date_payload', array( '20990112T190000' ) )
+			Utility::invoke_hidden_method( $email, 'occurrence_payload', array( '20990112T190000' ) )
 		);
 		$payload = array( 'recurrence_id' => '' );
 
-		$this->assertNull( Utility::invoke_hidden_method( $email, 'date_of', array( $payload ) ) );
+		$this->assertNull( Utility::invoke_hidden_method( $email, 'occurrence_of', array( $payload ) ) );
 	}
 }

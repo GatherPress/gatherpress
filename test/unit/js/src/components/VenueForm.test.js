@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { render, fireEvent, act } from '@testing-library/react';
-import { expect, test, jest, beforeEach } from '@jest/globals';
+import { describe, expect, test, jest, beforeEach } from '@jest/globals';
 import '@testing-library/jest-dom';
 
 /**
@@ -53,12 +53,14 @@ jest.mock( '@src/helpers/editor', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/venue', () => ( {
+	getOnlineEventTermId: jest.fn( () => 99 ),
 	getVenuePostType: jest.fn( () => 'gatherpress_venue' ),
 	getVenueTaxonomy: jest.fn( () => '_gatherpress_venue' ),
+	useVenueTaxonomyIds: jest.fn( () => [] ),
 } ) );
 
 jest.mock( '@src/helpers/event', () => ( {
-	isPostTypeSupporting: jest.fn( () => false ),
+	getEventPostType: jest.fn( () => 'gatherpress_event' ),
 } ) );
 
 jest.mock( '@src/helpers/geocoding', () => ( {
@@ -69,15 +71,24 @@ jest.mock( '@src/helpers/geocoding', () => ( {
 
 jest.mock( '@src/components/AddressAutocompleteField', () => ( {
 	__esModule: true,
-	default: () => null,
+	default: ( { value, onChange } ) => (
+		<input aria-label="Address" value={ value } onChange={ ( event ) => onChange( event.target.value ) } />
+	),
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { useNavigator } from '@wordpress/components';
 import CreateVenueForm from '@src/components/VenueForm';
+import { getEventPostType } from '@src/helpers/event';
+import { geocodeAddress } from '@src/helpers/geocoding';
+import { getOnlineEventTermId, useVenueTaxonomyIds } from '@src/helpers/venue';
 
 beforeEach( () => {
 	jest.clearAllMocks();
+	getEventPostType.mockReset().mockReturnValue( 'gatherpress_event' );
+	useVenueTaxonomyIds.mockReset().mockReturnValue( [] );
+	getOnlineEventTermId.mockReset().mockReturnValue( 99 );
 
 	useSelect.mockImplementation( ( selector ) =>
 		selector( ( store ) => {
@@ -132,7 +143,9 @@ test( 'Save button disables immediately and only creates one venue on repeated c
 } );
 
 test( 'Save button re-enables after the create request settles', async () => {
-	apiFetch.mockResolvedValue( { id: 1, slug: 'my-venue' } );
+	apiFetch.mockImplementation( ( { method } ) =>
+		Promise.resolve( 'POST' === method ? { id: 1, slug: 'my-venue' } : [ { id: 31 } ] ),
+	);
 
 	const { container } = render(
 		<CreateVenueForm search="My Venue" context={ {} } />,
@@ -144,12 +157,214 @@ test( 'Save button re-enables after the create request settles', async () => {
 		fireEvent.click( saveButton );
 	} );
 
-	expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	// Each save creates the venue, then looks up its term.
+	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	expect( saveButton ).not.toBeDisabled();
 
 	await act( async () => {
 		fireEvent.click( saveButton );
 	} );
 
-	expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	expect( apiFetch ).toHaveBeenCalledTimes( 4 );
+} );
+
+test( "From an occurrence's Venue settings, a new venue is assigned to the occurrence as a term", async () => {
+	const editPost = jest.fn();
+
+	useDispatch.mockReturnValue( { editPost } );
+	apiFetch
+		.mockResolvedValueOnce( { id: 9, slug: 'hall' } )
+		.mockResolvedValueOnce( [ { id: 31 } ] );
+
+	const { container } = render( <CreateVenueForm search="Hall" /> );
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( getEventPostType ).toHaveBeenCalled();
+	expect( apiFetch ).toHaveBeenLastCalledWith( { path: '/wp/v2/_gatherpress_venue?slug=_hall' } );
+	expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31 ] } );
+} );
+
+test( 'A venue needs a name of at least two characters', () => {
+	const { container, getByLabelText } = render( <CreateVenueForm /> );
+	const type = ( value ) => {
+		fireEvent.change( getByLabelText( 'Venue name' ), { target: { value } } );
+
+		return container.textContent;
+	};
+
+	expect( container.querySelector( 'button.is-primary' ) ).toBeDisabled();
+	expect( type( 'H' ) ).toContain( 'Venue name must be at least 2 characters.' );
+	expect( container.querySelector( 'button.is-primary' ) ).toBeDisabled();
+	expect( type( ' ' ) ).toContain( 'Venue name is required.' );
+	expect( type( 'Hall' ) ).not.toContain( 'Venue name ' );
+	expect( container.querySelector( 'button.is-primary' ) ).not.toBeDisabled();
+} );
+
+test( 'Requests go to the default route before the venue post type loads', async () => {
+	useSelect.mockImplementation( ( selector ) =>
+		selector( () => ( {
+			getPostType: () => undefined,
+			getLastEntitySaveError: () => null,
+			isSavingEntityRecord: () => false,
+		} ) ),
+	);
+	apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } );
+
+	const { container } = render( <CreateVenueForm search="Hall" /> );
+
+	await act( async () => {
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+	} );
+
+	expect( apiFetch ).toHaveBeenCalledWith( expect.objectContaining( { path: '/wp/v2/gatherpress_venues' } ) );
+} );
+
+describe( "Assigning a new venue to an occurrence's event as a term", () => {
+	let editPost;
+	let goTo;
+
+	beforeEach( () => {
+		editPost = jest.fn();
+		goTo = jest.fn();
+		useDispatch.mockReturnValue( { editPost } );
+		useNavigator.mockReturnValue( { goTo } );
+	} );
+
+	/**
+	 * Click Save and let the requests settle.
+	 *
+	 * @since TBD
+	 *
+	 * @param {HTMLElement} container The rendered form.
+	 *
+	 * @return {Promise<void>} Once saved.
+	 */
+	const save = async ( container ) => {
+		await act( async () => {
+			fireEvent.click( container.querySelector( 'button.is-primary' ) );
+		} );
+	};
+
+	test( 'keeps the online-event term of an online occurrence', async () => {
+		useVenueTaxonomyIds.mockReturnValue( [ 99 ] );
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [ { id: 31 } ] );
+
+		const { container } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31, 99 ] } );
+		expect( goTo ).toHaveBeenCalledWith( '/', { isBack: true } );
+	} );
+
+	test( 'creates the venue with its name, address and place on the map', async () => {
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [ { id: 31 } ] );
+
+		const { container, getByLabelText } = render( <CreateVenueForm search="Hall" /> );
+
+		fireEvent.change( getByLabelText( 'Address' ), { target: { value: '1 Main St' } } );
+		await save( container );
+
+		expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
+		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
+			path: '/wp/v2/venues',
+			method: 'POST',
+			data: {
+				title: 'Hall',
+				status: 'publish',
+				meta: { gatherpress_address: '1 Main St', gatherpress_latitude: '1', gatherpress_longitude: '2' },
+			},
+		} );
+	} );
+
+	test( "stays open with an error when the venue can't be created", async () => {
+		apiFetch.mockRejectedValueOnce( new Error( 'Network down' ) );
+
+		const { container } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+
+		expect( container.querySelector( '.form-error' ) ).toHaveTextContent( 'Network down' );
+		expect( goTo ).not.toHaveBeenCalled();
+		expect( editPost ).not.toHaveBeenCalled();
+	} );
+
+	test.each( [
+		[ 'finds no term', () => apiFetch.mockResolvedValueOnce( [] ) ],
+		[ 'cannot read the term', () => apiFetch.mockRejectedValueOnce( new Error( 'Network down' ) ) ],
+	] )( 'stays open with an error when it %s, and a retry reuses the new venue', async ( _, failLookup ) => {
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } );
+		failLookup();
+
+		const { container } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+
+		expect( editPost ).not.toHaveBeenCalled();
+		expect( goTo ).not.toHaveBeenCalled();
+		expect( container.querySelector( '.form-error' ) ).toBeInTheDocument();
+
+		apiFetch.mockResolvedValueOnce( [ { id: 31 } ] );
+		await save( container );
+
+		// Only the term lookup ran again: one venue was created in all.
+		expect( apiFetch.mock.calls.filter( ( [ request ] ) => 'POST' === request.method ) ).toHaveLength( 1 );
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31 ] } );
+		expect( goTo ).toHaveBeenCalledWith( '/', { isBack: true } );
+		expect( container.querySelector( '.form-error' ) ).not.toBeInTheDocument();
+	} );
+
+	test.each( [
+		[ 'name', 'Venue name', 'Big Hall' ],
+		[ 'address', 'Address', '1 Main St' ],
+	] )( 'creates a new venue on retry once the %s changes', async ( _, label, value ) => {
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [] );
+
+		const { container, getByLabelText } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+		fireEvent.change( getByLabelText( label ), { target: { value } } );
+
+		apiFetch.mockResolvedValueOnce( { id: 10, slug: 'big-hall' } ).mockResolvedValueOnce( [ { id: 32 } ] );
+		await save( container );
+
+		expect( apiFetch.mock.calls.filter( ( [ request ] ) => 'POST' === request.method ) ).toHaveLength( 2 );
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 32 ] } );
+	} );
+
+	test( "doesn't keep a venue for a retry when the name changes while it's created", async () => {
+		let created;
+
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => ( created = resolve ) ) ).mockResolvedValueOnce( [] );
+
+		const { container, getByLabelText } = render( <CreateVenueForm search="Hall" /> );
+
+		fireEvent.click( container.querySelector( 'button.is-primary' ) );
+		fireEvent.change( getByLabelText( 'Venue name' ), { target: { value: 'Big Hall' } } );
+		await act( async () => created( { id: 9, slug: 'hall' } ) );
+
+		apiFetch.mockResolvedValueOnce( { id: 10, slug: 'big-hall' } ).mockResolvedValueOnce( [ { id: 32 } ] );
+		await save( container );
+
+		expect( apiFetch.mock.calls.filter( ( [ request ] ) => 'POST' === request.method ) ).toHaveLength( 2 );
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 32 ] } );
+	} );
+
+	test.each( [
+		[ 'no online-event term is set up', () => getOnlineEventTermId.mockReturnValue( null ) ],
+		[ "the post's venue terms aren't read yet", () => useVenueTaxonomyIds.mockReturnValue( undefined ) ],
+	] )( 'assigns only the new venue when %s', async ( _, setUp ) => {
+		useVenueTaxonomyIds.mockReturnValue( [ 99 ] );
+		setUp();
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [ { id: 31 } ] );
+
+		const { container } = render( <CreateVenueForm search="Hall" /> );
+
+		await save( container );
+
+		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31 ] } );
+	} );
 } );

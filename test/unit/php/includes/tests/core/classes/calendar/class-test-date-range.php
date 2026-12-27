@@ -585,6 +585,92 @@ class Test_Date_Range extends Base {
 	}
 
 	/**
+	 * A requested date replaces the selected date, the date modifier and the page.
+	 *
+	 * @covers ::from_attributes
+	 * @covers ::from_query
+	 * @covers ::resolve_base_date
+	 *
+	 * @return void
+	 */
+	public function test_from_attributes_with_a_requested_date(): void {
+		$attributes = array(
+			'selectedDate' => '2026-10-15',
+			'dateModifier' => 2,
+			'unitCount'    => 2,
+		);
+		$range      = Date_Range::from_attributes( $attributes, 4, null, '2025-03' );
+
+		$this->assertSame( '2025-03-01', $range->start_date );
+		$this->assertSame( '2025-04-30', $range->end_date );
+
+		$range = Date_Range::from_attributes(
+			array_merge( $attributes, array( 'viewType' => 'week' ) ),
+			1,
+			null,
+			'2025-03-05'
+		);
+
+		$this->assertSame( '2025-03-03', $range->start_date, 'Failed to assert the week of the requested day.' );
+		$this->assertSame( '2025-03-16', $range->end_date );
+		$this->assertSame(
+			'2025-03-01',
+			Date_Range::from_query( array(), $attributes, 1, null, '2025-03' )->start_date,
+			'Failed to assert the fallback to the attributes takes the requested date.'
+		);
+	}
+
+	/**
+	 * Coverage for get_adjacent_date.
+	 *
+	 * @covers ::get_adjacent_date
+	 *
+	 * @return void
+	 */
+	public function test_get_adjacent_date(): void {
+		$month = Date_Range::from_attributes(
+			array(
+				'selectedDate' => '2026-01-31',
+				'unitCount'    => 2,
+			)
+		);
+
+		$this->assertSame( '2025-11', $month->get_adjacent_date( -1 ), 'Failed to assert the months before.' );
+		$this->assertSame( '2026-03', $month->get_adjacent_date( 1 ), 'Failed to assert the months after.' );
+
+		$week = Date_Range::from_attributes(
+			array(
+				'viewType'     => 'week',
+				'selectedDate' => '2026-10-15',
+			)
+		);
+
+		$this->assertSame( '2026-10-05', $week->get_adjacent_date( -1 ) );
+		$this->assertSame( '2026-10-19', $week->get_adjacent_date( 1 ) );
+
+		$days = Date_Range::from_attributes(
+			array(
+				'viewType'     => 'day',
+				'selectedDate' => '2026-10-15',
+				'unitCount'    => 3,
+			)
+		);
+
+		$this->assertSame( '2026-10-12', $days->get_adjacent_date( -1 ) );
+		$this->assertSame( '2026-10-18', $days->get_adjacent_date( 1 ) );
+
+		$last = Date_Range::from_attributes( array( 'selectedDate' => '9999-12-15' ) );
+
+		$this->assertSame( '9999-11', $last->get_adjacent_date( -1 ) );
+		$this->assertNull( $last->get_adjacent_date( 1 ), 'Failed to assert no date after year 9999.' );
+
+		$first = Date_Range::from_attributes( array( 'selectedDate' => '0001-01-15' ) );
+
+		$this->assertNull( $first->get_adjacent_date( -1 ), 'Failed to assert no date before year 1.' );
+		$this->assertSame( '0001-02', $first->get_adjacent_date( 1 ) );
+	}
+
+	/**
 	 * Coverage for get_week_start.
 	 *
 	 * @covers ::get_week_start

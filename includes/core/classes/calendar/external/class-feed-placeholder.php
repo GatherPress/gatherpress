@@ -374,12 +374,12 @@ final class Feed_Placeholder {
 	 * @param string $slug The topic's slug.
 	 *
 	 * @return string The feed URL, or an empty string when no topic has the slug
-	 *                or no event post type uses topics.
+	 *                or topics have no feed.
 	 */
 	private function get_topic_feed_url( string $slug ): string {
 		$term = get_term_by( 'slug', $slug, Topic::TAXONOMY );
 
-		if ( ! $term instanceof WP_Term || ! Setup::get_instance()->has_post_type_for_taxonomy( Topic::TAXONOMY ) ) {
+		if ( ! $term instanceof WP_Term || ! Setup::get_instance()->has_term_feed( Topic::TAXONOMY ) ) {
 			return '';
 		}
 

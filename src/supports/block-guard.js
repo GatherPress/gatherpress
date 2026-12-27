@@ -373,9 +373,13 @@ export const withBlockGuard = createHigherOrderComponent( ( BlockListBlock ) => 
 		}, [ sealed ] );
 
 		const onKeyDown = ( event ) => {
+			// Only a press on the block itself. One on a control in it, such as a
+			// pattern picker's button or its modal, which bubbles here too, is
+			// for that control.
 			if (
 				sealed &&
 				isSelf &&
+				event.target === event.currentTarget &&
 				( 'Enter' === event.key || ' ' === event.key )
 			) {
 				event.preventDefault();

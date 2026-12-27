@@ -17,6 +17,7 @@ import { getPostTypeLabel } from './editor';
 import { getVenueTaxonomy, getVenuePostType, getOnlineEventTermId } from './venue';
 import { findPublishedPostBySupport } from './post';
 import { REPEAT_FIELD } from './repeat';
+import { EVENT_REST_API } from './namespace';
 
 /**
  * Opacity value for disabled form fields and elements.
@@ -29,6 +30,139 @@ import { REPEAT_FIELD } from './repeat';
  * @type {number}
  */
 export const DISABLED_FIELD_OPACITY = 0.3;
+
+/**
+ * The post type of one occurrence's override, edited in place of its repeating event.
+ *
+ * @since TBD
+ * @type {string}
+ */
+export const OVERRIDE_POST_TYPE = 'gatherpress_override';
+
+/**
+ * The repeating event and occurrence of the override being edited.
+ *
+ * @since TBD
+ *
+ * @param {Function} selectFn The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {Object|null} The override's `gatherpress_series` field, or null when the editor isn't on an occurrence.
+ */
+export function getOccurrenceSeries( selectFn = select ) {
+	const editor = selectFn( 'core/editor' );
+
+	if ( OVERRIDE_POST_TYPE !== editor?.getCurrentPostType?.() ) {
+		return null;
+	}
+
+	return editor.getCurrentPostAttribute( 'gatherpress_series' ) ?? null;
+}
+
+/**
+ * Whether a block shows the event being edited, so it reads the editor's live values.
+ *
+ * In one occurrence's editor, that's the occurrence's repeating event, except in a Query
+ * Loop's rows, which show that event's saved values.
+ *
+ * @since TBD
+ *
+ * @param {number|null} eventId     The event the block shows.
+ * @param {boolean}     inQueryLoop Whether the block is in a Query Loop's row.
+ * @param {Function}    selectFn    The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {boolean} True when the block's event is the one being edited.
+ */
+export function isEditedEvent( eventId, inQueryLoop, selectFn = select ) {
+	if ( ! eventId ) {
+		return false;
+	}
+
+	return (
+		selectFn( 'core/editor' )?.getCurrentPostId?.() === eventId ||
+		( ! inQueryLoop && getOccurrenceSeries( selectFn )?.id === eventId )
+	);
+}
+
+/**
+ * The occurrence being edited, for a block showing the occurrence's repeating event.
+ *
+ * In one occurrence's editor, a block in the occurrence's content that shows the occurrence's
+ * event shows that occurrence, as on its page.
+ *
+ * @since TBD
+ *
+ * @param {number|null} eventId  The event the block shows.
+ * @param {Function}    selectFn The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {string|null} The occurrence's recurrence ID, or null when the block shows the event's usual occurrence.
+ */
+export function getEditedOccurrence( eventId, selectFn = select ) {
+	const series = getOccurrenceSeries( selectFn );
+
+	return ( eventId && series?.id === eventId && series.recurrence_id ) || null;
+}
+
+/**
+ * The occurrence of a repeating event a block shows: its Query Loop row's, or the one being edited.
+ *
+ * A row of an event that doesn't repeat has an occurrence too, but that event's
+ * RSVPs aren't kept per occurrence, so it reads the event's.
+ *
+ * @since TBD
+ *
+ * @param {Object|undefined} context     The block's context.
+ * @param {number|null}      eventId     The event the block shows.
+ * @param {boolean}          inQueryLoop Whether the block is in a Query Loop's row.
+ * @param {Function}         selectFn    The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {string|null} The occurrence's recurrence ID, or null when the block shows the event's usual occurrence.
+ */
+export function getShownOccurrence( context, eventId, inQueryLoop, selectFn = select ) {
+	if ( ! inQueryLoop ) {
+		return getEditedOccurrence( eventId, selectFn );
+	}
+
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
+	if ( ! eventId || occurrence?.post_id !== eventId || ! occurrence.recurrence_id ) {
+		return null;
+	}
+
+	const event = selectFn( 'core' )?.getEntityRecord( 'postType', context?.postType, eventId );
+
+	return event?.[ REPEAT_FIELD ]?.pattern ? occurrence.recurrence_id : null;
+}
+
+/**
+ * The REST path of an event's RSVPs, for one of its occurrences when given.
+ *
+ * @since TBD
+ *
+ * @param {number}      postId       The event post ID.
+ * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
+ *
+ * @return {string} The path.
+ */
+export function getRsvpResponsesPath( postId, recurrenceId = null ) {
+	const path = `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`;
+
+	return recurrenceId ? `${ path }&recurrence_id=${ encodeURIComponent( recurrenceId ) }` : path;
+}
+
+/**
+ * The post type of the event being edited, which for one occurrence is its repeating event's.
+ *
+ * @since TBD
+ *
+ * @param {Function} selectFn The `select` to read with, such as a `useSelect` callback's.
+ *
+ * @return {string|null} The post type, or null when it isn't known yet.
+ */
+export function getEventPostType( selectFn = select ) {
+	const postType = selectFn( 'core/editor' )?.getCurrentPostType() ?? null;
+
+	return OVERRIDE_POST_TYPE === postType ? getOccurrenceSeries( selectFn )?.post_type ?? null : postType;
+}
 
 /**
  * Checks if a post type has a given GatherPress post type support.
@@ -402,11 +536,11 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
  *
  * This function compares the current time with the end time of the event
  * to determine if the event has already taken place. A recurring event
- * keeps its first date's end once that date passes, so it has passed only
- * once its saved schedule's last date has ended, as the server works it out.
+ * keeps its first occurrence's end once that occurrence passes, so it has passed only
+ * once its saved schedule's last occurrence has ended, as the server works it out.
  *
  * @since 0.27.0
- * @since TBD A recurring event has passed only once its schedule's last date has ended.
+ * @since TBD A recurring event has passed only once its schedule's last occurrence has ended.
  *
  * @return {boolean} True if the event has passed; false otherwise.
  */
@@ -414,7 +548,7 @@ export function hasEventPast() {
 	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
 
 	if ( repeat?.pattern ) {
-		// By when its last date ends, a moment that stays right in an editor left
+		// By when its last occurrence ends, a moment that stays right in an editor left
 		// open, unlike `ended`, which was worked out when the schedule was read.
 		if ( repeat.last_end ? moment( repeat.last_end ).isAfter( moment() ) : ! repeat.ended ) {
 			return false;
@@ -608,14 +742,21 @@ export function isOpenRsvpEnabled( enableOpenRsvp ) {
  * 3. No postId - checks if current post is an event (uses live editor data)
  *
  * @since 0.27.0
+ * @since TBD In one occurrence's editor, reads that occurrence's RSVP settings, and a block showing another
+ *             event than the one edited reads that event's saved settings. Takes the meta a
+ *             occurrence sets for itself, for a row of a list of each occurrence. In an occurrence's editor, a row
+ *             of another occurrence of the same event reads the event's saved settings, not the occurrence's.
+ *             In the event's editor, a row of one of its occurrences has that occurrence's own settings.
  *
  * @param {Object}      selectFunc WordPress data select function.
  * @param {number|null} postId     Post ID from context or null.
  * @param {Object}      attributes Block attributes (may contain explicit postId override).
+ * @param {Object|null} ownMeta    The occurrence's own meta, from its override. It replaces the event's saved values.
+ * @param {Object|null} occurrence The row's occurrence, from the `gatherpress/occurrence` context.
  *
  * @return {Object} Object containing guestLimit, enableRsvp, and enableAnonymousRsvp.
  */
-export function getEventMeta( selectFunc, postId, attributes ) {
+export function getEventMeta( selectFunc, postId, attributes, ownMeta = null, occurrence = null ) {
 	let maxLimit;
 	let enableRsvp;
 	let enableAnonymous;
@@ -623,27 +764,47 @@ export function getEventMeta( selectFunc, postId, attributes ) {
 	// Check if there's an explicit postId override in attributes.
 	// If attributes.postId exists, it's an override - use entity record.
 	// If postId only comes from context, use editor for live edits.
-	const hasExplicitOverride = !! attributes?.postId;
+	const editor = selectFunc( 'core/editor' );
+	const series = getOccurrenceSeries( selectFunc );
+	// A row of another occurrence of the event whose occurrence is being edited.
+	const isOtherOccurrence =
+		!! series &&
+		occurrence?.post_id === postId &&
+		occurrence.recurrence_id !== series.recurrence_id;
+	// A block showing another event than the one edited, such as a Query Loop row, reads its saved settings.
+	const hasExplicitOverride =
+		!! attributes?.postId ||
+		isOtherOccurrence ||
+		( !! postId && postId !== editor?.getCurrentPostId?.() && postId !== series?.id );
 
 	if ( hasExplicitOverride && postId ) {
 		// Explicit override - resolve the post across every event-supporting
 		// post type rather than assuming the standard event slug.
 		const post = findEventPostById( selectFunc, postId );
-		maxLimit = post?.meta?.gatherpress_guest_limit;
+		// An occurrence's own settings come first, as on the site.
+		const meta = { ...post?.meta, ...ownMeta };
+		maxLimit = meta.gatherpress_guest_limit;
 		// Stored as integer (0/1); undefined means not yet set, default to enabled.
-		enableRsvp = 0 !== post?.meta?.gatherpress_enable_rsvp;
-		enableAnonymous = Boolean( post?.meta?.gatherpress_enable_anonymous_rsvp );
+		enableRsvp = 0 !== meta.gatherpress_enable_rsvp;
+		enableAnonymous = Boolean( meta.gatherpress_enable_anonymous_rsvp );
 	} else {
 		// No override - check if current post is an event and use editor for live edits.
-		const currentPostType = selectFunc( 'core/editor' )?.getCurrentPostType();
-		const isCurrentPostEvent = isEventSupportingType( selectFunc, currentPostType );
+		// One occurrence's editor holds that occurrence's RSVP settings, starting from its event's.
+		const currentPostType = editor?.getCurrentPostType();
+		const isCurrentPostEvent =
+			OVERRIDE_POST_TYPE === currentPostType || isEventSupportingType( selectFunc, currentPostType );
 
 		if ( isCurrentPostEvent ) {
-			const meta = selectFunc( 'core/editor' ).getEditedPostAttribute( 'meta' );
-			maxLimit = meta?.gatherpress_guest_limit;
+			// In the event's editor, a row of one of its occurrences has that occurrence's own settings over the live
+			// ones.
+			const meta = {
+				...editor.getEditedPostAttribute( 'meta' ),
+				...( series ? null : ownMeta ),
+			};
+			maxLimit = meta.gatherpress_guest_limit;
 			// Stored as integer (0/1); undefined means not yet set, default to enabled.
-			enableRsvp = 0 !== meta?.gatherpress_enable_rsvp;
-			enableAnonymous = Boolean( meta?.gatherpress_enable_anonymous_rsvp );
+			enableRsvp = 0 !== meta.gatherpress_enable_rsvp;
+			enableAnonymous = Boolean( meta.gatherpress_enable_anonymous_rsvp );
 		}
 	}
 

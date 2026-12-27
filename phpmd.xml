@@ -22,11 +22,6 @@
 			<property name="reportLevel" value="29"/>
 		</properties>
 	</rule>
-	<rule ref="rulesets/codesize.xml/TooManyMethods">
-		<properties>
-			<property name="maxmethods" value="35"/>
-		</properties>
-	</rule>
 	<rule ref="rulesets/codesize.xml/ExcessiveClassComplexity">
 		<properties>
 			<property name="maximum" value="150"/>

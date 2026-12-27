@@ -10,14 +10,17 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
 use GatherPress\Core\Blocks\Map;
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Venue\Map\Map as Venue_Map;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -29,7 +32,12 @@ use WP_REST_Response;
 class Test_Map extends Base {
 
 	/**
-	 * Forgets the random picks a test stored on the singleton.
+	 * Forgets the random picks a test stored on the singleton, and removes any
+	 * static map image a render left behind.
+	 *
+	 * A render outside a query loop can save a static map image. A leftover
+	 * image would count as orphaned for the map cleanup tests in a later
+	 * class.
 	 *
 	 * @since TBD
 	 *
@@ -38,6 +46,15 @@ class Test_Map extends Base {
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'selections', array() );
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'open_loops', array() );
+
+		$static_dir = trailingslashit( wp_get_upload_dir()['basedir'] ) . Venue_Map::UPLOADS_SUBDIR;
+
+		foreach ( (array) glob( $static_dir . '/*.png' ) as $file ) {
+			if ( is_file( $file ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+				unlink( $file );
+			}
+		}
 
 		parent::tear_down();
 	}
@@ -111,6 +128,94 @@ class Test_Map extends Base {
 				'query'   => $query,
 				'queryId' => 1,
 			)
+		);
+	}
+
+	/**
+	 * Renders an interactive Venue Map for a new venue and returns its context
+	 * as the view script reads it.
+	 *
+	 * The browser decodes the attribute's character references before the
+	 * script parses the JSON, so this decodes them the same way.
+	 *
+	 * @since TBD
+	 *
+	 * @return array{attribute: string, context: array<string, mixed>} The raw attribute and the decoded context.
+	 */
+	private function render_venue_map_context(): array {
+		$venue = $this->mock->post( array( 'post_type' => 'gatherpress_venue' ) )->get();
+
+		update_post_meta( $venue->ID, 'gatherpress_address', '1 Main Street' );
+		update_post_meta( $venue->ID, 'gatherpress_latitude', '52.5' );
+		update_post_meta( $venue->ID, 'gatherpress_longitude', '13.4' );
+
+		$this->go_to( get_permalink( $venue->ID ) );
+
+		$html = do_blocks( '<!-- wp:gatherpress/map {"renderMode":"interactive"} /-->' );
+
+		preg_match( '/data-wp-context="([^"]*)"/', $html, $match );
+
+		$attribute = $match[1] ?? '';
+
+		return array(
+			'attribute' => $attribute,
+			'context'   => (array) json_decode( html_entity_decode( $attribute, ENT_QUOTES | ENT_HTML5 ), true ),
+		);
+	}
+
+	/**
+	 * The map's context reaches the script as the exact strings PHP made.
+	 *
+	 * A custom attribution saved as `&lt;img …&gt;` must stay that text, not
+	 * become a tag when the browser decodes the attribute. The default
+	 * attribution, real links built in PHP, still reaches the script as links.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_render_context_keeps_the_attribution_as_made(): void {
+		$settings = Settings::get_instance();
+
+		$settings->set(
+			'custom_map_tile_attribution',
+			sanitize_text_field( 'Tiles &lt;img src=x onerror=alert(1)&gt;' )
+		);
+
+		$custom = $this->render_venue_map_context();
+
+		$settings->set( 'custom_map_tile_attribution', '' );
+
+		$this->assertStringNotContainsString(
+			'&lt;img',
+			$custom['attribute'],
+			'Failed to assert the attribute holds no entity for the browser to decode.'
+		);
+		// The JSON escape of the ampersand: a backslash, then u0026.
+		$this->assertStringContainsString(
+			chr( 92 ) . 'u0026lt;img',
+			$custom['attribute'],
+			'Failed to assert the attribute carries the ampersand as a JSON escape.'
+		);
+		$this->assertSame(
+			'Tiles &lt;img src=x onerror=alert(1)&gt;',
+			$custom['context']['mapTileAttribution'],
+			'Failed to assert the script gets the custom attribution as text.'
+		);
+
+		$default = $this->render_venue_map_context();
+
+		$this->assertSame(
+			Settings::get_map_tile_attribution(),
+			$default['context']['mapTileAttribution'],
+			'Failed to assert the script gets the default attribution as PHP made it.'
+		);
+		$this->assertSame(
+			2,
+			substr_count( $default['context']['mapTileAttribution'], '<a href=' ),
+			'Failed to assert the default attribution still carries its two links.'
 		);
 	}
 
@@ -385,6 +490,128 @@ class Test_Map extends Base {
 		$this->assertArrayNotHasKey( 'address', $context );
 		$this->assertArrayNotHasKey( 'latitude', $context );
 		$this->assertStringNotContainsString( '1 Main Street', $html );
+	}
+
+	/**
+	 * The venue map on an event's page shows nothing of a venue made private
+	 * or a draft to a logged-out viewer.
+	 *
+	 * @since TBD
+	 *
+	 * @coversNothing
+	 *
+	 * @return void
+	 */
+	public function test_render_leaves_out_an_unpublished_venue(): void {
+		$venue    = $this->make_venue();
+		$host     = $this->make_event( 'Host', $venue );
+		$venue_id = get_page_by_path( ltrim( $venue, '_' ), OBJECT, Venue::POST_TYPE )->ID;
+		$render   = function () use ( $host ): string {
+			$this->go_to( get_permalink( $host ) );
+			the_post();
+
+			return do_blocks( '<!-- wp:gatherpress/map {"renderMode":"interactive"} /-->' );
+		};
+		// A render outside a query loop can fetch map tiles. The test needs no network.
+		$no_http = static fn(): WP_Error => new WP_Error( 'http_request_blocked', 'No network in this test.' );
+
+		add_filter( 'pre_http_request', $no_http, 1 );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( '1 Main Street', $render(), 'A published venue is on the map.' );
+
+		foreach ( array( 'draft', 'private' ) as $status ) {
+			wp_update_post(
+				array(
+					'ID'          => $venue_id,
+					'post_status' => $status,
+				)
+			);
+
+			$this->assertSame( '', trim( $render() ), sprintf( 'A %s venue is not on the map.', $status ) );
+		}
+
+		remove_filter( 'pre_http_request', $no_http, 1 );
+	}
+
+	/**
+	 * A static map links to the venue on the page, not to the link saved with the block.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_link
+	 *
+	 * @return void
+	 */
+	public function test_static_map_links_to_the_venue_shown(): void {
+		$event = $this->make_event( 'Host', $this->make_venue() );
+		// Any tile will do for the image. The test needs no network.
+		$tile = static fn(): array => array(
+			'response' => array( 'code' => 200 ),
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- A 1 pixel PNG.
+			'body'     => base64_decode(
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+			),
+		);
+
+		add_filter( 'pre_http_request', $tile, 1 );
+		$this->go_to( get_permalink( $event ) );
+		the_post();
+
+		$html = do_blocks(
+			'<!-- wp:gatherpress/map {"renderMode":"static","linkDestination":"openstreetmap",'
+			. '"href":"https://www.openstreetmap.org/?mlat=1\u0026mlon=2"} /-->'
+		);
+
+		remove_filter( 'pre_http_request', $tile, 1 );
+
+		$venue = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event );
+
+		$this->assertStringContainsString(
+			sprintf(
+				'<a href="https://www.openstreetmap.org/?mlat=%1$s&#038;mlon=%2$s#map=16/%1$s/%2$s">',
+				get_post_meta( $venue->ID, 'gatherpress_latitude', true ),
+				get_post_meta( $venue->ID, 'gatherpress_longitude', true )
+			),
+			$html
+		);
+	}
+
+	/**
+	 * Each choice of link gives its own URL.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_link
+	 *
+	 * @return void
+	 */
+	public function test_get_link(): void {
+		$link = static fn( string $destination, string $latitude = '52.5' ): string => Map::get_link(
+			array(
+				'linkDestination' => $destination,
+				'href'            => 'https://example.org/saved',
+				'zoom'            => 12,
+			),
+			$latitude,
+			'-13.4'
+		);
+
+		$this->assertSame( 'https://www.google.com/maps/?q=52.5,-13.4&z=12', $link( 'google' ) );
+		$this->assertSame(
+			'https://www.openstreetmap.org/?mlat=52.5&mlon=-13.4#map=12/52.5/-13.4',
+			$link( 'openstreetmap' )
+		);
+		$this->assertSame( 'https://example.org/saved', $link( 'custom' ) );
+		$this->assertSame( '', $link( 'none' ) );
+		$this->assertSame( '', $link( 'google', '' ), 'A venue without a latitude has no map to link to.' );
+		$this->assertSame(
+			'',
+			Map::get_link( array( 'linkDestination' => 'google' ), '1', '' ),
+			'A venue without a longitude has no map to link to.'
+		);
+		$this->assertSame( '', Map::get_link( array(), '1', '2' ) );
+		$this->assertSame( '', Map::get_link( array( 'linkDestination' => 'custom' ), '1', '2' ) );
 	}
 
 	/**
@@ -823,7 +1050,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * A random loop listing each date of repeating events shows the map's exact rows, dates included.
+	 * A random loop listing each occurrence of repeating events shows the map's exact rows, occurrences included.
 	 *
 	 * @since TBD
 	 *
@@ -835,7 +1062,7 @@ class Test_Map extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_random_loop_of_dates_shares_its_rows(): void {
+	public function test_random_loop_of_occurrences_shares_its_rows(): void {
 		$venue = $this->make_venue();
 
 		foreach ( array( 'MO', 'TH' ) as $day ) {
@@ -867,7 +1094,7 @@ class Test_Map extends Base {
 			wp_set_object_terms( $event_id, $venue, Venue::TAXONOMY );
 		}
 
-		// Built, so the loop can list each date.
+		// Built, so the loop can list each occurrence.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		Occurrence_Index::get_instance()->maybe_install();
 
@@ -905,12 +1132,16 @@ class Test_Map extends Base {
 		$map  = array_values( wp_list_filter( $rows, array( 'list' => false ) ) )[0]['rows'];
 		$list = array_values( wp_list_filter( $rows, array( 'list' => true ) ) )[0]['rows'];
 
-		$this->assertCount( 4, $map, 'A page of dates.' );
+		$this->assertCount( 4, $map, 'A page of occurrences.' );
 		$this->assertStringNotContainsString( '@,', implode( ',', $map ) . ',', 'Each row has its date.' );
-		$this->assertSame( $map, $list, 'The list shows the dates the map picked.' );
-		// Four rows from two events: at least one event shows more than one date.
+		$this->assertSame( $map, $list, 'The list shows the occurrences the map picked.' );
+		// Four rows from two events: at least one event shows more than one occurrence.
 		$this->assertLessThan( 4, count( array_unique( array_map( 'intval', $map ) ) ) );
-		$this->assertSame( 4, substr_count( $html, '<li class="wp-block-post ' ), 'The list shows the page of dates.' );
+		$this->assertSame(
+			4,
+			substr_count( $html, '<li class="wp-block-post ' ),
+			'The list shows the page of occurrences.'
+		);
 	}
 
 	/**
@@ -1033,7 +1264,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * The editor maps a page of dates, as the front end lists them, not a page of events.
+	 * The editor maps a page of occurrences, as the front end lists them, not a page of events.
 	 *
 	 * @since TBD
 	 *
@@ -1041,7 +1272,7 @@ class Test_Map extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_rest_markers_map_a_page_of_dates(): void {
+	public function test_rest_markers_map_a_page_of_occurrences(): void {
 		$venue  = $this->make_venue();
 		$series = $this->factory->post->create(
 			array(
@@ -1101,7 +1332,7 @@ class Test_Map extends Base {
 		set_current_screen( 'edit-page' );
 
 		try {
-			// The series' first two dates fill the page.
+			// The series' first two occurrences fill the page.
 			$this->assertSame(
 				array( 'Weekly' ),
 				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
@@ -1171,27 +1402,27 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * Without a setting, a loop lists each date where it filters by date, as the page does.
+	 * Without a setting, a loop lists each occurrence where it filters by date, as the page does.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::lists_each_date
+	 * @covers ::lists_each_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_lists_each_date(): void {
-		$lists_each_date = static fn( array $query ): bool => Utility::invoke_hidden_method(
+	public function test_lists_each_occurrence(): void {
+		$lists_each_occurrence = static fn( array $query ): bool => Utility::invoke_hidden_method(
 			Map::get_instance(),
-			'lists_each_date',
+			'lists_each_occurrence',
 			array( $query )
 		);
 
-		$this->assertTrue( $lists_each_date( array() ), 'Upcoming, by default.' );
-		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'upcoming' ) ) );
-		$this->assertTrue( $lists_each_date( array( 'gatherpress_event_query' => 'past' ) ) );
-		$this->assertFalse( $lists_each_date( array( 'gatherpress_event_query' => 'all' ) ) );
+		$this->assertTrue( $lists_each_occurrence( array() ), 'Upcoming, by default.' );
+		$this->assertTrue( $lists_each_occurrence( array( 'gatherpress_event_query' => 'upcoming' ) ) );
+		$this->assertTrue( $lists_each_occurrence( array( 'gatherpress_event_query' => 'past' ) ) );
+		$this->assertFalse( $lists_each_occurrence( array( 'gatherpress_event_query' => 'all' ) ) );
 		$this->assertTrue(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'this_month',
@@ -1199,7 +1430,7 @@ class Test_Map extends Base {
 			)
 		);
 		$this->assertTrue(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'custom',
@@ -1208,13 +1439,13 @@ class Test_Map extends Base {
 			)
 		);
 		$this->assertFalse(
-			$lists_each_date(
+			$lists_each_occurrence(
 				array(
 					'gatherpress_event_query' => 'all',
 					'gatherpress_date_range'  => 'custom',
 				)
 			),
-			'A custom range without dates filters nothing.'
+			'A custom range without occurrences filters nothing.'
 		);
 	}
 

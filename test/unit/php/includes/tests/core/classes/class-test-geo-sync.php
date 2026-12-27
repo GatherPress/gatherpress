@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -518,8 +518,8 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * `maybe_refresh()` keeps a series with dates still to come in step with
-	 * its venue, even though its first date has passed.
+	 * `maybe_refresh()` keeps a series with occurrences still to come in step with
+	 * its venue, even though its first occurrence has passed.
 	 *
 	 * @since TBD
 	 *
@@ -563,7 +563,7 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
-	 * A past event whose series has no primary date, as a filter may decide,
+	 * A past event whose series has no primary occurrence, as a filter may decide,
 	 * still counts as past: it is filled once and then kept.
 	 *
 	 * @since TBD
@@ -572,7 +572,7 @@ class Test_Geo_Sync extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_maybe_refresh_treats_no_primary_date_as_past(): void {
+	public function test_maybe_refresh_treats_no_primary_occurrence_as_past(): void {
 		$venue = $this->create_linked_venue(
 			'test-no-primary-venue',
 			array(
@@ -591,7 +591,7 @@ class Test_Geo_Sync extends Base {
 			$this->assertSame(
 				'40.7128',
 				get_post_meta( $event->ID, 'geo_latitude', true ),
-				'Failed to assert a past event without a primary date got a location.'
+				'Failed to assert a past event without a primary occurrence got a location.'
 			);
 
 			update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '51.5074' );
@@ -1124,6 +1124,115 @@ class Test_Geo_Sync extends Base {
 		Utility::invoke_hidden_method( Geo_Sync::get_instance(), 'clear_event_copies', array( $draft ) );
 
 		$this->assertNull( term_exists( '_never-published', Venue::TAXONOMY ), 'No term was created or touched.' );
+	}
+
+	/**
+	 * Saving a draft that shares a published venue's slug leaves the location
+	 * of that venue's events.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_leaves_another_venues_events(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+
+		$draft_id = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
+		);
+		clean_post_cache( $draft_id );
+
+		// Save it again with the shared slug.
+		wp_update_post(
+			array(
+				'ID'         => $draft_id,
+				'post_title' => 'Shared Hall draft',
+			)
+		);
+
+		$this->assertSame( 'shared-hall', get_post( $draft_id )->post_name, 'The draft shares the slug.' );
+		$this->assertSame(
+			'Tokyo, Japan',
+			get_post_meta( $event->ID, 'geo_address', true ),
+			'The event keeps its location.'
+		);
+		$this->assertSame(
+			'',
+			get_post_meta( $draft_id, Geo_Sync::CLEARED_COPIES_META_KEY, true ),
+			'The draft takes no copy of it.'
+		);
+	}
+
+	/**
+	 * Unpublishing a venue clears its events' location when an older draft
+	 * shares its slug, though the slug then resolves to that draft.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_clear_event_copies_when_a_draft_shares_the_slug(): void {
+		$information = array(
+			'latitude'  => '35.6762',
+			'longitude' => '139.6503',
+			'address'   => 'Tokyo, Japan',
+		);
+		$draft_id    = $this->factory->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'draft',
+				'post_name'   => 'older-draft',
+			)
+		);
+		$venue       = $this->create_linked_venue( 'shared-hall', $information );
+		$event       = $this->create_event( '2001-01-01 10:00:00', '2001-01-01 12:00:00', $venue['term_slug'] );
+
+		// A draft saved before slugs were kept unique could take a slug in use.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypasses the slug filter on purpose.
+		$GLOBALS['wpdb']->update(
+			$GLOBALS['wpdb']->posts,
+			array( 'post_name' => 'shared-hall' ),
+			array( 'ID' => $draft_id )
+		);
+		clean_post_cache( $draft_id );
+		Geo_Sync::write( $event->ID, Geo_Sync::build_values( $information, true ) );
+		wp_update_post(
+			array(
+				'ID'          => $venue['post']->ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame(
+			$draft_id,
+			Venue_Setup::get_instance()->get_venue_post_from_term_slug( $venue['term_slug'] )->ID,
+			'The slug resolves to the older draft.'
+		);
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_address', true ), 'The event loses the address.' );
+		$this->assertSame( '', get_post_meta( $event->ID, 'geo_latitude', true ), 'And the latitude.' );
 	}
 
 	/**

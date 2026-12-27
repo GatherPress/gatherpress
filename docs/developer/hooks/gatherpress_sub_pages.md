@@ -28,7 +28,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-settings.php:1270](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L1270)
+- [includes/core/classes/class-settings.php:1282](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-settings.php#L1282)
 ```php
 apply_filters( 'gatherpress_sub_pages', array() )
 ```

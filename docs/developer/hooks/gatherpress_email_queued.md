@@ -30,7 +30,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/class-mailer.php:437](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L437)
+- [includes/core/classes/class-mailer.php:557](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-mailer.php#L557)
 ```php
 do_action( 'gatherpress_email_queued', $type, $payload )
 ```

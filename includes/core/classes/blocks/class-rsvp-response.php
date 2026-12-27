@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -84,7 +85,7 @@ final class Rsvp_Response {
 	 * It uses the `WP_HTML_Tag_Processor` to locate and update the block's attributes.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Carries the date of a repeating event.
+	 * @since TBD    Carries the occurrence of a repeating event.
 	 *
 	 * @param string               $block_content The original HTML content of the block.
 	 * @param array<string, mixed> $block         An associative array containing block data, including
@@ -218,7 +219,7 @@ final class Rsvp_Response {
 		if ( $tag->next_tag(
 			array(
 				'tag_name'   => 'a',
-				'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown__trigger' ),
+				'class_name' => 'wp-block-gatherpress-dropdown__trigger',
 			)
 		) ) {
 			$class_attr = $tag->get_attribute( 'class' );
@@ -238,13 +239,13 @@ final class Rsvp_Response {
 		if ( $tag->next_tag(
 			array(
 				'tag_name'   => 'div',
-				'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown__menu' ),
+				'class_name' => 'wp-block-gatherpress-dropdown__menu',
 			)
 		) ) {
 			while ( $tag->next_tag(
 				array(
 					'tag_name'   => 'div',
-					'attributes' => array( 'class' => 'wp-block-gatherpress-dropdown-item' ),
+					'class_name' => 'wp-block-gatherpress-dropdown-item',
 				)
 			) ) {
 				// Check if the current tag has any of the specified classes.
@@ -297,10 +298,11 @@ final class Rsvp_Response {
 	 *
 	 * Core resolves the avatar itself (see `add_rsvp_avatar_comment_type()`).
 	 * This method only replaces it with the default avatar when the responder
-	 * asked to stay anonymous and the viewer cannot manage RSVPs, and cleans up
-	 * `extra_attr`.
+	 * asked to stay anonymous and the viewer is someone else who cannot manage
+	 * RSVPs, and cleans up `extra_attr`.
 	 *
 	 * @since 0.33.0
+	 * @since TBD    Leaves the avatar for the responder themselves.
 	 *
 	 * @param array<string, mixed> $args    Array of arguments for the avatar data.
 	 * @param mixed                $comment The comment object or other data passed to the filter.
@@ -321,13 +323,10 @@ final class Rsvp_Response {
 		}
 
 		// Runs after any plugin has resolved an avatar, so an anonymous
-		// responder's real avatar never reaches a viewer who cannot manage
+		// responder's real avatar never reaches another viewer who cannot manage
 		// RSVPs. The masked comment keeps its user ID, so core alone would
 		// still find the account's avatar.
-		if (
-			get_comment_meta( (int) $comment->comment_ID, Rsvp::ANONYMOUS_META_KEY, true )
-			&& ! current_user_can( Rsvp::CAPABILITY )
-		) {
+		if ( Comment_Access::is_hidden_from_viewer( $comment ) ) {
 			$args['url']          = get_avatar_url(
 				'',
 				array(

@@ -12,17 +12,29 @@ use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Email;
+use GatherPress\Core\Event\Logistics;
 use GatherPress\Core\Event\Occurrence;
-use GatherPress\Core\Event\Rules;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
+use WP_REST_Request;
 
 /**
  * Class Test_Change.
@@ -200,6 +212,12 @@ class Test_Change extends Base {
 					'name'     => 'pre_post_update',
 					'priority' => 10,
 					'callback' => array( $instance, 'snapshot_before_update' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'delete_post_metadata',
+					'priority' => 10,
+					'callback' => array( $instance, 'snapshot_before_meta' ),
 				),
 				array(
 					'type'     => 'action',
@@ -918,7 +936,14 @@ class Test_Change extends Base {
 	public function test_describe_decodes_entities(): void {
 		$post_id  = $this->create_event();
 		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( Event::POST_TYPE );
-		$grill    = $this->create_venue_term( 'Bar & Grill' );
+		$venue_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Bar & Grill',
+			)
+		);
+		$grill    = get_term_by( 'slug', ( new Venue( $venue_id ) )->get_term_slug(), $taxonomy )->term_id;
 
 		wp_update_post(
 			array(
@@ -1054,7 +1079,7 @@ class Test_Change extends Base {
 	}
 
 	/**
-	 * Not attending is not offered for a change that is not about the date.
+	 * Not attending is not offered for a change that is not about the occurrence.
 	 *
 	 * @covers ::send
 	 *
@@ -1443,7 +1468,7 @@ class Test_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::has_date_to_come
+	 * @covers ::has_occurrence_to_come
 	 *
 	 * @return void
 	 */
@@ -1458,50 +1483,50 @@ class Test_Change extends Base {
 
 		$this->assertNotEmpty( get_post_meta( $post_id, Rules::META_KEY, false ) );
 		$this->assertFalse(
-			Utility::invoke_hidden_method( Change::get_instance(), 'has_date_to_come', array( $post_id ) ),
-			'Failed to assert a started event with invalid rules has no date to come.'
+			Utility::invoke_hidden_method( Change::get_instance(), 'has_occurrence_to_come', array( $post_id ) ),
+			'Failed to assert a started event with invalid rules has no occurrence to come.'
 		);
 	}
 
 	/**
-	 * A repeating event whose first date passed still has later dates to tell attendees about.
+	 * A repeating event whose first occurrence passed still has later occurrences to tell attendees about.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::is_eligible
-	 * @covers ::has_date_to_come
+	 * @covers ::has_occurrence_to_come
 	 *
 	 * @return void
 	 */
-	public function test_has_date_to_come(): void {
+	public function test_has_occurrence_to_come(): void {
 		$instance = Change::get_instance();
 
 		$this->assertTrue(
-			Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $this->create_event() ) ),
-			'Failed to assert a one-off event still to start has a date to come.'
+			Utility::invoke_hidden_method( $instance, 'has_occurrence_to_come', array( $this->create_event() ) ),
+			'Failed to assert a one-off event still to start has an occurrence to come.'
 		);
 		$this->assertFalse(
 			Utility::invoke_hidden_method(
 				$instance,
-				'has_date_to_come',
+				'has_occurrence_to_come',
 				array( $this->create_event( 'publish', -HOUR_IN_SECONDS ) )
 			),
 			'Failed to assert a started one-off event has none.'
 		);
 
-		// A series with no end always has a date that hasn't ended, whatever the time.
+		// A series with no end always has an occurrence that hasn't ended, whatever the time.
 		$ongoing = $this->create_repeating_event();
 
 		$this->assertTrue(
-			Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) ),
-			'Failed to assert a series that started has later dates.'
+			Utility::invoke_hidden_method( $instance, 'has_occurrence_to_come', array( $ongoing ) ),
+			'Failed to assert a series that started has later occurrences.'
 		);
 		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_eligible', array( $ongoing ) ) );
 
 		$this->assertFalse(
 			Utility::invoke_hidden_method(
 				$instance,
-				'has_date_to_come',
+				'has_occurrence_to_come',
 				array( $this->create_repeating_event( '2020-01-13' ) )
 			),
 			'Failed to assert a series that ended has none.'
@@ -1521,15 +1546,15 @@ class Test_Change extends Base {
 			new DateTimeImmutable( '@' . ( $now - HOUR_IN_SECONDS ) ),
 			new DateTimeImmutable( '@' . ( $now + HOUR_IN_SECONDS ) )
 		);
-		$in_progress = Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) );
+		$in_progress = Utility::invoke_hidden_method( $instance, 'has_occurrence_to_come', array( $ongoing ) );
 
 		$primary = null;
-		$none    = Utility::invoke_hidden_method( $instance, 'has_date_to_come', array( $ongoing ) );
+		$none    = Utility::invoke_hidden_method( $instance, 'has_occurrence_to_come', array( $ongoing ) );
 
 		remove_filter( 'gatherpress_event_primary_occurrence', $filter );
 
-		$this->assertTrue( $in_progress, 'Failed to assert a date in progress counts.' );
-		$this->assertFalse( $none, 'Failed to assert a series without dates has none.' );
+		$this->assertTrue( $in_progress, 'Failed to assert an occurrence in progress counts.' );
+		$this->assertFalse( $none, 'Failed to assert a series without occurrences has none.' );
 	}
 
 	/**
@@ -1537,7 +1562,7 @@ class Test_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param string|null $ends_on The last date, or null to repeat with no end.
+	 * @param string|null $ends_on The last occurrence, or null to repeat with no end.
 	 *
 	 * @return int The event post ID.
 	 */
@@ -1575,5 +1600,296 @@ class Test_Change extends Base {
 		$this->new_request();
 
 		return $post_id;
+	}
+
+	/**
+	 * The notice counts only the attendees the change message can reach.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_describe_counts_reachable_attendees(): void {
+		$post_id = $this->create_event();
+		$rsvp    = new Rsvp( $post_id );
+
+		$rsvp->save( 'one@example.test', 'attending' );
+		$unreachable = $rsvp->save( 'two@example.test', 'attending' );
+
+		// An RSVP whose address was cleared still names the email provider, which can't reach it.
+		wp_update_comment(
+			array(
+				'comment_ID'           => $unreachable['comment_id'],
+				'comment_author_email' => '',
+			)
+		);
+		wp_set_object_terms( $unreachable['comment_id'], 'email', Provider::TAXONOMY );
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$this->assertSame( 1, Change::get_instance()->describe( $post_id )['attendees'] );
+	}
+
+	/**
+	 * The recurrence IDs of an event's next two occurrences that haven't started.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[] The recurrence IDs.
+	 */
+	private function next_two( int $post_id ): array {
+		$listed = ( new Event( $post_id ) )->occurrences()->in_range(
+			new DateTimeImmutable( '+1 day' ),
+			new DateTimeImmutable( '+30 days' )
+		);
+
+		return array_slice( array_column( $listed, 'recurrence_id' ), 0, 2 );
+	}
+
+	/**
+	 * Publishing a draft that cancels one occurrence offers to tell its attendees, and only them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::store
+	 * @covers ::is_eligible
+	 * @covers ::describe
+	 * @covers ::send
+	 * @covers \GatherPress\Core\Event\Logistics::from_post
+	 * @covers \GatherPress\Core\Event\Stored_Change::headline
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::of_override
+	 * @covers \GatherPress\Core\Event\Email::change_payload
+	 * @covers \GatherPress\Core\Event\Email::send_change_emails
+	 * @covers \GatherPress\Core\Event\Email::every_occurrence_recipients
+	 * @covers \GatherPress\Core\Event\Rest_Api::email
+	 *
+	 * @return void
+	 */
+	public function test_canceled_occurrence(): void {
+		$instance = Change::get_instance();
+		$series   = $this->create_repeating_event();
+
+		list( $canceled, $other ) = $this->next_two( $series );
+
+		$rsvp = new Rsvp( $series, $canceled );
+		$rsvp->save( 'going@example.test', 'attending' );
+		$rsvp->save( 'not-going@example.test', 'not_attending' );
+		$this->opt_out( $rsvp, 'going@example.test' );
+		( new Rsvp( $series, $other ) )->save( 'other@example.test', 'attending' );
+
+		$override = Occurrence_Overrides::get_instance()->save( $series, $canceled, Occurrence_Overrides::DRAFT );
+		$this->new_request();
+
+		Occurrence_Status::set( get_post( $override ), 'canceled' );
+		$instance->finish();
+
+		$this->assertNull( $instance->get( $override ), 'A draft changes nothing for attendees.' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => Occurrence_Overrides::STATUS,
+			)
+		);
+
+		$description = $instance->describe( $override );
+		$label       = Occurrence_Editor::label(
+			( new Event( $series ) )->occurrences()->find( $canceled )
+		);
+
+		$this->assertSame( array( 'status' ), $description['keys'] );
+		$this->assertSame( "The status of {$label} changed to Canceled.", $description['headline'] );
+		$this->assertSame( "Weekly meetup: {$description['headline']}", $description['subject'] );
+		$this->assertSame( 'Status: was Scheduled, now Canceled.', $description['message'] );
+		$this->assertSame( 1, $description['attendees'], 'Only who is going to the canceled occurrence.' );
+		$this->assertTrue( $description['show_notice'] );
+		$this->assertFalse( $description['offer_not_attending'] );
+		$this->assertSame( $series, $description['post_id'] );
+		$this->assertSame( $canceled, $description['recurrence_id'] );
+		$this->assertNull( $instance->describe( $series ), 'The event itself has not changed.' );
+
+		$shown = Occurrence_Link::get_instance()->with_occurrence(
+			$series,
+			$canceled,
+			static fn(): ?array => $instance->describe( $series )
+		);
+
+		$this->assertNull( $shown, "Nor does it read the occurrence's change while showing it." );
+
+		$instance->finish();
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( $description, $instance->get_rest_value( array( 'id' => $override ) ) );
+
+		$send = static function ( string $date ) use ( $series, $description ) {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/email' );
+			$request->set_body_params(
+				array(
+					'post_id'       => $series,
+					'recurrence_id' => $date,
+					'subject'       => $description['subject'],
+					'message'       => $description['message'],
+					'send'          => array(
+						'all'           => false,
+						'attending'     => true,
+						'waiting_list'  => true,
+						'not_attending' => false,
+					),
+					'change'        => true,
+					'change_token'  => $description['token'],
+				)
+			);
+
+			return rest_do_request( $request );
+		};
+
+		$this->assertSame( 409, $send( $other )->get_status(), 'The other occurrence has no change to tell.' );
+
+		// A message opened before a schedule change names the occurrence's old ID.
+		update_post_meta( $series, Occurrence_Aliases::META_KEY, array( '20000101T090000' => $canceled ) );
+
+		$this->assertTrue( $send( '20000101T090000' )->get_data()['success'] );
+		$this->assertNull( $instance->get( $override ), 'Sending uses the change up.' );
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- The job's own hook.
+		do_action_ref_array( Mailer::JOB_HOOK, $this->queued_job() );
+
+		$this->assertSame( array( 'going@example.test' ), array_column( $this->sent, 0 ) );
+		$this->assertStringContainsString( 'now Canceled.', $this->sent[0][2] );
+	}
+
+	/**
+	 * The arguments of the queued mail job.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int, mixed> The arguments.
+	 */
+	private function queued_job(): array {
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $job ) {
+				return $job['args'];
+			}
+		}
+
+		return array();
+	}
+
+	/**
+	 * An occurrence's status put back leaves nothing to tell, and one that is over or gone isn't followed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::store
+	 * @covers ::is_eligible
+	 * @covers \GatherPress\Core\Event\Logistics::from_post
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::of_override
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_without_a_change_to_tell(): void {
+		$instance = Change::get_instance();
+		$series   = $this->create_repeating_event();
+		$override = Occurrence_Overrides::get_instance()->save( $series, $this->next_two( $series )[0] );
+		$set      = function ( int $id, string $status ) use ( $instance ): ?array {
+			$this->new_request();
+			Occurrence_Status::set( get_post( $id ), $status );
+			$instance->finish();
+
+			return $instance->get( $id )?->keys;
+		};
+
+		$this->assertSame( array( 'status' ), $set( $override, 'postponed' ) );
+		$this->assertNull( $set( $override, 'scheduled' ), 'Back to what attendees know.' );
+
+		$ended = Occurrence_Overrides::get_instance()->save( $series, '20200106T190000' );
+
+		$this->assertNull( $set( $ended, 'canceled' ), 'It is over.' );
+
+		$removed = $this->factory->post->create(
+			array(
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_status' => Occurrence_Overrides::STATUS,
+				'post_parent' => $series,
+				'post_name'   => '20990101t190000',
+			)
+		);
+
+		$this->assertNull( Occurrences::of_override( get_post( $removed ) ) );
+		$this->assertNull( $set( $removed, 'canceled' ), 'The schedule has no such date.' );
+		$this->assertSame( array(), Logistics::from_post( $removed )->status );
+		$this->assertNull( Occurrences::of_override( get_post( $series ) ), 'Not an override.' );
+	}
+
+	/**
+	 * Without the emails about moved dates, moving one occurrence offers to tell its attendees.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::snapshot_before_meta
+	 * @covers ::describe
+	 * @covers \GatherPress\Core\Event\Logistics::from_post
+	 * @covers \GatherPress\Core\Event\Stored_Change::occurrence_headline
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence(): void {
+		$instance = Change::get_instance();
+		$series   = $this->create_repeating_event();
+		$key      = $this->next_two( $series )[0];
+		$was      = ( new Event( $series ) )->occurrences()->find( $key );
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $series, $key ) );
+		$headline = function (
+			string $start,
+			string $end,
+			string $status = ''
+		) use (
+			$instance,
+			$override,
+			$was
+		): string {
+			$this->new_request();
+			$moved = Occurrence_Move::set(
+				$override,
+				array(
+					'start' => $was->start->modify( $start )->format( Event::DATETIME_FORMAT ),
+					'end'   => $was->end->modify( $end )->format( Event::DATETIME_FORMAT ),
+				)
+			);
+
+			$this->assertTrue( $moved );
+
+			if ( $status ) {
+				Occurrence_Status::set( $override, $status );
+			}
+
+			$instance->finish();
+
+			return $instance->describe( $override->ID )['headline'];
+		};
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, false );
+		( new Rsvp( $series, $key ) )->save( 'going@example.test', 'attending' );
+
+		$longer  = $headline( '+0 minutes', '+30 minutes' );
+		$moved   = $headline( '+1 day', '+1 day' );
+		$several = $headline( '+1 day', '+1 day', 'postponed' );
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, true );
+
+		$label = Occurrence_Editor::label( ( new Event( $series ) )->occurrences()->find( $key ) );
+
+		$this->assertSame( 'The end date or time of ' . Occurrence_Editor::label( $was ) . ' changed.', $longer );
+		$this->assertSame( "An occurrence moved to {$label}.", $moved );
+		$this->assertSame( "The date and status of {$label} changed.", $several );
+		$this->assertSame(
+			array( 'datetime_start', 'datetime_end', 'status' ),
+			$instance->describe( $override->ID )['keys']
+		);
 	}
 }

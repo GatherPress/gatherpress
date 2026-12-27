@@ -21,7 +21,8 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
@@ -29,6 +30,7 @@ use GatherPress\Core\Utility;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Post;
 use WP_Post_Type;
+use WP_Taxonomy;
 use WP_Term;
 
 /**
@@ -68,6 +70,7 @@ final class Setup {
 	public function __construct() {
 		Cache::get_instance();
 		Feed_Placeholder::get_instance();
+		Feed_Request::get_instance();
 		Feed_Token::get_instance();
 		Private_Feed::get_instance();
 
@@ -203,17 +206,7 @@ final class Setup {
 	 * @return void
 	 */
 	public function init_taxonomies( string $taxonomy ): void {
-		$taxonomy_object = get_taxonomy( $taxonomy );
-
-		// Stop if the currently registered taxonomy does not validate.
-		if ( // Stop, if the taxonomy is not registered.
-			! $taxonomy_object ||
-			// Stop, if taxonomy is not registered for any event-date supporting post type.
-			! $this->has_post_type_for_taxonomy( $taxonomy ) ||
-			// Stop, if taxonomy is not public.
-			! is_taxonomy_viewable( $taxonomy_object ) ||
-			false === $taxonomy_object->rewrite
-		) {
+		if ( ! $this->has_term_feed( $taxonomy ) ) {
 			return;
 		}
 
@@ -469,7 +462,7 @@ final class Setup {
 			}
 		}
 
-		if ( is_tax() && $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
+		if ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) ) {
 			return $this->collect_tax_archive_alternate_links( $queried, $args );
 		}
 
@@ -583,7 +576,10 @@ final class Setup {
 	/**
 	 * Walk the queried event's related terms into alternate-link entries.
 	 *
+	 * On one occurrence's page, these are that occurrence's own terms, such as its venue.
+	 *
 	 * @since 0.34.0
+	 * @since TBD Reads the terms with `get_the_terms()`, so an occurrence's own terms are used.
 	 *
 	 * @param WP_Post $event The queried event post.
 	 * @param array   $args  Label args from `alternate_link_label_args()`.
@@ -594,7 +590,7 @@ final class Setup {
 	protected function collect_event_term_alternate_links( WP_Post $event, array $args ): array {
 		$taxonomies = get_object_taxonomies( $event );
 
-		// A password-protected event or venue doesn't give the venue away.
+		// A password-protected event or venue, or a venue that isn't published, doesn't give the venue away.
 		if ( Venue_Setup::get_instance()->is_event_venue_hidden( $event ) ) {
 			$taxonomies = array_values(
 				array_diff(
@@ -604,27 +600,19 @@ final class Setup {
 			);
 		}
 
-		// An empty list would match every term on the event, the venue's included.
-		if ( array() === $taxonomies ) {
-			return array();
-		}
-
-		$terms = get_terms(
-			array(
-				'taxonomy'   => $taxonomies,
-				'object_ids' => $event->ID,
-			)
-		);
-
-		// Only a `get_terms` filter can produce this; iterating it would fatal below.
-		if ( is_wp_error( $terms ) ) {
-			return array();
-		}
-
 		$links = array();
 
-		foreach ( $terms as $term ) {
-			$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+		foreach ( $taxonomies as $taxonomy ) {
+			$terms = get_the_terms( $event, $taxonomy );
+
+			// False without terms; only a `get_the_terms` filter returns an error.
+			if ( ! is_array( $terms ) ) {
+				continue;
+			}
+
+			foreach ( $terms as $term ) {
+				$links = array_merge( $links, $this->collect_term_alternate_link( $term, $args ) );
+			}
 		}
 
 		return $links;
@@ -653,7 +641,9 @@ final class Setup {
 		$href          = '';
 
 		if ( ! $shadow_source->is_shadow_term_slug( $term->taxonomy ) ) {
-			$href = get_term_feed_link( $term->term_id, $term->taxonomy, self::ICAL_SLUG );
+			$href = $this->has_term_feed( $term->taxonomy )
+				? get_term_feed_link( $term->term_id, $term->taxonomy, self::ICAL_SLUG )
+				: '';
 		} elseif ( $shadow_source->is_shadow_term_slug( $term->slug ) ) {
 			// Skip sentinel shadow terms like `online-event` whose slug does
 			// not start with `_` - no backing post means no feed to link to.
@@ -720,6 +710,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Escapes the site name and folds the header lines.
+	 * @since TBD    Ends the last line with a line break too, as RFC 5545 §3.1 requires of every line.
 	 *
 	 * @param string $calendar_data The events to be included in the iCal file.
 	 *
@@ -741,7 +732,7 @@ final class Setup {
 			'END:VCALENDAR',
 		);
 
-		return implode( "\r\n", $args );
+		return implode( "\r\n", $args ) . "\r\n";
 	}
 
 	/**
@@ -760,7 +751,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
-	 *               not only topics and venues, and gives a series its next date.
+	 *               not only topics and venues, and gives a series its next occurrence.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -784,7 +775,7 @@ final class Setup {
 			$query->the_post();
 			$post_id = (int) get_the_ID();
 
-			// A series is upcoming by its next date, so that is the date the feed gives, not its first.
+			// A series is upcoming by its next occurrence, so that is the occurrence the feed gives, not its first.
 			$output[] = Current_Occurrence::get_instance()->with(
 				$post_id,
 				( new Event( $post_id ) )->occurrences()->primary(),
@@ -890,7 +881,6 @@ final class Setup {
 				$filename = $queried_object->post_name;
 			}
 		} elseif (
-			is_tax() &&
 			$queried_object instanceof WP_Term &&
 			$this->has_post_type_for_taxonomy( $queried_object->taxonomy )
 		) {
@@ -985,22 +975,34 @@ final class Setup {
 	 *
 	 * @since 0.36.0
 	 * @since 0.36.1    Includes the viewer scope from `Cache::get_viewer_scope()`.
+	 * @since TBD       Includes the occurrence a repeating event's page shows.
 	 *
 	 * @return string Scope-specific cache key.
 	 */
 	public function get_ics_cache_key(): string {
 		$queried_object = get_queried_object();
 		$scope          = array(
-			'feed'   => is_feed() ? 1 : 0,
-			'paged'  => (int) get_query_var( 'paged' ),
-			'object' => 0,
-			'type'   => '',
-			'viewer' => Cache::get_instance()->get_viewer_scope(),
+			'feed'       => is_feed() ? 1 : 0,
+			'paged'      => (int) get_query_var( 'paged' ),
+			'object'     => 0,
+			'type'       => '',
+			'occurrence' => '',
+			'link'       => '',
+			'viewer'     => Cache::get_instance()->get_viewer_scope(),
 		);
 
 		if ( $queried_object instanceof WP_Post ) {
+			$occurrence = Current_Occurrence::get_instance()->get( $queried_object->ID );
+
 			$scope['object'] = (int) $queried_object->ID;
 			$scope['type']   = (string) $queried_object->post_type;
+			// Each occurrence page of a repeating event downloads its own occurrence, and the plain URL its next one.
+			// The occurrence `Occurrence_Pages` resolved, not the URL's key, so only the event's real occurrences make
+			// keys.
+			$scope['occurrence'] = (string) ( $occurrence['recurrence_id'] ?? '' );
+			// The plain URL and its next occurrence's page show one occurrence, but each download links to its own
+			// page.
+			$scope['link'] = (string) get_permalink( $queried_object );
 		} elseif ( $queried_object instanceof WP_Term ) {
 			$scope['object'] = (int) $queried_object->term_id;
 			$scope['type']   = (string) $queried_object->taxonomy;
@@ -1117,6 +1119,7 @@ final class Setup {
 	 * Called from the iCal templates after the endpoint resolves.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves out what other code printed on `template_include`.
 	 *
 	 * @return void
 	 */
@@ -1128,6 +1131,9 @@ final class Setup {
 		// straight (ob_start, headers, body, echo, exit).
 		// phpcs:ignore Squiz.Commenting.InlineComment.InvalidEndChar -- PHPUnit annotation.
 		// @codeCoverageIgnoreStart
+		$capture = Output_Capture::get_instance();
+		$capture->discard();
+
 		ob_start();
 
 		list( $ics_content, $not_modified ) = $this->prepare_ics_response();
@@ -1141,11 +1147,11 @@ final class Setup {
 			exit();
 		}
 
-		// Send the file size in the header.
-		header( 'Content-Length: ' . strlen( $ics_content ) );
-
 		// End output buffering and clean up.
 		ob_end_clean();
+
+		// Send the file size in the header.
+		$capture->send_length( $ics_content );
 
 		// Output the iCalendar content.
 		echo $ics_content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -1174,6 +1180,28 @@ final class Setup {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Checks if the terms of a taxonomy have a calendar feed.
+	 *
+	 * Only a public, viewable taxonomy of an event post type, with rewrites on,
+	 * gets a feed endpoint. No other taxonomy's feed is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $taxonomy The taxonomy's name.
+	 *
+	 * @return bool True if the taxonomy's terms have a feed.
+	 */
+	public function has_term_feed( string $taxonomy ): bool {
+		$taxonomy_object = get_taxonomy( $taxonomy );
+
+		return $taxonomy_object instanceof WP_Taxonomy
+			&& $taxonomy_object->public
+			&& is_taxonomy_viewable( $taxonomy_object )
+			&& false !== $taxonomy_object->rewrite
+			&& $this->has_post_type_for_taxonomy( $taxonomy );
 	}
 
 	/**
@@ -1286,6 +1314,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Gives a repeating event's occurrence page its own download.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
 	 */
@@ -1294,7 +1323,13 @@ final class Setup {
 
 		if ( is_singular() && $queried instanceof WP_Post ) {
 			if ( post_type_supports( $queried->post_type, Event::SUPPORT ) ) {
-				return ( new External( $queried->ID ) )->get_ical_url();
+				// Content negotiation runs before `Occurrence_Pages` sets an occurrence page's occurrence, so the
+				// occurrence the URL names is set here, and an occurrence page negotiates to its own download.
+				return Current_Occurrence::get_instance()->with(
+					$queried->ID,
+					Occurrence_Pages::get_instance()->requested( $queried->ID ),
+					array( new External( $queried->ID ), 'get_ical_url' )
+				);
 			}
 
 			if ( $this->is_tax_like_type_for_event_supporting_types( $queried->post_type ) ) {
@@ -1302,8 +1337,11 @@ final class Setup {
 			}
 		}
 
-		if ( is_tax() && $queried instanceof WP_Term && $this->has_post_type_for_taxonomy( $queried->taxonomy ) ) {
-			return get_term_feed_link( $queried->term_id, $queried->taxonomy, self::ICAL_SLUG );
+		if ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) ) {
+			// Core escapes the link with plain permalinks, and a redirect to `&amp;` would lose the term.
+			return wp_specialchars_decode(
+				(string) get_term_feed_link( $queried->term_id, $queried->taxonomy, self::ICAL_SLUG )
+			);
 		}
 
 		if ( is_post_type_archive() ) {
@@ -1370,6 +1408,7 @@ final class Setup {
 	 * redirect-loop guard below shipped inverted and unnoticed.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves an occurrence its event doesn't have to `Occurrence_Pages`.
 	 *
 	 * @return string|false The calendar URL to redirect to, or false to leave
 	 *                      the request alone.
@@ -1387,17 +1426,20 @@ final class Setup {
 		// This replaces a substring test between the target and REQUEST_URI.
 		// Every target is the requested URL plus a suffix, so that test matched
 		// on every request and disabled negotiation entirely.
-		if ( is_feed() || '' !== (string) get_query_var( self::QUERY_VAR ) ) {
+		//
+		// An occurrence the event doesn't have is left to `Occurrence_Pages::resolve()`, which
+		// redirects to the right occurrence's page, to negotiate there, or gives a 404.
+		if (
+			is_feed()
+			|| '' !== (string) get_query_var( self::QUERY_VAR )
+			|| Occurrence_Pages::get_instance()->is_unknown_occurrence()
+		) {
 			return false;
 		}
 
 		$calendar_url = $this->get_calendar_url_for_request();
 
-		if ( ! is_string( $calendar_url ) || '' === $calendar_url ) {
-			return false;
-		}
-
-		return $calendar_url;
+		return '' === $calendar_url ? false : $calendar_url;
 	}
 
 	/**

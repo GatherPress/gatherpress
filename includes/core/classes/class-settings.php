@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Legacy\Map_Settings;
 use GatherPress\Core\Map\Carto;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -31,7 +32,7 @@ use GatherPress\Core\Traits\Singleton;
  * @phpstan-type SettingsFieldOptions array{
  *     default?: bool|int|string,
  *     choices?: string,
- *     items?: array<string, string>,
+ *     items?: array<int|string, string>,
  *     min?: int|string,
  *     max?: int|string,
  *     type?: string,
@@ -232,23 +233,34 @@ class Settings {
 
 		$settings['gatherpress']['settings'] = $gatherpress_settings;
 
+		$window_units = Window_Offset::units();
+
 		// Merged rather than assigned: other classes hook this filter first,
 		// and assigning dropped their config keys.
 		$settings['gatherpress']['config'] = array_merge(
 			$settings['gatherpress']['config'] ?? array(),
 			array(
-				'nonTimeFormatChars' => Utility::non_time_format_chars(),
-				'timeFormatChars'    => Utility::time_format_chars(),
-				'dateFormatChoices'  => Utility::date_format_choices(),
-				'timeFormatChoices'  => Utility::time_format_choices(),
-				'timezoneChoices'    => Utility::timezone_choices(),
-				'siteTimezone'       => Utility::get_system_timezone(),
-				'pluginUrl'          => GATHERPRESS_CORE_URL,
-				'homeUrl'            => get_home_url(),
-				'mapTileUrl'         => self::get_map_tile_url(),
-				'mapTileAttribution' => self::get_map_tile_attribution(),
-				'datetimeSeparator'  => Event::get_datetime_separator(),
-				'mapsSettingsUrl'    => admin_url(
+				'nonTimeFormatChars'    => Utility::non_time_format_chars(),
+				'timeFormatChars'       => Utility::time_format_chars(),
+				'dateFormatChoices'     => Utility::date_format_choices(),
+				'timeFormatChoices'     => Utility::time_format_choices(),
+				'timezoneChoices'       => Utility::timezone_choices(),
+				'siteTimezone'          => Utility::get_system_timezone(),
+				'pluginUrl'             => GATHERPRESS_CORE_URL,
+				'homeUrl'               => get_home_url(),
+				'mapTileUrl'            => self::get_map_tile_url(),
+				'mapTileAttribution'    => self::get_map_tile_attribution(),
+				'datetimeSeparator'     => Event::get_datetime_separator(),
+				'rsvpWindowUnits'       => array_map(
+					static fn( int $hours, string $name ): array => array(
+						'hours' => $hours,
+						'name'  => $name,
+					),
+					array_keys( $window_units ),
+					$window_units
+				),
+				'defaultRsvpWindowUnit' => Window_Offset::default_unit(),
+				'mapsSettingsUrl'       => admin_url(
 					sprintf(
 						'edit.php?post_type=%s&page=%s',
 						Event::POST_TYPE,
@@ -1326,13 +1338,16 @@ class Settings {
 	 * It checks if the provided submenu name is empty and, if so, determines whether to select the 'General' subpage
 	 * based on the current page. This helps maintain consistent menu selection across GatherPress settings pages.
 	 *
+	 * On every other admin page the value is returned unchanged. WordPress passes null when nothing overrides the
+	 * highlighted item, and only falls back to matching the current page while the value is still null.
+	 *
 	 * @since 0.27.0
 	 *
-	 * @param string $submenu The name of the sub menu page.
+	 * @param string|null $submenu The name of the sub menu page.
 	 *
-	 * @return string The selected submenu name, either the provided one or 'general'.
+	 * @return string|null The main settings page slug on GatherPress settings pages, otherwise unchanged.
 	 */
-	public function select_menu( $submenu ): string {
+	public function select_menu( ?string $submenu ): ?string {
 		if ( empty( $submenu ) ) {
 			$sub_pages = $this->get_sub_pages();
 
@@ -1345,7 +1360,7 @@ class Settings {
 			}
 		}
 
-		return (string) $submenu;
+		return $submenu;
 	}
 
 	/**

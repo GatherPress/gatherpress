@@ -196,11 +196,7 @@ final class Venue {
 		$viewable = $candidate instanceof WP_Post
 			&& $source_post_type === $candidate->post_type
 			&& post_type_supports( $source_post_type, Shadow_Source::SUPPORT )
-			&& ! post_password_required( $candidate )
-			&& (
-				is_post_publicly_viewable( $candidate )
-				|| current_user_can( Venue_Core::read_capability(), $candidate->ID )
-			);
+			&& Venue_Core::is_viewable( $candidate->ID );
 
 		return $viewable ? $candidate : null;
 	}

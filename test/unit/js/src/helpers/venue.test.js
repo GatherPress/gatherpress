@@ -9,6 +9,7 @@ import { renderHook } from '@testing-library/react';
  */
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),
+	useDispatch: jest.fn( () => ( { invalidateResolution: jest.fn() } ) ),
 	useSelect: jest.fn(),
 } ) );
 
@@ -17,7 +18,9 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 
 jest.mock( '@wordpress/element', () => ( {
+	useEffect: jest.requireActual( 'react' ).useEffect,
 	useMemo: jest.fn( ( fn ) => fn() ),
+	useRef: jest.requireActual( 'react' ).useRef,
 } ) );
 
 /**
@@ -38,7 +41,7 @@ jest.mock( '@wordpress/html-entities', () => ( {
 /**
  * Import mocked modules to access mock functions.
  */
-import { select, useSelect } from '@wordpress/data';
+import { select, useDispatch, useSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
@@ -51,9 +54,9 @@ import {
 	useVenuePostFromTermId,
 	useVenueTermFromPostId,
 	GetVenuePostFromEventId,
-	getVenueTitle,
 	useVenueOptions,
 	usePopularVenues,
+	useRefreshPopularVenues,
 	useVenueTaxonomyIds,
 	findVenuePostById,
 } from '@src/helpers/venue';
@@ -211,36 +214,6 @@ describe( 'isVenuePostType', () => {
 } );
 
 /**
- * Coverage for getVenueTitle.
- */
-describe( 'getVenueTitle', () => {
-	it( 'returns venue name for taxonomy kind', () => {
-		const venue = { name: 'Community Center' };
-		expect( getVenueTitle( venue, 'taxonomy' ) ).toBe( 'Community Center' );
-	} );
-
-	it( 'returns venue title.rendered for postType kind', () => {
-		const venue = { title: { rendered: 'Downtown Hall' } };
-		expect( getVenueTitle( venue, 'postType' ) ).toBe( 'Downtown Hall' );
-	} );
-
-	it( 'returns loading text for unknown kind', () => {
-		const venue = { name: 'Test', title: { rendered: 'Test' } };
-		expect( getVenueTitle( venue, 'unknown' ) ).toBe( '&hellip;loading' );
-	} );
-
-	it( 'returns loading text when kind is undefined', () => {
-		const venue = { name: 'Test' };
-		expect( getVenueTitle( venue, undefined ) ).toBe( '&hellip;loading' );
-	} );
-
-	it( 'returns loading text when kind is null', () => {
-		const venue = { name: 'Test' };
-		expect( getVenueTitle( venue, null ) ).toBe( '&hellip;loading' );
-	} );
-} );
-
-/**
  * Coverage for useVenuePostFromTermId.
  */
 describe( 'useVenuePostFromTermId', () => {
@@ -264,6 +237,23 @@ describe( 'useVenuePostFromTermId', () => {
 		// `wpSelect` is never invoked when there is no term to resolve.
 		expect( result.current ).toBeUndefined();
 		expect( wpSelect ).not.toHaveBeenCalled();
+	} );
+
+	it( "doesn't query venues until the term's slug is known, so no unrelated venue shows", () => {
+		const getEntityRecords = jest.fn( () => [ { id: 99, title: 'Any venue' } ] );
+
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecord: jest.fn( () => undefined ),
+				getEntityRecords,
+				getPostType: jest.fn( () => ( { supports: {} } ) ),
+			} ) ),
+		);
+
+		const { result } = renderHook( () => useVenuePostFromTermId( 7 ) );
+
+		expect( result.current ).toBeUndefined();
+		expect( getEntityRecords ).not.toHaveBeenCalled();
 	} );
 
 	it( 'does not throw when the venue term resolves without a slug', () => {
@@ -677,6 +667,117 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( result.current ).toEqual( mockVenuePost );
 	} );
 
+	it( "uses an occurrence's own venue term, without querying the event's", () => {
+		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
+		const termIds = [];
+		const mockVenuePost = [ { id: 30, title: 'Park' } ];
+
+		let callCount = 0;
+		useSelect.mockImplementation( ( callback ) => {
+			callCount++;
+			if ( 1 === callCount ) {
+				const wpSelect = jest.fn( ( store ) => {
+					if ( 'core/editor' === store ) {
+						return {
+							getEditorSettings: () => ( {
+								gatherpress: {
+									config: {
+										venuePostTypes: { gatherpress_event: 'gatherpress_venue' },
+										onlineEventTermIds: { gatherpress_venue: 3 },
+									},
+								},
+							} ),
+						};
+					}
+					return { getEntityRecords: eventTerms };
+				} );
+				return callback( wpSelect );
+			}
+			const wpSelect = jest.fn( () => ( {
+				getEntityRecord: jest.fn( ( kind, taxonomy, id ) => {
+					termIds.push( id );
+					return { id, slug: '_park' };
+				} ),
+				getEntityRecords: jest.fn( () => mockVenuePost ),
+				getPostType: jest.fn( () => ( { supports: {} } ) ),
+			} ) );
+			return callback( wpSelect );
+		} );
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3, 7 ] } ),
+		);
+
+		expect( result.current ).toEqual( mockVenuePost );
+		expect( termIds ).toEqual( [ 7 ] );
+		expect( eventTerms ).not.toHaveBeenCalled();
+	} );
+
+	it( "uses an occurrence's own venue term when no online term is configured", () => {
+		const eventTerms = jest.fn( () => [ { id: 5, slug: '_event-venue' } ] );
+		const termIds = [];
+		const mockVenuePost = [ { id: 30, title: 'Park' } ];
+
+		let callCount = 0;
+		useSelect.mockImplementation( ( callback ) => {
+			callCount++;
+			if ( 1 === callCount ) {
+				return callback(
+					jest.fn( ( store ) =>
+						'core/editor' === store
+							? { getEditorSettings: () => ( { gatherpress: { config: {} } } ) }
+							: { getEntityRecords: eventTerms },
+					),
+				);
+			}
+			return callback(
+				jest.fn( () => ( {
+					getEntityRecord: jest.fn( ( kind, taxonomy, id ) => {
+						termIds.push( id );
+						return { id, slug: '_park' };
+					} ),
+					getEntityRecords: jest.fn( () => mockVenuePost ),
+					getPostType: jest.fn( () => ( { supports: {} } ) ),
+				} ) ),
+			);
+		} );
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 7 ] } ),
+		);
+
+		expect( result.current ).toEqual( mockVenuePost );
+		expect( termIds ).toEqual( [ 7 ] );
+		expect( eventTerms ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gives no venue for an occurrence whose only own venue term is the online one', () => {
+		useSelect.mockImplementation( ( callback ) =>
+			callback(
+				jest.fn( ( store ) =>
+					'core/editor' === store
+						? {
+							getEditorSettings: () => ( {
+								gatherpress: {
+									config: {
+										venuePostTypes: { gatherpress_event: 'gatherpress_venue' },
+										onlineEventTermIds: { gatherpress_venue: 3 },
+									},
+								},
+							} ),
+						}
+						: { getEntityRecords: jest.fn( () => [ { id: 5, slug: '_event-venue' } ] ) },
+				),
+			),
+		);
+
+		const { result } = renderHook( () =>
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3 ] } ),
+		);
+
+		expect( result.current ).toBeUndefined();
+	} );
+
 	it( 'skips the online-event sentinel and uses the physical venue term', () => {
 		const onlineTerm = { id: 1, slug: 'online-event' };
 		const venueTerm = { id: 7, slug: '_venue-seven' };
@@ -890,7 +991,7 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', null, '_gatherpress_venue' ),
 		);
 		expect( result.current.venueOptions ).toEqual( [] );
 	} );
@@ -910,7 +1011,7 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', null, '_gatherpress_venue' ),
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
@@ -935,7 +1036,7 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', 99, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', 99, '_gatherpress_venue' ),
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
@@ -961,37 +1062,12 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', 1, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', 1, '_gatherpress_venue' ),
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
 			{ value: 1, label: 'Venue One' },
 			{ value: 2, label: 'Venue Two' },
-		] );
-	} );
-
-	it( 'keeps post venues whose ID matches online term ID', () => {
-		select.mockReturnValue( {
-			getEditorSettings: () => ( {
-				gatherpress: { config: { onlineEventTermIds: { gatherpress_venue: 42 } } },
-			} ),
-		} );
-		const mockVenues = [ { id: 42, title: { rendered: 'Post Venue' } } ];
-
-		useSelect.mockImplementation( ( callback ) => {
-			const wpSelect = jest.fn( () => ( {
-				getEntityRecord: jest.fn( () => null ),
-				getEntityRecords: jest.fn( () => mockVenues ),
-			} ) );
-			return callback( wpSelect );
-		} );
-
-		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'postType', 'gatherpress_venue' ),
-		);
-
-		expect( result.current.venueOptions ).toEqual( [
-			{ value: 42, label: 'Post Venue' },
 		] );
 	} );
 
@@ -1015,7 +1091,7 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', null, '_gatherpress_venue' ),
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
@@ -1045,35 +1121,11 @@ describe( 'useVenueOptions', () => {
 		} );
 
 		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'taxonomy', '_gatherpress_venue' ),
+			useVenueOptions( '', null, '_gatherpress_venue' ),
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
 			{ value: 7, label: 'My Venue' },
-		] );
-	} );
-
-	it( 'handles postType kind with rendered title', () => {
-		const mockVenues = [
-			{ id: 1, title: { rendered: 'Post Venue One' } },
-			{ id: 2, title: { rendered: 'Post Venue Two' } },
-		];
-
-		useSelect.mockImplementation( ( callback ) => {
-			const wpSelect = jest.fn( () => ( {
-				getEntityRecord: jest.fn( () => null ),
-				getEntityRecords: jest.fn( () => mockVenues ),
-			} ) );
-			return callback( wpSelect );
-		} );
-
-		const { result } = renderHook( () =>
-			useVenueOptions( '', null, 'postType', 'gatherpress_venue' ),
-		);
-
-		expect( result.current.venueOptions ).toEqual( [
-			{ value: 1, label: 'Post Venue One' },
-			{ value: 2, label: 'Post Venue Two' },
 		] );
 	} );
 
@@ -1095,7 +1147,6 @@ describe( 'useVenueOptions', () => {
 			useVenueOptions(
 				'search term',
 				null,
-				'taxonomy',
 				'_gatherpress_venue',
 			),
 		);
@@ -1104,25 +1155,6 @@ describe( 'useVenueOptions', () => {
 		expect( capturedQuery.per_page ).toBe( 10 );
 		expect( capturedQuery.orderby ).toBe( 'id' );
 		expect( capturedQuery.order ).toBe( 'desc' );
-	} );
-
-	it( 'uses default taxonomy kind when not specified', () => {
-		let capturedKind = null;
-
-		useSelect.mockImplementation( ( callback ) => {
-			const wpSelect = jest.fn( () => ( {
-				getEntityRecord: jest.fn( ( kind ) => {
-					capturedKind = kind;
-					return null;
-				} ),
-				getEntityRecords: jest.fn( () => [] ),
-			} ) );
-			return callback( wpSelect );
-		} );
-
-		renderHook( () => useVenueOptions( '', null ) );
-
-		expect( capturedKind ).toBe( 'taxonomy' );
 	} );
 } );
 
@@ -1306,6 +1338,56 @@ describe( 'usePopularVenues', () => {
 		const { result } = renderHook( () => usePopularVenues( 2 ) );
 
 		expect( result.current.map( ( venue ) => venue.id ) ).toEqual( [ 1, 2 ] );
+	} );
+} );
+
+/**
+ * Coverage for useRefreshPopularVenues.
+ */
+describe( 'useRefreshPopularVenues', () => {
+	it( 'does nothing on a screen without a post editor', () => {
+		const invalidateResolution = jest.fn();
+
+		useDispatch.mockReturnValue( { invalidateResolution } );
+		useSelect.mockImplementation( ( callback ) => callback( () => undefined ) );
+
+		renderHook( () => useRefreshPopularVenues( 'gatherpress_venue' ) ).rerender();
+
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+	} );
+
+	it.each( [
+		[ 'after a save', false, 1 ],
+		[ 'but not after an autosave', true, 0 ],
+	] )( 'counts the venues again %s', ( _, isAutosave, times ) => {
+		const invalidateResolution = jest.fn();
+		let isSaving = false;
+
+		useDispatch.mockReturnValue( { invalidateResolution } );
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				isAutosavingPost: () => isAutosave && isSaving,
+				isSavingPost: () => isSaving,
+			} ) ),
+		);
+
+		const { rerender } = renderHook( () => useRefreshPopularVenues( 'gatherpress_place' ) );
+
+		isSaving = true;
+		rerender();
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+
+		isSaving = false;
+		rerender();
+		expect( invalidateResolution ).toHaveBeenCalledTimes( times );
+
+		if ( times ) {
+			expect( invalidateResolution ).toHaveBeenCalledWith( 'getEntityRecords', [
+				'taxonomy',
+				'_gatherpress_place',
+				expect.objectContaining( { orderby: 'count', per_page: 4 } ),
+			] );
+		}
 	} );
 } );
 

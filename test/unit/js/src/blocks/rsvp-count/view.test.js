@@ -73,7 +73,18 @@ describe( 'RSVP count view', () => {
 		state.posts = {};
 	} );
 
-	it( 'keeps each date of a repeating event under its own key', () => {
+	it( 'keeps the counts of an RSVP saved before the block started', () => {
+		const eventResponses = { attending: 4, waitingList: 0, notAttending: 0 };
+
+		state.posts = { 7: { eventResponses, isSaved: true } };
+		getElement.mockReturnValue( { ref: countElement( { counts: JSON.stringify( { attending: 3 } ) } ) } );
+		getContext.mockReturnValue( { postId: 7 } );
+		callbacks.initRsvpCount();
+
+		expect( state.posts[ 7 ].eventResponses ).toEqual( eventResponses );
+	} );
+
+	it( 'keeps each occurrence of a repeating event under its own key', () => {
 		const element = countElement( { counts: JSON.stringify( { attending: 3, waiting_list: 1 } ) } );
 
 		getElement.mockReturnValue( { ref: element } );

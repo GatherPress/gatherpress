@@ -12,18 +12,19 @@ import Timezone from '@src/components/Timezone';
 
 const mockSetTimezone = jest.fn();
 let mockFrozen = false;
+let mockChoices;
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { setTimezone: mockSetTimezone } ),
 	useSelect: ( callback ) => callback( () => ( { getTimezone: () => 'UTC' } ) ),
 } ) );
 jest.mock( '@wordpress/components', () => ( {
-	SelectControl: ( { label, value, help, onChange, children, 'aria-disabled': ariaDisabled } ) => (
+	SelectControl: ( { label, disabled, value, help, onChange, children } ) => (
 		<>
 			<select
-				aria-disabled={ ariaDisabled }
 				aria-label={ label }
 				value={ value }
+				disabled={ disabled }
 				aria-describedby={ help ? 'mock-help' : undefined }
 				onChange={ ( e ) => onChange( e.target.value ) }
 			>
@@ -34,7 +35,7 @@ jest.mock( '@wordpress/components', () => ( {
 	),
 } ) );
 jest.mock( '@src/helpers/editor-settings', () => ( {
-	getFromConfig: () => ( { UTC: { UTC: 'UTC', 'Europe/Berlin': 'Berlin' } } ),
+	getFromConfig: () => mockChoices,
 } ) );
 jest.mock( '@src/helpers/editor', () => ( { enableSave: jest.fn() } ) );
 jest.mock( '@src/helpers/datetime', () => ( {
@@ -48,6 +49,7 @@ jest.mock( '@src/helpers/repeat', () => ( {
 describe( 'Timezone', () => {
 	beforeEach( () => {
 		mockFrozen = false;
+		mockChoices = { UTC: { UTC: 'UTC', 'Europe/Berlin': 'Berlin' } };
 		mockSetTimezone.mockClear();
 	} );
 
@@ -63,17 +65,20 @@ describe( 'Timezone', () => {
 		expect( mockSetTimezone ).toHaveBeenCalledWith( 'Europe/Berlin' );
 	} );
 
-	it( 'is locked, saying why, once the series has started, and keyboard users still reach it', () => {
+	it( 'is disabled, saying why, once the series has started', () => {
 		mockFrozen = true;
 		render( <Timezone /> );
 
 		const select = screen.getByLabelText( 'Time Zone' );
 
-		expect( select ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( select ).toBeEnabled();
+		expect( select ).toBeDisabled();
 		expect( select ).toHaveAccessibleDescription( /The first date has passed/ );
+	} );
 
-		fireEvent.change( select, { target: { value: 'Europe/Berlin' } } );
-		expect( mockSetTimezone ).not.toHaveBeenCalled();
+	it.each( [ [ 'missing', undefined ], [ 'empty', {} ] ] )( 'says so when the choices are %s', ( reason, choices ) => {
+		mockChoices = choices;
+		render( <Timezone /> );
+
+		expect( screen.getByRole( 'option' ) ).toHaveTextContent( 'Error, no choices available' );
 	} );
 } );

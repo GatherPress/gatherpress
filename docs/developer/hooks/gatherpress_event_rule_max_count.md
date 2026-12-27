@@ -4,7 +4,7 @@
 Filters the most repeat rules one event can have.
 
 Each schedule change adds rules and keeps the ones it ends, since
-they hold the past dates, and every read and write of the schedule
+they hold the past occurrences, and every read and write of the schedule
 handles all of them. A write that would leave more is refused.
 
 ## Auto-generated Example
@@ -29,7 +29,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-rules.php:883](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-rules.php#L883)
+- [includes/core/classes/event/repeat/class-rules.php:919](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L919)
 ```php
 apply_filters( 'gatherpress_event_rule_max_count', self::MAX_RULES )
 ```

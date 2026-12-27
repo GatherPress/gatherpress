@@ -3,16 +3,20 @@
  */
 import domReady from '@wordpress/dom-ready';
 import { dispatch, select } from '@wordpress/data';
+import { createRoot } from '@wordpress/element';
 
 /**
  * Internal dependencies
  */
 import { hasEventPastNotice, watchEventPast } from './helpers/event';
 import EmailNotificationManager from './components/EmailNotificationManager';
+import { watchOccurrenceSaveRefusal } from './supports/occurrence-save-refusal';
 import './commands';
 import './stores';
 import './supports/post-id-override';
 import './supports/post-date-override';
+import './supports/occurrence-event-context';
+import './supports/occurrence-save';
 import './supports/block-guard';
 import './formats/tooltip';
 
@@ -44,11 +48,10 @@ domReady( () => {
 		container.style.display = 'none';
 		document.body.appendChild( container );
 
-		const { createRoot } = wp.element;
-		const root = createRoot( container );
-		root.render( wp.element.createElement( EmailNotificationManager ) );
+		createRoot( container ).render( <EmailNotificationManager /> );
 	}
 
 	hasEventPastNotice();
 	watchEventPast();
+	watchOccurrenceSaveRefusal();
 } );

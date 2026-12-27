@@ -207,14 +207,14 @@ function main(): void {
 		}
 	}
 
-	// Check that all centralized patterns are in SonarCloud config.
+	// SonarCloud counts more files than the PR check, to show what still needs tests, but never fewer.
 	if ( ! empty( $sonar_excludes ) ) {
 		echo "\nChecking SonarCloud configuration...\n";
-		foreach ( $config_patterns as $pattern ) {
-			$match = find_matching_pattern( $pattern, $sonar_excludes );
+		foreach ( $sonar_excludes as $pattern ) {
+			$match = find_matching_pattern( $pattern, $config_patterns );
 
 			if ( $match === null ) {
-				$warnings[] = "Pattern '{$pattern}' from config is missing in sonar-project.properties";
+				$warnings[] = "Pattern '{$pattern}' in sonar-project.properties is not in centralized config";
 			} else {
 				echo "  ✅ {$pattern} → {$match}\n";
 			}

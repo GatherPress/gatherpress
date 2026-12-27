@@ -5,9 +5,10 @@
  * Registers the read-only datetime / timezone meta on any post type that
  * declares `gatherpress-event-date` support, the read-only Geodata
  * standard (`geo_*`) meta on any post type that declares `gatherpress-venue`
- * (assignment) support, plus the always-on RSVP / attendance /
- * online-event-link meta on the built-in event post type. Also owns the
- * REST readonly-strip filter that pairs with the `__return_false` auth
+ * (assignment) support, the RSVP settings on any post type that declares
+ * `gatherpress-rsvp` support, and the online event link on any post type
+ * that declares `gatherpress-online-event` support. Also owns the REST
+ * readonly-strip filter that pairs with the `__return_false` auth
  * callbacks.
  *
  * Sibling singleton to `Event\Setup` — `Setup` keeps post-type
@@ -24,13 +25,19 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
+use GatherPress\Core\Venue\Visibility as Venue_Visibility;
 use stdClass;
+use WP_Block;
 use WP_Post;
 use WP_REST_Meta_Fields;
 use WP_REST_Request;
@@ -40,11 +47,9 @@ use WP_REST_Response;
  * Class Meta.
  *
  * Singleton owning event post-meta registration. Hooks
- * `registered_post_type` so any post type that declares
- * `gatherpress-event-date` — including companion-plugin types — picks
- * up the same meta shape, and the built-in event post type also picks
- * up the always-on RSVP / attendance / online-event-link meta on the
- * same hook.
+ * `registered_post_type` so any post type that declares an event
+ * support, including companion-plugin types, picks up that support's
+ * meta in the same shape as the built-in event post type.
  *
  * @since 0.34.0
  */
@@ -97,21 +102,22 @@ final class Meta {
 		add_filter( 'add_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
 		add_filter( 'update_post_metadata', array( Rules::class, 'guard_write' ), 10, 3 );
 		add_filter( 'delete_post_metadata', array( Rules::class, 'guard_delete' ), 10, 5 );
+		add_filter( 'block_bindings_source_value', array( $this, 'guard_online_event_link_binding' ), 10, 4 );
 	}
 
 	/**
 	 * Registers event meta for any post type that declares the
-	 * relevant supports. Two flavors:
+	 * relevant supports:
 	 *
-	 * - `gatherpress-event-date` support (any registered post type) gets
-	 *   the datetime / timezone read-only meta + the REST readonly-strip
-	 *   filter.
-	 * - The built-in `Event::POST_TYPE` additionally gets the always-on
-	 *   RSVP / attendance / online-event-link meta — these aren't gated
-	 *   on a `post_type_supports()` flag because they're identity-bound
-	 *   to the canonical event post type.
+	 * - `gatherpress-event-date` gets the datetime / timezone meta + the
+	 *   REST readonly-strip filter.
+	 * - `gatherpress-venue` gets the read-only Geodata meta.
+	 * - `gatherpress-rsvp` gets the RSVP settings.
+	 * - `gatherpress-online-event` gets the online event link + the REST
+	 *   filter that withholds it from people who aren't attending.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Registers the RSVP settings and online event link by support, not only for the built-in event.
 	 *
 	 * @param string $post_type The post type that was just registered.
 	 *
@@ -126,8 +132,12 @@ final class Meta {
 			$this->register_venue_geo_meta( $post_type );
 		}
 
-		if ( Event::POST_TYPE === $post_type ) {
-			$this->register_event_only_meta();
+		if ( post_type_supports( $post_type, Rsvp::SUPPORT ) ) {
+			$this->register_rsvp_meta( $post_type );
+		}
+
+		if ( post_type_supports( $post_type, Venue::ONLINE_SUPPORT ) ) {
+			$this->register_online_event_meta( $post_type );
 		}
 	}
 
@@ -295,24 +305,131 @@ final class Meta {
 	}
 
 	/**
-	 * Registers meta that only lives on the built-in event post type (RSVP
-	 * toggles, guest / attendance limits, online event link).
+	 * Registers the RSVP settings (RSVP toggles, guest limit, capacity and
+	 * RSVP window) for a post type that declares `gatherpress-rsvp` support.
 	 *
-	 * @since 0.34.0
+	 * @since TBD
+	 *
+	 * @param string $post_type The post type to register against.
 	 *
 	 * @return void
 	 */
-	protected function register_event_only_meta(): void {
+	protected function register_rsvp_meta( string $post_type ): void {
+		// The REST API only has a post type's meta when it supports custom fields.
+		add_post_type_support( $post_type, 'custom-fields' );
+
+		foreach ( $this->get_rsvp_meta() as $meta_key => $args ) {
+			register_post_meta( $post_type, $meta_key, $args );
+		}
+
+		// A repeating event's settings for all its occurrences, so one occurrence's editor doesn't offer them as
+		// overrides.
+		foreach (
+			array(
+				Rsvp::OPENS_BEFORE_META  => 1,
+				Rsvp::CLOSES_BEFORE_META => 0,
+			) as $meta_key => $minimum
+		) {
+			register_post_meta(
+				$post_type,
+				$meta_key,
+				array(
+					'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+					// WordPress passes the meta key and more after the value.
+					'sanitize_callback' => static fn( mixed $value ): string => Window_Offset::sanitize(
+						$value,
+						$minimum
+					),
+					'show_in_rest'      => true,
+					'single'            => true,
+					'type'              => 'string',
+					'default'           => '',
+				)
+			);
+		}
+	}
+
+	/**
+	 * Registers the online event link for a post type that declares
+	 * `gatherpress-online-event` support.
+	 *
+	 * The REST API gives registered meta to everyone who can read the post,
+	 * so the filter that keeps the link for attendees is added with it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_type The post type to register against.
+	 *
+	 * @return void
+	 */
+	protected function register_online_event_meta( string $post_type ): void {
+		// The REST API only has a post type's meta when it supports custom fields.
+		add_post_type_support( $post_type, 'custom-fields' );
+
+		foreach ( $this->get_online_event_meta() as $meta_key => $args ) {
+			register_post_meta( $post_type, $meta_key, $args );
+		}
+
+		add_filter(
+			sprintf( 'rest_prepare_%s', $post_type ),
+			array( Rest_Api::get_instance(), 'prepare_event_data' ),
+			10,
+			2
+		);
+	}
+
+	/**
+	 * The event settings one occurrence of a repeating event can set for itself, with their registration args.
+	 *
+	 * `Occurrence_Editor::register_meta()` registers them for overrides.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> Registration args, keyed by meta key.
+	 */
+	public function get_occurrence_meta(): array {
+		return array_merge( $this->get_rsvp_meta(), $this->get_online_event_meta() );
+	}
+
+	/**
+	 * The online event link's registration args.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> Registration args, keyed by meta key.
+	 */
+	protected function get_online_event_meta(): array {
+		return array(
+			'gatherpress_online_event_link' => array(
+				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
+				'sanitize_callback' => 'sanitize_url',
+				'show_in_rest'      => true,
+				'single'            => true,
+				'type'              => 'string',
+				'default'           => '',
+			),
+		);
+	}
+
+	/**
+	 * The RSVP settings an event and each of its occurrences can set, with their registration args.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> Registration args, keyed by meta key.
+	 */
+	protected function get_rsvp_meta(): array {
 		// Always register gatherpress_enable_rsvp so it can be written in all modes.
-		// Missing meta is treated as "on"; only an explicit 0 disables RSVP per event.
-		$event_only_meta = array(
+		// Missing meta follows the RSVP mode, as `Rsvp::is_enabled()` reads it, until its default is written at
+		// shutdown.
+		return array(
 			'gatherpress_enable_rsvp'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
 				'sanitize_callback' => 'absint',
 				'show_in_rest'      => true,
 				'single'            => true,
 				'type'              => 'integer',
-				'default'           => 1,
+				'default'           => 'per_event_disabled' === Settings::get_instance()->get( 'rsvp_mode' ) ? 0 : 1,
 			),
 			'gatherpress_guest_limit'           => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
@@ -340,14 +457,6 @@ final class Meta {
 				'type'              => 'integer',
 				'default'           => 1,
 			),
-			'gatherpress_online_event_link'     => array(
-				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
-				'sanitize_callback' => 'sanitize_url',
-				'show_in_rest'      => true,
-				'single'            => true,
-				'type'              => 'string',
-				'default'           => '',
-			),
 			'gatherpress_capacity'              => array(
 				'auth_callback'     => array( Utility::class, 'can_edit_post_meta' ),
 				'sanitize_callback' => 'absint',
@@ -357,10 +466,6 @@ final class Meta {
 				'default'           => (int) Settings::get_instance()->get( 'capacity' ),
 			),
 		);
-
-		foreach ( $event_only_meta as $meta_key => $args ) {
-			register_post_meta( Event::POST_TYPE, $meta_key, $args );
-		}
 	}
 
 	/**
@@ -420,11 +525,13 @@ final class Meta {
 	 * They stay behind the password the way core keeps the content: whoever
 	 * can edit the event, or sends the password as a cookie or as the REST
 	 * `password` argument, sees them. An open event at a password-protected
-	 * venue keeps the location copied from that venue hidden from whoever
-	 * can't see the venue, even its own editor, where an earlier copy is
-	 * still stored (a past event isn't refreshed).
+	 * venue, or at a venue that isn't published, keeps the location copied
+	 * from that venue hidden from whoever can't see the venue, even its own
+	 * editor, where an earlier copy is still stored (a past event isn't
+	 * refreshed).
 	 *
 	 * @since 0.36.1
+	 * @since 0.37.3 A venue that isn't published hides the copied location too.
 	 *
 	 * @param WP_REST_Response $response The response for the event.
 	 * @param WP_Post          $post     The event the response was prepared for.
@@ -442,7 +549,7 @@ final class Meta {
 
 		if ( Event::is_hidden_by_password( $post, $request ) ) {
 			$keys = self::PASSWORD_PROTECTED_META;
-		} elseif ( Venue_Setup::get_instance()->is_venue_hidden_by_password( $post ) ) {
+		} elseif ( Venue_Visibility::get_instance()->is_venue_hidden_from_viewer( $post ) ) {
 			$keys = array_diff( Geo_Sync::FIELDS, array( 'geo_public' ) );
 		}
 
@@ -477,5 +584,54 @@ final class Meta {
 		$value = $rule ? array_merge( (array) $value, $rule->to_meta() ) : $value;
 
 		return WP_REST_Meta_Fields::prepare_value( $value, $request, $args );
+	}
+
+	/**
+	 * Gives a block bound to the online event link the link on the event's terms.
+	 *
+	 * Core's post meta binding hands a stored value to every viewer of the post.
+	 * The link is for people who are attending, until the event has passed, so
+	 * anyone who can't edit the event gets what the Online Event block would
+	 * show them. A value core has already withheld is left alone, and a link
+	 * withheld here is `null` too, so the block keeps its own content.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed                $value          The value core read for the binding.
+	 * @param string               $source_name    The binding source's name.
+	 * @param array<string, mixed> $source_args    The binding's arguments.
+	 * @param WP_Block             $block_instance The bound block.
+	 *
+	 * @return mixed The value, the link this viewer may see, or null to withhold it.
+	 */
+	public function guard_online_event_link_binding(
+		mixed $value,
+		string $source_name,
+		array $source_args,
+		WP_Block $block_instance
+	): mixed {
+		$post_id = (int) ( $block_instance->context['postId'] ?? 0 );
+
+		// Another source or key, a value core withheld, or a viewer who can edit the event.
+		if (
+			'core/post-meta' !== $source_name
+			|| 'gatherpress_online_event_link' !== ( $source_args['key'] ?? '' )
+			|| null === $value
+			|| ( $post_id > 0 && current_user_can( Event::edit_capability(), $post_id ) )
+		) {
+			return $value;
+		}
+
+		// Without an event there is nothing to judge by, and a post ID of 0 would
+		// fall back to the global post. In admin, which also answers admin-ajax
+		// requests from people without an account, the event skips its attendance
+		// check, so the link is withheld there.
+		if ( $post_id <= 0 || is_admin() ) {
+			return null;
+		}
+
+		$link = ( new Event( $post_id ) )->maybe_get_online_event_link();
+
+		return '' === $link ? null : $link;
 	}
 }

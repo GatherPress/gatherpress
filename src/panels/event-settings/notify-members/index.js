@@ -37,7 +37,7 @@ const NotifyMembersPanel = () => {
 		return {
 			currentStatus: editorSelect.getEditedPostAttribute( 'status' ),
 			// Read on every store change, so a save that changes the schedule, or
-			// a series' last date ending in an editor left open, shows or hides the panel.
+			// a series' last occurrence ending in an editor left open, shows or hides the panel.
 			isPast: hasEventPast(),
 			isSaving: editorSelect.isSavingPost(),
 			isDirty: editorSelect.isEditedPostDirty(),

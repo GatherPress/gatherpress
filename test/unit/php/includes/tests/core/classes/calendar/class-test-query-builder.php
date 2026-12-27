@@ -8,10 +8,10 @@
 
 namespace GatherPress\Tests\Core\Calendar;
 
-use GatherPress\Core\Event\Occurrence_Index;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
@@ -112,6 +112,7 @@ class Test_Query_Builder extends Base {
 	 * Coverage for get_requested_page.
 	 *
 	 * @covers ::get_requested_page
+	 * @covers ::get_url_key
 	 *
 	 * @return void
 	 */
@@ -137,6 +138,47 @@ class Test_Query_Builder extends Base {
 
 		$this->set_url_params( array( 'query-3-page' => false ) );
 		$this->assertSame( 1, Query_Builder::get_requested_page( 3 ), 'Failed to assert an array is ignored.' );
+	}
+
+	/**
+	 * Coverage for get_requested_date.
+	 *
+	 * @covers ::get_requested_date
+	 * @covers ::get_url_key
+	 *
+	 * @return void
+	 */
+	public function test_get_requested_date(): void {
+		$this->assertSame( '', Query_Builder::get_requested_date( 3 ), 'Failed to assert no date without one.' );
+
+		$this->set_url_params( array( 'query-3-date' => '2026-11' ) );
+		$this->assertSame( '2026-11', Query_Builder::get_requested_date( 3 ) );
+		$this->assertSame( '', Query_Builder::get_requested_date( 4 ), 'Failed to assert another Query Loop\'s date.' );
+
+		$this->set_url_params( array( 'query-date' => '2026-11-03' ) );
+		$this->assertSame(
+			'2026-11-03',
+			Query_Builder::get_requested_date( null ),
+			'Failed to assert the key without a queryId.'
+		);
+
+		foreach ( array( '2026-13', '2026-02-30', '2026-1', '26-11', '2026-11-03x', 'next' ) as $date ) {
+			$this->set_url_params( array( 'query-3-date' => $date ) );
+			$this->assertSame( '', Query_Builder::get_requested_date( 3 ), "Failed to assert {$date} is ignored." );
+		}
+	}
+
+	/**
+	 * Coverage for get_url_key.
+	 *
+	 * @covers ::get_url_key
+	 *
+	 * @return void
+	 */
+	public function test_get_url_key(): void {
+		$this->assertSame( 'query-3-page', Query_Builder::get_url_key( 3, 'page' ) );
+		$this->assertSame( 'query-3-date', Query_Builder::get_url_key( '3', 'date' ) );
+		$this->assertSame( 'query-date', Query_Builder::get_url_key( null, 'date' ) );
 	}
 
 	/**
@@ -326,7 +368,7 @@ class Test_Query_Builder extends Base {
 			$entries,
 			'A post has no date of its own.'
 		);
-		$this->assertTrue( $vars[ Event\Query::OCCURRENCES_PARAM ], 'The query joins the date index.' );
+		$this->assertTrue( $vars[ Event\Query::OCCURRENCES_PARAM ], 'The query joins the occurrence index.' );
 		$this->assertTrue( $vars['no_found_rows'], 'Failed to assert the query counts no rows.' );
 		$this->assertFalse( $vars['cache_results'], 'Rows of an ID and a date are not cached as posts.' );
 		$this->assertSame( 'Zyxcalendarids', get_post( $post_id )->post_title, 'The whole post is loaded once.' );

@@ -252,4 +252,40 @@ class Test_Cleanup extends Base {
 
 		$this->assertNotNull( get_comment( $comment_id ), 'The link has 24 hours from when it was sent.' );
 	}
+
+	/**
+	 * An old RSVP a moderator unapproved is kept, so its mark stays.
+	 *
+	 * @since 0.37.3
+	 * @covers ::rsvp_cleanup
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_cleanup_job_keeps_rsvps_a_moderator_unapproved(): void {
+		$post_id   = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$old_date  = '2023-12-25 10:00:00';
+		$create    = fn(): int => $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_type'     => Rsvp::COMMENT_TYPE,
+				'comment_approved' => 0,
+				'comment_date'     => $old_date,
+				'comment_date_gmt' => $old_date,
+			)
+		);
+		$moderated = $create();
+		$waiting   = $create();
+
+		update_comment_meta( $moderated, Token::UNAPPROVED_META_KEY, '1' );
+
+		Cleanup::get_instance()->rsvp_cleanup();
+
+		$this->assertNotNull( get_comment( $moderated ), 'Failed to assert an unapproved RSVP is kept.' );
+		$this->assertSame(
+			'1',
+			get_comment_meta( $moderated, Token::UNAPPROVED_META_KEY, true ),
+			'Failed to assert the mark is kept.'
+		);
+		$this->assertNull( get_comment( $waiting ), 'Failed to assert an old RSVP nobody confirmed is deleted.' );
+	}
 }

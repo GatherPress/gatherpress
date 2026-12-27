@@ -12,7 +12,7 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Calendar\External\Cache;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Network;
@@ -58,7 +58,7 @@ final class Options extends Base {
 	 * Remove the per-site options.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Removes the date index's options.
+	 * @since TBD    Removes the occurrence index's options.
 	 *
 	 * @return void
 	 */

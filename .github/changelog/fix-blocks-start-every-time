@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Start the RSVP blocks every time a page opens. Before, on a slow connection, an RSVP could be saved while the page still showed the RSVP button and the old attendee count.

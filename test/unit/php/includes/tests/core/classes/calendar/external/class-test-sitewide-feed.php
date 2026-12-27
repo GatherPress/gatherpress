@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Sitewide_Feed;
 use GatherPress\Core\Calendar\External\Template;
 use GatherPress\Tests\Base;
@@ -94,6 +95,65 @@ class Test_Sitewide_Feed extends Base {
 	}
 
 	/**
+	 * With index permalinks the sitewide feed URL reaches its own rewrite rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_regex_pattern
+	 *
+	 * @return void
+	 */
+	public function test_sitewide_feed_with_index_permalinks(): void {
+		global $wp_rewrite;
+
+		$permalink_structure = (string) $wp_rewrite->permalink_structure;
+		$extra_rules_top     = $wp_rewrite->extra_rules_top;
+
+		try {
+			$wp_rewrite->set_permalink_structure( '/index.php/%postname%/' );
+			Setup::get_instance()->register_endpoints();
+			$wp_rewrite->flush_rules();
+
+			$this->assertSame(
+				'index.php/feed/(ical)/?$',
+				Utility::invoke_hidden_method(
+					new Sitewide_Feed(
+						array( new Template( Setup::ICAL_SLUG, '__return_empty_array' ) ),
+						Setup::QUERY_VAR
+					),
+					'get_regex_pattern'
+				),
+				'With index permalinks the pattern should start with the rewrite root.'
+			);
+			$this->assertSame(
+				home_url( '/index.php/feed/ical/' ),
+				get_feed_link( Setup::ICAL_SLUG ),
+				'With index permalinks the feed URL should start with index.php.'
+			);
+
+			// Without PATH_INFO, as on many servers.
+			$this->go_to( get_feed_link( Setup::ICAL_SLUG ) );
+
+			$this->assertSame(
+				'index.php/feed/(ical)/?$',
+				$GLOBALS['wp']->matched_rule,
+				'The feed URL should match the sitewide feed rule.'
+			);
+			$this->assertSame( Setup::ICAL_SLUG, get_query_var( 'feed' ), 'The request should be a feed.' );
+			$this->assertSame(
+				Setup::ICAL_SLUG,
+				get_query_var( Setup::QUERY_VAR ),
+				'The request should reach the calendar endpoint.'
+			);
+		} finally {
+			// Drop the index.php rules register_endpoints() added, so later tests don't see them.
+			$wp_rewrite->extra_rules_top = $extra_rules_top;
+			$wp_rewrite->set_permalink_structure( $permalink_structure );
+			$wp_rewrite->flush_rules();
+		}
+	}
+
+	/**
 	 * Coverage for is_valid method.
 	 *
 	 * @covers ::is_valid
@@ -135,6 +195,35 @@ class Test_Sitewide_Feed extends Base {
 			$instance->is_valid(),
 			'Failed to assert that is_valid returns false when the request is singular.'
 		);
+	}
+
+	/**
+	 * A feed requested with a query string is valid, unless it is an archive or a search.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_is_valid_with_a_query_string(): void {
+		$instance = new Sitewide_Feed(
+			array( new Template( 'ical', '__return_empty_array' ) ),
+			Setup::QUERY_VAR
+		);
+		$term_id  = $this->factory->term->create( array( 'taxonomy' => 'category' ) );
+
+		$this->go_to( home_url( '/?feed=ical' ) );
+
+		$this->assertTrue( $instance->is_valid(), 'Failed to assert that ?feed=ical is valid.' );
+
+		$this->go_to( home_url( '/?cat=' . $term_id . '&feed=ical' ) );
+
+		$this->assertFalse( $instance->is_valid(), 'Failed to assert that a category feed is not valid.' );
+
+		$this->go_to( home_url( '/?s=x&feed=ical' ) );
+
+		$this->assertFalse( $instance->is_valid(), 'Failed to assert that a search feed is not valid.' );
 	}
 
 	/**

@@ -11,21 +11,32 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, usePostTypeSupports, isRsvpEnabledForEvent } from '../../helpers/event';
-import { EVENT_REST_API } from '../../helpers/namespace';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
+import {
+	hasValidEventId,
+	DISABLED_FIELD_OPACITY,
+	getEventMeta,
+	getRsvpResponsesPath,
+	getShownOccurrence,
+	usePostTypeSupports,
+	isRsvpEnabledForEvent,
+} from '../../helpers/event';
 import { isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
 
 /**
  * Fetch RSVP responses from the API.
  *
- * @param {number} postId The post ID for which to fetch RSVP responses.
+ * @since TBD Takes the occurrence.
+ *
+ * @param {number}      postId       The post ID for which to fetch RSVP responses.
+ * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
  *
  * @return {Promise<Object>} The RSVP responses data.
  */
-async function fetchRsvpResponses( postId ) {
+async function fetchRsvpResponses( postId, recurrenceId ) {
 	return apiFetch( {
-		path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ postId }`,
+		path: getRsvpResponsesPath( postId, recurrenceId ),
 	} );
 }
 
@@ -39,6 +50,8 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {Object}   root0.context       - Block context data.
  * @since 0.34.0
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
+ * @since TBD Shows the RSVPs of a Query Loop row's occurrence, and in one occurrence's editor, that occurrence's.
  *
  * @return {JSX.Element} The rendered edit interface.
  */
@@ -64,18 +77,13 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		( isEventContext ? context?.postId : null ) ??
 		null;
 
-	// Subscribe to event data to trigger re-renders when data loads.
-	// This ensures hasValidEventId works correctly after async data fetch.
-	// Only subscribe if we have a valid postId from event context or an
-	// explicit override.
+	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
+	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
 	const { enableRsvp } = useSelect(
-		( select ) => {
-			if ( postId && ( hasExplicitOverride || isDescendentOfQueryLoop || isEventContext ) ) {
-				return getEventMeta( select, postId, attributes );
-			}
-			return { enableRsvp: true };
-		},
-		[ postId, attributes, hasExplicitOverride, isDescendentOfQueryLoop, isEventContext ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta, occurrence ),
+		[ postId, attributes, ownMeta, occurrence ],
 	);
 
 	// Check if block has a valid event connection. An explicit override
@@ -108,10 +116,15 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 		},
 	} );
 
+	// The RSVPs of the occurrence a Query Loop row shows, or of the occurrence being edited.
+	const recurrenceId = useSelect(
+		( select ) => getShownOccurrence( context, postId, isDescendentOfQueryLoop, select ),
+		[ context, postId, isDescendentOfQueryLoop ],
+	);
+
 	// Fetch responses when postId changes.
 	useEffect( () => {
-		// Only fetch if we have a postId from event context.
-		if ( ! postId || ( ! isDescendentOfQueryLoop && ! isEventContext ) ) {
+		if ( ! postId ) {
 			setResponses( null );
 			setLoading( false );
 			return;
@@ -119,26 +132,29 @@ const Edit = ( { attributes, setAttributes, context } ) => {
 
 		setLoading( true );
 
-		fetchRsvpResponses( postId )
+		// A response that arrives after the post or occurrence changed is dropped.
+		let current = true;
+
+		fetchRsvpResponses( postId, recurrenceId )
 			.then( ( response ) => {
-				setResponses( response.data );
-				setLoading( false );
+				if ( current ) {
+					setResponses( response.data );
+					setLoading( false );
+				}
 			} )
 			.catch( () => {
-				setLoading( false );
+				if ( current ) {
+					setResponses( null );
+					setLoading( false );
+				}
 			} );
-	}, [ postId, isDescendentOfQueryLoop, isEventContext ] );
 
-	// Map status to response key.
-	const statusMap = {
-		attending: 'attending',
-		waiting_list: 'waiting_list',
-		not_attending: 'not_attending',
-	};
+		return () => {
+			current = false;
+		};
+	}, [ postId, recurrenceId ] );
 
-	// Get count from responses.
-	const responseKey = statusMap[ status ] || 'attending';
-	const count = responses?.[ responseKey ]?.count ?? 0;
+	const count = responses?.[ status ]?.count ?? 0;
 
 	// Format display text.
 	const displayLabel = 1 === count ? singularLabel : pluralLabel;

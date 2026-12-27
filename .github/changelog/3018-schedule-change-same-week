@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Changing the schedule of an event that repeats on several days a week, or at several times a day, moves each occurrence's RSVPs to its own week's new day and time, rather than moving some of them to the week before or after.

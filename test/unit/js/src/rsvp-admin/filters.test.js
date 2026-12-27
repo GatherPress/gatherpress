@@ -47,7 +47,7 @@ describe( 'buildFilterUrl', () => {
 		);
 	} );
 
-	it( 'carries a chosen date with its event, and never without one', () => {
+	it( 'carries a chosen occurrence with its event, and never without one', () => {
 		const url = buildFilterUrl( `${ SCREEN }&recurrence_id=20990105T190000`, 11, [], '', '20990112T190000' );
 
 		expect( url ).toContain( 'post_id=11' );

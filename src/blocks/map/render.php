@@ -256,14 +256,21 @@ if ( 'interactive' === $gatherpress_render_mode ) {
 		$gatherpress_block_context['i18n']['mapLabel'] = __( 'Map of the listed posts', 'gatherpress' );
 
 		// Hidden until the script runs, so there is no empty box without it. The key
-		// remounts the map when pagination changes which events it shows.
+		// remounts the map when pagination changes which events it shows. md5() only shortens it.
 		$gatherpress_wrapper_attr_args['hidden']      = 'hidden';
-		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) );
+		$gatherpress_wrapper_attr_args['data-wp-key'] = md5( (string) wp_json_encode( $gatherpress_markers ) ); // NOSONAR.
 	}
 
 	$gatherpress_wrapper_attr_args['data-wp-interactive'] = 'gatherpress/map';
 	$gatherpress_wrapper_attr_args['data-wp-init']        = 'callbacks.init';
-	$gatherpress_wrapper_attr_args['data-wp-context']     = (string) wp_json_encode( $gatherpress_block_context );
+	// The JSON_HEX_* flags leave no character reference in the attribute for the
+	// browser to decode, so the script gets each string exactly as PHP made it.
+	// Without them, a custom attribution saved as `&lt;img …&gt;` reached
+	// Leaflet's attribution control as a tag.
+	$gatherpress_wrapper_attr_args['data-wp-context'] = (string) wp_json_encode(
+		$gatherpress_block_context,
+		JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+	);
 }
 
 printf(
@@ -274,7 +281,11 @@ printf(
 if ( '' !== $gatherpress_static_map_url ) {
 	/* translators: %s: full address of the venue. */
 	$gatherpress_alt    = sprintf( __( 'Map of %s', 'gatherpress' ), $gatherpress_address );
-	$gatherpress_href   = (string) ( $attributes['href'] ?? '' );
+	$gatherpress_href   = Map_Block::get_link(
+		$attributes,
+		(string) ( $gatherpress_venue_meta['latitude'] ?? '' ),
+		(string) ( $gatherpress_venue_meta['longitude'] ?? '' )
+	);
 	$gatherpress_target = (string) ( $attributes['linkTarget'] ?? '' );
 	$gatherpress_rel    = (string) ( $attributes['rel'] ?? '' );
 

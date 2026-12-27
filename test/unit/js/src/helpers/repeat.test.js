@@ -14,10 +14,13 @@ import { useSelect } from '@wordpress/data';
  */
 import {
 	REPEAT_FIELD,
+	dateFieldOrder,
 	defaultEndDate,
 	defaultPattern,
+	earlierTime,
 	editablePattern,
 	formatDate,
+	datesChanged,
 	hasStarted,
 	intervalLabel,
 	listOf,
@@ -27,8 +30,11 @@ import {
 	onOrdinalWeekday,
 	onWeekday,
 	summarize,
+	summarizeEarlier,
+	timeAndLength,
 	toRequest,
 	tomorrowIn,
+	typedDate,
 	useIsStartedSeries,
 	weekdayName,
 	weekdayOf,
@@ -176,6 +182,16 @@ describe( 'repeat helpers', () => {
 		] );
 	} );
 
+	it( 'gives a pattern\'s time with its preset length or its end', () => {
+		expect( timeAndLength( { times: [ '19:00' ], duration: 90 } ) ).toBe( '7:00 pm, 1.5 hours' );
+		expect( timeAndLength( { times: [ '09:05' ], duration: 45 } ) ).toBe( '9:05 am to 9:50 am' );
+		expect( timeAndLength( { times: [ '19:00' ], duration: 360 } ) ).toBe( '7:00 pm to 1:00 am, 1 day later' );
+		expect( timeAndLength( { times: [ '19:00' ], duration: 2880 } ) ).toBe( '7:00 pm to 7:00 pm, 2 days later' );
+		expect( timeAndLength( { times: [ '19:00' ], duration: 0 } ) ).toBe( '7:00 pm' );
+		expect( timeAndLength( { times: [ '19:00' ] } ) ).toBe( '7:00 pm' );
+		expect( timeAndLength( {} ) ).toBe( '' );
+	} );
+
 	it( 'summarizes each frequency in whole sentences, singular and plural', () => {
 		const cases = [
 			[ null, 'Does not repeat.' ],
@@ -210,6 +226,42 @@ describe( 'repeat helpers', () => {
 		expect( formatDate( '2027-03-01' ) ).toBe( 'March 1, 2027' );
 	} );
 
+	it( 'orders a date\'s fields as a date format does', () => {
+		expect( dateFieldOrder( 'F j, Y' ) ).toEqual( [ 'month', 'day', 'year' ] );
+		expect( dateFieldOrder( 'Y-m-d' ) ).toEqual( [ 'year', 'month', 'day' ] );
+		expect( dateFieldOrder( 'd/m/Y' ) ).toEqual( [ 'day', 'month', 'year' ] );
+		expect( dateFieldOrder( 'n/j/y' ) ).toEqual( [ 'month', 'day', 'year' ] );
+		// An escaped letter is text: "\\d\\e" here is the word "de", not a day.
+		expect( dateFieldOrder( 'Y \\d\\e F j' ) ).toEqual( [ 'year', 'month', 'day' ] );
+		// A part the format leaves out comes last, and parts left out together keep their usual order.
+		expect( dateFieldOrder( 'F Y' ) ).toEqual( [ 'month', 'year', 'day' ] );
+		expect( dateFieldOrder( 'Y' ) ).toEqual( [ 'year', 'day', 'month' ] );
+		expect( dateFieldOrder( '' ) ).toEqual( [ 'day', 'month', 'year' ] );
+	} );
+
+	it( 'makes a date of a typed day, month and year', () => {
+		expect( typedDate( { day: 5, month: 3, year: 2029 } ) ).toBe( '2029-03-05' );
+		expect( typedDate( { day: 31, month: 12, year: 9999 } ) ).toBe( '9999-12-31' );
+		// A year before 1000 is the year typed, not one in the 1900s.
+		expect( typedDate( { day: 1, month: 1, year: 29 } ) ).toBe( '0029-01-01' );
+		// A day past the month's end is its last day.
+		expect( typedDate( { day: 31, month: 2, year: 2028 } ) ).toBe( '2028-02-29' );
+		expect( typedDate( { day: 31, month: 2, year: 2029 } ) ).toBe( '2029-02-28' );
+		expect( typedDate( { day: 99, month: 4, year: 2029 } ) ).toBe( '2029-04-30' );
+	} );
+
+	it( 'makes no date of parts that are missing or out of range', () => {
+		expect( typedDate( { day: NaN, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: NaN, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: NaN } ) ).toBeNull();
+		expect( typedDate( { day: 1.5, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 0, month: 3, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 0, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 13, year: 2029 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: 0 } ) ).toBeNull();
+		expect( typedDate( { day: 5, month: 3, year: 10000 } ) ).toBeNull();
+	} );
+
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
@@ -242,10 +294,32 @@ describe( 'repeat helpers', () => {
 		expect( hasStarted( 'publish', JSON.stringify( { dateTimeStart: '2020-01-10 19:00:00' } ) ) ).toBe( true );
 	} );
 
+	it( 'tells whether the edited dates differ from the saved ones', () => {
+		const saved = JSON.stringify( { dateTimeStart: '2099-01-10 19:00:00', dateTimeEnd: '2099-01-10 20:00:00', timezone: 'UTC' } );
+		const edit = ( changes ) => JSON.stringify( { ...JSON.parse( saved ), ...changes } );
+
+		expect( datesChanged( saved, edit( { dateTimeStart: '2099-01-11 19:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { dateTimeEnd: '2099-01-10 21:00:00' } ) ) ).toBe( true );
+		expect( datesChanged( saved, edit( { timezone: 'Asia/Tokyo' } ) ) ).toBe( true );
+		// The same dates written in another form, or with other keys, aren't a change.
+		expect(
+			datesChanged( saved, JSON.stringify( { timezone: 'UTC', dateTimeEnd: '2099-01-10 20:00:00', dateTimeStart: '2099-01-10 19:00:00', other: 1 } ) ),
+		).toBe( false );
+		expect( datesChanged( saved, saved ) ).toBe( false );
+		expect( datesChanged( undefined, saved ) ).toBe( false );
+		expect( datesChanged( saved, undefined ) ).toBe( false );
+		expect( datesChanged( saved, '{not json' ) ).toBe( false );
+		expect( datesChanged( saved, 'null' ) ).toBe( true );
+	} );
+
 	it( 'builds the field value to save', () => {
 		const timed = { frequency: 'DAILY', times: [ '20:00' ], duration: 60 };
 
 		expect( toRequest( null ) ).toEqual( { pattern: null } );
+		expect( toRequest( null, { rsvps: { default: 'next' } } ) ).toEqual( {
+			pattern: null,
+			rsvps: { default: 'next' },
+		} );
 		expect( toRequest( timed ) ).toEqual( { pattern: { frequency: 'DAILY' } } );
 		expect( toRequest( timed, { from: '2027-01-01' } ) ).toEqual( { pattern: timed, from: '2027-01-01' } );
 		expect( toRequest( timed, { from: '2027-01-01', cancel: true } ) ).toEqual( {
@@ -253,6 +327,31 @@ describe( 'repeat helpers', () => {
 			from: '2027-01-01',
 			scheduled: null,
 		} );
+	} );
+
+	it( 'sums up an earlier schedule with its dates', () => {
+		const weekly = { frequency: 'WEEKLY', interval: 1, weekdays: [ 'MO' ], starts_on: '2026-11-02', ends_on: '2026-11-30' };
+
+		expect( summarizeEarlier( weekly ) ).toBe( 'November 2, 2026 to November 30, 2026: Every week on Monday.' );
+		// Changed after its first occurrence.
+		expect( summarizeEarlier( { ...weekly, ends_on: '2026-11-02' } ) ).toBe( 'November 2, 2026: Every week on Monday.' );
+		// An event that didn't repeat at first.
+		expect( summarizeEarlier( { frequency: null, starts_on: '2026-11-02', ends_on: '2026-11-02' } ) ).toBe(
+			'November 2, 2026',
+		);
+	} );
+
+	it( 'gives an earlier schedule\'s time, or what stands in for it', () => {
+		const timed = { times: [ '19:00' ], duration: 60, is_all_day: false, showable: true };
+
+		expect( earlierTime( timed ) ).toBe( '7:00 pm, 1 hour' );
+		expect( earlierTime( { ...timed, times: [], is_all_day: true } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 1440 } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 2880 } ) ).toBe( 'All day, 2 days' );
+		expect( earlierTime( { is_all_day: true } ) ).toBe( 'All day' );
+		expect( earlierTime( { ...timed, times: [ '09:00', '19:00' ], showable: false } ) ).toBe(
+			'Its times can\'t be shown here.',
+		);
 	} );
 
 	it( 'tells whether the edited event is a started series', () => {

@@ -473,7 +473,7 @@ class Test_Post_Organizer extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_organize_entries_with_dates(): void {
+	public function test_organize_entries_with_occurrences(): void {
 		$post_id    = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
 		$organizer  = $this->get_organizer( '2026-10-01', '2026-10-31' );
 		$occurrence = array(
