@@ -382,6 +382,28 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Has another request do something just as this one gets an event's lock.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable(): void $change What the other request does.
+	 *
+	 * @return void
+	 */
+	protected function before_the_lock( callable $change ): void {
+		$run = static function ( string $query ) use ( &$run, $change ): string {
+			if ( str_contains( $query, 'GET_LOCK(' ) ) {
+				remove_filter( 'query', $run );
+				$change();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $run );
+	}
+
+	/**
 	 * Has another request change whether an RSVP is anonymous, just as this one gets the event's lock.
 	 *
 	 * What this request has cached stays as it was, since another request's change doesn't reach it.
@@ -394,19 +416,13 @@ abstract class Base extends PMC_Base {
 	 * @return void
 	 */
 	protected function choose_before_the_lock( int $comment_id, bool $anonymous ): void {
-		$choose = static function ( string $query ) use ( &$choose, $comment_id, $anonymous ): string {
-			if ( str_contains( $query, 'GET_LOCK(' ) ) {
-				remove_filter( 'query', $choose );
-
+		$this->before_the_lock(
+			static function () use ( $comment_id, $anonymous ): void {
 				$cached = wp_cache_get( $comment_id, 'comment_meta' );
 
 				update_comment_meta( $comment_id, Rsvp::ANONYMOUS_META_KEY, (int) $anonymous );
 				wp_cache_set( $comment_id, $cached, 'comment_meta' );
 			}
-
-			return $query;
-		};
-
-		add_filter( 'query', $choose );
+		);
 	}
 }

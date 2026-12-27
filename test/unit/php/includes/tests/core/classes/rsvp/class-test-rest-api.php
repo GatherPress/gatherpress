@@ -17,6 +17,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Email;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Settings;
@@ -3525,6 +3526,23 @@ class Test_Rest_Api extends Base {
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
 		$this->assertSame( 1, $update( $change ), 'The event no longer allows it.' );
 		$this->assertSame( 'attending', $rsvp->get( $member )['status'] );
+
+		// A change after the event isn't taken, and still answers with what the person chose.
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-01 10:00:00',
+				'datetime_end'   => '2020-01-01 12:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_body_params( array( 'post_id' => $post_id ) + $change );
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertFalse( $data['success'] );
+		$this->assertSame( 1, $data['anonymous'] );
 	}
 
 	/**
@@ -3574,6 +3592,57 @@ class Test_Rest_Api extends Base {
 		$this->assertArrayNotHasKey( 'code', $data );
 		$this->assertSame( 0, $data['anonymous'], 'They showed their name meanwhile.' );
 		$this->assertSame( 'not_attending', $rsvp->get( $member )['status'] );
+	}
+
+	/**
+	 * An organizer who adds someone just as they RSVP themselves changes that RSVP, rather than adding a second one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp::locked
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_by_an_organizer_finds_an_rsvp_made_meanwhile(): void {
+		$post_id = $this->make_event_owned_by( 'administrator', 'publish' );
+		$member  = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_body_params(
+			array(
+				'post_id' => $post_id,
+				'user_id' => $member,
+				'status'  => 'attending',
+			)
+		);
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		// Looked up before the lock, as the permission check does.
+		$this->assertNull( $rsvp->find( $member ) );
+		$this->before_the_lock(
+			static function () use ( $post_id, $member ): void {
+				$last_changed = wp_cache_get_last_changed( 'comment' );
+
+				( new Rsvp( $post_id ) )->save( $member, 'attending', 1 );
+
+				// Another request's change doesn't reach what this one has cached.
+				wp_cache_set( 'last_changed', $last_changed, 'comment' );
+			}
+		);
+
+		$data  = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+		$count = Query::get_instance()->get_rsvps(
+			array(
+				'post_id' => $post_id,
+				'count'   => true,
+			)
+		);
+
+		$this->assertTrue( $data['success'] );
+		$this->assertSame( 1, $data['anonymous'], 'They hid their name.' );
+		$this->assertSame( 1, $count, 'They have one RSVP.' );
 	}
 
 	/**

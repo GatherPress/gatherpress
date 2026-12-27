@@ -513,14 +513,21 @@ final class Rsvp {
 	 * @return T|null The callback's return value, or null when a lock is not granted.
 	 */
 	public function locked( callable $callback ): mixed {
+		$run = static function ( self $rsvp ) use ( $callback ): mixed {
+			// So an RSVP another request made or removed while this one waited isn't missed for this request's cache.
+			wp_cache_set_comments_last_changed();
+
+			return $callback( $rsvp );
+		};
+
 		if ( null === $this->recurrence_id ) {
-			return $this->lock->run( fn(): mixed => $callback( $this ) );
+			return $this->lock->run( fn(): mixed => $run( $this ) );
 		}
 
 		$post_id = (int) ( $this->post->ID ?? 0 );
 
 		return ( new Lock( $post_id, 'rules' ) )->run(
-			function () use ( $callback, $post_id ): mixed {
+			function () use ( $run, $post_id ): mixed {
 				// Read from the database, not this request's meta cache, which can predate a change.
 				wp_cache_delete( $post_id, 'post_meta' );
 
@@ -529,7 +536,7 @@ final class Rsvp {
 
 				$rsvp->is_organizer = $this->is_organizer;
 
-				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
+				return $rsvp->lock->run( static fn(): mixed => $run( $rsvp ) );
 			}
 		);
 	}

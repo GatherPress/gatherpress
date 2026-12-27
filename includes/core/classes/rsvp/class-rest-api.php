@@ -721,7 +721,8 @@ final class Rest_Api {
 			'success'     => $success,
 			'status'      => $status,
 			'guests'      => $guests,
-			'anonymous'   => (int) $anonymous,
+			// Still null when an organizer's change that didn't say was never tried, such as after the event.
+			'anonymous'   => (int) ( $anonymous ?? ( new Anonymity( $rsvp ) )->chosen_by( $user_identifier ) ),
 			'responses'   => $responses,
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		) + $refusal;
