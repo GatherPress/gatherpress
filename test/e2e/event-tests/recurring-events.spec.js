@@ -313,12 +313,15 @@ test.describe( 'Recurring events', () => {
 		await test.step( 'click below the last block, which adds an empty paragraph', async () => {
 			const last = canvas.getByText( 'Bring a pen.' );
 
-			await last.scrollIntoViewIfNeeded();
+			// Blocks that are still loading can push the text down after it is scrolled to, and the click would miss.
+			await expect( async () => {
+				await last.evaluate( ( text ) => text.scrollIntoView( { block: 'center' } ) );
 
-			const { x, y, height } = await last.boundingBox();
+				const { x, y, height } = await last.boundingBox();
 
-			await page.mouse.click( x + 20, y + height + 60 );
-			await expect.poll( blocks ).toBe( before + 1 );
+				await page.mouse.click( x + 20, y + height + 60 );
+				await expect.poll( blocks, { timeout: 1000 } ).toBe( before + 1 );
+			} ).toPass( { timeout: 10000 } );
 		} );
 
 		await canvas.getByRole( 'textbox', { name: 'Add title' } ).fill( guest );

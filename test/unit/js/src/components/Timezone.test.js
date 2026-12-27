@@ -12,6 +12,7 @@ import Timezone from '@src/components/Timezone';
 
 const mockSetTimezone = jest.fn();
 let mockFrozen = false;
+let mockChoices;
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { setTimezone: mockSetTimezone } ),
@@ -34,7 +35,7 @@ jest.mock( '@wordpress/components', () => ( {
 	),
 } ) );
 jest.mock( '@src/helpers/editor-settings', () => ( {
-	getFromConfig: () => ( { UTC: { UTC: 'UTC', 'Europe/Berlin': 'Berlin' } } ),
+	getFromConfig: () => mockChoices,
 } ) );
 jest.mock( '@src/helpers/editor', () => ( { enableSave: jest.fn() } ) );
 jest.mock( '@src/helpers/datetime', () => ( {
@@ -48,6 +49,7 @@ jest.mock( '@src/helpers/repeat', () => ( {
 describe( 'Timezone', () => {
 	beforeEach( () => {
 		mockFrozen = false;
+		mockChoices = { UTC: { UTC: 'UTC', 'Europe/Berlin': 'Berlin' } };
 		mockSetTimezone.mockClear();
 	} );
 
@@ -71,5 +73,12 @@ describe( 'Timezone', () => {
 
 		expect( select ).toBeDisabled();
 		expect( select ).toHaveAccessibleDescription( /The first date has passed/ );
+	} );
+
+	it.each( [ [ 'missing', undefined ], [ 'empty', {} ] ] )( 'says so when the choices are %s', ( reason, choices ) => {
+		mockChoices = choices;
+		render( <Timezone /> );
+
+		expect( screen.getByRole( 'option' ) ).toHaveTextContent( 'Error, no choices available' );
 	} );
 } );
