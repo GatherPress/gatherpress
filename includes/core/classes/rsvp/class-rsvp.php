@@ -206,6 +206,15 @@ final class Rsvp {
 	private bool $is_organizer = false;
 
 	/**
+	 * Whether a save may only change an RSVP that exists, not add one.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $is_change_only = false;
+
+	/**
 	 * The occurrence itself, looked up on first use. False until then.
 	 *
 	 * @since TBD
@@ -449,7 +458,9 @@ final class Rsvp {
 	 * moves to the waiting list once the event is full. A request to be
 	 * anonymous is refused, and nothing is saved, when the event does not allow
 	 * anonymous RSVPs, since saving it would publish a name the responder wanted
-	 * hidden. Someone who is anonymous already stays anonymous there.
+	 * hidden. Someone who is anonymous already stays anonymous there. An intent
+	 * that keeps the anonymity takes the one saved once the lock is held, and
+	 * is never refused for it.
 	 *
 	 * An RSVP to an occurrence of a repeating event first waits out any schedule
 	 * change, taking the schedule's lock before the RSVP lock, the order of
@@ -519,7 +530,8 @@ final class Rsvp {
 				$recurrence_id = Occurrence_Link::get_instance()->current_id( $post_id, (string) $this->recurrence_id );
 				$rsvp          = new self( $post_id, $recurrence_id );
 
-				$rsvp->is_organizer = $this->is_organizer;
+				$rsvp->is_organizer   = $this->is_organizer;
+				$rsvp->is_change_only = $this->is_change_only;
 
 				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
 			}
@@ -558,9 +570,11 @@ final class Rsvp {
 		$anonymity = new Anonymity( $this );
 
 		// Before RSVPs open, and once they close, only someone who already has a place can change it.
-		// Someone who asked to be anonymous must not have their name published instead.
+		// Someone who asked to be anonymous must not have their name published instead, and an RSVP removed
+		// meanwhile isn't added again by someone who may only change it.
 		if (
-			( '' !== $window_state && ! $this->has_place( $current_response ) )
+			( $this->is_change_only && null === $current_response )
+			|| ( '' !== $window_state && ! $this->has_place( $current_response ) )
 			|| ( $intent->data->anonymous && $anonymity->is_refused( $current_response, $intent->data->status ) )
 		) {
 			return null;
@@ -1399,6 +1413,22 @@ final class Rsvp {
 	 */
 	public function as_organizer(): self {
 		$this->is_organizer = true;
+
+		return $this;
+	}
+
+	/**
+	 * Refuses a save that would add an RSVP, for someone who may only change one.
+	 *
+	 * Asked once the save holds the lock, since the RSVP can be removed after
+	 * the caller checked that it exists.
+	 *
+	 * @since TBD
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function only_changing(): self {
+		$this->is_change_only = true;
 
 		return $this;
 	}

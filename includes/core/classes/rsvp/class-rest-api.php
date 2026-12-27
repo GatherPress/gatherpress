@@ -676,6 +676,10 @@ final class Rest_Api {
 				$guests = 0;
 			}
 
+			if ( $this->may_only_change( $rsvp, $post_id, $is_managing_other, null !== $rsvp_token ) ) {
+				$rsvp->only_changing();
+			}
+
 			$requested   = $status;
 			$user_record = $this->save_in_order( $rsvp, $user_identifier, $params, $status, $anonymous, $guests );
 			$status      = $user_record['status'];
@@ -721,7 +725,8 @@ final class Rest_Api {
 			'success'     => $success,
 			'status'      => $status,
 			'guests'      => $guests,
-			'anonymous'   => (int) $anonymous,
+			// Still null when an organizer didn't say and nothing was saved.
+			'anonymous'   => $anonymous ?? (int) $rsvp->find( $user_identifier )?->data->anonymous,
 			'responses'   => $responses,
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		) + $refusal;
@@ -1131,6 +1136,29 @@ final class Rest_Api {
 			&& ! $is_closed_to_session
 			&& ! $rsvp->is_canceled()
 			&& ! $event->has_event_past();
+	}
+
+	/**
+	 * Whether a request may change an RSVP that exists, but not add one.
+	 *
+	 * True for a session where guests can't RSVP, and for someone who manages
+	 * the event but may not add other users to it (see `can_manage_rsvp()`).
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp              The RSVPs of the event, or of the occurrence asked for.
+	 * @param int  $post_id           The event's post ID.
+	 * @param bool $is_managing_other Whether the current user is responding for someone else.
+	 * @param bool $has_session       Whether an RSVP session identifies the person.
+	 *
+	 * @return bool True when it may only change an RSVP.
+	 */
+	private function may_only_change( Rsvp $rsvp, int $post_id, bool $is_managing_other, bool $has_session ): bool {
+		return ( $has_session && ! $rsvp->allows_open_rsvp() )
+			|| (
+				$is_managing_other
+				&& ! Event_Rest_Api::can_email_all_users( (string) get_post_type( $post_id ) )
+			);
 	}
 
 	/**

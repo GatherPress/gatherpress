@@ -372,14 +372,8 @@ abstract class Base extends PMC_Base {
 	 * @return void
 	 */
 	protected function choose_anonymity_before_lock( int $post_id, int $user_id, bool $anonymous ): void {
-		$choose = static function ( string $query ) use ( &$choose, $post_id, $user_id, $anonymous ): string {
+		$choose = static function () use ( $post_id, $user_id, $anonymous ): void {
 			global $wpdb;
-
-			if ( ! str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
-				return $query;
-			}
-
-			remove_filter( 'query', $choose );
 
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- As another request writes it.
 			$comment_id = (int) $wpdb->get_var(
@@ -417,11 +411,31 @@ abstract class Base extends PMC_Base {
 				$wpdb->insert( $wpdb->commentmeta, $meta + array( 'meta_value' => '1' ) );
 			}
 			// phpcs:enable
+		};
+
+		$this->run_before_lock( $choose );
+	}
+
+	/**
+	 * Run a callback once, just before the next lock is taken, as another request could.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback The code to run.
+	 *
+	 * @return void
+	 */
+	protected function run_before_lock( callable $callback ): void {
+		$run = static function ( string $query ) use ( &$run, $callback ): string {
+			if ( str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				remove_filter( 'query', $run );
+				$callback();
+			}
 
 			return $query;
 		};
 
-		add_filter( 'query', $choose );
+		add_filter( 'query', $run );
 	}
 
 	/**

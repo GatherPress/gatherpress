@@ -3609,6 +3609,103 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * An RSVP removed while a change to it waits isn't added again by someone who may only change it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers ::may_only_change
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::only_changing
+	 * @covers \GatherPress\Core\Rsvp\Rsvp::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_does_not_add_back_an_rsvp_removed_meanwhile(): void {
+		$post_id = $this->make_event_owned_by( 'author', 'publish' );
+		$member  = $this->factory->user->create();
+		$guest   = 'guest@example.com';
+		$rsvp    = new Rsvp( $post_id );
+		$update  = function ( int|string $person, array $params ) use ( $post_id, $rsvp ): bool {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+			$request->set_body_params( array( 'post_id' => $post_id ) + $params );
+			$this->run_before_lock( static fn() => $rsvp->save( $person, 'no_status' ) );
+
+			return Rest_Api::get_instance()->update_rsvp( $request )->get_data()['success'];
+		};
+		$change  = array(
+			'user_id' => $member,
+			'status'  => 'not_attending',
+		);
+
+		// An author may not add someone to the event.
+		$rsvp->save( $member, 'attending' );
+		$this->assertFalse( $update( $member, $change ) );
+		$this->assertNull( $rsvp->get( $member ), 'The author did not add them back.' );
+
+		// Removing them meanwhile is what a removal asked for.
+		$rsvp->save( $member, 'attending' );
+		$this->assertTrue( $update( $member, array( 'status' => 'no_status' ) + $change ) );
+
+		// An editor may.
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$rsvp->save( $member, 'attending' );
+		$this->assertTrue( $update( $member, $change ) );
+		$this->assertSame( 'not_attending', $rsvp->get( $member )['status'] );
+
+		// A guest's session may add an RSVP only while guests can RSVP.
+		wp_set_current_user( 0 );
+
+		foreach ( array( 0, 1 ) as $open ) {
+			update_post_meta( $post_id, 'gatherpress_enable_open_rsvp', $open );
+
+			$token = ( new Token( $rsvp->save( $guest, 'attending' )['comment_id'] ) )->generate_token();
+
+			$this->set_rsvp_session_cookie( $post_id, $token->get_token_string() );
+			$this->assertSame( (bool) $open, $update( $guest, array( 'status' => 'not_attending' ) ) );
+			$this->assertSame( (bool) $open, null !== $rsvp->get( $guest ) );
+		}
+	}
+
+	/**
+	 * A change that isn't saved answers with the anonymity the attendee has.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_not_taken_answers_with_the_saved_anonymity(): void {
+		$post_id = $this->make_event_owned_by( 'administrator', 'publish' );
+		$member  = $this->factory->user->create();
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		( new Rsvp( $post_id ) )->save( $member, 'attending', 1 );
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2020-01-01 10:00:00',
+				'datetime_end'   => '2020-01-01 14:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$request->set_body_params(
+			array(
+				'post_id' => $post_id,
+				'user_id' => $member,
+				'status'  => 'not_attending',
+			)
+		);
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertFalse( $data['success'], 'The event has ended.' );
+		$this->assertSame( 1, $data['anonymous'] );
+	}
+
+	/**
 	 * Tests that a user who cannot edit the event cannot manage its attendees.
 	 *
 	 * @since 0.37.3

@@ -152,8 +152,11 @@ final class Storage {
 			return null;
 		}
 
-		// The anonymity and the guests are meta.
-		wp_cache_delete( (int) $state->comment->comment_ID, 'comment_meta' );
+		$comment_id = (int) $state->comment->comment_ID;
+
+		// The anonymity and the guests are meta, and the status is a term.
+		wp_cache_delete( $comment_id, 'comment_meta' );
+		clean_object_term_cache( $comment_id, 'comment' );
 
 		return self::hydrate( $state->comment, $identity, $provider );
 	}
