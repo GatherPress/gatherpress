@@ -3471,6 +3471,54 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * An organizer's change keeps the person anonymous, unless it says otherwise.
+	 *
+	 * The person's own form without JavaScript leaves the field out when they untick the box, so theirs is different.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Anonymity::requested_by_organizer
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_by_an_organizer_keeps_the_person_anonymous(): void {
+		$post_id   = $this->make_event_owned_by( 'administrator', 'publish' );
+		$organizer = get_current_user_id();
+		$member    = $this->factory->user->create();
+		$new       = $this->factory->user->create();
+		$rsvp      = new Rsvp( $post_id );
+		$update    = static function ( array $params ) use ( $post_id ): int {
+			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+			$request->set_body_params( array( 'post_id' => $post_id ) + $params );
+
+			$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+			return $data['success'] ? $data['anonymous'] : -1;
+		};
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		$rsvp->save( $member, 'waiting_list', 1 );
+
+		$change = array(
+			'user_id' => $member,
+			'status'  => 'attending',
+		);
+
+		$this->assertSame( 1, $update( $change ), 'The organizer did not say.' );
+		$this->assertTrue( $rsvp->get( $member )['anonymous'] );
+		$this->assertSame( 0, $update( array( 'user_id' => $new ) + $change ), 'Someone new is listed by name.' );
+		$this->assertSame( 0, $update( $change + array( 'anonymous' => 0 ) ), 'The organizer asked for the name.' );
+
+		$rsvp->save( $member, 'attending', 1 );
+		wp_set_current_user( $member );
+		$this->assertSame( 0, $update( array( 'status' => 'attending' ) ), 'The person unticked the box.' );
+
+		wp_set_current_user( $organizer );
+	}
+
+	/**
 	 * Tests that a user who cannot edit the event cannot manage its attendees.
 	 *
 	 * @since 0.37.3

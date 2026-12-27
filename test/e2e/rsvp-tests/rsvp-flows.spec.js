@@ -467,6 +467,15 @@ test.describe( 'RSVP flows', () => {
 			await expect( name ).toContainText( '(Others see “Anonymous”)' );
 		}
 
+		// An organizer who changes their RSVP in the attendee manager, which sends this, doesn't show their name.
+		for ( const changed of [ 'not_attending', 'attending' ] ) {
+			await requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: userIds[ 0 ], status: changed },
+			} );
+		}
+
 		// Another member, and a visitor.
 		for ( const login of [ 'Rory', undefined ] ) {
 			const other = await openAs( browser, eventId, login );
