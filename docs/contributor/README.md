@@ -44,6 +44,7 @@ npm run wp-env start
 - **Pull requests into `develop` are squash-merged.** Branch protection enforces linear history and signed commits, so one tidy commit is what lands however many you pushed.
 - **Fixes are born on `develop`**, even when they are destined for a patch release. Patch branches receive them as cherry-picks.
 - **Every pull request needs changelog handling**: either a file in `.github/changelog/` (`composer changelog:add` writes one) or the `Skip Changelog` label for changes nobody would read about, such as CI tweaks or docs.
+- **A change to the plugin's code needs an end-to-end test**, or the `Skip E2E` label and a line on why it doesn't need one. See [Does my pull request need one?](e2e-tests/README.md#does-my-pull-request-need-one)
 - **Leave "Allow edits by maintainers" ticked** when you open a pull request from a fork. GitHub ticks it by default, so this is mostly about not unticking it.
 
 That last one matters more than it looks. A pull request often needs a rebase, a conflict resolved, a changelog entry, or a small change to get it over the line, and it is usually faster for a maintainer to push that commit than to describe it and wait. Without that box ticked nobody can push to your branch, so a change that was minutes from merging can sit for days instead. You keep authorship and you keep the credit either way.

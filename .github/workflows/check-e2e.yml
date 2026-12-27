@@ -1,0 +1,107 @@
+name: 'E2E test'
+on:
+  # `pull_request`, not `pull_request_target`: GitHub blocks the latter on
+  # public repositories by default since December 2, 2026, and this check
+  # only reads the diff, which the read-only token a fork gets allows.
+  pull_request:
+    # "labeled" and "unlabeled" are listed so the skip label takes effect
+    # without another push, matching the changelog workflow.
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+# Least-privilege scopes for the default GITHUB_TOKEN, matching the workflow's
+# actual API calls:
+#   pull-requests: read — listFiles, for the diff of each changed file
+permissions:
+  pull-requests: read
+
+jobs:
+  # Unit tests can all pass while the feature is broken for the person using
+  # it. So a change to the plugin's code comes with an end-to-end test, or with
+  # a label that says somebody decided it doesn't need one.
+  e2e-test:
+    name: 'Code changes come with an E2E test'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Look for an E2E test'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { repo: { owner, repo }, payload: { pull_request: { number, labels, draft = false, base: { ref } } } } = context;
+
+            const skipLabel = 'Skip E2E';
+
+            if ( labels.some( label => skipLabel === label.name ) ) {
+              core.info( `Skipping the E2E check for PR #${ number } because of the "${ skipLabel }" label.` );
+              return;
+            }
+
+            if ( draft ) {
+              core.info( `Skipping the E2E check for PR #${ number } because it is a draft.` );
+              return;
+            }
+
+            if ( 'develop' !== ref ) {
+              // Release and patch branches carry work that was checked on its way into develop.
+              core.info( `Skipping the E2E check for PR #${ number } because it is not against "develop".` );
+              return;
+            }
+
+            // Read the diffs through the API rather than checking the branch
+            // out, so no code from the pull request runs here.
+            const files = await github.paginate( github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: number,
+              per_page: 100,
+            } );
+
+            // A changed line that is blank or a comment. The release tooling
+            // opens pull requests that only resolve `@since` tags, for one.
+            const isComment = line => /^[-+]\s*($|\*|\/\*|\/\/)/.test( line );
+
+            const changesCode = ( { changes, patch } ) => {
+              // GitHub leaves the diff out when it is too large.
+              if ( ! patch ) {
+                return 0 < changes;
+              }
+
+              return patch.split( '\n' ).some( line => /^[-+]/.test( line ) && ! isComment( line ) );
+            };
+
+            // Styles don't need a test, and the credits are generated.
+            const isPluginCode = ( { filename } ) => /^(src|includes)\/.+\.(php|jsx?|tsx?|json)$/.test( filename )
+              && 'includes/data/credits.php' !== filename;
+
+            // Helpers alone test nothing, and neither does removing a test.
+            const isSpec = ( { filename, status } ) => /^test\/e2e\/.+\.spec\.js$/.test( filename )
+              && 'removed' !== status;
+
+            const code = files.filter( file => isPluginCode( file ) && changesCode( file ) );
+            const specs = files.filter( file => isSpec( file ) && changesCode( file ) );
+
+            if ( ! code.length ) {
+              core.info( "This PR doesn't change the plugin's code." );
+              return;
+            }
+
+            if ( specs.length ) {
+              core.info( `This PR adds or changes ${ specs.map( file => file.filename ).join( ', ' ) }.` );
+              return;
+            }
+
+            const shown = code.slice( 0, 10 );
+
+            core.setFailed(
+              [
+                "This PR changes the plugin's code without adding or changing an E2E test:",
+                ...shown.map( file => `  ${ file.filename }` ),
+                ...( code.length > shown.length ? [ `  and ${ code.length - shown.length } more` ] : [] ),
+                '',
+                'Add a test to a spec in test/e2e/, or extend one, when the change affects what people can',
+                'do or see, or who gets an email. How to write and run one:',
+                `https://github.com/${ owner }/${ repo }/blob/develop/docs/contributor/e2e-tests/README.md`,
+                '',
+                `If it doesn't need one, say why in the PR and add the "${ skipLabel }" label. If you can't add`,
+                'labels, or would like help with the test, say so in the PR and a maintainer will take it from there.',
+              ].join( '\n' )
+            );
