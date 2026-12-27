@@ -983,9 +983,20 @@ class Test_Query extends Base {
 			// Read once for each request, whatever the number of RSVPs.
 			wp_load_alloptions();
 
+			$lookups = 0;
+			$count   = static function ( string $query ) use ( $wpdb, &$lookups ): string {
+				$lookups += (int) preg_match( "/^\s*SELECT\s.*{$wpdb->comments}\.comment_ID\s+FROM/s", $query );
+
+				return $query;
+			};
+
+			add_filter( 'query', $count );
 			$before    = $wpdb->num_queries;
 			$rsvps     = $instance->get_rsvps( array( 'post_id' => $post_id ) );
 			$queries[] = $wpdb->num_queries - $before;
+			remove_filter( 'query', $count );
+
+			$this->assertSame( 1, $lookups, 'The RSVPs are looked up once.' );
 
 			$this->assertEqualsCanonicalizing( $urls, wp_list_pluck( $rsvps, 'comment_author_url' ) );
 		}
@@ -994,7 +1005,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * Loading RSVPs together skips what isn't an ID, and loads nothing twice.
+	 * Loading RSVPs together skips what isn't an ID or was deleted, and loads nothing twice.
 	 *
 	 * @since TBD
 	 *
@@ -1014,7 +1025,7 @@ class Test_Query extends Base {
 		$comment = $rsvp->find( $user_id )->comment;
 
 		wp_cache_flush();
-		$instance->prime( array( $comment->comment_ID, $comment, 'x' ) );
+		$instance->prime( array( $comment->comment_ID, PHP_INT_MAX, $comment, 'x' ) );
 
 		$this->assertNotFalse( wp_cache_get( $comment->comment_ID, 'comment' ) );
 		$this->assertNotFalse( wp_cache_get( $user_id, 'users' ) );
