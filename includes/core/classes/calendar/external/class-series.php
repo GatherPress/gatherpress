@@ -257,18 +257,21 @@ final class Series {
 	 * @return string[] The content lines.
 	 */
 	private static function shown_date_lines( array $shown, DateTimeZone $zone ): array {
-		$is_all_day = Current_Occurrence::is_all_day_key( $shown['recurrence_id'] );
-		$format     = $is_all_day ? 'Ymd' : 'Ymd\THis';
-		$utc        = new DateTimeZone( 'UTC' );
-		$start      = new DateTimeImmutable( $shown['datetime_start_gmt'], $utc );
-		$end        = new DateTimeImmutable( $shown['datetime_end_gmt'], $utc );
+		$utc   = new DateTimeZone( 'UTC' );
+		$start = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
+		$end   = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
 
-		// An all-day occurrence lasts until 23:59:59, and its end in iCal is the day after.
-		$end = $end->setTimezone( $zone )->modify( $is_all_day ? '+1 day' : '+0 days' );
+		if ( Current_Occurrence::is_all_day_key( $shown['recurrence_id'] ) ) {
+			return array(
+				Timezone::line( 'DTSTART', $start->format( 'Ymd' ), $zone ),
+				// It lasts until 23:59:59, and its end in iCal is the day after.
+				Timezone::line( 'DTEND', $end->modify( '+1 day' )->format( 'Ymd' ), $zone ),
+			);
+		}
 
 		return array(
-			Timezone::line( 'DTSTART', $start->setTimezone( $zone )->format( $format ), $zone ),
-			Timezone::line( 'DTEND', $end->format( $format ), $zone ),
+			Timezone::line( 'DTSTART', $start->format( 'Ymd\THis' ), $zone ),
+			Timezone::end_line( $start, $end ),
 		);
 	}
 }

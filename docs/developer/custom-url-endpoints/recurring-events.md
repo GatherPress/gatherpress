@@ -276,6 +276,10 @@ These come from RFC 5545. Each one is easy to break by accident.
 - **Fold every content line at 75 octets.** `External::fold_ical_line()` does this. An
   `EXDATE` line with many canceled occurrences goes past the limit quickly.
 
+- **Don't end an entry at a local time that a clock change repeats.** Calendars read
+  it as the first of the two (§3.3.5), which can be before the start. Near a clock
+  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`.
+
 ## Extending the output
 
 `External::get_ical_event_string()` gives an event's `VEVENT` blocks: the whole

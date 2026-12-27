@@ -25,6 +25,7 @@ use Exception;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Status;
 
 /**
@@ -603,7 +604,7 @@ final class External {
 			);
 		}
 
-		$post_url = get_permalink( $post );
+		$post_url = Occurrence_Pages::get_instance()->calendar_base( $post );
 
 		// `get_permalink()` returns a query-string permalink either when the
 		// site has no permalink structure at all, or when the rewrite rules

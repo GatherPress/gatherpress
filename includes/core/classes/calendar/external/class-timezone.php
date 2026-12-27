@@ -79,6 +79,33 @@ final class Timezone {
 	}
 
 	/**
+	 * The line that says when a timed entry ends.
+	 *
+	 * A local time that a clock change repeats is read as the first of the two
+	 * (RFC 5545 §3.3.5), so an end at the second would be an hour early, even
+	 * before the start. Near a clock change, the line has the length instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start, in the entry's time zone.
+	 * @param DateTimeImmutable $end   The end, in the entry's time zone.
+	 *
+	 * @return string The content line, `DTEND` or `DURATION`.
+	 */
+	public static function end_line( DateTimeImmutable $start, DateTimeImmutable $end ): string {
+		$zone = $end->getTimezone();
+		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
+		$changes = $zone->getTransitions(
+			$start->getTimestamp() - DAY_IN_SECONDS,
+			$end->getTimestamp() + DAY_IN_SECONDS
+		);
+
+		return $changes && 1 < count( $changes )
+			? sprintf( 'DURATION:PT%dS', $end->getTimestamp() - $start->getTimestamp() )
+			: self::line( 'DTEND', $end->format( 'Ymd\THis' ), $zone );
+	}
+
+	/**
 	 * The name a time zone has in a file.
 	 *
 	 * A fixed offset has no name in the time zone database, so it gets one its
@@ -114,8 +141,15 @@ final class Timezone {
 	public static function definitions( string $calendar_data ): array {
 		$years = array();
 
-		// The time zone is early in the line, so it is never on a folded part.
-		preg_match_all( '/^[A-Z-]+;TZID=([^:;\r\n]+):(\d{4})/m', $calendar_data, $matches, PREG_SET_ORDER );
+		// A line another plugin adds can have other parameters around it, which can take it past a fold.
+		$unfolded = str_replace( "\r\n ", '', $calendar_data );
+
+		preg_match_all(
+			'/^[A-Z-]+(?:;[^:;\r\n]+)*?;TZID=([^:;\r\n]+)(?:;[^:;\r\n]+)*:(\d{4})/m',
+			$unfolded,
+			$matches,
+			PREG_SET_ORDER
+		);
 
 		foreach ( $matches as list( , $tzid, $year ) ) {
 			$years[ $tzid ] = min( $years[ $tzid ] ?? PHP_INT_MAX, (int) $year );

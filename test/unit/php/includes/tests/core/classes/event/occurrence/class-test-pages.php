@@ -1442,6 +1442,36 @@ class Test_Pages extends Base {
 	}
 
 	/**
+	 * On a preview of the plain URL, the calendar links are for the occurrence it shows, not the whole series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::calendar_base
+	 *
+	 * @return void
+	 */
+	public function test_calendar_links_on_the_plain_url(): void {
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$next     = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+		$expected = add_query_arg( Calendar_Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $plain, $next ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->go_to( $plain . '&preview=true' );
+		Occurrence_Pages::get_instance()->resolve();
+		the_post();
+
+		$this->assertSame( $plain, get_permalink(), 'The page keeps its plain link.' );
+		$this->assertSame( $expected, ( new Event( $post_id ) )->get_calendar_links()['ical']['download'] );
+
+		$this->go_to( Occurrence_Pages::url( $plain, $next ) );
+		Occurrence_Pages::get_instance()->resolve();
+		the_post();
+
+		$this->assertSame( $expected, ( new Event( $post_id ) )->get_calendar_links()['ical']['download'] );
+	}
+
+	/**
 	 * A download of the plain URL is the whole series, so it isn't redirected and shows no occurrence.
 	 *
 	 * @since TBD

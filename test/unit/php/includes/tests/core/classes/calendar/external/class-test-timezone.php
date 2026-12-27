@@ -8,6 +8,8 @@
 
 namespace GatherPress\Tests\Core\Calendar\External;
 
+use DateInterval;
+use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Timezone;
 use GatherPress\Tests\Base;
@@ -69,6 +71,34 @@ class Test_Timezone extends Base {
 			Timezone::line( 'DTSTART', '20300107T190000', new DateTimeZone( '+05:30' ) ),
 			'A colon would end the parameter.'
 		);
+	}
+
+	/**
+	 * Near a clock change the end is a length, since a repeated local time is read as the first of the two.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::end_line
+	 *
+	 * @return void
+	 */
+	public function test_end_line(): void {
+		$line = static function ( string $start, string $zone ): string {
+			$start = new DateTimeImmutable( $start, new DateTimeZone( $zone ) );
+
+			return Timezone::end_line( $start, $start->add( new DateInterval( 'PT30M' ) ) );
+		};
+
+		$this->assertSame(
+			'DURATION:PT1800S',
+			$line( '2030-11-03 01:30', 'America/New_York' ),
+			'It ends at the second 1:00 am, and the first is before it starts.'
+		);
+		$this->assertSame(
+			'DTEND;TZID=America/New_York:20301110T020000',
+			$line( '2030-11-10 01:30', 'America/New_York' )
+		);
+		$this->assertSame( 'DTEND;TZID=UTC+0530:20301103T020000', $line( '2030-11-03 01:30', '+05:30' ) );
 	}
 
 	/**
@@ -201,6 +231,14 @@ class Test_Timezone extends Base {
 		$this->assertStringContainsString( 'TZID:Asia/Tokyo', $definitions[0] );
 		$this->assertStringContainsString( 'DTSTART:20290311T020000', $definitions[1] );
 		$this->assertSame( array(), Timezone::definitions( 'BEGIN:VEVENT' ) );
+
+		foreach ( array(
+			'DTSTART;VALUE=DATE-TIME;TZID=Asia/Tokyo:20300107T190000',
+			'DTSTART;TZID=Asia/Tokyo;VALUE=DATE-TIME:20300107T190000',
+			"DTSTART;VALUE=DATE-TIME;TZID=Asia/\r\n Tokyo:20300107T190000",
+		) as $line ) {
+			$this->assertStringContainsString( 'TZID:Asia/Tokyo', $this->definition( $line ), $line );
+		}
 	}
 
 	/**

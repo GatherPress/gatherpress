@@ -156,13 +156,19 @@ final class Series_Entry {
 	public function date_lines( array $excluded ): array {
 		$zone  = $this->rule->timezone;
 		$start = self::local( $this->rule, $this->starts_on, $this->time );
-		$ends  = $this->rule->is_all_day
-			// The end is the day after the last.
-			? $this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' )
-			: $start->add( new DateInterval( sprintf( 'PT%dM', $this->rule->duration ) ) )->format( 'Ymd\THis' );
 		$lines = array(
 			Timezone::line( 'DTSTART', self::value( $this->starts_on, $this->time ), $zone ),
-			Timezone::line( 'DTEND', $ends, $zone ),
+			$this->rule->is_all_day
+				// The end is the day after the last.
+				? Timezone::line(
+					'DTEND',
+					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' ),
+					$zone
+				)
+				: Timezone::end_line(
+					$start,
+					$start->add( new DateInterval( sprintf( 'PT%dM', $this->rule->duration ) ) )
+				),
 			'RRULE:' . $this->rule->rrule() . $this->until(),
 		);
 
