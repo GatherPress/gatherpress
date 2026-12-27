@@ -39,7 +39,7 @@ apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 apply_filters( 'gatherpress_datetime_format', $format, $which, $local )
 ```
 
-- [includes/core/classes/event/occurrence/class-occurrence.php:105](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L105)
+- [includes/core/classes/event/occurrence/class-occurrence.php:126](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L126)
 ```php
 apply_filters( 'gatherpress_datetime_format', $format, 'start', true )
 ```
