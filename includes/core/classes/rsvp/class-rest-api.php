@@ -829,6 +829,9 @@ final class Rest_Api {
 		);
 
 		if ( ! empty( $responses[ $status ] ) ) {
+			// The list can come from the RSVP cache, with none of its comments loaded.
+			Query::get_instance()->prime( array_column( $responses[ $status ]['records'], 'comment_id' ) );
+
 			foreach ( $responses[ $status ]['records'] as $key => $record ) {
 				$args['index'] = $key;
 				$content      .= $rsvp_template->get_block_content( $block_data, $record['comment_id'], $args );
