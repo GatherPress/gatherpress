@@ -174,7 +174,11 @@ test.describe( 'Event display', () => {
 	} );
 
 	test( 'lets an organizer add a date picked by hand, when the site shows event dates', async ( { page } ) => {
-		eventId = await createEvent( requestUtils, { title: `Picked date ${ Date.now() }`, content: '' } );
+		eventId = await createEvent( requestUtils, {
+			title: `Picked date ${ Date.now() }`,
+			// Without content, WordPress's pattern chooser opens over the editor.
+			content: '<!-- wp:paragraph --><p>An end-to-end test event.</p><!-- /wp:paragraph -->',
+		} );
 
 		try {
 			await setEventDates( page, true );
