@@ -478,14 +478,24 @@ class Test_Rsvp extends Base {
 		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
 
 		$before = ( new Rsvp( $post_id ) )->save( $user_id, 'attending', 0, 2 );
-		$after  = ( new Rsvp( $post_id ) )->save( $user_id, 'attending', 1, 0 );
+
+		// Long enough ago that a save which sets the time again shows.
+		wp_update_comment(
+			array(
+				'comment_ID'       => $before['comment_id'],
+				'comment_date'     => '2026-01-02 03:04:05',
+				'comment_date_gmt' => '2026-01-02 03:04:05',
+			)
+		);
+
+		$after = ( new Rsvp( $post_id ) )->save( $user_id, 'attending', 1, 0 );
 
 		$this->assertSame( 'waiting_list', $before['status'], 'The event is full.' );
 		$this->assertSame( 'waiting_list', $after['status'] );
 		$this->assertSame( 2, $after['guests'] );
 		$this->assertTrue( (bool) $after['anonymous'] );
 		$this->assertSame( $before['comment_id'], $after['comment_id'] );
-		$this->assertSame( $before['timestamp'], $after['timestamp'], 'The place in line is unchanged.' );
+		$this->assertSame( '2026-01-02 03:04:05', $after['timestamp'], 'The place in line is unchanged.' );
 	}
 
 	/**
