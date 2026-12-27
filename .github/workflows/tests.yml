@@ -345,8 +345,12 @@ jobs:
     name: SonarCloud Scan
     # Skipped when a suite fails, so SonarCloud never gets a partial report.
     needs: [ php-coverage, test-js ]
+    # A run started by hand scans too, since it cancels a push's run on the same branch.
     # The private repository has no SonarCloud project.
-    if: ${{ github.event_name == 'push' && github.repository == 'GatherPress/gatherpress' }}
+    if: >-
+      ${{ github.event_name != 'pull_request'
+      && contains( fromJSON( '["refs/heads/develop", "refs/heads/main"]' ), github.ref )
+      && github.repository == 'GatherPress/gatherpress' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -437,7 +441,13 @@ jobs:
           path: .
 
       - name: Check that every report is there
-        run: ls -l coverage.xml coverage-multisite.xml coverage/lcov.info test-report.xml
+        run: |
+          for report in coverage.xml coverage-multisite.xml coverage/lcov.info test-report.xml; do
+            if [ ! -s "$report" ]; then
+              echo "::error::$report is missing or empty."
+              exit 1
+            fi
+          done
 
       - name: SonarCloud Scan
         uses: SonarSource/sonarcloud-github-action@ffc3010689be73b8e5ae0c57ce35968afd7909e8 # v5.0.0
