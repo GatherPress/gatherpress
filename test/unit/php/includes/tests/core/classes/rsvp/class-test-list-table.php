@@ -4153,6 +4153,79 @@ class Test_List_Table extends Base {
 	public function test_column_attendee_links_to_the_provider_profile_url(): void {
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
 
+		$cell = $this->render_url_attendee( 'https://social.example.test/@remote' );
+		$href = 'href="https://social\.example\.test/@remote"';
+
+		$this->assertMatchesRegularExpression(
+			'#<a ' . $href . ' aria-hidden="true" tabindex="-1">\s*<img #',
+			$cell,
+			'The avatar links to the profile, and only the name link is announced and focusable.'
+		);
+		$this->assertMatchesRegularExpression(
+			'#<a ' . $href . '>\s*Remote Person#',
+			$cell,
+			'The name links to the profile.'
+		);
+	}
+
+	/**
+	 * A profile URL that isn't a web address leaves the avatar and name unlinked.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_does_not_link_to_other_schemes(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$cell = $this->render_url_attendee( 'javascript://social.example.test/remote' );
+
+		$this->assertStringContainsString( 'Remote Person', $cell );
+		$this->assertStringNotContainsString( 'href=""', $cell );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Remote Person#', $cell, 'The name is unlinked.' );
+	}
+
+	/**
+	 * The avatar and name are unlinked when the provider has no profile URL.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_without_a_profile_url_is_unlinked(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$row  = $this->with_state(
+			$this->make_user_rsvp(
+				Status::ATTENDING,
+				array(
+					'user_id'              => 0,
+					'comment_author'       => 'Email Person',
+					'comment_author_email' => 'email-person@example.test',
+				)
+			)
+		);
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertStringContainsString( 'Email Person', $cell );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Email Person#', $cell, 'The name is unlinked.' );
+	}
+
+	/**
+	 * Render the attendee cell of an RSVP without an account, from a provider that identifies people by URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $profile_url The attendee's profile URL.
+	 *
+	 * @return string The cell's markup.
+	 */
+	private function render_url_attendee( string $profile_url ): string {
 		$provider = new class() extends Provider {
 
 			/**
@@ -4183,8 +4256,7 @@ class Test_List_Table extends Base {
 			}
 		};
 
-		$profile_url = 'https://social.example.test/@remote';
-		$comment_id  = $this->make_user_rsvp(
+		$comment_id = $this->make_user_rsvp(
 			Status::ATTENDING,
 			array(
 				'user_id'              => 0,
@@ -4200,46 +4272,14 @@ class Test_List_Table extends Base {
 		$registry->register( $provider );
 
 		try {
-			$row  = $this->with_state( $comment_id );
-			$cell = $this->list_table->column_attendee( $row );
+			$row = $this->with_state( $comment_id );
+
+			$this->assertInstanceOf( State::class, $row['state'] );
+
+			return $this->list_table->column_attendee( $row );
 		} finally {
 			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
 		}
-
-		$link = '<a[^>]* href="' . preg_quote( esc_url( $profile_url ), '#' ) . '"[^>]*>\s*';
-
-		$this->assertInstanceOf( State::class, $row['state'] );
-		$this->assertMatchesRegularExpression( '#' . $link . '<img #', $cell, 'The avatar links to the profile.' );
-		$this->assertMatchesRegularExpression( '#' . $link . 'Remote Person#', $cell, 'The name links there too.' );
-	}
-
-	/**
-	 * The avatar and name are unlinked when the provider has no profile URL.
-	 *
-	 * @since TBD
-	 * @covers ::column_attendee
-	 *
-	 * @return void
-	 */
-	public function test_column_attendee_without_a_profile_url_is_unlinked(): void {
-		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
-
-		$row  = $this->with_state(
-			$this->make_user_rsvp(
-				Status::ATTENDING,
-				array(
-					'user_id'              => 0,
-					'comment_author'       => 'Email Person',
-					'comment_author_email' => 'email-person@example.test',
-				)
-			)
-		);
-		$cell = $this->list_table->column_attendee( $row );
-
-		$this->assertInstanceOf( State::class, $row['state'] );
-		$this->assertStringContainsString( 'Email Person', $cell );
-		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
-		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Email Person#', $cell, 'The name is unlinked.' );
 	}
 
 	/**

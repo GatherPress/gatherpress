@@ -1008,6 +1008,9 @@ final class List_Table extends WP_List_Table {
 		$profile_url = $state instanceof State ? (string) $state->provider->get_url( $state->data->identity ) : '';
 		$avatar_url  = $state instanceof State ? $state->provider->get_avatar_url( $state->data->identity ) : null;
 
+		// Empty for anything but a web address, so the template doesn't print a link that goes nowhere.
+		$profile_url = esc_url_raw( $profile_url, array( 'http', 'https' ) );
+
 		// An account's address is the account's, not the one the RSVP was filled in with.
 		// `Storage::hydrate_many()` loaded the user. A deleted account keeps the RSVP's own address.
 		if ( ! empty( $item['user_id'] ) ) {
