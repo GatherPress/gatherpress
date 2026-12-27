@@ -568,6 +568,37 @@ export function summarize( pattern ) {
 }
 
 /**
+ * A pattern's time of day and length, such as "7:00 pm, 90 minutes".
+ *
+ * @since TBD
+ *
+ * @param {Object} pattern The pattern, as the field describes a rule.
+ *
+ * @return {string} The time, in the site's format, with the length if there is one, or empty without a time.
+ */
+export function timeAndLength( pattern ) {
+	const time = pattern.times?.[ 0 ];
+
+	if ( ! time ) {
+		return '';
+	}
+
+	// A time of day alone: read and formatted in UTC, so no timezone moves it.
+	const start = dateI18n( getSettings().formats.time, `2001-01-01T${ time }:00Z`, true );
+
+	if ( ! pattern.duration ) {
+		return start;
+	}
+
+	return sprintf(
+		/* translators: 1: A time of day. 2: A length in minutes. */
+		_n( '%1$s, %2$d minute', '%1$s, %2$d minutes', pattern.duration, 'gatherpress' ),
+		start,
+		pattern.duration,
+	);
+}
+
+/**
  * A list of names joined for a sentence.
  *
  * @since TBD

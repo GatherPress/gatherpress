@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+The Repeat schedule panel of a repeating event that has started shows its current schedule, and the controls to change it only after clicking Change the schedule. They are labeled as a new schedule with the date it starts from, and Keep the current schedule discards the change. The event's date fields say that they show the first date of the series.

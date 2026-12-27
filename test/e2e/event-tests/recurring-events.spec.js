@@ -460,6 +460,47 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'an organizer changes a series under way, and its past occurrences stay as they were', async ( { page, browser } ) => {
+		// Its first Monday is always past, and the first of next month always to come.
+		await seed( [], { first: -42 } );
+		await openSchedule( page, event.eventId );
+
+		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
+		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
+		const change = panel.getByRole( 'button', { name: 'Change the schedule' } );
+		const time = newSchedule.getByLabel( 'Time', { exact: true } );
+
+		await test.step( 'the event opens with its current schedule, and no change', async () => {
+			await expect( panel.getByText( '7:00 pm, 60 minutes' ) ).toBeVisible();
+			await expect( panel.getByText( 'This is the first date of the series.' ) ).toBeVisible();
+			await expect( newSchedule ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'keep the current schedule after all', async () => {
+			await change.click();
+			await time.fill( '21:00' );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toBeVisible();
+			await newSchedule.getByRole( 'button', { name: 'Keep the current schedule' } ).click();
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'start an hour later from tomorrow', async () => {
+			await change.click();
+			await expect( time ).toHaveValue( '19:00' );
+			await time.fill( '20:00' );
+			await save( page );
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( '8:00 pm, 60 minutes' ) ).toBeVisible();
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( -42 ) );
+
+		await expect( eventDate( visitor ) ).toContainText( label( -42 ) );
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
+	} );
+
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
 		await seed( [ [ 'Ann', 7 ] ], { weekdays: [ 'MO', 'TH' ] } );
 

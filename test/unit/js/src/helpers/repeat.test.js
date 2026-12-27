@@ -29,6 +29,7 @@ import {
 	onOrdinalWeekday,
 	onWeekday,
 	summarize,
+	timeAndLength,
 	toRequest,
 	tomorrowIn,
 	typedDate,
@@ -177,6 +178,14 @@ describe( 'repeat helpers', () => {
 			'Every how many months',
 			'Every how many years',
 		] );
+	} );
+
+	it( 'gives a pattern\'s time and length, as far as it has them', () => {
+		expect( timeAndLength( { times: [ '19:00' ], duration: 90 } ) ).toBe( '7:00 pm, 90 minutes' );
+		expect( timeAndLength( { times: [ '09:05' ], duration: 1 } ) ).toBe( '9:05 am, 1 minute' );
+		expect( timeAndLength( { times: [ '19:00' ], duration: 0 } ) ).toBe( '7:00 pm' );
+		expect( timeAndLength( { times: [], duration: 90 } ) ).toBe( '' );
+		expect( timeAndLength( {} ) ).toBe( '' );
 	} );
 
 	it( 'summarizes each frequency in whole sentences, singular and plural', () => {
