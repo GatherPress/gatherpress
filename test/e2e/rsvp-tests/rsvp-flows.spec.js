@@ -125,6 +125,8 @@ test.describe( 'RSVP flows', () => {
 	 * They read the data the page came with after a frame, or 35 or 100 ms without one. Click from the page
 	 * meanwhile, since Playwright waits for frames before it clicks.
 	 *
+	 * @since TBD
+	 *
 	 * @param {Object} page The page, before it loads.
 	 */
 	const holdStart = ( page ) =>

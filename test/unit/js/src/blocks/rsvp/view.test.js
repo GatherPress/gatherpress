@@ -1567,6 +1567,22 @@ describe( 'rsvp starting data', () => {
 		} );
 	} );
 
+	it( 'shows the RSVP the page came with when someone changes it before the block started', () => {
+		const field = document.createElement( 'input' );
+
+		field.type = 'checkbox';
+		block().append( field );
+		block().dataset.userDetails = '{"status":"attending","guests":2,"anonymous":1}';
+		getElement.mockReturnValue( { ref: field } );
+		actions.updateAnonymous();
+
+		getElement.mockReturnValue( { ref: block() } );
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser ).toEqual( { status: 'attending', guests: 2, anonymous: 0 } );
+	} );
+
 	it( 'starts from the defaults outside an RSVP block', () => {
 		getElement.mockReturnValue( { ref: document.createElement( 'input' ) } );
 		actions.updateAnonymous();
