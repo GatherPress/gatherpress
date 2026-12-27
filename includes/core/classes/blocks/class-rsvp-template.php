@@ -16,6 +16,7 @@ use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Comment_Access;
+use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block;
@@ -162,6 +163,9 @@ final class Rsvp_Template {
 				? (int) $instance->context['gatherpress/rsvpLimit']
 				: 0,
 		);
+
+		// The list can come from the RSVP cache, with none of its comments loaded.
+		Rsvp_Query::get_instance()->prime( array_column( $responses, 'commentId' ) );
 
 		foreach ( $responses as $key => $record ) {
 			$args['index']  = $key;

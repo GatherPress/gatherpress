@@ -953,4 +953,76 @@ class Test_Query extends Base {
 			'Where should remain unchanged when tax_query is empty'
 		);
 	}
+
+	/**
+	 * The number of queries stays the same with more RSVPs, each from its own account.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_rsvps
+	 * @covers ::prime
+	 *
+	 * @return void
+	 */
+	public function test_get_rsvps_loads_accounts_together(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$queries  = array();
+
+		foreach ( array( 1, 4 ) as $total ) {
+			$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+			$urls    = array();
+
+			foreach ( $this->factory->user->create_many( $total ) as $user_id ) {
+				( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+				$urls[] = get_author_posts_url( $user_id );
+			}
+
+			wp_cache_flush();
+			// Read once for each request, whatever the number of RSVPs.
+			wp_load_alloptions();
+
+			$before    = $wpdb->num_queries;
+			$rsvps     = $instance->get_rsvps( array( 'post_id' => $post_id ) );
+			$queries[] = $wpdb->num_queries - $before;
+
+			$this->assertEqualsCanonicalizing( $urls, wp_list_pluck( $rsvps, 'comment_author_url' ) );
+		}
+
+		$this->assertSame( $queries[0], $queries[1] );
+	}
+
+	/**
+	 * Loading RSVPs together skips what isn't an ID, and loads nothing twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 *
+	 * @return void
+	 */
+	public function test_prime(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$post_id  = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$user_id  = $this->factory->user->create();
+		$rsvp     = new Rsvp( $post_id );
+
+		$rsvp->save( $user_id, 'attending' );
+		$comment = $rsvp->find( $user_id )->comment;
+
+		wp_cache_flush();
+		$instance->prime( array( $comment->comment_ID, $comment, 'x' ) );
+
+		$this->assertNotFalse( wp_cache_get( $comment->comment_ID, 'comment' ) );
+		$this->assertNotFalse( wp_cache_get( $user_id, 'users' ) );
+		$this->assertNotFalse( wp_cache_get( $user_id, 'user_meta' ) );
+
+		$before = $wpdb->num_queries;
+		$instance->prime( array( $comment->comment_ID ) );
+		$instance->prime( array() );
+		$this->assertSame( $before, $wpdb->num_queries );
+	}
 }

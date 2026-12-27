@@ -1283,4 +1283,98 @@ class Test_Rsvp_Template extends Base {
 			'Failed to assert the emitted template and signature are accepted as sent.'
 		);
 	}
+
+	/**
+	 * The number of queries stays the same with more attendees, for a list from the RSVP cache.
+	 *
+	 * On the event page, and when the front end asks for the list again. An anonymous
+	 * attendee stays anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::generate_rsvp_template_block
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_status_html
+	 *
+	 * @return void
+	 */
+	public function test_attendees_load_together(): void {
+		global $wpdb;
+
+		$template = array(
+			'blockName'    => Rsvp_Template::BLOCK_NAME,
+			'attrs'        => array(),
+			'innerHTML'    => '',
+			'innerContent' => array( null ),
+			'innerBlocks'  => array(
+				array(
+					'blockName'    => 'core/comment-author-name',
+					'attrs'        => array(),
+					'innerBlocks'  => array(),
+					'innerHTML'    => '',
+					'innerContent' => array(),
+				),
+			),
+		);
+		$queries  = array(
+			'page' => array(),
+			'rest' => array(),
+		);
+
+		foreach ( array( 2, 5 ) as $total ) {
+			$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+			$rsvp    = new Rsvp( $post_id );
+			$names   = array();
+
+			update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+			foreach ( $this->factory->user->create_many( $total ) as $index => $user_id ) {
+				$rsvp->save( $user_id, 'attending', 0 === $index ? 1 : 0 );
+				$names[] = get_userdata( $user_id )->display_name;
+			}
+
+			$block   = new WP_Block( array( 'blockName' => Rsvp_Template::BLOCK_NAME ), array( 'postId' => $post_id ) );
+			$request = new WP_REST_Request( 'POST' );
+			$json    = (string) wp_json_encode( $template );
+
+			$request->set_param( 'post_id', $post_id );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'block_data', $json );
+			$request->set_param( 'block_signature', Rsvp_Template::sign_template( $json, $post_id ) );
+
+			$renders = array(
+				'page' => static fn(): string => Rsvp_Template::get_instance()->generate_rsvp_template_block(
+					'',
+					$template,
+					$block
+				),
+				'rest' => static fn(): string => Rest_Api::get_instance()->rsvp_status_html(
+					$request
+				)->get_data()['content'],
+			);
+
+			// Puts the list in the RSVP cache.
+			( new Rsvp( $post_id ) )->responses();
+
+			foreach ( $renders as $where => $render ) {
+				wp_cache_flush();
+				// Read once for each request, whatever the number of attendees.
+				wp_load_alloptions();
+				get_post( $post_id );
+
+				$before              = $wpdb->num_queries;
+				$html                = $render();
+				$queries[ $where ][] = $wpdb->num_queries - $before;
+
+				$this->assertSame( 1, substr_count( $html, 'Anonymous' ) );
+				$this->assertStringNotContainsString( $names[0], $html );
+
+				foreach ( array_slice( $names, 1 ) as $name ) {
+					$this->assertStringContainsString( $name, $html );
+				}
+			}
+		}
+
+		$this->assertSame( $queries['page'][0], $queries['page'][1] );
+		$this->assertSame( $queries['rest'][0], $queries['rest'][1] );
+	}
 }
