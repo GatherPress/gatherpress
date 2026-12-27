@@ -71,7 +71,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import { getNonce } from '@src/helpers/interactivity';
+import { getNonce, sendRsvpApiRequest } from '@src/helpers/interactivity';
 // Import the actual modules so their actions register on the shared store.
 import '@src/blocks/rsvp/view';
 import '@src/blocks/modal-manager/view';
@@ -1496,5 +1496,49 @@ describe( 'rsvp confirmation after a magic link', () => {
 
 		expect( attending.classList ).not.toContain( 'gatherpress--is-hidden' );
 		expect( attending.textContent ).toBe( 'Attending' );
+	} );
+} );
+
+describe( 'rsvp starting data', () => {
+	const { state, callbacks } = store( 'gatherpress' );
+	const block = () => document.querySelector( '.wp-block-gatherpress-rsvp' );
+	const shown = () =>
+		document.querySelector( '[data-rsvp-status]:not(.gatherpress--is-hidden)' ).dataset.rsvpStatus;
+
+	beforeEach( () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"no_status"}'>
+				<div data-rsvp-status="no_status"></div>
+				<div data-rsvp-status="attending" class="gatherpress--is-hidden"></div>
+			</div>
+		`;
+		state.posts = {};
+		getContext.mockReturnValue( { postId: 77 } );
+		getElement.mockReturnValue( { ref: block() } );
+		global.fetch = jest.fn( async () => ( {
+			status: 200,
+			json: async () => ( { nonce: 'nonce', success: true, status: 'attending', guests: 1, anonymous: 0 } ),
+		} ) );
+	} );
+
+	afterEach( () => {
+		delete global.fetch;
+	} );
+
+	it( 'starts from the status the page came with', () => {
+		block().dataset.userDetails = '{"status":"attending","guests":2}';
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser.guests ).toBe( 2 );
+		expect( block().dataset.userDetails ).toBeUndefined();
+	} );
+
+	it( 'keeps an RSVP saved before the block started', async () => {
+		await sendRsvpApiRequest( 77, { status: 'attending', guests: 1, anonymous: 0 }, state );
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser.guests ).toBe( 1 );
 	} );
 } );

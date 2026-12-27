@@ -10,6 +10,7 @@ import {
 	activateOnSpace as activateOnSpaceHelper,
 	initPostContext,
 	postKey,
+	takeStartingData,
 } from '../../helpers/interactivity';
 import { isShowingAll, setShowAll } from './show-all';
 
@@ -55,12 +56,7 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			const counts = rsvpResponseElement.dataset.counts
-				? JSON.parse( rsvpResponseElement.dataset.counts )
-				: null;
-
-			// Delete attribute after setting variable. This is just to kick things off...
-			delete rsvpResponseElement.dataset.counts;
+			const counts = takeStartingData( state, stateKey, rsvpResponseElement, 'counts' );
 
 			if ( counts ) {
 				state.posts[ stateKey ] = {

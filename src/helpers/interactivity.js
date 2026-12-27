@@ -177,6 +177,29 @@ export function initPostContext( state, postId ) {
 }
 
 /**
+ * Takes the RSVP data a block came with off its element, to start the state from.
+ *
+ * Blocks read it a moment after the page's buttons start working. When an RSVP is saved before then,
+ * the data is older than the state, and using it would show the person as not having RSVPed.
+ *
+ * @since TBD
+ *
+ * @param {Object}        state    The application state object.
+ * @param {number|string} stateKey The event's state key, from `postKey()`.
+ * @param {HTMLElement}   element  The element with the data.
+ * @param {string}        name     The data's name in the element's dataset.
+ *
+ * @return {Object|null} The data, or null without any or once an RSVP was saved.
+ */
+export function takeStartingData( state, stateKey, element, name ) {
+	const data = element.dataset[ name ];
+
+	delete element.dataset[ name ];
+
+	return data && ! state.posts[ stateKey ].isSaved ? JSON.parse( data ) : null;
+}
+
+/**
  * The key an event's RSVP state is kept under: its post ID, with the occurrence for a repeating event.
  *
  * Several occurrences of one series can be on a page, such as in a Query Loop,
@@ -415,6 +438,7 @@ export async function sendRsvpApiRequest(
 						anonymous: res.anonymous,
 					},
 					onlineEventLink: res.online_link || '',
+					isSaved: true,
 				};
 			}
 
