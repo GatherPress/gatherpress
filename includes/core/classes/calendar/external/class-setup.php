@@ -752,6 +752,7 @@ final class Setup {
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
 	 *               not only topics and venues, and gives a series its next occurrence.
+	 *               A post type archive lists only its own post type.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -759,18 +760,22 @@ final class Setup {
 		$event_list_type = 'upcoming'; // Ended events drop out of the feed.
 		$number          = ( is_feed( self::ICAL_SLUG ) ) ? -1 : get_option( 'posts_per_page' );
 		$output          = array();
-
-		$query = Query::get_instance()->get_events_list(
-			array(
-				'event_list_type' => $event_list_type,
-				'number'          => $number,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'tax_query'       => $this->get_queried_tax_query(),
-				// A feed is shared by every viewer, so it never lists a
-				// password-protected event's details.
-				'has_password'    => false,
-			)
+		$args            = array(
+			'event_list_type' => $event_list_type,
+			'number'          => $number,
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			'tax_query'       => $this->get_queried_tax_query(),
+			// A feed is shared by every viewer, so it never lists a
+			// password-protected event's details.
+			'has_password'    => false,
 		);
+
+		// The archive of one event post type lists only that post type, as its feed's name says.
+		if ( get_queried_object() instanceof WP_Post_Type ) {
+			$args['post_type'] = get_queried_object()->name;
+		}
+
+		$query = Query::get_instance()->get_events_list( $args );
 		while ( $query->have_posts() ) {
 			$query->the_post();
 			$post_id = (int) get_the_ID();

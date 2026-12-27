@@ -5687,4 +5687,67 @@ class Test_Query extends Base {
 
 		$this->assertSame( '0', $found, 'The events in that month.' );
 	}
+
+	/**
+	 * A list of events can be limited to some event post types.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_events_list
+	 * @covers ::get_event_post_types
+	 *
+	 * @return void
+	 */
+	public function test_get_events_list_post_type(): void {
+		register_post_type(
+			'gp_test_workshop',
+			array(
+				'public'   => true,
+				'supports' => array( 'title', Event::SUPPORT ),
+			)
+		);
+
+		$instance = Query::get_instance();
+		$params   = array(
+			'datetime_start' => gmdate( 'Y-m-d H:i:s', strtotime( '+1 week' ) ),
+			'datetime_end'   => gmdate( 'Y-m-d H:i:s', strtotime( '+1 week 2 hours' ) ),
+			'timezone'       => 'UTC',
+		);
+		$event    = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$workshop = $this->mock->post( array( 'post_type' => 'gp_test_workshop' ) )->get()->ID;
+
+		( new Event( $event ) )->save_datetimes( $params );
+		( new Event( $workshop ) )->save_datetimes( $params );
+
+		$events_for = static function ( array $extra ) use ( $instance ): array {
+			return $instance->get_events_list(
+				array_merge(
+					array(
+						'event_list_type' => 'upcoming',
+						'number'          => -1,
+					),
+					$extra
+				)
+			)->posts;
+		};
+
+		$all       = $events_for( array() );
+		$workshops = $events_for( array( 'post_type' => 'gp_test_workshop' ) );
+		$both      = $events_for( array( 'post_type' => array( Event::POST_TYPE, 'gp_test_workshop' ) ) );
+		$posts     = $events_for( array( 'post_type' => 'post' ) );
+		$mixed     = $events_for( array( 'post_type' => array( 'post', 7, Event::POST_TYPE ) ) );
+
+		unregister_post_type( 'gp_test_workshop' );
+
+		$this->assertContains( $event, $all, 'Every event post type is listed by default.' );
+		$this->assertContains( $workshop, $all, 'Every event post type is listed by default.' );
+		$this->assertSame( array( $workshop ), $workshops, 'Only the workshop should be listed.' );
+		$this->assertEqualsCanonicalizing( array( $event, $workshop ), $both, 'Both post types should be listed.' );
+		$this->assertSame( array(), $posts, 'A post type without event dates should list nothing, not posts.' );
+		$this->assertSame(
+			array( $event ),
+			$mixed,
+			'Post types without event dates and non-strings should be left out.'
+		);
+	}
 }
