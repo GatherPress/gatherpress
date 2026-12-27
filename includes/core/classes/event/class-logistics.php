@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -60,8 +61,8 @@ final class Logistics {
 	 * The dates are read from meta rather than through `Event::get_datetime()`,
 	 * which caches and applies the viewer's time zone preference.
 	 *
-	 * For the override of one occurrence of a repeating event, only the status
-	 * is read: the one viewers see, so a draft's own status isn't in it.
+	 * For the override of one occurrence of a repeating event, only the dates
+	 * and the status are read: those viewers see, so a draft's own aren't in them.
 	 *
 	 * @since TBD
 	 *
@@ -73,7 +74,15 @@ final class Logistics {
 		if ( Occurrence_Overrides::POST_TYPE === get_post_type( $post_id ) ) {
 			$occurrence = Occurrences::of_override( get_post( $post_id ) );
 
-			return new self( '', '', '', array(), $occurrence ? array( $occurrence->status ) : array() );
+			return $occurrence
+				? new self(
+					$occurrence->start->format( Event::DATETIME_FORMAT ),
+					$occurrence->end->format( Event::DATETIME_FORMAT ),
+					$occurrence->start->getTimezone()->getName(),
+					array(),
+					array( $occurrence->status )
+				)
+				: new self( '', '', '', array(), array() );
 		}
 
 		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( (string) get_post_type( $post_id ) );

@@ -1,6 +1,6 @@
 <?php
 /**
- * Keeps the occurrence index's status column current.
+ * Keeps the occurrence index's statuses, and the dates of moved occurrences, current.
  *
  * @package GatherPress\Core\Event
  * @since TBD
@@ -22,7 +22,8 @@ use WP_Post;
  * Statuses are terms on an event, or on the override of an occurrence with its
  * own. Most occurrences have no post to hold a term, so the index keeps a copy
  * of the status each one shows, for queries. This says when the copy is out
- * of date and writes it. The terms stay the source of truth.
+ * of date and writes it. The terms stay the source of truth. An override can
+ * also move its occurrence, which its row follows the same way.
  *
  * @since TBD
  */
@@ -43,7 +44,7 @@ final class Index_Status {
 	}
 
 	/**
-	 * Register the changes that can give an occurrence another status.
+	 * Register the changes that can give an occurrence another status or date.
 	 *
 	 * @since TBD
 	 *
@@ -55,6 +56,7 @@ final class Index_Status {
 		add_action( 'added_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
 		add_action( 'updated_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
 		add_action( 'deleted_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'post_updated', array( $this, 'handle_rename' ), 10, 3 );
 		add_action( 'save_post_' . Overrides::POST_TYPE, array( $this, 'handle_override_change' ), 10, 2 );
 		// Not `deleted_post`, which runs before the series' cached overrides are flushed.
 		add_action( 'after_delete_post', array( $this, 'handle_override_change' ), 10, 2 );
@@ -114,7 +116,7 @@ final class Index_Status {
 	}
 
 	/**
-	 * Update the index when an override's default status is chosen, or no longer is.
+	 * Update the index when an override's default status is chosen, or no longer is, or its dates change.
 	 *
 	 * Hooked to `added_post_meta`, `updated_post_meta` and `deleted_post_meta`.
 	 *
@@ -129,8 +131,28 @@ final class Index_Status {
 	 * @return void
 	 */
 	public function handle_meta_change( mixed $meta_id, int $object_id, string $meta_key ): void {
-		if ( Status::DEFAULT_CHOSEN_META_KEY === $meta_key ) {
+		if ( in_array( $meta_key, array( Status::DEFAULT_CHOSEN_META_KEY, Move::META_KEY ), true ) ) {
 			$this->refresh( get_post( $object_id ) );
+		}
+	}
+
+	/**
+	 * Update the index when a schedule change carries an override to another occurrence.
+	 *
+	 * Hooked to `post_updated`. An occurrence that moved to an earlier date can have a
+	 * past row, which a rebuild keeps, so the one it had goes here.
+	 *
+	 * @since TBD
+	 *
+	 * @param int     $post_id The post ID.
+	 * @param WP_Post $after   The post now.
+	 * @param WP_Post $before  The post as it was.
+	 *
+	 * @return void
+	 */
+	public function handle_rename( int $post_id, WP_Post $after, WP_Post $before ): void {
+		if ( $after->post_name !== $before->post_name ) {
+			$this->handle_override_change( $post_id, $before );
 		}
 	}
 
@@ -174,7 +196,10 @@ final class Index_Status {
 		$event_id = Overrides::POST_TYPE === $post->post_type ? $post->post_parent : $post->ID;
 
 		if ( post_type_supports( (string) get_post_type( $event_id ), Event::SUPPORT ) ) {
-			Index::get_instance()->refresh_statuses( $event_id );
+			// An override's slug is its occurrence's recurrence ID in lowercase.
+			$keys = Overrides::POST_TYPE === $post->post_type ? array( strtoupper( $post->post_name ) ) : array();
+
+			Index::get_instance()->refresh_statuses( $event_id, $keys );
 		}
 	}
 

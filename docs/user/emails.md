@@ -17,6 +17,7 @@ It covers different needs:
 * Changes to an event
     * When you save a change to the date, the time, the time zone, the venue, or the status (Canceled, Postponed, Rescheduled, Moved online) of a published event that has not started, or a recurring event with an occurrence still to come, the editor shows a notice, for example "The venue changed. Tell 12 attendees?".
     * When you change the status of one occurrence of a recurring event, such as canceling a holiday week, the notice shows in that occurrence's editor, and the message goes only to the people attending it or on its waiting list.
+    * When you change only when one occurrence ends, the notice shows there too. A new start is emailed without it, unless schedule change emails are turned off.
     * **Compose Message** opens the email with the old and the new value already written in. You can change the text before you send it.
     * The message goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP.
     * On a recurring event, it goes to the people with an RSVP to any of its occurrences still to come, and each person gets it once. New dates are not part of it, since the people they affect are emailed without it.
@@ -37,7 +38,7 @@ It covers different needs:
     * Because it is about their own RSVP, it goes out even if they turned event updates off.
     * It is on by default, and can be turned off under **Settings → RSVP → Notifications**.
 * Schedule changes of a recurring event
-    * When you change the schedule of a published recurring event and someone's date moves or is removed, they get an email with their old and new date, or that their date was removed.
+    * When you change the schedule of a published recurring event and someone's date moves or is removed, they get an email with their old and new date, or that their date was removed. [Moving one occurrence](./recurring-events.md#move-one-occurrence) emails its attendees in the same way.
     * If a later change brings a removed date back, the people who were told it was removed get an email that it's back on and their RSVP still stands. Nobody is told about an RSVP that was moved or canceled meanwhile, or that they changed themselves.
     * It goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP. Someone with several affected dates gets one email that lists them all.
     * It is sent about five minutes after your last change to the schedule, so a quick correction doesn't send a second email. If the dates are back where they were by then, or come back before the email goes out, nothing is sent.

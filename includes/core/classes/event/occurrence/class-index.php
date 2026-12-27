@@ -798,8 +798,10 @@ final class Index {
 		$written = Index_Rows::delete_past_horizon( $post_id ) && Index_Rows::delete( $post_id, $from );
 
 		if ( $first ) {
-			$end     = $this->rows_end( $data );
+			$end     = $this->rows_end( $event );
 			$written = $this->insert( $event, max( $first, $from ?? $first ), $end ) && $written;
+			// One can have moved to before the range above, or from there, where rows are kept.
+			$written = $this->place_moved( $event, $end ) && $written;
 			// Rows kept from before `$from` too, as a plugin can change which statuses there are.
 			$written = Index_Status::write( $post_id ) && $written;
 			$written = Index_Rows::insert_past_horizon( $event, $end ) && $written;
@@ -809,7 +811,8 @@ final class Index {
 	}
 
 	/**
-	 * Write the status each of an event's occurrences shows, after one of them may have changed.
+	 * Write the status each of an event's occurrences shows, and where those that moved are, after one of them may
+	 * have changed.
 	 *
 	 * A repeating event's rows are brought up to the horizon too. They end where
 	 * the last daily run left them, and an occurrence since then would be passed
@@ -817,17 +820,19 @@ final class Index {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event's post ID.
+	 * @param int      $post_id The event's post ID.
+	 * @param string[] $keys    Optional. Recurrence IDs of occurrences whose overrides changed, which can have moved
+	 *                          them, or put them back.
 	 *
 	 * @return void
 	 */
-	public function refresh_statuses( int $post_id ): void {
+	public function refresh_statuses( int $post_id, array $keys = array() ): void {
 		if ( ! $this->is_writable() ) {
 			return;
 		}
 
 		$event   = new Event( $post_id );
-		$written = $event->rules()->all() ? $this->extend_rows( $post_id ) : Index_Status::write( $post_id );
+		$written = $event->rules()->all() ? $this->extend_rows( $post_id, $keys ) : Index_Status::write( $post_id );
 
 		if ( ! $written ) {
 			$this->invalidate();
@@ -1027,11 +1032,12 @@ final class Index {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event's post ID.
+	 * @param int      $post_id The event's post ID.
+	 * @param string[] $keys    Optional. Recurrence IDs of occurrences to store again, since they may have moved.
 	 *
 	 * @return bool True if written.
 	 */
-	protected function extend_rows( int $post_id ): bool {
+	protected function extend_rows( int $post_id, array $keys = array() ): bool {
 		$last = $this->last_indexed( $post_id );
 
 		if ( ! $last ) {
@@ -1039,7 +1045,7 @@ final class Index {
 		}
 
 		$event = new Event( $post_id );
-		$end   = $this->rows_end( $event->get_saved_datetime() );
+		$end   = $this->rows_end( $event );
 		$next  = $last->modify( '+1 second' );
 
 		// One read finds whether any occurrence follows, so a series that ended isn't read a month at a time every day.
@@ -1049,6 +1055,8 @@ final class Index {
 		return Index_Rows::delete_past_horizon( $post_id )
 			&& Index_Rows::delete( $post_id, $end )
 			&& ( ! $ahead || $this->insert( $event, $next, $end ) )
+			// After the rows above, which start from the last one stored: a moved occurrence can be later.
+			&& $this->place_moved( $event, $end, $keys )
 			&& Index_Status::write( $post_id )
 			&& Index_Rows::insert_past_horizon( $event, $end );
 	}
@@ -1278,25 +1286,56 @@ final class Index {
 	}
 
 	/**
-	 * Where an event's rows end: the horizon, or just after its saved start if that is later.
+	 * Where an event's rows end: the horizon, or just after its first occurrence starts if that is later.
 	 *
-	 * The saved dates are the series' first occurrence, so it is indexed even
-	 * past the horizon, and no later occurrence is.
+	 * The first occurrence is indexed even past the horizon, and no later one is.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $data The event's saved dates, from `Event::get_datetime()`.
+	 * @param Event $event The event.
 	 *
 	 * @return DateTimeImmutable The moment, in UTC.
 	 */
-	protected function rows_end( array $data ): DateTimeImmutable {
+	protected function rows_end( Event $event ): DateTimeImmutable {
+		$first   = $event->occurrences()->first_start();
 		$horizon = $this->horizon();
 
-		if ( empty( $data['datetime_start_gmt'] ) ) {
-			return $horizon;
-		}
+		return $first
+			? max( $horizon, $first->setTimezone( new DateTimeZone( 'UTC' ) )->modify( '+1 second' ) )
+			: $horizon;
+	}
 
-		return max( $horizon, $this->utc( $data['datetime_start_gmt'] )->modify( '+1 second' ) );
+	/**
+	 * Store each of an event's moved occurrences at its new date only.
+	 *
+	 * One that moved and is no longer on the schedule loses its row, which can be
+	 * before the dates a schedule change writes again.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $end   Where the event's rows end.
+	 * @param string[]          $keys  Optional. Recurrence IDs of more occurrences to store again, such as one that
+	 *                                 went back to its scheduled date.
+	 *
+	 * @return bool True if written, including when none moved.
+	 */
+	protected function place_moved( Event $event, DateTimeImmutable $end, array $keys = array() ): bool {
+		$occurrences = $event->occurrences();
+		$post_id     = $event->post->ID ?? 0;
+		$moved       = array_column( $occurrences->moved(), null, 'recurrence_id' );
+		// An override's slug is the recurrence ID in lowercase.
+		$stored = array_map( 'strtoupper', array_map( 'strval', array_keys( Move::of_occurrences( $post_id ) ) ) );
+		$keys   = array_unique( array_merge( $keys, $stored ) );
+		$placed = array_filter(
+			array_map(
+				static fn( string $key ): ?Occurrence => $moved[ $key ] ?? $occurrences->find( $key ),
+				$keys
+			),
+			static fn( ?Occurrence $occurrence ): bool => $occurrence && $occurrence->start < $end
+		);
+
+		return Index_Rows::delete_occurrences( $post_id, $keys ) && Index_Rows::insert( $placed );
 	}
 
 	/**

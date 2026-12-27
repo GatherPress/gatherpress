@@ -117,7 +117,12 @@ describe( 'occurrence save refusal', () => {
 	} );
 
 	it( 'lists the refusal codes the occurrence editor refuses a save with', () => {
-		expect( OCCURRENCE_SAVE_REFUSAL_CODES ).toEqual( [ 'gatherpress_occurrence_status', 'gatherpress_occurrence_password' ] );
+		expect( OCCURRENCE_SAVE_REFUSAL_CODES ).toEqual( [
+			'gatherpress_occurrence_status',
+			'gatherpress_occurrence_password',
+			'gatherpress_dates_taken',
+			'gatherpress_dates_not_saved',
+		] );
 	} );
 
 	it.each( [

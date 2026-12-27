@@ -116,8 +116,10 @@ final class Overrides {
 		'gatherpress_timezone',
 		'gatherpress_is_all_day',
 		Rules::META_KEY,
+		Permalink::META_KEY,
 		Aliases::META_KEY,
 		Change::META_KEY,
+		Move::META_KEY,
 	);
 
 	/**
@@ -413,7 +415,8 @@ final class Overrides {
 	 * earlier occurrences count too: without them the sequence would drop as the
 	 * entry moves on from a changed occurrence, and a client ignores an entry whose
 	 * sequence dropped. A draft counts, so that unpublishing an occurrence's changes
-	 * raises the sequence too.
+	 * raises the sequence too. Earlier is by the dates the occurrences have, since
+	 * the entry shows one that moved when its new date comes.
 	 *
 	 * @since TBD
 	 *
@@ -428,12 +431,25 @@ final class Overrides {
 			return '';
 		}
 
-		$shown  = strtolower( $occurrence['recurrence_id'] );
+		$own   = strtolower( $occurrence['recurrence_id'] );
+		$moves = array_map(
+			// Written as a slug is, so the two compare.
+			static fn( array $dates ): string => strtr(
+				$dates['start'],
+				array(
+					'-' => '',
+					':' => '',
+					' ' => 't',
+				)
+			),
+			Move::of_occurrences( $post->ID )
+		);
+		$shown  = $moves[ $own ] ?? $own;
 		$latest = '';
 
 		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
 			// Local times, so occurrences in different timezones within a day of each other can sort out of order.
-			if ( strcmp( (string) $slug, $shown ) <= 0 ) {
+			if ( (string) $slug === $own || strcmp( (string) ( $moves[ $slug ] ?? $slug ), $shown ) <= 0 ) {
 				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
 			}
 		}
@@ -857,9 +873,10 @@ final class Overrides {
 
 		// Still running while `delete_for_series()` deletes a series' overrides.
 		if ( $series && ! doing_action( 'before_delete_post' ) ) {
-			wp_update_post( array( 'ID' => $series->ID ) );
+			Move_Observer::mark_modified( $series->ID );
 		}
 	}
+
 
 	/**
 	 * Move overrides with the occurrences a schedule change carried over.
@@ -919,6 +936,8 @@ final class Overrides {
 		} finally {
 			$this->carrying = $was_carrying;
 		}
+
+		Permalink::carry( $post_id, $map );
 
 		return true;
 	}
@@ -1040,7 +1059,7 @@ final class Overrides {
 		$key        = (string) $query->get( Pages::QUERY_VAR );
 		$event      = new Event( $post->ID );
 		$occurrence = '' !== $key
-			? $event->occurrences()->find( $key )
+			? Permalink::find( $event, $key )
 			: ( get_post_meta( $post->ID, Rules::META_KEY, false ) ? $event->occurrences()->primary() : null );
 		$override   = $occurrence
 			? Current::get_instance()->with( $post->ID, $occurrence, fn(): ?WP_Post => $this->current( $post ) )

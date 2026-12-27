@@ -15,7 +15,9 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Schedule;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Mailer;
@@ -209,7 +211,8 @@ final class Schedule_Notifier {
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
 	 * its attendee last heard. An event that didn't repeat before, or no longer does,
 	 * has the notice that offers to tell attendees, see `Change`, which leaves out
-	 * the dates of a change taken on here.
+	 * the dates of a change taken on here. One that no longer does is taken on
+	 * when that puts back its first occurrence, which had moved on its own.
 	 *
 	 * @since TBD
 	 *
@@ -228,7 +231,7 @@ final class Schedule_Notifier {
 			|| ! $previous
 			|| ! $this->is_enabled()
 			|| ! Occurrence_Link::get_instance()->is_ready()
-			|| ! ( new Event( $post_id ) )->rules()->all()
+			|| ! Move::has_moves_to_report( new Event( $post_id ) )
 		) {
 			return $carried;
 		}
@@ -260,11 +263,89 @@ final class Schedule_Notifier {
 	}
 
 	/**
-	 * Whether this class took on an event's latest schedule change, asked once per change.
+	 * Whether attendees of an occurrence are emailed when it moves on its own.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param Occurrence $occurrence The occurrence, before it moves.
+	 *
+	 * @return bool True for an occurrence still to come of an event whose attendees are emailed.
+	 */
+	public function notifies_of_move( Occurrence $occurrence ): bool {
+		return $this->notifies( $occurrence->series_post_id ) && $this->records_move( $occurrence );
+	}
+
+	/**
+	 * Whether an occurrence's move is recorded, to email its attendees now or once its event is published.
+	 *
+	 * Not for one kept in a canceled event, whose emails wait until the event
+	 * isn't canceled, while the occurrence goes ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $occurrence The occurrence, before it moves.
+	 *
+	 * @return bool True unless it or its event is canceled, it has ended, or the emails are turned off.
+	 */
+	private function records_move( Occurrence $occurrence ): bool {
+		return $this->is_enabled() && Move::affects_attendees( $occurrence );
+	}
+
+	/**
+	 * Record an occurrence that moved on its own, for each RSVP to it.
+	 *
+	 * As for a schedule change, and compared with it, so moving an occurrence twice, or
+	 * back, tells attendees of the result once. Not when only its length changed,
+	 * which moves nobody's date, and not when `records_move()` says no.
+	 * `Change` offers to tell attendees of those instead.
+	 *
+	 * @since TBD
+	 *
+	 * @param int        $override_id The post ID of the occurrence's override.
+	 * @param Occurrence $was         The occurrence before.
+	 * @param Occurrence $now         The occurrence now.
+	 *
+	 * @return void
+	 */
+	public function record_move( int $override_id, Occurrence $was, Occurrence $now ): void {
+		$post_id = $was->series_post_id;
+
+		if (
+			$was->start->getTimestamp() === $now->start->getTimestamp()
+			|| ! $this->records_move( $was )
+			|| ! Occurrence_Link::get_instance()->is_ready()
+		) {
+			return;
+		}
+
+		$this->recorded[ $override_id ] = true;
+
+		$rules = ( new Event( $post_id ) )->rules()->all();
+		// An import brings the date the occurrence already had, so its attendees have nothing to hear.
+		$affected = did_action( 'import_start' ) > did_action( 'import_end' )
+			? array()
+			: array_keys( $this->occurrences_of( $post_id, $rules ), $was->recurrence_id, true );
+
+		foreach ( $affected as $comment_id ) {
+			// Read from the database, since the email of an earlier move can have used up a record this request cached.
+			wp_cache_delete( $comment_id, 'comment_meta' );
+
+			if ( ! get_comment_meta( $comment_id, self::HEARD_META_KEY, true ) ) {
+				add_comment_meta( $comment_id, self::HEARD_META_KEY, self::moment( $was ), true );
+			}
+		}
+
+		if ( $affected ) {
+			$this->schedule( $post_id );
+		}
+	}
+
+	/**
+	 * Whether this class took on an event's latest schedule change, or an occurrence's move, asked once per change.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID, or the ID of an occurrence's override.
 	 *
 	 * @return bool True when the attendees it affects are emailed.
 	 */
@@ -765,21 +846,14 @@ final class Schedule_Notifier {
 	protected function changed( int $post_id, array $previous, array $recurrence_ids ): array {
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$statuses    = Occurrence_Status::of_occurrences( $post_id );
-		$changed     = array();
+		// One that moved on its own was at that date, and keeps it when this change carries it along.
+		$schedule = new Schedule( $post_id, $previous, Status::STATUS_SCHEDULED, Move::of_occurrences( $post_id ) );
+		$changed  = array();
 
 		foreach ( $recurrence_ids as $recurrence_id ) {
-			$found = array_filter(
-				array_map(
-					static fn( Rule $rule ): ?Occurrence => $rule->find(
-						$recurrence_id,
-						$post_id,
-						// An override's slug is the recurrence ID in lowercase.
-						$statuses[ strtolower( $recurrence_id ) ] ?? Status::STATUS_SCHEDULED
-					),
-					$previous
-				)
-			);
-			$was   = reset( $found );
+			// An override's slug is the recurrence ID in lowercase.
+			$status = $statuses[ strtolower( $recurrence_id ) ] ?? Status::STATUS_SCHEDULED;
+			$was    = $schedule->find( $recurrence_id )?->with_status( $status );
 
 			if ( ! $was || $was->is_canceled() || $was->end->getTimestamp() <= time() ) {
 				continue;

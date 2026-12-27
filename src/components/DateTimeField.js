@@ -10,13 +10,12 @@ import {
 	FlexItem,
 	PanelRow,
 } from '@wordpress/components';
-import { getSettings } from '@wordpress/date';
 import { useEffect, useRef } from '@wordpress/element';
 
 /**
  * Internal dependencies
  */
-import { getStartOfWeek } from '../helpers/editor';
+import { getStartOfWeek, is12HourTime } from '../helpers/editor';
 import {
 	createMomentWithTimezone,
 	dateLabelFormat,
@@ -66,16 +65,6 @@ const DateTimeField = ( {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
-	const settings = getSettings();
-	const is12HourTime = /a(?!\\)/i.test(
-		settings.formats.time
-			.toLowerCase()
-			.replaceAll( '\\\\', '' )
-			.split( '' )
-			.reverse()
-			.join( '' ),
-	);
-
 	return (
 		<PanelRow>
 			<Flex direction="column" gap="1">
@@ -123,7 +112,7 @@ const DateTimeField = ( {
 									currentDate={ value }
 									onChange={ onChange }
 									isInvalidDate={ isInvalidDate }
-									is12Hour={ is12HourTime }
+									is12Hour={ is12HourTime() }
 									startOfWeek={ getStartOfWeek() }
 								/>
 							)

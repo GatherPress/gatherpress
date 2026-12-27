@@ -15,8 +15,9 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Schedule;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Settings;
@@ -53,6 +54,15 @@ final class Schedule_Change_Targets {
 	protected readonly string $status;
 
 	/**
+	 * The schedule after the change, with the occurrences that moved on their own at their dates.
+	 *
+	 * @since TBD
+	 *
+	 * @var Schedule
+	 */
+	protected readonly Schedule $schedule;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -64,11 +74,17 @@ final class Schedule_Change_Targets {
 	 */
 	public function __construct(
 		protected readonly int $post_id,
-		protected readonly array $rules,
+		array $rules,
 		array $moved = array()
 	) {
 		$this->status    = Occurrence_Status::of_series( $post_id );
 		$this->overrides = $this->carried( $moved );
+		$this->schedule  = new Schedule(
+			$post_id,
+			$rules,
+			$this->status,
+			array_filter( array_map( array( Move::class, 'own' ), $this->overrides ) )
+		);
 	}
 
 	/**
@@ -183,27 +199,13 @@ final class Schedule_Change_Targets {
 		$from    = max( $from, new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) );
 		$horizon = Occurrence_Index::get_instance()->horizon();
 		$until   = $to ? min( $to, $horizon ) : $horizon;
-		$found   = array();
-		$firsts  = array();
-
-		foreach ( $this->rules as $rule ) {
-			$firsts[] = $rule->first_occurrence( $this->post_id, $this->status );
-			$found    = array_merge(
-				$found,
-				$from < $until ? $rule->starting( $from, $until, $this->post_id, $this->status ) : array()
-			);
-		}
-
+		$found   = $from < $until ? $this->schedule->in_range( $from, $until, false ) : array();
 		// The series' first occurrence takes RSVPs however far ahead it is.
-		usort( $firsts, array( Occurrences::class, 'compare_start' ) );
-
-		$first = $firsts[0] ?? null;
+		$first = $this->schedule->first();
 
 		if ( $first && $first->start >= max( $from, $until ) && ( ! $to || $first->start < $to ) ) {
 			$found[] = $first;
 		}
-
-		usort( $found, array( Occurrences::class, 'compare_start' ) );
 
 		return array_values(
 			array_filter(

@@ -15,6 +15,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Occurrence\Schedule;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Schedule_Transaction;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -588,6 +590,8 @@ final class Schedule_Change {
 	protected function removed( array $previous, array $ids ): array {
 		$occurrences = ( new Event( $this->post_id ) )->occurrences();
 		$now         = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$moves       = Move::of_occurrences( $this->post_id );
+		$schedule    = new Schedule( $this->post_id, $previous, Event_Status::STATUS_SCHEDULED, $moves );
 		$removed     = array();
 
 		foreach ( $ids as $id ) {
@@ -596,13 +600,10 @@ final class Schedule_Change {
 			}
 
 			// An occurrence an earlier change removed isn't this change's to decide on.
-			foreach ( $previous as $rule ) {
-				$occurrence = $rule->find( $id, $this->post_id, Event_Status::STATUS_SCHEDULED );
+			$occurrence = $schedule->find( $id );
 
-				if ( $occurrence && $occurrence->start > $now ) {
-					$removed[] = $occurrence;
-					break;
-				}
+			if ( $occurrence && $occurrence->start > $now ) {
+				$removed[] = $occurrence;
 			}
 		}
 

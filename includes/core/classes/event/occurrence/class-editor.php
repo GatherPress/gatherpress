@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -340,8 +341,11 @@ final class Editor {
 	 * @return bool True when the page is the override's occurrence of its event.
 	 */
 	protected static function previewing( WP_Post $override ): bool {
-		return get_queried_object_id() === (int) $override->post_parent
-			&& strtolower( (string) get_query_var( Pages::QUERY_VAR ) ) === $override->post_name;
+		$series_id = (int) $override->post_parent;
+		$key       = (string) get_query_var( Pages::QUERY_VAR );
+
+		return get_queried_object_id() === $series_id
+			&& strtolower( Permalink::id( $series_id, $key ) ) === $override->post_name;
 	}
 
 	/**
@@ -405,7 +409,9 @@ final class Editor {
 		}
 
 		// The slug is the recurrence ID in lowercase.
-		return Pages::url( (string) get_permalink( $series ), strtoupper( $post->post_name ) );
+		$key = Permalink::key( $series->ID, strtoupper( $post->post_name ) );
+
+		return Pages::url( (string) get_permalink( $series ), $key );
 	}
 
 	/**
@@ -464,7 +470,7 @@ final class Editor {
 				'get_callback' => array( $this, 'describe' ),
 				'schema'       => array(
 					'description' => __( 'The occurrence this override is for, and its event.', 'gatherpress' ),
-					'type'        => array( 'object', 'null' ),
+					'type'        => 'object',
 					'context'     => array( 'edit' ),
 					'readonly'    => true,
 				),
@@ -533,7 +539,8 @@ final class Editor {
 	 * @param array<string, mixed> $data The override's REST data.
 	 *
 	 * @return array<string, mixed>|null The event's ID, title, post type name, status, featured image ID and edit link,
-	 *                                   and the occurrence's recurrence ID, label and URL, or null when the event no
+	 *                                   whether attendees are emailed when the occurrence moves, and the occurrence's
+	 *                                   recurrence ID, label, URL, dates and scheduled dates, or null when the event no
 	 *                                   longer has the occurrence.
 	 */
 	public function describe( array $data ): ?array {
@@ -550,7 +557,8 @@ final class Editor {
 			return null;
 		}
 
-		$fields = Current::from_occurrence( $occurrence );
+		$fields    = Current::from_occurrence( $occurrence );
+		$scheduled = Move::scheduled( $override ) ?? $occurrence;
 
 		return array(
 			'id'             => $series->ID,
@@ -563,7 +571,7 @@ final class Editor {
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $occurrence->recurrence_id,
 			'date'           => self::label( $occurrence ),
-			'url'            => Pages::url( (string) get_permalink( $series ), $occurrence->recurrence_id ),
+			'url'            => Permalink::url( (string) get_permalink( $series ), $occurrence ),
 			// The occurrence as event blocks read it from a list row, so they show this occurrence.
 			'occurrence'     => array(
 				'recurrence_id' => $occurrence->recurrence_id,
@@ -572,6 +580,15 @@ final class Editor {
 				'is_all_day'    => Current::is_all_day_key( $occurrence->recurrence_id ),
 				'timezone'      => $fields['timezone'],
 			),
+			// Where the event's schedule has it, which it goes back to without dates of its own.
+			'scheduled'      => array(
+				'start'   => $scheduled->start->format( Event::DATETIME_FORMAT ),
+				'end'     => $scheduled->end->format( Event::DATETIME_FORMAT ),
+				'date'    => self::label( $scheduled ),
+				// Its local end can be before its local start when the clocks go back in between.
+				'seconds' => $scheduled->end->getTimestamp() - $scheduled->start->getTimestamp(),
+			),
+			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),
 		);
 	}
 
@@ -611,7 +628,7 @@ final class Editor {
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => self::label( $occurrence ),
-				'url'           => Pages::url( $permalink, $occurrence->recurrence_id ),
+				'url'           => Permalink::url( $permalink, $occurrence ),
 				'edit_link'     => self::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
 				'status_label'  => null === $own ? null : Event_Status::label( $own ),

@@ -10,12 +10,14 @@ namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Settings;
@@ -1905,5 +1907,260 @@ class Test_Schedule_Notifier extends Base {
 	 */
 	private function recipients(): array {
 		return array_column( $this->sent, 'to' );
+	}
+
+	/**
+	 * Move an occurrence on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence.
+	 * @param string $start         The new local start.
+	 * @param string $end           The new local end.
+	 *
+	 * @return int Its override's post ID.
+	 */
+	private function move( int $post_id, string $recurrence_id, string $start, string $end ): int {
+		$override = Overrides::get_instance()->save( $post_id, $recurrence_id );
+
+		$this->assertTrue(
+			Move::set(
+				get_post( $override ),
+				array(
+					'start' => $start,
+					'end'   => $end,
+				)
+			)
+		);
+
+		return $override;
+	}
+
+	/**
+	 * Attendees of an occurrence moved on its own hear its new date once, and the organizer isn't asked to tell them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 * @covers ::take_recorded
+	 * @covers \GatherPress\Core\Event\Change::leave_emailed_dates
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
+	 *
+	 * @return void
+	 */
+	public function test_one_occurrence_moved(): void {
+		$post_id = $this->series();
+		$rsvp    = $this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
+
+		$this->rsvp( $post_id, '20990126T190000', 'other@example.test' );
+		$this->rsvp( $post_id, '20990119T190000', 'declined@example.test', 'not_attending' );
+		Change::get_instance()->finish();
+
+		$override = $this->move( $post_id, '20990119T190000', '2099-01-20 18:00:00', '2099-01-20 19:00:00' );
+		$heard    = get_comment_meta( $rsvp, Schedule_Notifier::HEARD_META_KEY, true );
+
+		// Moved again before the email goes out: compared with the date they know.
+		$this->move( $post_id, '20990119T190000', '2099-01-21 18:00:00', '2099-01-21 19:00:00' );
+		$this->assertSame( $heard, get_comment_meta( $rsvp, Schedule_Notifier::HEARD_META_KEY, true ) );
+		Change::get_instance()->finish();
+		$this->assertNull( Change::get_instance()->get( $override ), 'They get an email already.' );
+
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'moved@example.test' ), $this->recipients() );
+		$this->assertStringContainsString(
+			'January 19, 2099 7:00 pm moved to January 21, 2099 6:00 pm.',
+			$this->sent[0]['message']
+		);
+	}
+
+	/**
+	 * A move that is undone, changes no start, or is of an occurrence nobody is going to sends nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 * @covers ::notifies_of_move
+	 * @covers ::records_move
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::affects_attendees
+	 *
+	 * @return void
+	 */
+	public function test_moves_not_told(): void {
+		$post_id  = $this->series();
+		$instance = Schedule_Notifier::get_instance();
+
+		$this->rsvp( $post_id, '20990119T190000', 'going@example.test' );
+
+		$scheduled = static fn(): bool => false !== wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+
+		$this->move( $post_id, '20990119T190000', '2099-01-19 19:00:00', '2099-01-19 21:00:00' );
+		$this->assertFalse( $scheduled(), 'Only longer.' );
+
+		$this->move( $post_id, '20990126T190000', '2099-01-27 19:00:00', '2099-01-27 21:00:00' );
+		$this->assertFalse( $scheduled(), 'Nobody is going.' );
+
+		$was  = ( new Event( $post_id ) )->occurrences()->find( '20990119T190000' );
+		$now  = $was->with_dates( $was->start->modify( '+1 day' ), $was->end->modify( '+1 day' ) );
+		$past = $was->with_dates( $was->start->modify( '-90 years' ), $was->end->modify( '-90 years' ) );
+
+		$instance->record_move( 1, $was->with_status( 'canceled' ), $now );
+		$this->assertFalse( $scheduled(), 'Canceled.' );
+
+		$instance->record_move( 1, $past, $now );
+		$this->assertFalse( $scheduled(), 'Ended.' );
+
+		$this->assertTrue( $instance->notifies_of_move( $was ) );
+		$this->assertFalse( $instance->notifies_of_move( $past ) );
+		( new Status( $post_id ) )->set( 'canceled' );
+		$instance->record_move( 1, $was, $now );
+		$this->assertFalse( $scheduled(), 'Kept in a canceled event, so the organizer is asked instead.' );
+		$this->assertFalse( $instance->take_recorded( 1 ) );
+		$this->assertFalse( $instance->notifies_of_move( $was ) );
+		( new Status( $post_id ) )->set( 'scheduled' );
+
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, false );
+		$instance->record_move( 1, $was, $now );
+		$this->assertFalse( $scheduled(), 'Turned off.' );
+		$this->assertFalse( $instance->take_recorded( 1 ) );
+		Settings::get_instance()->set( Schedule_Notifier::SETTING, true );
+
+		$this->move( $post_id, '20990119T190000', '2099-01-20 18:00:00', '2099-01-20 19:00:00' );
+		$this->assertTrue( $scheduled() );
+		Overrides::get_instance()->delete( $post_id, '20990119T190000' );
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->recipients(), 'Put back before the email.' );
+	}
+
+	/**
+	 * A schedule change leaves a moved occurrence where it is, so its attendees hear nothing, and names its own date
+	 * when it is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changed
+	 *
+	 * @return void
+	 */
+	public function test_schedule_change_with_a_moved_occurrence(): void {
+		$post_id = $this->series();
+
+		$this->move( $post_id, '20990119T190000', '2099-01-20 18:00:00', '2099-01-20 19:00:00' );
+		$this->rsvp( $post_id, '20990119T190000', 'stays@example.test' );
+		$this->rsvp( $post_id, '20990126T190000', 'moves@example.test' );
+		$this->change( $post_id, '2099-01-12', array( 'starts_on' => '2099-01-14' ) );
+
+		$moved = ( new Event( $post_id ) )->occurrences()->find( '20990121T190000' );
+
+		$this->assertSame( '2099-01-20 18:00', $moved->start->format( 'Y-m-d H:i' ), 'It keeps its own date.' );
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'moves@example.test' ), $this->recipients() );
+	}
+
+	/**
+	 * Stopping the repeat puts a moved first occurrence back, which its attendee hears.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::has_moves_to_report
+	 *
+	 * @return void
+	 */
+	public function test_stopping_the_repeat_puts_a_moved_date_back(): void {
+		$plain = $this->series();
+		$moved = $this->series();
+
+		foreach ( array( $plain, $moved ) as $post_id ) {
+			$this->rsvp( $post_id, '20990105T190000', "first-{$post_id}@example.org" );
+		}
+
+		$this->move( $moved, '20990105T190000', '2099-01-07 18:00:00', '2099-01-07 19:00:00' );
+		$this->deliver( $moved );
+		$this->sent = array();
+
+		foreach ( array( $plain, $moved ) as $post_id ) {
+			$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+			$this->deliver( $post_id );
+		}
+
+		$this->assertSame( array( "first-{$moved}@example.org" ), $this->recipients() );
+		$this->assertStringContainsString( 'January 7, 2099', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'January 5, 2099', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * Importing an occurrence that had moved tells nobody, and doesn't ask the organizer to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 *
+	 * @return void
+	 */
+	public function test_importing_a_moved_occurrence(): void {
+		$post_id  = $this->series();
+		$override = Overrides::get_instance()->save( $post_id, '20990119T190000' );
+		$dates    = array(
+			'start' => '2099-01-20 18:00:00',
+			'end'   => '2099-01-20 19:00:00',
+		);
+
+		$this->rsvp( $post_id, '20990119T190000', 'imported@example.org' );
+
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The importer's hooks.
+		do_action( 'import_start' );
+		// As the importer does, once it created the post.
+		add_post_meta( $override, Move::META_KEY, $dates );
+		do_action( 'import_end' );
+		// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		Change::get_instance()->finish();
+
+		$this->assertSame( $dates, Move::own( get_post( $override ) ) );
+		$this->assertFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+		$this->assertNull( Change::get_instance()->get( $override ) );
+
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->recipients() );
+	}
+
+	/**
+	 * A move waits for the event's lock, so an email being queued can't drop what it records.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record_move
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::set
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
+	 *
+	 * @return void
+	 */
+	public function test_moves_hold_the_lock(): void {
+		$post_id = $this->series();
+		$locks   = array();
+		$name    = ( new Lock( $post_id, 'rules' ) )->name;
+		$comment = $this->rsvp( $post_id, '20990119T190000', 'member@example.org' );
+		$note    = static function ( mixed $check, int $object_id, string $meta_key ) use ( &$locks, $name ): mixed {
+			if ( in_array( $meta_key, array( Move::META_KEY, Schedule_Notifier::HEARD_META_KEY ), true ) ) {
+				$locks[ $meta_key ] = isset( Utility::get_hidden_static_property( Lock::class, 'held' )[ $name ] );
+			}
+
+			return $check;
+		};
+
+		add_filter( 'add_post_metadata', $note, 10, 3 );
+		add_filter( 'update_post_metadata', $note, 10, 3 );
+		add_filter( 'add_comment_metadata', $note, 10, 3 );
+		$this->move( $post_id, '20990119T190000', '2099-01-20 18:00:00', '2099-01-20 19:00:00' );
+
+		$this->assertNotEmpty( get_comment_meta( $comment, Schedule_Notifier::HEARD_META_KEY, true ) );
+		$this->assertSame(
+			array(
+				Move::META_KEY                    => true,
+				Schedule_Notifier::HEARD_META_KEY => true,
+			),
+			$locks
+		);
 	}
 }

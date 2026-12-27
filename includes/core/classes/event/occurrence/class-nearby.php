@@ -203,11 +203,7 @@ final class Nearby {
 	 * @return Occurrence[] The occurrences, in occurrence order.
 	 */
 	protected function before( Occurrence $active, int $limit, ?DateTimeImmutable $since ): array {
-		// The saved date is the series' first.
-		$first = new DateTimeImmutable(
-			$this->event->get_saved_datetime()['datetime_start_gmt'],
-			new DateTimeZone( 'UTC' )
-		);
+		$first = $this->event->occurrences()->first_start() ?? $active->start;
 		$first = $since ? max( $first, $this->earliest_running( $since ) ) : $first;
 		$to    = min( $active->start, Index::get_instance()->horizon() );
 		$days  = self::FIRST_RANGE_DAYS;
@@ -262,7 +258,17 @@ final class Nearby {
 	 * @return DateTimeImmutable The earliest start.
 	 */
 	protected function earliest_running( DateTimeImmutable $moment ): DateTimeImmutable {
-		$minutes = max( 0, ...array_column( $this->event->rules()->all(), 'duration' ) );
+		$minutes = max(
+			0,
+			...array_column( $this->event->rules()->all(), 'duration' ),
+			// One that moved can last longer than its rule says.
+			...array_map(
+				static fn( Occurrence $occurrence ): int => (int) ceil(
+					( $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp() ) / MINUTE_IN_SECONDS
+				),
+				array_values( $this->event->occurrences()->moved() )
+			)
+		);
 
 		// With a day to spare, as clocks changing can stretch an all-day occurrence.
 		return $moment->modify( sprintf( '-%d minutes -1 day', $minutes ) );

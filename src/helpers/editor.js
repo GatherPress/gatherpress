@@ -3,6 +3,7 @@
  */
 import { dispatch, select, useSelect } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
+import { getSettings } from '@wordpress/date';
 
 /**
  * Internal dependencies
@@ -300,4 +301,23 @@ export function getStartOfWeek() {
 	const { getSite } = select( coreStore );
 	const site = getSite();
 	return site?.start_of_week || 0;
+}
+
+/**
+ * Whether the site's time format has a.m. and p.m., so a time picker offers them.
+ *
+ * @since TBD
+ *
+ * @return {boolean} True for a 12-hour clock.
+ */
+export function is12HourTime() {
+	return /a(?!\\)/i.test(
+		getSettings()
+			.formats.time.toLowerCase()
+			// An escaped "a" is text, and reversed it comes before its backslash.
+			.replaceAll( '\\\\', '' )
+			.split( '' )
+			.reverse()
+			.join( '' ),
+	);
 }
