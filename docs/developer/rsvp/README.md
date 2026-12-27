@@ -658,10 +658,10 @@ Without the capability, a viewer gets:
   RSVP rather than showing it, such as sending the attendee an email, reads the
   real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
   anyone what that returns.
-  Someone logged in sees their own name and avatar on their own anonymous RSVP,
-  with a tooltip on the name in the attendee list that others don't
-  (`Blocks\Rsvp_Template::add_anonymous_tooltip()`)
-  (`Rsvp\Comment_Access::is_hidden_from_viewer()`). The response record stays
+  Someone logged in sees their own name and avatar on their own anonymous RSVP
+  (`Rsvp\Comment_Access::is_hidden_from_viewer()`). A tooltip on the name in the
+  attendee list says that others don't, from
+  `Blocks\Rsvp_Template::add_anonymous_tooltip()`. The response record stays
   masked for them too, because `Rsvp::responses()` keeps one cached copy for
   everyone without the capability.
 - **Response identified only by email**: name "Attendee" and no identifier, so

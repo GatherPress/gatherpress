@@ -30,6 +30,20 @@ use WP_REST_Request;
 class Test_Rsvp_Template extends Base {
 
 	/**
+	 * Take the tooltip assets out of the queue, so later tests start without them.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		wp_dequeue_style( 'gatherpress-utility-style' );
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Tests the setup_hooks method.
 	 *
 	 * Verifies that the appropriate filters are registered during setup,

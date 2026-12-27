@@ -22,6 +22,20 @@ use PMC\Unit_Test\Utility;
 class Test_Assets extends Base {
 
 	/**
+	 * Take the tooltip assets out of the queue, so later tests start without them.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		wp_dequeue_style( 'gatherpress-utility-style' );
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * Coverage for setup_hooks.
 	 *
 	 * @covers ::__construct
