@@ -84,6 +84,22 @@ final class Move {
 	}
 
 	/**
+	 * Whether an event repeats, or stopped, which put back its first occurrence after that had moved.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return bool True when it does, or when the one occurrence it has left had dates of its own.
+	 */
+	public static function repeats_or_is_put_back( Event $event ): bool {
+		$left = $event->rules()->all() ? null : $event->occurrences()->primary();
+
+		return ! $left
+			|| isset( self::of_occurrences( $left->series_post_id )[ strtolower( $left->recurrence_id ) ] );
+	}
+
+	/**
 	 * An occurrence at the dates its override sets.
 	 *
 	 * A schedule change can turn all day on or off for an occurrence that

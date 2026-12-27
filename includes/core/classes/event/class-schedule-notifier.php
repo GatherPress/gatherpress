@@ -211,7 +211,8 @@ final class Schedule_Notifier {
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
 	 * its attendee last heard. An event that didn't repeat before, or no longer does,
 	 * has the notice that offers to tell attendees, see `Change`, which leaves out
-	 * the dates of a change taken on here.
+	 * the dates of a change taken on here. One that no longer does is taken on
+	 * when that puts back its first occurrence, which had moved on its own.
 	 *
 	 * @since TBD
 	 *
@@ -230,7 +231,7 @@ final class Schedule_Notifier {
 			|| ! $previous
 			|| ! $this->is_enabled()
 			|| ! Occurrence_Link::get_instance()->is_ready()
-			|| ! ( new Event( $post_id ) )->rules()->all()
+			|| ! Move::repeats_or_is_put_back( new Event( $post_id ) )
 		) {
 			return $carried;
 		}

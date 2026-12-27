@@ -2301,7 +2301,7 @@ class Test_Pages extends Base {
 			Current_Occurrence::get_instance()->get( $series )['datetime_start']
 		);
 
-		foreach ( array( '20261214', '20261216' ) as $date ) {
+		foreach ( array( '20261214', '20261216', '20261214T180000' ) as $date ) {
 			$this->assertSame( $key, $instance->leads_to( $event, $date )->recurrence_id, $date );
 			$this->redirected = null;
 			$this->visit( $series, $date );

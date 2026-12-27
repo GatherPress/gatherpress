@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Move_Changes;
 use GatherPress\Core\Event\Occurrence\Move_Field;
@@ -432,5 +433,61 @@ class Test_Move extends Base {
 
 		$this->assertSame( $scheduled, $save( $scheduled )->get_data()['gatherpress_dates'] );
 		$this->assertNull( Move::own( get_post( $override ) ) );
+	}
+
+	/**
+	 * A null, or an empty object, puts the occurrence back without a warning.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::update
+	 *
+	 * @return void
+	 */
+	public function test_field_without_dates(): void {
+		$override = $this->move( $this->mondays(), self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
+
+		$this->assertTrue( Move_Field::get_instance()->update( array(), $override ) );
+		$this->assertNull( Move::own( $override ) );
+	}
+
+	/**
+	 * An occurrence moved into the past loses its index row when a schedule change removes it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 *
+	 * @return void
+	 */
+	public function test_removed_after_moving_to_the_past(): void {
+		global $wpdb;
+
+		$day    = static fn( string $offset ): string => gmdate( 'Y-m-d', strtotime( $offset ) );
+		$series = $this->mondays(
+			array(
+				'starts_on' => $day( '-28 days' ),
+				'rrule'     => 'FREQ=WEEKLY',
+			)
+		);
+		$key    = gmdate( 'Ymd', strtotime( '+14 days' ) ) . 'T190000';
+		$past   = $day( '-3 days' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reads the index table.
+		$rows = static fn(): int => (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE post_id = %d AND recurrence_id = %s',
+				Index::table(),
+				$series,
+				$key
+			)
+		);
+
+		$this->move( $series, $key, "{$past} 19:00:00", "{$past} 20:00:00" );
+		$this->assertSame( 1, $rows() );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->stop( $day( '+10 days' ) ) );
+		Index::get_instance()->rebuild( $series );
+		$this->assertNull( ( new Event( $series ) )->occurrences()->find( $key ) );
+		$this->assertSame( 0, $rows() );
 	}
 }

@@ -213,8 +213,10 @@ final class Changes {
 			self::moved( $before, $after, $map )
 		);
 		// One that moved on its own keeps its date when the change carries it along.
-		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
-		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
+		$pairs = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$told  = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
+		// An event that stops repeating is back at its saved dates, even if its first occurrence had moved.
+		$told   = $next ? $told : array_map( 'strtoupper', array_map( 'strval', array_keys( $moves ) ) );
 		$counts = Occurrence_Link::get_instance()
 			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
 		$rsvps  = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );

@@ -82,16 +82,16 @@ class Test_Move_Changes extends Base {
 	 * @return bool True when it does.
 	 */
 	private function touches( int $series, callable $change ): bool {
-		$touched = 0;
-		$count   = static function ( int $post_id ) use ( $series, &$touched ): void {
-			$touched += (int) ( $post_id === $series );
-		};
+		global $wpdb;
 
-		add_action( 'edit_post', $count );
+		$long_ago = '2000-01-01 00:00:00';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Saving the post would change it otherwise.
+		$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => $long_ago ), array( 'ID' => $series ) );
+		clean_post_cache( $series );
 		$change();
-		remove_action( 'edit_post', $count );
 
-		return 0 < $touched;
+		return get_post( $series )->post_modified_gmt > $long_ago;
 	}
 
 	/**
@@ -168,5 +168,33 @@ class Test_Move_Changes extends Base {
 		}
 
 		$this->assertNull( get_post( $series ), 'The event is gone.' );
+	}
+
+	/**
+	 * Moving an occurrence leaves the event's content alone, even HTML the organizer couldn't save.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::mark_modified
+	 *
+	 * @return void
+	 */
+	public function test_move_keeps_the_content(): void {
+		global $wpdb;
+
+		$series  = $this->mondays();
+		$content = '<p>Stream</p><iframe src="https://example.org/"></iframe>';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Saving the post would change it otherwise.
+		$wpdb->update( $wpdb->posts, array( 'post_content' => $content ), array( 'ID' => $series ) );
+		clean_post_cache( $series );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'author' ) ) );
+		kses_init_filters();
+		$this->move( $series, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
+		kses_remove_filters();
+
+		$this->assertSame( $content, get_post( $series )->post_content );
 	}
 }

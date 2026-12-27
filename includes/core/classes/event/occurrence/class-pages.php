@@ -861,7 +861,7 @@ final class Pages {
 
 		return $this->carried_to( $event, $key )
 			?? ( $day ? $this->first_on( $event, $day ) : null )
-			?? ( $day && 8 === strlen( $key ) ? $event->occurrences()->moved_from( $day ) : null )
+			?? ( $day ? $event->occurrences()->moved_from( $day ) : null )
 			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 

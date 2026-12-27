@@ -872,9 +872,10 @@ final class Overrides {
 
 		// Still running while `delete_for_series()` deletes a series' overrides.
 		if ( $series && ! doing_action( 'before_delete_post' ) ) {
-			wp_update_post( array( 'ID' => $series->ID ) );
+			Move_Changes::mark_modified( $series->ID );
 		}
 	}
+
 
 	/**
 	 * Move overrides with the occurrences a schedule change carried over.

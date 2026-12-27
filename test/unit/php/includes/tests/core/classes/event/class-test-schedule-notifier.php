@@ -2055,4 +2055,36 @@ class Test_Schedule_Notifier extends Base {
 		$this->deliver( $post_id );
 		$this->assertSame( array( 'moves@example.test' ), $this->recipients() );
 	}
+
+	/**
+	 * Stopping the repeat puts a moved first occurrence back, which its attendee hears.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::repeats_or_is_put_back
+	 *
+	 * @return void
+	 */
+	public function test_stopping_the_repeat_puts_a_moved_date_back(): void {
+		$plain = $this->series();
+		$moved = $this->series();
+
+		foreach ( array( $plain, $moved ) as $post_id ) {
+			$this->rsvp( $post_id, '20990105T190000', "first-{$post_id}@example.org" );
+		}
+
+		$this->move( $moved, '20990105T190000', '2099-01-07 18:00:00', '2099-01-07 19:00:00' );
+		$this->deliver( $moved );
+		$this->sent = array();
+
+		foreach ( array( $plain, $moved ) as $post_id ) {
+			$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+			$this->deliver( $post_id );
+		}
+
+		$this->assertSame( array( "first-{$moved}@example.org" ), $this->recipients() );
+		$this->assertStringContainsString( 'January 7, 2099', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'January 5, 2099', $this->sent[0]['message'] );
+	}
 }

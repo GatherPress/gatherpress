@@ -114,23 +114,32 @@ final class Move_Field {
 	 * Save the dates the editor sends for an occurrence.
 	 *
 	 * The REST API has already checked that the user can edit the override. It
-	 * leaves out a field sent as null, so empty dates stand for the schedule's.
+	 * can turn a null into an empty array, so missing dates stand for the schedule's,
+	 * as empty ones do.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $value    The local `start` and `end`, both empty for the schedule's.
 	 * @param WP_Post               $override The override.
-	 * @phpstan-param array{start: string, end: string} $value
+	 * @phpstan-param array{start?: string, end?: string} $value
 	 *
 	 * @return bool|WP_Error True, or why the dates weren't saved.
 	 */
 	public function update( array $value, WP_Post $override ): bool|WP_Error {
-		return Move::set( $override, '' === $value['start'] . $value['end'] ? null : $value )
+		$dates = array(
+			'start' => $value['start'] ?? '',
+			'end'   => $value['end'] ?? '',
+		);
+
+		return Move::set( $override, array_filter( $dates ) ? $dates : null )
 			? true
 			: new WP_Error(
 				'gatherpress_dates_not_saved',
 				__(
-					'The date of this occurrence could not be saved. Check that it ends after it starts.',
+					'The date of this occurrence could not be saved. It has to end after it starts.',
+					'gatherpress'
+				) . ' ' . __(
+					'An occurrence can last up to a year, and must still be on the schedule.',
 					'gatherpress'
 				),
 				array( 'status' => 400 )

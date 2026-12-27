@@ -1238,4 +1238,33 @@ class Test_Changes extends Base {
 		$this->assertStringContainsString( 'January 26, 2099', $removed['20990126T190000'] );
 		$this->assertTrue( $shorter['notifies'] );
 	}
+
+	/**
+	 * The preview says attendees are emailed when stopping the repeat puts a moved first occurrence back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_stopping_the_repeat_with_a_moved_first_occurrence(): void {
+		$post_id = $this->series( array( 'ends_on' => '2099-01-26' ) );
+		$first   = (string) ( new Event( $post_id ) )->occurrences()->primary()?->recurrence_id;
+		$stop    = array( 'pattern' => null );
+
+		$this->rsvp( $post_id, $first );
+		$this->assertFalse( $this->preview_data( $post_id, $stop, $this->meta() )['notifies'] );
+
+		$this->assertTrue(
+			Move::set(
+				get_post( Overrides::get_instance()->save( $post_id, $first ) ),
+				array(
+					'start' => '2099-01-07 18:00:00',
+					'end'   => '2099-01-07 19:00:00',
+				)
+			)
+		);
+		$this->assertTrue( $this->preview_data( $post_id, $stop, $this->meta() )['notifies'] );
+	}
 }

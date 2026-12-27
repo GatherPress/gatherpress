@@ -167,6 +167,34 @@ final class Move_Changes {
 
 		// The entry can show another occurrence now, whose own changes are older, and a client ignores an entry
 		// whose sequence dropped.
-		wp_update_post( array( 'ID' => $now->series_post_id ) );
+		self::mark_modified( $now->series_post_id );
+	}
+
+	/**
+	 * Set when a series was last modified to now.
+	 *
+	 * Saving the post instead would filter its content for the current user, who
+	 * may not be allowed the HTML that someone else put there.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return void
+	 */
+	public static function mark_modified( int $series_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The post's cache is cleaned below.
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => current_time( 'mysql' ),
+				'post_modified_gmt' => current_time( 'mysql', true ),
+			),
+			array( 'ID' => $series_id )
+		);
+
+		clean_post_cache( $series_id );
 	}
 }

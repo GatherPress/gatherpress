@@ -1308,6 +1308,9 @@ final class Index {
 	/**
 	 * Store each of an event's moved occurrences at its new date only.
 	 *
+	 * One that moved and is no longer on the schedule loses its row, which can be
+	 * before the dates a schedule change writes again.
+	 *
 	 * @since TBD
 	 *
 	 * @param Event             $event The event.
@@ -1319,15 +1322,20 @@ final class Index {
 	 */
 	protected function place_moved( Event $event, DateTimeImmutable $end, array $keys = array() ): bool {
 		$occurrences = $event->occurrences();
-		$keys        = array_unique(
-			array_merge( $keys, array_column( $occurrences->moved(), 'recurrence_id' ) )
-		);
-		$placed      = array_filter(
-			array_map( array( $occurrences, 'find' ), $keys ),
+		$post_id     = $event->post->ID ?? 0;
+		$moved       = array_column( $occurrences->moved(), null, 'recurrence_id' );
+		// An override's slug is the recurrence ID in lowercase.
+		$stored = array_map( 'strtoupper', array_map( 'strval', array_keys( Move::of_occurrences( $post_id ) ) ) );
+		$keys   = array_unique( array_merge( $keys, $stored ) );
+		$placed = array_filter(
+			array_map(
+				static fn( string $key ): ?Occurrence => $moved[ $key ] ?? $occurrences->find( $key ),
+				$keys
+			),
 			static fn( ?Occurrence $occurrence ): bool => $occurrence && $occurrence->start < $end
 		);
 
-		return Index_Rows::delete_occurrences( $event->post->ID ?? 0, $keys ) && Index_Rows::insert( $placed );
+		return Index_Rows::delete_occurrences( $post_id, $keys ) && Index_Rows::insert( $placed );
 	}
 
 	/**
