@@ -85,8 +85,8 @@ final class Schedule_Change {
 	/**
 	 * How long one request moves and cancels RSVPs, in seconds, before it leaves the rest to `Schedule_Change_Job`.
 	 *
-	 * Under `Lock::TIMEOUT`, so someone who responds meanwhile gets the
-	 * schedule's lock instead of an error.
+	 * Well under `Lock::TIMEOUT`, so someone who responds meanwhile can
+	 * wait for the schedule's lock instead of getting an error.
 	 *
 	 * @since TBD
 	 *
@@ -199,6 +199,9 @@ final class Schedule_Change {
 	 * `Schedule_Change_Job` carries on. The emails wait for the last RSVP, so
 	 * each person gets one.
 	 *
+	 * An event in the trash is left as it is, since its RSVPs are in the trash
+	 * with it, and would count as done.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $seconds Optional. How long it can take before it leaves the rest to the job. Default `TIME_LIMIT`.
@@ -206,24 +209,31 @@ final class Schedule_Change {
 	 * @return int[] The comment IDs of the RSVPs moved or canceled.
 	 */
 	public function finish( int $seconds = self::TIME_LIMIT ): array {
+		if ( 'trash' === get_post_status( $this->post_id ) ) {
+			return array();
+		}
+
 		$job     = Schedule_Change_Job::get_instance();
 		$pending = Occurrence_Link::get_instance()->applies_to( $this->post_id ) ? $this->pending() : array();
 		$changed = array();
 		$paused  = false;
 
+		// Before anything that takes long, since a request that is cut short can't. The job has seen to it itself.
+		if ( $pending && ! $job->is_scheduled( $this->post_id ) ) {
+			$job->check_later( $this->post_id );
+		}
+
 		try {
 			$moves = $pending ? $this->moves( $pending ) : array();
 
 			if ( $moves ) {
-				// Before any RSVP changes, since nothing after a request that is cut short runs.
-				$job->check_later( $this->post_id );
 				$this->expect( $moves );
 			}
 
 			$paused = ! $this->carry_out( $moves, $seconds, $changed );
 		} finally {
 			// Even when a callback throws partway, the people already moved or canceled are told.
-			if ( $changed ) {
+			if ( $pending ) {
 				wp_update_comment_count( $this->post_id );
 			}
 
@@ -297,7 +307,9 @@ final class Schedule_Change {
 			$expected[ (int) $state->comment->comment_ID ] = $recurrence_id;
 		}
 
-		update_post_meta( $this->post_id, self::UNSENT_META, $expected + $this->untold() );
+		$stored = get_post_meta( $this->post_id, self::UNSENT_META, true );
+
+		update_post_meta( $this->post_id, self::UNSENT_META, $expected + ( is_array( $stored ) ? $stored : array() ) );
 	}
 
 	/**
@@ -331,10 +343,10 @@ final class Schedule_Change {
 	 *
 	 * @since TBD
 	 *
-	 * @return int The number of RSVPs.
+	 * @return int The number of RSVPs, or 0 while the job is still to email them.
 	 */
 	public function unsent(): int {
-		return count( $this->untold() );
+		return $this->carries_on() ? 0 : count( $this->untold() );
 	}
 
 	/**
@@ -386,7 +398,7 @@ final class Schedule_Change {
 	 */
 	protected function tell( array $changed ): void {
 		$email  = Schedule_Change_Email::get_instance();
-		$untold = array_filter( $changed, array( $email, 'reaches' ), ARRAY_FILTER_USE_KEY ) + $this->untold();
+		$untold = $this->untold( $changed );
 		$told   = ! $untold;
 		$note   = static function ( string $type ) use ( &$told ): void {
 			$told = $told || Schedule_Change_Email::TYPE === $type;
@@ -420,13 +432,18 @@ final class Schedule_Change {
 	 *
 	 * @since TBD
 	 *
+	 * @param array<int, string> $changed Optional. Changes to add to those saved. Default empty.
+	 *
 	 * @return array<int, string> The removed occurrence each RSVP was for, by the RSVP's comment ID.
 	 */
-	protected function untold(): array {
+	protected function untold( array $changed = array() ): array {
 		$stored = get_post_meta( $this->post_id, self::UNSENT_META, true );
+		$stored = $changed + ( is_array( $stored ) ? $stored : array() );
+
+		_prime_comment_caches( array_keys( $stored ) );
 
 		return array_filter(
-			is_array( $stored ) ? $stored : array(),
+			$stored,
 			fn( mixed $recurrence_id, int|string $comment_id ): bool => is_string( $recurrence_id )
 				&& '' !== self::label( (int) $comment_id )
 				&& Schedule_Change_Email::get_instance()->reaches( (int) $comment_id )
@@ -447,17 +464,17 @@ final class Schedule_Change {
 	 */
 	protected function is_news( int $comment_id, string $recurrence_id ): bool {
 		$link     = Occurrence_Link::get_instance();
-		$moved_to = self::replacement( $comment_id );
-		$ids      = array( $recurrence_id );
 		$now      = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+		$is_ahead = fn( string $id ): bool => $link->occurrence_for( $this->post_id, $id )?->start > $now;
 
-		if ( $moved_to ) {
-			$ids[] = $link->linked_occurrence( $moved_to, $this->post_id );
+		// Only looks up the one it moved to when it has to.
+		if ( $is_ahead( $recurrence_id ) ) {
+			return true;
 		}
 
-		$starts = array_map( fn( string $id ) => $link->occurrence_for( $this->post_id, $id )?->start, $ids );
+		$moved_to = self::replacement( $comment_id );
 
-		return max( $starts ) > $now;
+		return $moved_to && $is_ahead( $link->linked_occurrence( $moved_to, $this->post_id ) );
 	}
 
 	/**

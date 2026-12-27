@@ -2044,7 +2044,7 @@ class Test_Schedule_Change extends Base {
 		$this->assertSame( array( $ann ), $change->finish( 0 ) );
 		$this->assertTrue( $this->reported( $post_id, 'finishing_rsvps' ) );
 		$this->assertSame( 4, $this->reported( $post_id ) );
-		$this->assertLessThanOrEqual( time(), wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) );
+		$this->assertLessThanOrEqual( time(), wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, 0 ) ) );
 		$this->assertSame( array( $bob ), $change->finish( 0 ) );
 		$this->run_mail_jobs();
 		$this->assertSame( array(), $this->sent, 'The emails wait for the last RSVP.' );
@@ -2105,7 +2105,7 @@ class Test_Schedule_Change extends Base {
 			$seen[] = array(
 				$change->unfinished(),
 				$change->unsent(),
-				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) - time(),
+				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, 0 ) ) - time(),
 				get_post_meta( $post_id, Schedule_Change::UNSENT_META, true ),
 			);
 		};
@@ -2116,7 +2116,7 @@ class Test_Schedule_Change extends Base {
 
 		list( $unfinished, $unsent, $delay, $kept ) = $seen[0];
 
-		$this->assertSame( array( 1, 1 ), array( $unfinished, $unsent ) );
+		$this->assertSame( array( 1, 0 ), array( $unfinished, $unsent ), 'The job is still to email them.' );
 		$this->assertEqualsWithDelta( Schedule_Change_Job::CHECK_DELAY, $delay, 5 );
 		$this->assertSame( '20990112T190000', $kept[ $ann ] );
 		$this->assertCount( 2, $kept );
@@ -2163,7 +2163,7 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * While another request holds the schedule, the job waits, longer when it's WP-Cron that runs it.
+	 * A job that doesn't get further is tried again, later each time, and then left to the organizer.
 	 *
 	 * @since TBD
 	 *
@@ -2171,7 +2171,7 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_job_waits_for_the_lock(): void {
+	public function test_job_gives_up(): void {
 		global $wpdb;
 
 		$post_id = $this->series();
@@ -2180,22 +2180,113 @@ class Test_Schedule_Change extends Base {
 		$busy    = static fn( string $query ): string => str_contains( $query, "GET_LOCK( '{$name}'" )
 			? $wpdb->prepare( 'SELECT %d', 0 )
 			: $query;
-		$delay   = static fn(): int => wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) - time();
 
 		add_filter( 'query', $busy );
-		$job->run( $post_id );
-		$this->assertEqualsWithDelta( Schedule_Change_Job::CHECK_DELAY, $delay(), 5 );
 
-		add_filter( 'wp_doing_cron', '__return_true' );
-		$job->run( $post_id );
-		$this->assertEqualsWithDelta( Schedule_Change_Job::RECHECK_DELAY, $delay(), 5 );
-		remove_filter( 'wp_doing_cron', '__return_true' );
+		foreach ( range( 0, Schedule_Change_Job::MAX_RETRIES - 1 ) as $retries ) {
+			$job->run( $post_id, $retries );
+			$this->assertEqualsWithDelta(
+				Schedule_Change_Job::CHECK_DELAY * 2 ** ( $retries + 1 ),
+				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id, $retries + 1 ) ) - time(),
+				5
+			);
+		}
+
+		// As WP-Cron does before it runs one.
+		$job->clear( $post_id );
+		$job->run( $post_id, Schedule_Change_Job::MAX_RETRIES );
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
 		remove_filter( 'query', $busy );
 
 		// An event deleted meanwhile has nothing left to do.
 		wp_delete_post( $post_id, true );
 		$job->run( $post_id );
 		$this->assertFalse( $job->is_scheduled( $post_id ) );
+	}
+
+	/**
+	 * A job WordPress refuses to schedule at first is scheduled on a second try.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job::schedule
+	 *
+	 * @return void
+	 */
+	public function test_job_is_scheduled_on_a_second_try(): void {
+		$tries  = 0;
+		$refuse = static function ( mixed $pre ) use ( &$tries ): mixed {
+			return 1 === ++$tries ? false : $pre;
+		};
+
+		add_filter( 'pre_schedule_event', $refuse );
+		Utility::invoke_hidden_method( Schedule_Change_Job::get_instance(), 'schedule', array( 7, 0, 2 ) );
+		remove_filter( 'pre_schedule_event', $refuse );
+
+		$this->assertSame( 2, $tries );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Change_Job::HOOK, array( 7, 2 ) ) );
+	}
+
+	/**
+	 * The job is there before the RSVPs are read, which takes long when there are many.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 *
+	 * @return void
+	 */
+	public function test_job_is_scheduled_before_the_rsvps_are_read(): void {
+		$post_id = $this->series();
+		$job     = Schedule_Change_Job::get_instance();
+		$seen    = array();
+
+		$this->respond( $post_id, '12' );
+		$this->leave_all( $post_id );
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
+
+		$look = static function ( mixed $value ) use ( $job, $post_id, &$seen ): mixed {
+			$seen[] = $job->is_scheduled( $post_id );
+
+			return $value;
+		};
+
+		add_filter( 'comments_pre_query', $look );
+		( new Schedule_Change( $post_id ) )->finish();
+		remove_filter( 'comments_pre_query', $look );
+
+		$this->assertTrue( $seen[0] );
+	}
+
+	/**
+	 * An event that is in the trash when the job runs keeps what is left to do until it's restored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 *
+	 * @return void
+	 */
+	public function test_trashed_meanwhile(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		$this->leave_all( $post_id );
+		( new Schedule_Change( $post_id ) )->finish( 0 );
+
+		wp_trash_post( $post_id );
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		wp_untrash_post( $post_id );
+		wp_publish_post( $post_id );
+
+		$this->assertSame( 1, $this->reported( $post_id ) );
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->run_mail_jobs();
+		$this->assertEqualsCanonicalizing(
+			array( 'ann@example.test', 'bob@example.test' ),
+			array_column( $this->sent, 'to' )
+		);
 	}
 
 	/**
