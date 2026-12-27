@@ -153,6 +153,37 @@ abstract class Post_Type extends Base {
 	}
 
 	/**
+	 * Remove post meta by key, whatever type of post it is on.
+	 *
+	 * For the posts another plugin owns. They stay, and only GatherPress's own
+	 * meta goes. Matched by key, because neither the other plugin's post types
+	 * nor their GatherPress supports are registered during an uninstall. That
+	 * also covers revisions, which keep a copy of the venue details.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @param string[] $meta_keys The meta keys to remove.
+	 *
+	 * @return void
+	 */
+	protected function remove_meta( array $meta_keys ): void {
+		global $wpdb;
+
+		foreach ( $meta_keys as $meta_key ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
+			$wpdb->query(
+				$wpdb->prepare(
+					'DELETE FROM %i WHERE meta_key = %s',
+					$wpdb->postmeta,
+					$meta_key
+				)
+			);
+		}
+	}
+
+	/**
 	 * How many published posts of this type each term is counted for.
 	 *
 	 * Read before the relationships are deleted, so the counts can be
