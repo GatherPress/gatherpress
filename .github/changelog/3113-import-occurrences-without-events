@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Importing single occurrences without their events attaches them to the events already on the site, or skips them, instead of leaving posts that belong to no event.

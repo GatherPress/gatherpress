@@ -59,8 +59,10 @@ final class Import {
 	 */
 	protected function setup_hooks(): void {
 		add_filter( 'wp_import_posts', array( $this, 'events_first' ) );
+		add_filter( 'wp_import_post_data_raw', array( $this, 'skip_without_event' ) );
 		// Last, to see the event other plugins matched.
 		add_filter( 'wp_import_existing_post', array( $this, 'match' ), PHP_INT_MAX, 2 );
+		add_filter( 'wp_import_post_data_processed', array( $this, 'attach' ), 10, 2 );
 		add_action( 'wp_import_insert_post', array( $this, 'remember' ), 10, 4 );
 	}
 
@@ -89,11 +91,40 @@ final class Import {
 	}
 
 	/**
+	 * Leave out an override whose event can't be told, since without one nothing can show it.
+	 *
+	 * Hooked to `wp_import_post_data_raw`. The importer passes over auto-drafts,
+	 * which is the only way to have it leave a post out without an error.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $post The post in the file.
+	 *
+	 * @return mixed The post, as an auto-draft if it's to be left out.
+	 */
+	public function skip_without_event( mixed $post ): mixed {
+		if (
+			! is_array( $post )
+			|| Overrides::POST_TYPE !== ( $post['post_type'] ?? '' )
+			|| $this->series_id( $post )
+		) {
+			return $post;
+		}
+
+		printf(
+			/* translators: %s: The occurrence's date and time, such as 20270111T190000. */
+			esc_html__( 'Skipped the changes to occurrence %s: no event on this site matches them.', 'gatherpress' ),
+			esc_html( strtoupper( (string) ( $post['post_name'] ?? '' ) ) )
+		);
+		echo '<br />';
+
+		return array_merge( $post, array( 'status' => 'auto-draft' ) );
+	}
+
+	/**
 	 * Match an override in the file to the one its occurrence already has.
 	 *
-	 * Hooked to `wp_import_existing_post`. When its event isn't in the file, the
-	 * file may be from this same site, so the event with its ID is looked at,
-	 * and the override there counts if it was made at the same moment.
+	 * Hooked to `wp_import_existing_post`.
 	 *
 	 * @since TBD
 	 *
@@ -114,12 +145,94 @@ final class Import {
 			return $existing;
 		}
 
-		$parent_id = (int) ( $post['post_parent'] ?? 0 );
-		$series_id = $this->events[ $parent_id ] ?? 0;
-		$override  = Overrides::get_instance()->find( $series_id ? $series_id : $parent_id, $slug );
-		$is_same   = $override && ( $series_id || ( $post['post_date'] ?? '' ) === $override->post_date );
+		return Overrides::get_instance()->find( $this->series_id( $post ), $slug )->ID ?? 0;
+	}
 
-		return $is_same ? $override->ID : 0;
+	/**
+	 * Create an override as a child of its event, also when the event isn't in the file.
+	 *
+	 * Hooked to `wp_import_post_data_processed`. The importer knows only the
+	 * parents it imported, and gives any other post none.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $postdata The post as it will be created.
+	 * @param array<string, mixed> $post     The post in the file.
+	 *
+	 * @return mixed The post, with its event as the parent if it's an override.
+	 */
+	public function attach( mixed $postdata, array $post ): mixed {
+		if ( is_array( $postdata ) && Overrides::POST_TYPE === ( $post['post_type'] ?? '' ) ) {
+			$postdata['post_parent'] = $this->series_id( $post );
+		}
+
+		return $postdata;
+	}
+
+	/**
+	 * The event here that an override in the file belongs to.
+	 *
+	 * When the event isn't in the file, it's the event with that ID here, if
+	 * the override was made on this site and the event has the occurrence. An
+	 * override the occurrence already has must be the one in the file, made at
+	 * the same moment.
+	 *
+	 * An event in the file needs none of that. The site keeps the overrides of
+	 * occurrences an event no longer has, so an import does too.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $post The override in the file.
+	 *
+	 * @return int The event's post ID, or 0 if it can't be told.
+	 */
+	protected function series_id( array $post ): int {
+		$parent_id = (int) ( $post['post_parent'] ?? 0 );
+		$slug      = (string) ( $post['post_name'] ?? '' );
+		$series_id = $this->events[ $parent_id ] ?? 0;
+
+		if (
+			$series_id
+			|| ! post_type_supports( (string) get_post_type( $parent_id ), Event::SUPPORT )
+			|| ! $this->is_from_here( $post, $parent_id )
+		) {
+			return $series_id;
+		}
+
+		$override = Overrides::get_instance()->find( $parent_id, $slug );
+		$is_its   = $override
+			? ( $post['post_date'] ?? '' ) === $override->post_date
+			: null !== ( new Event( $parent_id ) )->occurrences()->find( strtoupper( $slug ) );
+
+		return $is_its ? $parent_id : 0;
+	}
+
+	/**
+	 * Whether an override in the file was made on this site.
+	 *
+	 * Another site's event can have the same ID, and even an occurrence at the
+	 * same time. A post's `guid` keeps the address of the site it was made on,
+	 * so it has to be this site's, or its event's, which differs once a site
+	 * has moved to another domain. Only the host and port are compared, so
+	 * sites in directories of one domain aren't told apart.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $post      The override in the file.
+	 * @param int                  $series_id The event post ID here.
+	 *
+	 * @return bool True if its address is this site's or its event's.
+	 */
+	protected function is_from_here( array $post, int $series_id ): bool {
+		$site = static function ( string $url ): string {
+			$parts = wp_parse_url( $url );
+
+			return strtolower( ( $parts['host'] ?? '' ) . ':' . ( $parts['port'] ?? '' ) );
+		};
+		$from = $site( (string) ( $post['guid'] ?? '' ) );
+
+		return ':' !== $from
+			&& in_array( $from, array( $site( home_url() ), $site( (string) get_post( $series_id )?->guid ) ), true );
 	}
 
 	/**

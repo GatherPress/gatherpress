@@ -246,6 +246,17 @@ describe( 'The "Show all" link of a limited attendee list', () => {
 		expect( link.getAttribute( 'aria-label' ) ).toBe( 'Show all' );
 	} );
 
+	it( 'still opens and folds up when both labels say the same', () => {
+		const { link, visible } = showList( 4 );
+
+		link.dataset.showFewer = link.dataset.showAll;
+
+		click();
+		expect( visible() ).toBe( 4 );
+		click();
+		expect( visible() ).toBe( 2 );
+	} );
+
 	it.each( [
 		[ 'the list has no limit', 'data-limit-enabled="0"', undefined ],
 		[ 'there is no list', undefined, 'other' ],
