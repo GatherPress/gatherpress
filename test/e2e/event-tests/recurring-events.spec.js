@@ -26,6 +26,7 @@ test.describe( 'Recurring events', () => {
 	let requestUtils;
 	let content;
 	let event;
+	let other;
 	let contexts;
 	let pageId;
 
@@ -119,6 +120,7 @@ test.describe( 'Recurring events', () => {
 
 	test.beforeEach( () => {
 		event = null;
+		other = null;
 		contexts = [];
 		pageId = null;
 	} );
@@ -126,6 +128,7 @@ test.describe( 'Recurring events', () => {
 	test.afterEach( async () => {
 		await Promise.all( contexts.map( ( context ) => context.close() ) );
 		await deleteEvent( requestUtils, event );
+		await deleteEvent( requestUtils, other );
 
 		if ( pageId ) {
 			await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
@@ -486,6 +489,60 @@ test.describe( 'Recurring events', () => {
 		await expect( status( bob, 'Waiting List' ) ).toBeVisible();
 		await expect( attendees( bob ) ).toContainText( 'Attending (1)' );
 		await expect( attendees( bob ).getByRole( 'link', { name: 'Ann', exact: true } ) ).toBeVisible();
+	} );
+
+	test( 'an organizer sees the RSVPs of each event and occurrence apart in the admin lists', async ( { page } ) => {
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Bob', 7 ],
+		] );
+
+		// Listed on the same page, so the lists read both events' RSVPs together.
+		other = await seedEvent( requestUtils, 'Film night', [
+			[ 'Cat', 0 ],
+			[ 'Dan', 0 ],
+			[ 'Eve', 0 ],
+		] );
+
+		const row = ( { eventId } ) => page.locator( `#post-${ eventId }` );
+		const count = ( { eventId } ) => row( { eventId } ).getByRole( 'link', { name: / approved RSVPs?$/ } );
+
+		await test.step( 'the Events list counts the RSVPs of the occurrence each row shows', async () => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event' );
+			await expect( count( event ) ).toHaveText( '1 approved RSVP' );
+			await expect( count( other ) ).toHaveText( '3 approved RSVPs' );
+		} );
+
+		await test.step( 'picking another occurrence counts its RSVPs instead', async () => {
+			await row( event ).locator( '.gatherpress-row-occurrence' ).getByRole( 'button' ).click();
+			await row( event ).getByRole( 'combobox' ).fill( scheduleDay( 7 ).label );
+			await page.getByRole( 'option', { name: scheduleDay( 7 ).label } ).click();
+			await expect( count( event ) ).toHaveText( '2 approved RSVPs' );
+			await expect( count( other ) ).toHaveText( '3 approved RSVPs' );
+		} );
+
+		await test.step( 'the RSVPs screen names the event and occurrence of each RSVP', async () => {
+			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp' );
+
+			for ( const [ { title, people }, name, offset ] of [
+				[ event, 'Ann', 0 ],
+				[ event, 'Ann', 7 ],
+				[ event, 'Bob', 7 ],
+				[ other, 'Cat', 0 ],
+				[ other, 'Dan', 0 ],
+				[ other, 'Eve', 0 ],
+			] ) {
+				await expect(
+					page
+						.locator( 'tr.gatherpress-rsvp' )
+						.filter( { hasText: people[ name ].email } )
+						.filter( { has: page.getByRole( 'link', { name: title, exact: true } ) } )
+						.filter( { hasText: label( offset ) } ),
+					`${ name }, ${ title }, ${ label( offset ) }`,
+				).toHaveCount( 1 );
+			}
+		} );
 	} );
 
 	test( 'a comment shows only on the occurrence it was made on', async ( { page, browser } ) => {

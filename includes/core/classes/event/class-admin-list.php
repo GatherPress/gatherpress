@@ -46,6 +46,17 @@ final class Admin_List {
 	use Singleton;
 
 	/**
+	 * The most events to count the RSVPs of in one query.
+	 *
+	 * More than the 999 rows Screen Options allows on a page, so a page takes one query.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const RSVP_COUNT_BATCH_SIZE = 1000;
+
+	/**
 	 * Cached event counts keyed by post type for the current request.
 	 *
 	 * @since 0.34.0
@@ -53,6 +64,24 @@ final class Admin_List {
 	 * @var array<string, array<string, int>>
 	 */
 	protected array $event_counts = array();
+
+	/**
+	 * The RSVP counts of the events listed, as `Rsvp\Query::count_by_event()` gives them.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, array<int|string, array{approved: int, pending: int}>>
+	 */
+	protected array $rsvp_counts = array();
+
+	/**
+	 * When comments had last changed as `$rsvp_counts` was read, since a later change makes it out of date.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	protected string $rsvp_counts_changed = '';
 
 	/**
 	 * Class constructor.
@@ -930,30 +959,14 @@ final class Admin_List {
 		}
 
 		if ( 'rsvps' === $column ) {
-			$rsvp_query    = Rsvp_Query::get_instance();
 			$recurrence_id = $this->shown_rsvp_occurrence( $post_id );
 
 			// A repeating event's RSVPs are the shown occurrence's, in the counts and in the RSVPs screen they link to.
-			$query_date = null === $recurrence_id ? array() : array( Occurrence_Link::QUERY_VAR => $recurrence_id );
-			$link_date  = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+			$link_date = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+			$counts    = $this->count_rsvps( $post_id, $recurrence_id );
 
-			// Get approved RSVPs (standard display).
-			$approved_rsvps = $rsvp_query->get_rsvps(
-				array(
-					'post_id' => $post_id,
-					'status'  => 'approve',
-					'count'   => true,
-				) + $query_date
-			);
-
-			// Get unapproved RSVPs (pending approval).
-			$unapproved_rsvps = $rsvp_query->get_rsvps(
-				array(
-					'post_id' => $post_id,
-					'status'  => 'hold',
-					'count'   => true,
-				) + $query_date
-			);
+			$approved_rsvps   = $counts['approved'];
+			$unapproved_rsvps = $counts['pending'];
 
 			// If no RSVPs at all, show dash.
 			if ( 0 === $approved_rsvps && 0 === $unapproved_rsvps ) {
@@ -1015,6 +1028,76 @@ final class Admin_List {
 
 			echo '</span>';
 		}
+	}
+
+	/**
+	 * An event's approved and pending RSVPs, for one occurrence if given.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The occurrence, or null for an event whose RSVPs aren't kept per occurrence.
+	 *
+	 * @return array{approved: int, pending: int} The counts.
+	 */
+	protected function count_rsvps( int $post_id, ?string $recurrence_id ): array {
+		$counts = $this->load_rsvp_counts( $post_id );
+
+		// An event without a saved date has no first occurrence, so its count is of every RSVP too.
+		if ( null !== $recurrence_id && '' !== $recurrence_id ) {
+			$shown = array( $recurrence_id => true );
+
+			// RSVPs without an occurrence are for the event's first.
+			if ( Occurrence_Link::get_instance()->first_occurrence( $post_id ) === $recurrence_id ) {
+				$shown[''] = true;
+			}
+
+			$counts = array_intersect_key( $counts, $shown );
+		}
+
+		return array(
+			'approved' => array_sum( array_column( $counts, 'approved' ) ),
+			'pending'  => array_sum( array_column( $counts, 'pending' ) ),
+		);
+	}
+
+	/**
+	 * An event's RSVP counts by occurrence, read together with those of the other events listed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int|string, array{approved: int, pending: int}> The counts by recurrence ID, with `''` for RSVPs
+	 *                                                               without one.
+	 */
+	protected function load_rsvp_counts( int $post_id ): array {
+		global $wp_query;
+
+		$changed = wp_cache_get_last_changed( 'comment' );
+
+		if ( $changed !== $this->rsvp_counts_changed ) {
+			$this->rsvp_counts         = array();
+			$this->rsvp_counts_changed = $changed;
+		}
+
+		if ( ! isset( $this->rsvp_counts[ $post_id ] ) ) {
+			$listed = array_map( 'intval', array_column( (array) ( $wp_query->posts ?? array() ), 'ID' ) );
+
+			$at = array_search( $post_id, $listed, true );
+
+			// A row rendered on its own, such as after Quick Edit, isn't in the main query. A hierarchical post type's
+			// query holds every event rather than a page of them, so only the batch around the row is read.
+			$post_ids = false === $at ? array( $post_id ) : array_slice(
+				$listed,
+				$at - $at % self::RSVP_COUNT_BATCH_SIZE,
+				self::RSVP_COUNT_BATCH_SIZE
+			);
+
+			$this->rsvp_counts = Rsvp_Query::get_instance()->count_by_event( $post_ids ) + $this->rsvp_counts;
+		}
+
+		return $this->rsvp_counts[ $post_id ];
 	}
 
 	/**
