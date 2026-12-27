@@ -702,6 +702,57 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 
+	test( 'the frame of each embedded occurrence names its date', async ( { browser } ) => {
+		await seed();
+
+		const { baseURL } = test.info().project.use;
+		const plainUrl = occurrenceUrl( 0 ).replace( `${ occurrenceKey( 0 ) }/`, '' );
+		const urls = [ occurrenceUrl( 0 ), occurrenceUrl( 7 ), plainUrl ].map( ( path ) => new URL( path, baseURL ).href );
+		const names = [
+			`“${ event.title }, ${ scheduleDay( 0 ).label }”`,
+			`“${ event.title }, ${ scheduleDay( 7 ).label }”`,
+			`“${ event.title }”`,
+		];
+
+		pageId = await createPage(
+			urls
+				.map(
+					( url ) =>
+						`<!-- wp:embed ${ JSON.stringify( { url, type: 'wp-embed' } ) } -->\n` +
+						`<figure class="wp-block-embed is-type-wp-embed"><div class="wp-block-embed__wrapper">\n${ url }\n</div></figure>\n` +
+						'<!-- /wp:embed -->',
+				)
+				.join( '\n\n' ),
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const frames = visitor.locator( 'iframe.wp-embedded-content' );
+
+		await test.step( 'on the same site', async () => {
+			await expect( frames ).toHaveCount( names.length );
+
+			for ( const [ index, name ] of names.entries() ) {
+				await expect( frames.nth( index ) ).toHaveAttribute( 'title', new RegExp( `^${ name } — ` ) );
+			}
+		} );
+
+		await test.step( 'on another site, which asks for the embed', async () => {
+			for ( const [ index, url ] of urls.entries() ) {
+				const response = await visitor.request.get( '/', {
+					params: { rest_route: '/oembed/1.0/embed', url },
+				} );
+				const { html } = await response.json();
+				const title = await visitor.evaluate(
+					( markup ) =>
+						new window.DOMParser().parseFromString( markup, 'text/html' ).querySelector( 'iframe' ).title,
+					html,
+				);
+
+				expect( title ).toMatch( new RegExp( `^${ names[ index ] } — ` ) );
+			}
+		} );
+	} );
+
 	test( 'an event list shows every occurrence, or each event once', async ( { page, browser } ) => {
 		await seed();
 

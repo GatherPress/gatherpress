@@ -13,7 +13,9 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
+use WP_HTML_Tag_Processor;
 use WP_Post;
 
 /**
@@ -22,7 +24,8 @@ use WP_Post;
  * WordPress turns an embedded URL into a post ID, then builds the embed's
  * link, frame and title from the post alone, which for a repeating event
  * loses the occurrence. So the event shows the URL's occurrence while that's built, for
- * another site's request and for an embed on this site alike.
+ * another site's request and for an embed on this site alike. The frame's title
+ * names the occurrence's date, so the frames of two occurrences don't share one.
  *
  * @since TBD
  */
@@ -63,6 +66,7 @@ final class Embed {
 		add_filter( 'oembed_request_post_id', array( $this, 'show_occurrence' ), PHP_INT_MAX, 2 );
 		// Last, so the occurrence is still shown to every callback that adds to the response.
 		add_filter( 'oembed_response_data', array( $this, 'restore' ), PHP_INT_MAX, 2 );
+		add_filter( 'embed_html', array( $this, 'name_date' ), 10, 2 );
 	}
 
 	/**
@@ -141,6 +145,84 @@ final class Embed {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Name the date of the occurrence an embed shows in its frame's title.
+	 *
+	 * Hooked to `embed_html`, which the code to copy from an embed's sharing dialog
+	 * goes through too. The frame's URL says which occurrence it shows. The event's
+	 * plain URL names none, since the one it shows changes, so its title stays. So
+	 * does a password-protected event's, which would reveal its schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed   $html The embed's HTML.
+	 * @param WP_Post $post The embedded post.
+	 *
+	 * @return mixed The HTML, with the date in the frame's title when its URL names an occurrence.
+	 */
+	public function name_date( mixed $html, WP_Post $post ): mixed {
+		if (
+			! is_string( $html )
+			|| '' !== $post->post_password
+			|| ! post_type_supports( $post->post_type, Event::SUPPORT )
+		) {
+			return $html;
+		}
+
+		$tags       = new WP_HTML_Tag_Processor( $html );
+		$url        = $tags->next_tag( array( 'tag_name' => 'iframe' ) ) ? $tags->get_attribute( 'src' ) : null;
+		$key        = is_string( $url ) ? Pages::key_in( $url, $post ) : '';
+		$event      = new Event( $post->ID );
+		$occurrence = '' === $key ? null : Pages::get_instance()->leads_to( $event, $key );
+
+		if ( ! $occurrence ) {
+			return $html;
+		}
+
+		$title = sprintf(
+			/* translators: 1: Event title, 2: The occurrence's date, 3: Site name. */
+			__( '&#8220;%1$s, %2$s&#8221; &#8212; %3$s', 'gatherpress' ),
+			get_the_title( $post ),
+			$this->date_of( $event, $occurrence ),
+			get_bloginfo( 'name' )
+		);
+
+		// Titles come with HTML entities, and the tag processor encodes the text it is given.
+		$tags->set_attribute( 'title', html_entity_decode( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+
+		return $tags->get_updated_html();
+	}
+
+	/**
+	 * An occurrence's date, with its time when the event has another occurrence that day.
+	 *
+	 * In the event's timezone and the site's formats, not those the viewer set, as
+	 * `Occurrence::label()` has them: WordPress keeps an embed and shows it to everyone.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event      $event      The event.
+	 * @param Occurrence $occurrence The occurrence.
+	 *
+	 * @return string The date, such as "January 8, 2027" or "January 8, 2027 7:00 pm".
+	 */
+	protected function date_of( Event $event, Occurrence $occurrence ): string {
+		$settings = Settings::get_instance();
+		$day      = $occurrence->start->setTime( 0, 0 );
+		/** This filter is documented in includes/core/classes/event/class-event.php */
+		$format = (string) apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) );
+
+		if (
+			! $occurrence->is_all_day
+			&& count( $event->occurrences()->starting_in( $day, $day->modify( '+1 day' ) ) ) > 1
+		) {
+			/** This filter is documented in includes/core/classes/event/class-event.php */
+			$format .= ' ' . (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
+		}
+
+		return (string) wp_date( $format, $occurrence->start->getTimestamp(), $occurrence->start->getTimezone() );
 	}
 
 	/**

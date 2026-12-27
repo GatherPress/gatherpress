@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_HTML_Tag_Processor;
 use WP_REST_Request;
 
 /**
@@ -75,11 +76,12 @@ class Test_Embed extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $slug The event's slug.
+	 * @param string   $slug  The event's slug.
+	 * @param string[] $times The times of day it repeats at, or none for all day.
 	 *
 	 * @return int The post ID.
 	 */
-	protected function series( string $slug = 'embed-dates' ): int {
+	protected function series( string $slug = 'embed-dates', array $times = array( '19:00' ) ): int {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -91,12 +93,13 @@ class Test_Embed extends Base {
 		( new Event( $post_id ) )->rules()->replace(
 			array(
 				array(
-					'starts_on' => '2099-01-05',
-					'ends_on'   => '2099-02-09',
-					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-					'times'     => array( '19:00' ),
-					'timezone'  => 'UTC',
-					'duration'  => 60,
+					'starts_on'  => '2099-01-05',
+					'ends_on'    => '2099-02-09',
+					'rrule'      => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'      => $times,
+					'is_all_day' => ! $times,
+					'timezone'   => 'UTC',
+					'duration'   => $times ? 60 : 1440,
 				),
 			)
 		);
@@ -151,6 +154,23 @@ class Test_Embed extends Base {
 	}
 
 	/**
+	 * The title of the frame in an embed.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $html The embed.
+	 *
+	 * @return string The title, as a browser reads it.
+	 */
+	protected function frame_title( mixed $html ): string {
+		$tags = new WP_HTML_Tag_Processor( (string) $html );
+
+		$this->assertTrue( $tags->next_tag( array( 'tag_name' => 'iframe' ) ) );
+
+		return (string) $tags->get_attribute( 'title' );
+	}
+
+	/**
 	 * The class's hooks.
 	 *
 	 * @since TBD
@@ -176,6 +196,12 @@ class Test_Embed extends Base {
 					'name'     => 'oembed_response_data',
 					'priority' => PHP_INT_MAX,
 					'callback' => array( $instance, 'restore' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'embed_html',
+					'priority' => 10,
+					'callback' => array( $instance, 'name_date' ),
 				),
 			),
 			$instance
@@ -240,6 +266,151 @@ class Test_Embed extends Base {
 				$this->urls_in( (string) wp_oembed_get( $plain . $path ) )
 			);
 			$this->assertSame( $shown, Current_Occurrence::get_instance()->get( $series ) );
+		}
+	}
+
+	/**
+	 * The frame of an occurrence names its date, on this site and another, and the plain URL's doesn't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_date
+	 * @covers ::date_of
+	 *
+	 * @return void
+	 */
+	public function test_frame_title_names_the_date(): void {
+		update_option( 'blogname', 'Books & Co' );
+
+		$series = $this->series();
+		$plain  = get_permalink( $series );
+		$titles = array(
+			'20990119T190000/' => '“Ann’s “Book” & Club, January 19, 2099” — Books & Co',
+			'20990126T190000/' => '“Ann’s “Book” & Club, January 26, 2099” — Books & Co',
+			''                 => '“Ann’s “Book” & Club” — Books & Co',
+		);
+
+		wp_update_post(
+			array(
+				'ID'         => $series,
+				'post_title' => 'Ann\'s "Book" & Club',
+			)
+		);
+
+		foreach ( $titles as $path => $title ) {
+			$request = new WP_REST_Request( 'GET', '/oembed/1.0/embed' );
+
+			$request->set_query_params( array( 'url' => $plain . $path ) );
+
+			$this->assertSame( $title, $this->frame_title( wp_oembed_get( $plain . $path ) ), 'On this site.' );
+			$this->assertSame(
+				$title,
+				$this->frame_title( rest_do_request( $request )->get_data()['html'] ),
+				'On another site.'
+			);
+		}
+	}
+
+	/**
+	 * The code to copy from the page of an occurrence names its date, unless the event has a password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_date
+	 *
+	 * @return void
+	 */
+	public function test_frame_title_of_code_to_copy(): void {
+		$series = $this->series();
+		$shown  = Current_Occurrence::from_occurrence(
+			( new Event( $series ) )->occurrences()->find( '20990119T190000' )
+		);
+
+		Current_Occurrence::get_instance()->set( $series, $shown );
+		$this->assertStringContainsString(
+			', January 19, 2099”',
+			$this->frame_title( get_post_embed_html( 600, 400, $series ) )
+		);
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertStringNotContainsString(
+			'2099',
+			$this->frame_title( get_post_embed_html( 600, 400, $series ) )
+		);
+	}
+
+	/**
+	 * Two occurrences on one day are told apart by their times, and all-day ones have none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::date_of
+	 *
+	 * @return void
+	 */
+	public function test_frame_title_date(): void {
+		$instance = Occurrence_Embed::get_instance();
+		$cases    = array(
+			array( 'once', array( '19:00' ), '20990119T190000', 'January 19, 2099' ),
+			array( 'twice', array( '10:00', '19:00' ), '20990119T100000', 'January 19, 2099 10:00 am' ),
+			array( 'twice-later', array( '10:00', '19:00' ), '20990119T190000', 'January 19, 2099 7:00 pm' ),
+			array( 'all-day', array(), '20990119', 'January 19, 2099' ),
+		);
+		$user_id  = $this->factory()->user->create();
+
+		// What this viewer chose isn't in a title that is kept for everyone.
+		update_user_meta( $user_id, 'gatherpress_timezone', 'Asia/Tokyo' );
+		update_user_meta( $user_id, 'gatherpress_time_format', '24-hour' );
+		wp_set_current_user( $user_id );
+
+		foreach ( $cases as list( $slug, $times, $key, $expected ) ) {
+			$event = new Event( $this->series( $slug, $times ) );
+
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method(
+					$instance,
+					'date_of',
+					array( $event, $event->occurrences()->find( $key ) )
+				),
+				$slug
+			);
+		}
+	}
+
+	/**
+	 * HTML without an occurrence's frame, or of another kind of post, stays as it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_date
+	 *
+	 * @return void
+	 */
+	public function test_name_date_skips(): void {
+		$instance = Occurrence_Embed::get_instance();
+		$series   = get_post( $this->series() );
+		$post     = $this->factory()->post->create_and_get();
+		$frame    = '<iframe title="Kept" src="%s"></iframe>';
+		$dated    = sprintf( $frame, get_permalink( $series ) . '20990119T190000/embed/' );
+
+		$this->assertFalse( $instance->name_date( false, $series ) );
+		$this->assertSame( $dated, $instance->name_date( $dated, $post ) );
+
+		foreach (
+			array(
+				'<p>No frame.</p>',
+				'<iframe title="Kept"></iframe>',
+				sprintf( $frame, get_permalink( $series ) . 'embed/' ),
+				sprintf( $frame, get_permalink( $series ) . '20980101T190000/embed/' ),
+			) as $html
+		) {
+			$this->assertSame( $html, $instance->name_date( $html, $series ) );
 		}
 	}
 
