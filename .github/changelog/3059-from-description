@@ -1,1 +1,4 @@
-link attendees to their profile URL in RSVP admin list table
+Significance: minor
+Type: added
+
+The avatar and name of an attendee without a user account now link to their profile on the RSVPs screen, when their RSVP provider gives a profile URL.

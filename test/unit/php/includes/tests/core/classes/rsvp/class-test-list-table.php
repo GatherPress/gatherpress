@@ -3961,6 +3961,11 @@ class Test_List_Table extends Base {
 			'<a href="' . esc_url( admin_url( 'user-edit.php?user_id=' . $user_id ) ) . '">',
 			$this->list_table->column_attendee( $row )
 		);
+		$this->assertMatchesRegularExpression(
+			'#<a[^>]* href="[^"]*user-edit\.php\?user_id=' . $user_id . '"[^>]*>\s*<img #',
+			$this->list_table->column_attendee( $row ),
+			'The avatar links to the account too.'
+		);
 
 		// An editor manages RSVPs but can't edit other users.
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
@@ -3975,6 +3980,7 @@ class Test_List_Table extends Base {
 			$cell,
 			'The name does not link to the public author page instead.'
 		);
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
 	}
 
 	/**
@@ -4134,6 +4140,106 @@ class Test_List_Table extends Base {
 		$this->assertSame( 'Attending', $this->list_table->column_default( $row, 'response' ) );
 		$this->assertStringContainsString( 'Submitted Name', $cell );
 		$this->assertStringContainsString( esc_url( get_edit_user_link( $user_id ) ), $cell );
+	}
+
+	/**
+	 * The avatar and name of an attendee without an account link to the profile URL the provider gives.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_links_to_the_provider_profile_url(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$provider = new class() extends Provider {
+
+			/**
+			 * The provider slug.
+			 *
+			 * @return string
+			 */
+			public static function get_slug(): string {
+				return 'list-table-url';
+			}
+
+			/**
+			 * The identity type.
+			 *
+			 * @return Identity_Type
+			 */
+			public static function get_identity_type(): Identity_Type {
+				return Identity_Type::URL;
+			}
+
+			/**
+			 * The label.
+			 *
+			 * @return string
+			 */
+			public static function get_label(): string {
+				return 'Remote';
+			}
+		};
+
+		$profile_url = 'https://social.example.test/@remote';
+		$comment_id  = $this->make_user_rsvp(
+			Status::ATTENDING,
+			array(
+				'user_id'              => 0,
+				'comment_author'       => 'Remote Person',
+				'comment_author_email' => '',
+				'comment_author_url'   => $profile_url,
+			)
+		);
+		wp_set_object_terms( $comment_id, 'list-table-url', Provider::TAXONOMY );
+
+		$registry  = Provider_Registry::get_instance();
+		$providers = $registry->get_all();
+		$registry->register( $provider );
+
+		try {
+			$row  = $this->with_state( $comment_id );
+			$cell = $this->list_table->column_attendee( $row );
+		} finally {
+			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
+		}
+
+		$link = '<a[^>]* href="' . preg_quote( esc_url( $profile_url ), '#' ) . '"[^>]*>\s*';
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertMatchesRegularExpression( '#' . $link . '<img #', $cell, 'The avatar links to the profile.' );
+		$this->assertMatchesRegularExpression( '#' . $link . 'Remote Person#', $cell, 'The name links there too.' );
+	}
+
+	/**
+	 * The avatar and name are unlinked when the provider has no profile URL.
+	 *
+	 * @since TBD
+	 * @covers ::column_attendee
+	 *
+	 * @return void
+	 */
+	public function test_column_attendee_without_a_profile_url_is_unlinked(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$row  = $this->with_state(
+			$this->make_user_rsvp(
+				Status::ATTENDING,
+				array(
+					'user_id'              => 0,
+					'comment_author'       => 'Email Person',
+					'comment_author_email' => 'email-person@example.test',
+				)
+			)
+		);
+		$cell = $this->list_table->column_attendee( $row );
+
+		$this->assertInstanceOf( State::class, $row['state'] );
+		$this->assertStringContainsString( 'Email Person', $cell );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*<img #', $cell, 'The avatar is unlinked.' );
+		$this->assertDoesNotMatchRegularExpression( '#<a[^>]*>\s*Email Person#', $cell, 'The name is unlinked.' );
 	}
 
 	/**
