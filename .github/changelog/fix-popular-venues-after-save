@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The list of popular venues in an event's settings now updates when the event is saved, without reloading the editor.

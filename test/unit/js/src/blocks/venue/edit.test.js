@@ -100,6 +100,7 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/event', () => ( {
+	isEditedEvent: () => false,
 	DISABLED_FIELD_OPACITY: 0.5,
 	findEventPostById: () => null,
 	usePostTypeSupports: ( support, postType ) => 'gatherpress-venue' === support && 'gatherpress_event' === postType,

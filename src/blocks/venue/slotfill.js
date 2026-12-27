@@ -6,6 +6,7 @@ import { useSelect } from '@wordpress/data';
  */
 import VenueNavigator from '../../components/VenueNavigator';
 import { getEventPostType, usePostTypeSupports } from '../../helpers/event';
+import { getVenuePostType, useRefreshPopularVenues } from '../../helpers/venue';
 
 /**
  * Puts the venue picker in the Venue settings panel of an event's editor.
@@ -18,6 +19,8 @@ export default function VenueBlockPluginFill() {
 	// In one occurrence's editor, its event's post type may load after the first render.
 	const eventPostType = useSelect( ( select ) => getEventPostType( select ), [] );
 	const supportsVenue = usePostTypeSupports( 'gatherpress-venue', eventPostType );
+
+	useRefreshPopularVenues( getVenuePostType( eventPostType ) );
 
 	return (
 		supportsVenue && (
