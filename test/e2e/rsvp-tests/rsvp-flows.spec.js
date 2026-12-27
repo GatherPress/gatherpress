@@ -444,7 +444,7 @@ test.describe( 'RSVP flows', () => {
 		await expect( status( member, 'Attending' ) ).toBeVisible();
 	} );
 
-	test( 'an anonymous attendee is hidden from visitors, but not from organizers', async ( { browser, page } ) => {
+	test( 'an anonymous attendee sees their own name, and only organizers see it too', async ( { browser, page } ) => {
 		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
 		const member = await openAs( browser, eventId, 'Quinn' );
 
@@ -453,24 +453,50 @@ test.describe( 'RSVP flows', () => {
 		await member.getByRole( 'dialog' ).getByRole( 'button', { name: 'Attend', exact: true } ).click();
 		await expect( member.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
 
-		const visitor = await openAs( browser, eventId );
+		// The list loads again as they RSVP. After a reload, it comes with the page.
+		for ( const reload of [ false, true ] ) {
+			if ( reload ) {
+				await member.reload();
+			}
 
-		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
-		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+			const name = attendees( member ).locator( '.gatherpress-tooltip' );
 
-		// The page also loads the attendees over REST, so check what that sends, not only what shows.
-		const received = [];
+			await expect( name ).toContainText( 'Quinn' );
+			await expect( name ).toHaveAttribute( 'data-gatherpress-tooltip', 'Others see “Anonymous”' );
+			// What a screen reader reads, which the tooltip script adds.
+			await expect( name ).toContainText( '(Others see “Anonymous”)' );
+		}
 
-		await visitor.route( /event\/rsvp-status-html/, async ( route ) => {
-			const response = await route.fetch();
+		// An organizer who changes their RSVP in the attendee manager, which sends this, doesn't show their name.
+		for ( const changed of [ 'not_attending', 'attending' ] ) {
+			await requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: userIds[ 0 ], status: changed },
+			} );
+		}
 
-			received.push( await response.text() );
-			await route.fulfill( { response } );
-		} );
-		await visitor.reload();
-		await expect.poll( () => received.join( '' ) ).toContain( 'Anonymous' );
-		received.push( await ( await visitor.request.get( visitor.url() ) ).text() );
-		expect( received.join( '' ), 'What a visitor’s browser gets' ).not.toMatch( /quinn/i );
+		// Another member, and a visitor.
+		for ( const login of [ 'Rory', undefined ] ) {
+			const other = await openAs( browser, eventId, login );
+
+			await expect( attendees( other ) ).toContainText( 'Attending (1)' );
+			await expect( attendees( other ) ).toContainText( 'Anonymous' );
+
+			// The page also loads the attendees over REST, so check what that sends, not only what shows.
+			const received = [];
+
+			await other.route( /event\/rsvp-status-html/, async ( route ) => {
+				const response = await route.fetch();
+
+				received.push( await response.text() );
+				await route.fulfill( { response } );
+			} );
+			await other.reload();
+			await expect.poll( () => received.join( '' ) ).toContain( 'Anonymous' );
+			received.push( await ( await other.request.get( other.url() ) ).text() );
+			expect( received.join( '' ), 'What their browser gets' ).not.toMatch( /quinn|others see/i );
+		}
 
 		await openRsvpsScreen( page, eventId );
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );

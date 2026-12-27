@@ -933,7 +933,58 @@ class Test_Comment_Access extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( $ids['rsvp'], $response->get_data()['id'] );
-		$this->assertSame( 0, $response->get_data()['author'], 'The author is withheld.' );
+		$this->assertSame( $ids['member'], $response->get_data()['author'], 'They get their own user ID.' );
+	}
+
+	/**
+	 * An anonymous RSVP hides its sender from everyone but themselves and those who manage RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_anonymous
+	 * @covers ::is_own_anonymous
+	 * @covers ::is_hidden_from_viewer
+	 * @covers ::prepare_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_an_anonymous_rsvp_shows_its_sender_their_own_name(): void {
+		$sender  = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$viewers = array(
+			'sender'  => array( $sender, 'Real Name', true ),
+			'member'  => array( $this->factory->user->create( array( 'role' => 'subscriber' ) ), 'Anonymous', false ),
+			'manager' => array( $this->factory->user->create( array( 'role' => 'editor' ) ), 'Real Name', false ),
+			// An RSVP without an account has the user ID 0 too, so being logged out must not match it.
+			'visitor' => array( 0, 'Anonymous', false ),
+		);
+
+		foreach ( array( $sender, 0 ) as $user_id ) {
+			$comment          = $this->make_rsvp_comment( true );
+			$comment->user_id = (string) $user_id;
+
+			foreach ( $viewers as $viewer => list( $viewer_id, $name, $is_own ) ) {
+				wp_set_current_user( $viewer_id );
+
+				$is_own = $is_own && $user_id;
+				$name   = 'sender' === $viewer && ! $is_own ? 'Anonymous' : $name;
+
+				$this->assertSame( $is_own, Comment_Access::is_own_anonymous( $comment ), $viewer );
+				$this->assertSame( 'Anonymous' === $name, Comment_Access::is_hidden_from_viewer( $comment ), $viewer );
+				$this->assertSame(
+					$name,
+					Comment_Access::get_instance()->prepare_rsvp_comment( $comment )->comment_author,
+					$viewer
+				);
+			}
+		}
+
+		wp_set_current_user( $sender );
+
+		$public          = $this->make_rsvp_comment( false );
+		$public->user_id = (string) $sender;
+
+		$this->assertFalse( Comment_Access::is_own_anonymous( $public ), 'A public RSVP hides nothing.' );
+		$this->assertFalse( Comment_Access::is_hidden_from_viewer( $public ) );
 	}
 
 	/**

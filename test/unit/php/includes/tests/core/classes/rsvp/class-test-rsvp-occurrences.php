@@ -142,6 +142,46 @@ class Test_Rsvp_Occurrences extends Base {
 	}
 
 	/**
+	 * An anonymous RSVP to one occurrence shows its sender their own name there, and nobody else.
+	 *
+	 * The same person's public RSVP to another occurrence keeps its name for everyone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Rsvp_Template::get_block_content
+	 *
+	 * @return void
+	 */
+	public function test_own_anonymous_rsvp_to_one_occurrence(): void {
+		$post_id = $this->series();
+		$member  = (int) $this->factory()->user->create( array( 'display_name' => 'Real Name' ) );
+		$row     = static function ( string $recurrence_id ) use ( $post_id ): string {
+			$records = ( new Rsvp( $post_id, $recurrence_id ) )->responses()['attending']['records'];
+
+			return Rsvp_Template::get_instance()->get_block_content(
+				parse_blocks( '<!-- wp:comment-author-name /-->' )[0],
+				$records[0]['comment_id']
+			) . wp_json_encode( $records );
+		};
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		( new Rsvp( $post_id, '20990105T190000' ) )->save( $member, 'attending', 1 );
+		( new Rsvp( $post_id, '20990112T190000' ) )->save( $member, 'attending', 0 );
+
+		wp_set_current_user( $member );
+		$this->assertStringContainsString( 'Real Name', $row( '20990105T190000' ) );
+		$this->assertStringContainsString( 'Others see “Anonymous”', $row( '20990105T190000' ) );
+		$this->assertStringNotContainsString( 'Others see', $row( '20990112T190000' ) );
+
+		foreach ( array( $this->user(), 0 ) as $viewer ) {
+			wp_set_current_user( $viewer );
+			$this->assertStringNotContainsString( 'Real Name', $row( '20990105T190000' ) );
+			$this->assertStringNotContainsString( 'Others see', $row( '20990105T190000' ) );
+			$this->assertStringContainsString( 'Real Name', $row( '20990112T190000' ) );
+		}
+	}
+
+	/**
 	 * One person can answer each occurrence differently, and each occurrence counts only its own RSVPs.
 	 *
 	 * @since TBD

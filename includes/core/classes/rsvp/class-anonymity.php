@@ -76,6 +76,23 @@ final class Anonymity {
 	}
 
 	/**
+	 * Whether an organizer's change to someone's RSVP asks for it to be anonymous.
+	 *
+	 * The attendee manager and WP-CLI can change an RSVP without a word on
+	 * anonymity. That keeps what the person chose, so their name doesn't show.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $identifier The user ID or email address.
+	 * @param mixed $requested  What the organizer asked for, or null when they didn't say.
+	 *
+	 * @return int 1 to hide the name, 0 to show it.
+	 */
+	public function requested_by_organizer( mixed $identifier, mixed $requested ): int {
+		return (int) ( $requested ?? $this->rsvp->find( $identifier )?->data->anonymous );
+	}
+
+	/**
 	 * Whether a response is saved as anonymous.
 	 *
 	 * Without the option there's no field to choose with, so a change to

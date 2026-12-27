@@ -814,11 +814,18 @@ class Test_Storage extends Base {
 
 		$user_id = $this->factory->user->create( array( 'display_name' => 'Storage Tester' ) );
 
-		// The responder saves it, and reads their own anonymous RSVP without its name.
+		// The responder saves it, and still reads their own name.
 		wp_set_current_user( $user_id );
 
 		$first = $storage->save( $this->user_intent( $user_id, Status::ATTENDING ), null );
 		$id    = (int) $first->comment->comment_ID;
+
+		$own = $storage->save( $this->user_intent( $user_id, Status::ATTENDING, 0, true ), $id );
+		$this->assertSame( 'Storage Tester', $own->data->identity->display_name, 'It is their own name.' );
+		$this->assertSame( 'Storage Tester', Comment_Access::get_stored_comment( $id )->comment_author );
+
+		// WP-Cron saves it as nobody, who reads it without its name.
+		wp_set_current_user( 0 );
 
 		$hidden = $storage->save( $this->user_intent( $user_id, Status::ATTENDING, 0, true ), $id );
 		$this->assertSame( 'Anonymous', $hidden->data->identity->display_name, 'The saved state hides the name.' );

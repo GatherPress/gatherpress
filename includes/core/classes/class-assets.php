@@ -93,14 +93,6 @@ final class Assets {
 	protected array $block_variation_names = array();
 
 	/**
-	 * Flag indicating whether tooltip frontend assets have been enqueued.
-	 *
-	 * @since 0.37.0
-	 * @var bool
-	 */
-	protected bool $tooltip_assets_enqueued = false;
-
-	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -391,19 +383,15 @@ final class Assets {
 	 * Register and enqueue tooltip frontend assets.
 	 *
 	 * Enqueues the tooltip view script which initializes CSS custom properties
-	 * from data attributes for custom tooltip colors.
+	 * from data attributes for custom tooltip colors. Safe to call for every
+	 * tooltip, and has to be: WordPress drops what a block enqueued when the
+	 * block turns out empty, so a later one has to ask again.
 	 *
 	 * @since 0.34.0
 	 *
 	 * @return void
 	 */
-	protected function enqueue_tooltip_assets(): void {
-		if ( $this->tooltip_assets_enqueued ) {
-			return;
-		}
-
-		$this->tooltip_assets_enqueued = true;
-
+	public function enqueue_tooltip_assets(): void {
 		// Enqueue utility styles which include tooltip styles.
 		wp_enqueue_style( 'gatherpress-utility-style' );
 

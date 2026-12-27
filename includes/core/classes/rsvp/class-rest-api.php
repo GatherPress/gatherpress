@@ -632,7 +632,8 @@ final class Rest_Api {
 		$post_id       = intval( $params['post_id'] );
 		$status        = sanitize_key( $params['status'] );
 		$guests        = intval( $params['guests'] ?? $params['gatherpress_rsvp_guests'] ?? 0 );
-		$anonymous     = intval( $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? 0 );
+		$asked_hidden  = $params['anonymous'] ?? $params['gatherpress_rsvp_anonymous'] ?? null;
+		$anonymous     = intval( $asked_hidden );
 		$recurrence_id = $this->show_requested_occurrence( $post_id, $request );
 		$event         = new Event( $post_id );
 		$rsvp          = new Rsvp( $post_id, $recurrence_id );
@@ -646,6 +647,8 @@ final class Rest_Api {
 
 		if ( $is_organizer ) {
 			$rsvp->as_organizer();
+
+			$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $asked_hidden );
 		}
 
 		$user_identifier = $user_id;
