@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use WP_REST_Request;
 
 const OPTION_PREFIX = 'gatherpress_e2e_mail_';
@@ -68,6 +69,12 @@ function run_jobs(): void {
 		$ran = false;
 
 		foreach ( _get_cron_array() as $time => $hooks ) {
+			foreach ( $hooks[ Schedule_Change_Job::HOOK ] ?? array() as $job ) {
+				wp_unschedule_event( $time, Schedule_Change_Job::HOOK, $job['args'] );
+				Schedule_Change_Job::get_instance()->run( ...$job['args'] );
+				$ran = true;
+			}
+
 			foreach ( $hooks[ Schedule_Notifier::JOB_HOOK ] ?? array() as $job ) {
 				wp_unschedule_event( $time, Schedule_Notifier::JOB_HOOK, $job['args'] );
 				Schedule_Notifier::get_instance()->notify( ...$job['args'] );

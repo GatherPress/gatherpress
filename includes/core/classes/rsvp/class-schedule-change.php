@@ -74,13 +74,25 @@ final class Schedule_Change {
 	 * Post meta key holding the changes whose attendees are still to be emailed.
 	 *
 	 * The removed occurrence's recurrence ID, by the comment ID of the RSVP that
-	 * was moved or canceled.
+	 * was moved or canceled, or is about to be.
 	 *
 	 * @since TBD
 	 *
 	 * @var string
 	 */
 	const UNSENT_META = '_gatherpress_unsent_rsvp_changes';
+
+	/**
+	 * How long one request moves and cancels RSVPs, in seconds, before it leaves the rest to `Schedule_Change_Job`.
+	 *
+	 * Under `Lock::TIMEOUT`, so someone who responds meanwhile gets the
+	 * schedule's lock instead of an error.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const TIME_LIMIT = 5;
 
 	/**
 	 * How a removed occurrence's start is saved, with its timezone, since its rule may be gone.
@@ -183,40 +195,120 @@ final class Schedule_Change {
 	 * call, on the schedule as it is by then. So does an email that can't be
 	 * queued.
 	 *
+	 * When there are too many for the time it has, or it's cut short,
+	 * `Schedule_Change_Job` carries on. The emails wait for the last RSVP, so
+	 * each person gets one.
+	 *
 	 * @since TBD
+	 *
+	 * @param int $seconds Optional. How long it can take before it leaves the rest to the job. Default `TIME_LIMIT`.
 	 *
 	 * @return int[] The comment IDs of the RSVPs moved or canceled.
 	 */
-	public function finish(): array {
+	public function finish( int $seconds = self::TIME_LIMIT ): array {
+		$job     = Schedule_Change_Job::get_instance();
 		$pending = Occurrence_Link::get_instance()->applies_to( $this->post_id ) ? $this->pending() : array();
 		$changed = array();
+		$paused  = false;
 
 		try {
-			foreach ( $pending ? $this->moves( $pending ) : array() as list( $state, $target, $recurrence_id ) ) {
-				$comment_id = (int) $state->comment->comment_ID;
-				$moved_to   = $this->apply( $state, $target );
+			$moves = $pending ? $this->moves( $pending ) : array();
 
-				if ( null !== $moved_to ) {
-					// Before any callback runs, so one that throws doesn't leave its attendee untold.
-					$changed[ $comment_id ] = $recurrence_id;
-
-					$this->announce( $comment_id, $moved_to );
-				}
+			if ( $moves ) {
+				// Before any RSVP changes, since nothing after a request that is cut short runs.
+				$job->check_later( $this->post_id );
+				$this->expect( $moves );
 			}
+
+			$paused = ! $this->carry_out( $moves, $seconds, $changed );
 		} finally {
 			// Even when a callback throws partway, the people already moved or canceled are told.
 			if ( $changed ) {
 				wp_update_comment_count( $this->post_id );
 			}
 
-			$this->tell( $changed );
-
-			if ( $pending ) {
+			if ( ! $paused ) {
+				$this->tell( $changed );
 				$this->forget_finished( $pending );
 			}
 		}
 
+		if ( $paused ) {
+			$job->carry_on( $this->post_id );
+		} else {
+			$job->clear( $this->post_id );
+		}
+
 		return array_keys( $changed );
+	}
+
+	/**
+	 * Move or cancel RSVPs, as many as there is time for.
+	 *
+	 * @since TBD
+	 *
+	 * @param array              $moves   The RSVPs, as `moves()` returns them.
+	 * @param int                $seconds How long it can take.
+	 * @param array<int, string> $changed Filled with the removed occurrence of each RSVP it changed, by comment ID.
+	 * @phpstan-param array<int, array{0: State, 1: Occurrence|null, 2: string}> $moves
+	 *
+	 * @return bool False when it ran out of time.
+	 */
+	protected function carry_out( array $moves, int $seconds, array &$changed ): bool {
+		$end = microtime( true ) + $seconds;
+
+		foreach ( $moves as list( $state, $target, $recurrence_id ) ) {
+			// Not before one has changed, so each run gets further, and one that only fails doesn't go on forever.
+			if ( $changed && microtime( true ) >= $end ) {
+				return false;
+			}
+
+			$comment_id = (int) $state->comment->comment_ID;
+			$moved_to   = $this->apply( $state, $target );
+
+			if ( null !== $moved_to ) {
+				// Before any callback runs, so one that throws doesn't leave its attendee untold.
+				$changed[ $comment_id ] = $recurrence_id;
+
+				$this->announce( $comment_id, $moved_to );
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Save which RSVPs are about to change, with those whose attendees are still to be emailed.
+	 *
+	 * So the people already moved or canceled when the request is cut short are
+	 * emailed later. Those that aren't are left out when it's read.
+	 *
+	 * @since TBD
+	 *
+	 * @param array $moves The RSVPs, as `moves()` returns them.
+	 * @phpstan-param array<int, array{0: State, 1: Occurrence|null, 2: string}> $moves
+	 *
+	 * @return void
+	 */
+	protected function expect( array $moves ): void {
+		$expected = array();
+
+		foreach ( $moves as list( $state, , $recurrence_id ) ) {
+			$expected[ (int) $state->comment->comment_ID ] = $recurrence_id;
+		}
+
+		update_post_meta( $this->post_id, self::UNSENT_META, $expected + $this->untold() );
+	}
+
+	/**
+	 * Whether the RSVPs left to change are still being moved or canceled in the background.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True while the job is scheduled.
+	 */
+	public function carries_on(): bool {
+		return Schedule_Change_Job::get_instance()->is_scheduled( $this->post_id );
 	}
 
 	/**
@@ -471,9 +563,9 @@ final class Schedule_Change {
 	 * @return void
 	 */
 	protected function forget_finished( array $pending ): void {
-		$left = $this->left( $pending );
+		$left = $pending ? $this->left( $pending ) : null;
 
-		// Without a count, none is known to be finished.
+		// Without a count, or any to count, none is known to be finished.
 		if ( null !== $left ) {
 			$this->save_pending( array_intersect_key( $pending, $left ) );
 		}

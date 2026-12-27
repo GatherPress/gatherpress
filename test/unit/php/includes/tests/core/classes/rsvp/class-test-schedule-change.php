@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Form;
@@ -20,6 +21,7 @@ use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Schedule_Change_Email;
+use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
@@ -48,11 +50,12 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @var array<string, int>
+	 * @var array<string, int|bool>
 	 */
 	const NOTHING_LEFT = array(
 		'unfinished_rsvps'   => 0,
 		'unsent_rsvp_emails' => 0,
+		'finishing_rsvps'    => false,
 	);
 
 	/**
@@ -96,6 +99,8 @@ class Test_Schedule_Change extends Base {
 	public function tear_down(): void {
 		remove_filter( 'pre_wp_mail', array( $this, 'capture_mail' ) );
 		wp_unschedule_hook( Mailer::JOB_HOOK );
+		wp_unschedule_hook( Schedule_Change_Job::HOOK );
+		wp_unschedule_hook( Schedule_Notifier::JOB_HOOK );
 
 		parent::tear_down();
 	}
@@ -1081,11 +1086,11 @@ class Test_Schedule_Change extends Base {
 	 * @since TBD
 	 *
 	 * @param int    $post_id The event post ID.
-	 * @param string $what    What is left: `unfinished_rsvps` or `unsent_rsvp_emails`.
+	 * @param string $what    The property: `unfinished_rsvps`, `unsent_rsvp_emails` or `finishing_rsvps`.
 	 *
-	 * @return int The number.
+	 * @return int|bool The number, or whether the job carries on.
 	 */
-	private function reported( int $post_id, string $what = 'unfinished_rsvps' ): int {
+	private function reported( int $post_id, string $what = 'unfinished_rsvps' ): int|bool {
 		$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/gatherpress_events/{$post_id}" ) );
 
 		return $response->get_data()['gatherpress_repeat'][ $what ];
@@ -1771,6 +1776,7 @@ class Test_Schedule_Change extends Base {
 			array(
 				'unfinished_rsvps'   => 0,
 				'unsent_rsvp_emails' => 2,
+				'finishing_rsvps'    => false,
 			),
 			$this->without_queue( fn(): array => $this->retry( $post_id )->get_data() )
 		);
@@ -1982,5 +1988,247 @@ class Test_Schedule_Change extends Base {
 			$messages['bob@example.test']
 		);
 		$this->assertStringNotContainsString( 'no longer on the schedule', implode( '', $messages ) );
+	}
+
+	/**
+	 * Have a schedule change move RSVPs that none of them could be saved for, so they are all left.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return void
+	 */
+	private function leave_all( int $post_id ): void {
+		$changed = $this->refusing(
+			array( 'UPDATE', Schedule_Change::MOVED ),
+			fn(): array => $this->change( $post_id, array( 'default' => 'next' ) )
+		);
+
+		$this->assertSame( array(), $changed );
+	}
+
+	/**
+	 * RSVPs there is no time for move in the background, attendees first, and each person gets one email.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::carry_out
+	 * @covers ::expect
+	 * @covers ::carries_on
+	 * @covers \GatherPress\Core\Event\Repeat\Field::get_value
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::retry_repeat_rsvps
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job
+	 *
+	 * @return void
+	 */
+	public function test_carries_on_in_the_background(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+		$ann    = $this->respond( $post_id, '12', 'ann@example.test' );
+		$bob    = $this->respond( $post_id, '12', 'bob@example.test' );
+		$waits  = $this->respond( $post_id, '12', 'cat@example.test' );
+		$later  = $this->respond( $post_id, '19', 'ann@example.test' );
+		$last   = $this->respond( $post_id, '19', 'dan@example.test' );
+		$change = new Schedule_Change( $post_id );
+		$job    = Schedule_Change_Job::get_instance();
+
+		$this->leave_all( $post_id );
+		$this->assertFalse( $change->carries_on(), 'What fails waits for a retry.' );
+		$this->assertFalse( $this->reported( $post_id, 'finishing_rsvps' ) );
+
+		// Each run changes at least one.
+		$this->assertSame( array( $ann ), $change->finish( 0 ) );
+		$this->assertTrue( $this->reported( $post_id, 'finishing_rsvps' ) );
+		$this->assertSame( 4, $this->reported( $post_id ) );
+		$this->assertLessThanOrEqual( time(), wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) );
+		$this->assertSame( array( $bob ), $change->finish( 0 ) );
+		$this->run_mail_jobs();
+		$this->assertSame( array(), $this->sent, 'The emails wait for the last RSVP.' );
+
+		// Only someone who can edit the event is told.
+		$organizer = get_current_user_id();
+
+		wp_set_current_user( $this->factory()->user->create() );
+		$this->assertFalse( $this->reported( $post_id, 'finishing_rsvps' ) );
+
+		// WP-Cron runs as nobody.
+		wp_set_current_user( 0 );
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		wp_set_current_user( $organizer );
+
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->assertSame( $this->moved_to( $ann ), $this->moved_to( $later ), 'She has one RSVP there.' );
+		$this->assertSame( Status::ATTENDING, Storage::get_status( $this->moved_to( $bob ) ) );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $this->moved_to( $last ) ) );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $this->moved_to( $waits ) ) );
+		$this->assertLessThan( $this->moved_to( $waits ), $this->moved_to( $last ), 'Attendees go first.' );
+
+		$this->run_mail_jobs();
+
+		$to = array_column( $this->sent, 'to' );
+
+		sort( $to );
+		$this->assertSame(
+			array( 'ann@example.test', 'bob@example.test', 'cat@example.test', 'dan@example.test' ),
+			$to
+		);
+	}
+
+	/**
+	 * A request that is killed leaves the job to finish, and to email those it had already moved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::expect
+	 * @covers ::untold
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job
+	 *
+	 * @return void
+	 */
+	public function test_killed_request(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12', 'ann@example.test' );
+		$change  = new Schedule_Change( $post_id );
+		$seen    = array();
+
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		$this->leave_all( $post_id );
+
+		// What is saved by the time the first RSVP has moved, which is all that a killed request leaves.
+		$look = static function () use ( $post_id, $change, &$seen ): void {
+			$seen[] = array(
+				$change->unfinished(),
+				$change->unsent(),
+				wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) - time(),
+				get_post_meta( $post_id, Schedule_Change::UNSENT_META, true ),
+			);
+		};
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $look );
+		$change->finish( 0 );
+		remove_action( 'gatherpress_rsvp_schedule_changed', $look );
+
+		list( $unfinished, $unsent, $delay, $kept ) = $seen[0];
+
+		$this->assertSame( array( 1, 1 ), array( $unfinished, $unsent ) );
+		$this->assertEqualsWithDelta( Schedule_Change_Job::CHECK_DELAY, $delay, 5 );
+		$this->assertSame( '20990112T190000', $kept[ $ann ] );
+		$this->assertCount( 2, $kept );
+
+		update_post_meta( $post_id, Schedule_Change::UNSENT_META, $kept );
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		$this->run_mail_jobs();
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->assertEqualsCanonicalizing(
+			array( 'ann@example.test', 'bob@example.test' ),
+			array_column( $this->sent, 'to' )
+		);
+	}
+
+	/**
+	 * A callback that throws leaves the rest to the job.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 *
+	 * @return void
+	 */
+	public function test_job_stays_after_an_exception(): void {
+		$post_id = $this->series();
+		$throw   = static function (): never {
+			throw new RuntimeException( 'Stop.' );
+		};
+
+		$this->respond( $post_id, '12' );
+		$this->respond( $post_id, '19' );
+		add_action( 'gatherpress_rsvp_schedule_changed', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The callback throws.' );
+		} catch ( RuntimeException ) {
+			$this->assertTrue( ( new Schedule_Change( $post_id ) )->carries_on() );
+		}
+
+		remove_action( 'gatherpress_rsvp_schedule_changed', $throw );
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+	}
+
+	/**
+	 * While another request holds the schedule, the job waits, longer when it's WP-Cron that runs it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job
+	 *
+	 * @return void
+	 */
+	public function test_job_waits_for_the_lock(): void {
+		global $wpdb;
+
+		$post_id = $this->series();
+		$job     = Schedule_Change_Job::get_instance();
+		$name    = ( new Lock( $post_id, 'rules' ) )->name;
+		$busy    = static fn( string $query ): string => str_contains( $query, "GET_LOCK( '{$name}'" )
+			? $wpdb->prepare( 'SELECT %d', 0 )
+			: $query;
+		$delay   = static fn(): int => wp_next_scheduled( Schedule_Change_Job::HOOK, array( $post_id ) ) - time();
+
+		add_filter( 'query', $busy );
+		$job->run( $post_id );
+		$this->assertEqualsWithDelta( Schedule_Change_Job::CHECK_DELAY, $delay(), 5 );
+
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$job->run( $post_id );
+		$this->assertEqualsWithDelta( Schedule_Change_Job::RECHECK_DELAY, $delay(), 5 );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+		remove_filter( 'query', $busy );
+
+		// An event deleted meanwhile has nothing left to do.
+		wp_delete_post( $post_id, true );
+		$job->run( $post_id );
+		$this->assertFalse( $job->is_scheduled( $post_id ) );
+	}
+
+	/**
+	 * The email that a date was removed waits for RSVPs still to be moved from it, whose attendees get another.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Schedule_Notifier::notify
+	 *
+	 * @return void
+	 */
+	public function test_schedule_email_waits(): void {
+		$post_id  = $this->series();
+		$notifier = Schedule_Notifier::get_instance();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		$this->leave_all( $post_id );
+		( new Schedule_Change( $post_id ) )->finish( 0 );
+		wp_clear_scheduled_hook( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+
+		$notifier->notify( $post_id );
+		$this->run_mail_jobs();
+		$this->assertSame( array(), $this->sent );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		$notifier->notify( $post_id );
+		$this->run_mail_jobs();
+		$this->assertCount( 2, $this->sent );
+
+		foreach ( $this->sent as $mail ) {
+			$this->assertStringContainsString( 'Your RSVP is now for', $mail['message'] );
+		}
 	}
 }

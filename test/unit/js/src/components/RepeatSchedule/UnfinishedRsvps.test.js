@@ -39,6 +39,7 @@ const noticesStore = () => {
 		},
 		actions: {
 			createErrorNotice: create( 'error' ),
+			createInfoNotice: create( 'info' ),
 			createSuccessNotice: create( 'success' ),
 			createWarningNotice: create( 'warning' ),
 			removeNotice: ( id ) => ( { type: 'REMOVE', id } ),
@@ -202,6 +203,44 @@ describe( 'UnfinishedRsvps', () => {
 			'The schedule is saved, but 1 RSVP to a removed occurrence couldn\'t be moved or canceled. ' +
 			'1 RSVP was moved or canceled, but the email about it couldn\'t be sent.',
 		);
+	} );
+
+	it.each( [
+		[ 1, '1 RSVP to a removed occurrence is', '1 RSVP is left.' ],
+		[ 2, '2 RSVPs to removed occurrences are', '2 RSVPs are left.' ],
+	] )( 'says that the server carries on with the rest: %d', async ( unfinished, count, left ) => {
+		show( { pattern: PATTERN, unfinished_rsvps: 9, unsent_rsvp_emails: 4, finishing_rsvps: true } );
+		expect( warning() ).toMatchObject( {
+			status: 'info',
+			content: 'The schedule is saved. 9 RSVPs to removed occurrences are still being moved or canceled in the background.',
+			actions: [ { label: 'Finish now' } ],
+		} );
+
+		let answer;
+		apiFetch.mockReturnValueOnce( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await retry();
+		expect( warning().actions[ 0 ] ).toMatchObject( { label: 'Finishing…', disabled: true } );
+		expect( speak ).toHaveBeenCalledWith( 'Finishing…' );
+
+		await act( async () =>
+			answer( { unfinished_rsvps: unfinished, unsent_rsvp_emails: 5, finishing_rsvps: true } ),
+		);
+		expect( warning().content ).toBe(
+			`The schedule is saved. ${ count } still being moved or canceled in the background.`,
+		);
+		expect( snackbars() ).toEqual( [ [ 'info', left ] ] );
+
+		apiFetch.mockResolvedValueOnce( { unfinished_rsvps: 0, unsent_rsvp_emails: 0, finishing_rsvps: false } );
+		await retry();
+		expect( warning() ).toBeUndefined();
+	} );
+
+	it( 'says nothing while only the emails are left to the server', () => {
+		show( { pattern: PATTERN, unfinished_rsvps: 0, unsent_rsvp_emails: 4, finishing_rsvps: true } );
+
+		expect( notices() ).toEqual( [] );
 	} );
 
 	it( 'shows that it is trying again', async () => {

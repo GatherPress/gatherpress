@@ -164,6 +164,7 @@ final class Field {
 		$schedule['earlier']            = $can_edit ? $this->describe_earlier( $event ) : array();
 		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
 		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
+		$schedule['finishing_rsvps']    = $change?->carries_on() ?? false;
 
 		return $schedule;
 	}
@@ -344,6 +345,14 @@ final class Field {
 						'gatherpress'
 					),
 					'type'        => 'integer',
+					'readonly'    => true,
+				),
+				'finishing_rsvps'    => array(
+					'description' => __(
+						'Whether those RSVPs are being moved or canceled in the background, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'boolean',
 					'readonly'    => true,
 				),
 				'last_end'           => array(
