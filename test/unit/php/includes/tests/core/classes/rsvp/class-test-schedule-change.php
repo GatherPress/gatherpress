@@ -2336,7 +2336,9 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::finish
+	 * @covers ::resume
+	 * @covers ::is_left
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Job
 	 *
 	 * @return void
 	 */
