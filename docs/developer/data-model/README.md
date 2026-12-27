@@ -45,7 +45,7 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `gatherpress_occurrence_url_keys` | The dates an event's occurrences moved to on their own, each with the occurrence's recurrence ID, so their earlier URLs redirect |
 | `_gatherpress_occurrence_dates` | On a `gatherpress_override` post, the local `start` and `end` its occurrence moved to. See [Per-occurrence overrides](#per-occurrence-overrides) |
 | `_gatherpress_pending_rsvp_choices` | What a schedule change should still do with the RSVPs of occurrences it removed, by recurrence ID. Dropped once it's done |
-| `_gatherpress_unsent_rsvp_changes` | The removed occurrence of each RSVP that was moved or canceled without its attendee being emailed yet, by the RSVP's comment ID. Dropped once the email is queued |
+| `_gatherpress_unsent_rsvp_changes` | The removed occurrence of each RSVP that was moved or canceled without its attendee being emailed yet, or is about to be, by the RSVP's comment ID. Dropped once the email is queued |
 | `gatherpress_enable_rsvp` | Whether RSVPs are open |
 | `gatherpress_enable_anonymous_rsvp` | Whether a person may hide their name |
 | `gatherpress_enable_open_rsvp` | Whether logged-out visitors may RSVP by email |

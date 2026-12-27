@@ -1,7 +1,7 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails: expectMails, setMailLog } = require( '../helpers/mail-log' );
-const { setMailFailure, setRsvpFailure } = require( '../helpers/rsvp-failure' );
+const { setMailFailure, setRsvpFailure, setRsvpInterruption } = require( '../helpers/rsvp-failure' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
 
@@ -98,6 +98,7 @@ test.describe( 'RSVPs to removed occurrences', () => {
 	test.afterEach( async () => {
 		// Also when a test fails before it turns these off.
 		await setRsvpFailure( requestUtils, false );
+		await setRsvpInterruption( requestUtils, false );
 		await setMailFailure( requestUtils, false );
 		await deleteEvent( requestUtils, event );
 	} );
@@ -313,6 +314,55 @@ test.describe( 'RSVPs to removed occurrences', () => {
 				Noa: [ label( 14 ), 'your RSVP for it was canceled' ],
 			} ),
 		);
+	} );
+
+	// The server ends the save after the first RSVP (#3041).
+	test( 'should finish an interrupted save in the background, and email everyone once', async ( { page } ) => {
+		const notice = page.getByText( /1 RSVP to a removed occurrence is still being moved or canceled/ ).first();
+
+		await test.step( 'seed the event', () =>
+			seed( [
+				[ 'Mia', 7 ],
+				[ 'Mia', 14 ],
+			] ),
+		);
+		await setRsvpInterruption( requestUtils, true );
+
+		await test.step( 'move them, and lose the connection', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+
+			const cut = page.waitForResponse( ( response ) => 500 === response.status() );
+
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+			await cut;
+		} );
+
+		await setRsvpInterruption( requestUtils, false );
+
+		await test.step( 'open the event again', async () => {
+			await page.goto( `/wp-admin/post.php?post=${ event.eventId }&action=edit` );
+			await expect( notice ).toBeVisible();
+		} );
+
+		// Checking the emails runs the background jobs first, as WP-Cron does later.
+		await test.step( 'check the emails', () =>
+			expectEmails( { Mia: [ label( 7 ), label( 14 ), `Your RSVP is now for ${ label( 28 ) }` ] } ),
+		);
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 28, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+				[ 'Mia', 14, MOVED ],
+			] ),
+		);
+
+		await test.step( 'open the event once more', async () => {
+			await openSchedule( page, event.eventId );
+			await expect( notice ).toBeHidden();
+		} );
 	} );
 
 	// The emails can't be queued until the plugin is off (#3102).

@@ -30,6 +30,18 @@ async function setPlugin( requestUtils, name, active ) {
 const setRsvpFailure = async ( requestUtils, fails ) => setPlugin( requestUtils, 'rsvp-failure', fails );
 
 /**
+ * Ends a request once it has moved or canceled one RSVP of a removed occurrence, or no longer does.
+ *
+ * @since TBD
+ *
+ * @param {Object}  requestUtils The REST utilities, logged in as an administrator.
+ * @param {boolean} ends         Whether it does.
+ *
+ * @return {Promise<void>}
+ */
+const setRsvpInterruption = async ( requestUtils, ends ) => setPlugin( requestUtils, 'rsvp-interruption', ends );
+
+/**
  * Keeps GatherPress emails from being queued, or lets them again.
  *
  * @since TBD
@@ -41,4 +53,4 @@ const setRsvpFailure = async ( requestUtils, fails ) => setPlugin( requestUtils,
  */
 const setMailFailure = async ( requestUtils, fails ) => setPlugin( requestUtils, 'mail-failure', fails );
 
-module.exports = { setMailFailure, setRsvpFailure };
+module.exports = { setMailFailure, setRsvpFailure, setRsvpInterruption };

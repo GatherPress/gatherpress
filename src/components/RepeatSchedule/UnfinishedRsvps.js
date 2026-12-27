@@ -65,12 +65,38 @@ const describe = ( unfinished, unsent ) => {
 };
 
 /**
+ * What the notice says while the server carries on with the RSVPs in the background.
+ *
+ * Nothing about emails, since they go out after the last RSVP.
+ *
+ * @since TBD
+ *
+ * @param {number} unfinished How many RSVPs are still to be moved or canceled.
+ *
+ * @return {string} The message, or an empty string when nothing is left.
+ */
+const describeFinishing = ( unfinished ) =>
+	unfinished
+		? sprintf(
+			/* translators: %d: A number of RSVPs. */
+			_n(
+				'The schedule is saved. %d RSVP to a removed occurrence is still being moved or canceled in the background.',
+				'The schedule is saved. %d RSVPs to removed occurrences are still being moved or canceled in the background.',
+				unfinished,
+				'gatherpress',
+			),
+			unfinished,
+		)
+		: '';
+
+/**
  * Says when RSVPs to removed occurrences couldn't be moved or canceled, or their attendees emailed, and tries again.
  *
  * The schedule is saved even then, so the save's own message doesn't say so.
  * A notice at the top of the editor does, even with the panel closed, until
  * nothing is left. The server keeps what is left to do, so it's there again
- * when the event is opened later.
+ * when the event is opened later. When there are many RSVPs, the server carries
+ * on in the background, and the notice says that instead.
  *
  * @since TBD
  *
@@ -78,15 +104,22 @@ const describe = ( unfinished, unsent ) => {
  */
 const UnfinishedRsvps = () => {
 	const registry = useRegistry();
-	const { createErrorNotice, createSuccessNotice, createWarningNotice, removeNotice } = useDispatch( 'core/notices' );
+	const {
+		createErrorNotice,
+		createInfoNotice,
+		createSuccessNotice,
+		createWarningNotice,
+		removeNotice,
+	} = useDispatch( 'core/notices' );
 	const { receiveEntityRecords } = useDispatch( 'core' );
-	const { unfinished, unsent, postId, postType } = useSelect( ( select ) => {
+	const { unfinished, unsent, isFinishing, postId, postType } = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 		const saved = editor.getCurrentPostAttribute( REPEAT_FIELD );
 
 		return {
 			unfinished: saved?.unfinished_rsvps ?? 0,
 			unsent: saved?.unsent_rsvp_emails ?? 0,
+			isFinishing: saved?.finishing_rsvps ?? false,
 			postId: editor.getCurrentPostId(),
 			postType: editor.getCurrentPostType(),
 		};
@@ -96,13 +129,16 @@ const UnfinishedRsvps = () => {
 	const running = useRef( new Set() );
 	const clicked = useRef( null );
 	const isRetrying = retryingId === postId;
-	const message = describe( unfinished, unsent );
+	const message = isFinishing ? describeFinishing( unfinished ) : describe( unfinished, unsent );
 	const isShown = '' !== message;
 
 	useEffect( () => {
 		if ( ! message ) {
 			return;
 		}
+
+		const label = isFinishing ? __( 'Finish now', 'gatherpress' ) : __( 'Try again', 'gatherpress' );
+		const busyLabel = isFinishing ? __( 'Finishing…', 'gatherpress' ) : __( 'Trying again…', 'gatherpress' );
 
 		const retry = async ( { currentTarget: button } ) => {
 			// A second click while the first is on its way.
@@ -113,7 +149,7 @@ const UnfinishedRsvps = () => {
 			running.current.add( postId );
 			clicked.current = button;
 			setRetryingId( postId );
-			speak( __( 'Trying again…', 'gatherpress' ) );
+			speak( busyLabel );
 
 			const getSaved = () =>
 				registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ];
@@ -126,7 +162,16 @@ const UnfinishedRsvps = () => {
 					data: { post_id: postId },
 				} );
 
-				if ( left.unfinished_rsvps ) {
+				if ( left.unfinished_rsvps && left.finishing_rsvps ) {
+					createInfoNotice(
+						sprintf(
+							/* translators: %d: A number of RSVPs. */
+							_n( '%d RSVP is left.', '%d RSVPs are left.', left.unfinished_rsvps, 'gatherpress' ),
+							left.unfinished_rsvps,
+						),
+						{ type: 'snackbar' },
+					);
+				} else if ( left.unfinished_rsvps ) {
 					createErrorNotice(
 						sprintf(
 							/* translators: %d: A number of RSVPs. */
@@ -173,12 +218,12 @@ const UnfinishedRsvps = () => {
 		};
 
 		// With the same id it replaces the one shown, whose button keeps its focus.
-		createWarningNotice( message, {
+		( isFinishing ? createInfoNotice : createWarningNotice )( message, {
 			id: NOTICE_ID,
 			isDismissible: false,
 			actions: [
 				{
-					label: isRetrying ? __( 'Trying again…', 'gatherpress' ) : __( 'Try again', 'gatherpress' ),
+					label: isRetrying ? busyLabel : label,
 					disabled: isRetrying,
 					onClick: retry,
 				},
@@ -187,11 +232,13 @@ const UnfinishedRsvps = () => {
 	}, [
 		message,
 		unfinished,
+		isFinishing,
 		isRetrying,
 		postId,
 		postType,
 		registry,
 		createErrorNotice,
+		createInfoNotice,
 		createSuccessNotice,
 		createWarningNotice,
 		receiveEntityRecords,

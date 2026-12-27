@@ -29,6 +29,7 @@ use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp\Schedule_Change_Email;
+use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
@@ -103,15 +104,16 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Abilities::class       => array( 'wp_abilities_api_init', 'register_abilities' ),
-			Cleanup::class         => array( 'gatherpress_rsvp_cleanup', 'rsvp_cleanup' ),
-			Flag_Rest_Api::class   => array( 'rest_api_init', 'register_endpoints' ),
-			Flag_Setup::class      => array( 'deleted_comment', 'delete_flags' ),
-			Form::class            => array( 'init', 'initialize_rsvp_form_handling' ),
-			Occurrence_Link::class => array( 'deleted_comment', 'unlink' ),
-			Query::class           => array( 'pre_get_comments', 'exclude_rsvp_from_comment_query' ),
-			Rest_Api::class        => array( 'rest_request_after_callbacks', 'restore_shown_occurrences' ),
-			Waiting_List::class    => array( 'wp_after_insert_post', 'process' ),
+			Abilities::class           => array( 'wp_abilities_api_init', 'register_abilities' ),
+			Cleanup::class             => array( 'gatherpress_rsvp_cleanup', 'rsvp_cleanup' ),
+			Flag_Rest_Api::class       => array( 'rest_api_init', 'register_endpoints' ),
+			Flag_Setup::class          => array( 'deleted_comment', 'delete_flags' ),
+			Form::class                => array( 'init', 'initialize_rsvp_form_handling' ),
+			Occurrence_Link::class     => array( 'deleted_comment', 'unlink' ),
+			Query::class               => array( 'pre_get_comments', 'exclude_rsvp_from_comment_query' ),
+			Rest_Api::class            => array( 'rest_request_after_callbacks', 'restore_shown_occurrences' ),
+			Schedule_Change_Job::class => array( Schedule_Change_Job::HOOK, 'run' ),
+			Waiting_List::class        => array( 'wp_after_insert_post', 'process' ),
 		);
 		$originals = array();
 
