@@ -1345,6 +1345,17 @@ describe( 'usePopularVenues', () => {
  * Coverage for useRefreshPopularVenues.
  */
 describe( 'useRefreshPopularVenues', () => {
+	it( 'does nothing on a screen without a post editor', () => {
+		const invalidateResolution = jest.fn();
+
+		useDispatch.mockReturnValue( { invalidateResolution } );
+		useSelect.mockImplementation( ( callback ) => callback( () => undefined ) );
+
+		renderHook( () => useRefreshPopularVenues( 'gatherpress_venue' ) ).rerender();
+
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+	} );
+
 	it.each( [
 		[ 'after a save', false, 1 ],
 		[ 'but not after an autosave', true, 0 ],

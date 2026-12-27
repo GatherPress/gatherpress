@@ -482,9 +482,10 @@ export function useRefreshPopularVenues( venuePostType ) {
 	const { invalidateResolution } = useDispatch( coreStore );
 	const wasSaving = useRef( false );
 	const isSaving = useSelect( ( wpSelect ) => {
-		const { isAutosavingPost, isSavingPost } = wpSelect( 'core/editor' );
+		// Not every screen with blocks has a post editor.
+		const editor = wpSelect( 'core/editor' );
 
-		return isSavingPost() && ! isAutosavingPost();
+		return !! editor?.isSavingPost() && ! editor.isAutosavingPost();
 	}, [] );
 
 	useEffect( () => {
