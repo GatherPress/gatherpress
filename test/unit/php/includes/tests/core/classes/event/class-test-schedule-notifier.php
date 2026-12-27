@@ -1384,6 +1384,15 @@ class Test_Schedule_Notifier extends Base {
 		$call( 'mark_told', array( $comment_id, $back ) );
 		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::REMOVED_META_KEY ) );
 
+		// Another email took over while this one was sent, so that one is dropped, and it's compared again.
+		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, array( 'job' => 'newer' ) + $back );
+		$call( 'mark_told', array( $comment_id, array( 'job' => 'older' ) + $back ) );
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::MOVED_META_KEY ) );
+		$this->assertSame(
+			$back['to'],
+			get_comment_meta( $comment_id, Schedule_Notifier::HEARD_META_KEY, true )
+		);
+
 		$this->assertFalse( $call( 'is_back', array( $gone ) ) );
 		$this->assertTrue( $call( 'is_back', array( $back ) ) );
 		$this->assertFalse( $call( 'is_back', array( array( 'to' => array( 'start' => 2 ) ) + $gone ) ) );

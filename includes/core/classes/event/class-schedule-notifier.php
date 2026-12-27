@@ -684,6 +684,8 @@ final class Schedule_Notifier {
 	protected function mark_told( int $comment_id, array $change ): void {
 		// Only this email's, since a later one can have replaced it.
 		if ( ! delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change ) ) {
+			// What replaced it starts from before this email, so the comparison makes a new one if it's needed.
+			delete_comment_meta( $comment_id, self::MOVED_META_KEY );
 			update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['to'] ?? $change['from'] );
 			$this->schedule( (int) get_comment( $comment_id )?->comment_post_ID );
 		}
