@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Renaming a repeating event leaves its past occurrences with the title they had, and the editor offers to rename them too.

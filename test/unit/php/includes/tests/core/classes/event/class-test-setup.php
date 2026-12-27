@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
@@ -98,6 +99,7 @@ class Test_Setup extends Base {
 			Occurrence_Custom_Fields::class  => array( 'wp_loaded', 'register' ),
 			Occurrence_Import::class         => array( 'wp_import_insert_post', 'remember' ),
 			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
+			Occurrence_Titles::class         => array( 'post_updated', 'record' ),
 			Meta::class                      => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
 			Occurrence_Index_Status::class   => array( 'set_object_terms', 'handle_terms_set' ),

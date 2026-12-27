@@ -226,7 +226,8 @@ class Test_Rest_Api extends Base {
 		$this->assertSame( 'row-occurrences', $routes[4]['route'], 'Failed to assert route is row-occurrences.' );
 		$this->assertSame( 'row', $routes[5]['route'], 'Failed to assert route is row.' );
 		$this->assertSame( 'nearby-occurrences', $routes[6]['route'], 'Failed to assert route is nearby-occurrences.' );
-		$this->assertCount( 7, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
+		$this->assertSame( 'rename-past-occurrences', $routes[7]['route'] );
+		$this->assertCount( 8, $routes, 'The RSVP routes belong to Rsvp\\Rest_Api.' );
 	}
 
 	/**

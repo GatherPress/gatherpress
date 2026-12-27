@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Permalink;
+use GatherPress\Core\Event\Occurrence\Titles;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Scheduler;
@@ -103,6 +104,7 @@ final class Events extends Post_Type {
 			Rules::META_KEY,
 			Permalink::META_KEY,
 			Aliases::META_KEY,
+			Titles::META_KEY,
 			Change::META_KEY,
 			Reminder::SENT_META_KEY,
 			Reminder::SENT_OCCURRENCES_META_KEY,
