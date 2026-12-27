@@ -155,9 +155,12 @@ final class Field {
 
 		$schedule = $this->describe_schedule( new Event( $post->ID ) );
 
-		// For organizers only: how many people had RSVPs isn't for anyone who can read the event.
-		$change = current_user_can( Event::edit_capability(), $post->ID ) ? new Schedule_Change( $post->ID ) : null;
+		// For organizers only: how many people had RSVPs, and the schedules the event no longer has, aren't for
+		// anyone who can read the event.
+		$can_edit = current_user_can( Event::edit_capability(), $post->ID );
+		$change   = $can_edit ? new Schedule_Change( $post->ID ) : null;
 
+		$schedule['earlier']            = $can_edit ? $this->describe_earlier( new Event( $post->ID ) ) : array();
 		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
 		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
 
@@ -314,6 +317,15 @@ final class Field {
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
+				'earlier'            => array(
+					'description' => __(
+						'The schedules before the pattern, the newest first, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'array',
+					'items'       => array( 'type' => 'object' ),
+					'readonly'    => true,
+				),
 				'unfinished_rsvps'   => array(
 					'description' => __(
 						'How many RSVPs to removed occurrences are still to be moved or canceled, for event editors.',
@@ -433,6 +445,40 @@ final class Field {
 			'showable'  => $this->planner->is_showable( $event ),
 			'last_end'  => $this->last_end( $event ),
 		);
+	}
+
+	/**
+	 * Describe the schedules an event had before its current one, the newest first.
+	 *
+	 * Each has a pattern's fields, from its first occurrence to its last one,
+	 * rather than to the day before the change that ended it. `showable` is
+	 * whether its time is one the editor can show.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 *
+	 * @return array<int, array<string, mixed>> The schedules.
+	 */
+	protected function describe_earlier( Event $event ): array {
+		$earlier = array();
+
+		foreach ( ( new History( $this->planner ) )->earlier( $event ) as $rules ) {
+			$last = $rules[ count( $rules ) - 1 ];
+			// A rule of one occurrence has no end.
+			$ends = $last->previous_date( $last->ends_on ?? $last->starts_on );
+
+			$earlier[] = array_merge(
+				(array) $this->describe( $last ),
+				array(
+					'starts_on' => $rules[0]->starts_on->format( Rule::DATE_FORMAT ),
+					'ends_on'   => $ends?->format( Rule::DATE_FORMAT ),
+					'showable'  => $this->planner->shows_rule( $last, $event ),
+				)
+			);
+		}
+
+		return $earlier;
 	}
 
 	/**

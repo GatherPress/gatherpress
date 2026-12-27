@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
+use GatherPress\Core\Event\Repeat\History;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
@@ -3058,6 +3059,129 @@ class Test_Field extends Base {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertFalse( $this->schedule( $post_id )['continues'] );
+	}
+
+	/**
+	 * Each schedule before the current one is listed, the newest first, as a series of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\History::__construct
+	 * @covers \GatherPress\Core\Event\Repeat\History::earlier
+	 * @covers ::describe_earlier
+	 *
+	 * @return void
+	 */
+	public function test_earlier_schedules(): void {
+		$one_off = $this->rule_row( '2020-01-01', array( 'rrule' => null ) );
+		// Mondays, whose end was then moved from March 2 to March 30: two rules, but one schedule.
+		$mondays = $this->rule_row( '2020-02-03', array( 'ends_on' => '2020-03-04' ) );
+		$longer  = $this->rule_row( '2020-03-09', array( 'ends_on' => '2020-04-01' ) );
+		// Twice a day, which the editor can't show.
+		$twice   = $this->rule_row(
+			'2020-04-02',
+			array(
+				'ends_on' => '2020-04-30',
+				'times'   => array( '09:00', '19:00' ),
+			)
+		);
+		$current = $this->rule_row( $this->day( -14 ), array( 'ends_on' => $this->day( 0 ) ) );
+		// The current schedule's end moved, so the rule before it isn't an earlier schedule.
+		$carried = $this->rule_row( $this->day( 7 ) );
+		$history = array( $one_off, $mondays, $longer, $twice );
+		$last    = array( '2020-04-02', '2020-04-30', false );
+		$listed  = array(
+			array( '2020-02-03', '2020-03-30', true ),
+			array( '2020-01-01', '2020-01-01', true ),
+		);
+		$cases   = array(
+			'No rules'                 => array( array(), array() ),
+			'Only a current one'       => array( array( $carried ), array() ),
+			'A current one, continued' => array( array( $current, $carried ), array() ),
+			'With a history'           => array(
+				array_merge( $history, array( $current, $carried ) ),
+				array_merge( array( $last ), $listed ),
+			),
+			'Ended, the last is shown' => array( $history, $listed ),
+			'Ended, after a new end'   => array( array( $one_off, $mondays, $longer ), array( $listed[1] ) ),
+		);
+
+		foreach ( $cases as $label => list( $rows, $expected ) ) {
+			$post_id = $this->event();
+
+			if ( $rows ) {
+				$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( $rows ), $label );
+			}
+
+			$earlier = Utility::invoke_hidden_method(
+				Repeat_Field::get_instance(),
+				'describe_earlier',
+				array( new Event( $post_id ) )
+			);
+			$actual  = array_map(
+				static fn( array $schedule ): array => array(
+					$schedule['starts_on'],
+					$schedule['ends_on'],
+					$schedule['showable'],
+				),
+				$earlier
+			);
+
+			$this->assertSame( $expected, $actual, $label );
+			$this->assertSameSize(
+				$expected,
+				( new History( new Repeat_Planner() ) )->earlier( new Event( $post_id ) ),
+				$label
+			);
+		}
+	}
+
+	/**
+	 * The earlier schedules are for those who can edit the event, and a save that sends them back ignores them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_value
+	 * @covers ::describe_earlier
+	 *
+	 * @return void
+	 */
+	public function test_earlier_schedules_are_for_editors(): void {
+		$post_id = $this->started_series();
+		$changed = $this->save(
+			$post_id,
+			array(
+				Repeat_Field::FIELD => array(
+					'pattern' => array(
+						'frequency' => 'DAILY',
+						'times'     => array( '20:00' ),
+					),
+				),
+			)
+		);
+		$value   = $changed->get_data()[ Repeat_Field::FIELD ];
+
+		$this->assertSame( 200, $changed->get_status() );
+		$this->assertCount( 1, $value['earlier'] );
+		$this->assertSame( 'WEEKLY', $value['earlier'][0]['frequency'] );
+		$this->assertSame( array( '19:00' ), $value['earlier'][0]['times'] );
+		$this->assertSame( $this->day( -14 ), $value['earlier'][0]['starts_on'] );
+		$this->assertSame( $this->day( 0 ), $value['earlier'][0]['ends_on'] );
+
+		$rules = $this->rules( $post_id );
+		$again = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
+
+		$this->assertSame( 200, $again->get_status() );
+		$this->assertSame( $rules, $this->rules( $post_id ) );
+		$this->assertSame( $value['earlier'], $again->get_data()[ Repeat_Field::FIELD ]['earlier'] );
+
+		wp_set_current_user( 0 );
+
+		$public = rest_do_request( new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) ) );
+		$value  = $public->get_data()[ Repeat_Field::FIELD ];
+
+		$this->assertSame( 'DAILY', $value['pattern']['frequency'] );
+		$this->assertSame( array(), $value['earlier'] );
 	}
 
 	/**

@@ -290,7 +290,7 @@ final class Planner {
 	 *
 	 * @return bool True if the editor can show it.
 	 */
-	protected function shows_rule( Rule $rule, Event $event ): bool {
+	public function shows_rule( Rule $rule, Event $event ): bool {
 		return count( $rule->times ) <= 1
 			&& $rule->timezone->getName() === $this->event_timezone( $event )->getName();
 	}

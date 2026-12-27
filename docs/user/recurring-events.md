@@ -29,6 +29,7 @@ The **Repeat schedule** panel shows the **Current schedule**. To change it:
 
 * A new schedule set for a later date shows under the current one until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last occurrence.
+* **Earlier schedules** lists the schedules the event had before the current one, with their dates, the newest first. Click it to open the list. They can't be changed, and only people who can edit the event see them.
 
 When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
 

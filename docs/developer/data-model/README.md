@@ -278,6 +278,7 @@ Reading it describes the schedule as one pattern:
 - `ended`: whether every rule is history.
 - `continues`: whether `pattern` carries on from the rule before it, unchanged. It's true after a save that only changed when the series ends or canceled a scheduled change, which splits the rule, so `starts_on` isn't when the schedule began.
 - `showable`: whether one pattern can show the schedule. It's false for more than two live rules, two that run at once, several times of day, or a rule in another timezone than the event.
+- `earlier`: the schedules before `pattern`, the newest first, to someone who can edit the event and empty to anyone else. Rules that carry on one another are one schedule, and those `pattern` carries on aren't listed. `ends_on` is the schedule's last occurrence, not the day before the change that ended it, and `frequency` is `null` for an event that didn't repeat yet. Each also has `showable`, which is false for several times of day or a rule in another timezone than the event. It's read-only, so a save ignores it.
 
 Each pattern has `starts_on`, `ends_on`, `frequency`, `interval`, `weekdays`, `month_day`, `ordinal_weekday`, `times`, `duration`, `is_all_day` and `timezone`. A password-protected event hides it like its occurrences.
 
