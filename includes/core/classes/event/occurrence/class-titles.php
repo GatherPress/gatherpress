@@ -93,6 +93,8 @@ final class Titles {
 	 * Hooked to `post_updated`, so it covers every save, such as Quick Edit or
 	 * WP-CLI. A title no occurrence ended under isn't kept, so several renames
 	 * in a row keep only the first, and taking a rename back leaves nothing.
+	 * Nor is one once every occurrence has ended, since a rename can then only
+	 * be meant for them, and the event shows its last one.
 	 *
 	 * @since TBD
 	 *
@@ -115,8 +117,10 @@ final class Titles {
 		$latest = self::latest( $post_id );
 
 		if ( self::has_ended_since( $post_id, $latest['until'] ?? '', $now ) ) {
+			$primary = ( new Event( $post_id ) )->occurrences()->primary();
+
 			// An event without a title has none to keep.
-			if ( '' !== $before->post_title ) {
+			if ( '' !== $before->post_title && $primary && $primary->end >= $now ) {
 				add_post_meta(
 					$post_id,
 					self::META_KEY,

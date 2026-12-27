@@ -78,10 +78,15 @@ class Test_Titles extends Base {
 	 *
 	 * @param string $starts_on The first Monday.
 	 * @param string $status    The post status.
+	 * @param string $until     The last date it repeats until, or an empty string for never.
 	 *
 	 * @return int The post ID.
 	 */
-	protected function series( string $starts_on = '2020-01-06', string $status = 'publish' ): int {
+	protected function series(
+		string $starts_on = '2020-01-06',
+		string $status = 'publish',
+		string $until = ''
+	): int {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -98,6 +103,7 @@ class Test_Titles extends Base {
 					'times'     => array( '19:00' ),
 					'timezone'  => 'UTC',
 					'duration'  => 60,
+					'ends_on'   => '' === $until ? null : $until,
 				),
 			)
 		);
@@ -350,6 +356,26 @@ class Test_Titles extends Base {
 	}
 
 	/**
+	 * Once every occurrence has ended, a rename gives them the new title, except those with one from before.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record
+	 *
+	 * @return void
+	 */
+	public function test_rename_of_an_ended_series(): void {
+		$post_id = $this->series( '2020-01-06', 'publish', '2020-01-27' );
+
+		$this->keep( $post_id, 'Reading Circle', '2020-01-10 00:00:00' );
+		$this->rename( $post_id, 'Mystery Readers' );
+
+		$this->assertSame( array( 'Reading Circle' ), $this->titles( $post_id ) );
+		$this->assertSame( 'Reading Circle', $this->title_of( $post_id, self::PAST ) );
+		$this->assertSame( 'Mystery Readers', $this->title_of( $post_id, '20200127T190000' ) );
+	}
+
+	/**
 	 * Only a rename of a repeating event people may have seen, with an occurrence that ended, keeps a title.
 	 *
 	 * @since TBD
@@ -585,8 +611,15 @@ class Test_Titles extends Base {
 	 * @return void
 	 */
 	public function test_rest_field(): void {
+		global $wp_rest_additional_fields;
+
 		$post_id = $this->series();
 		$path    = '/wp/v2/gatherpress_events/' . $post_id;
+
+		// Another test may have started REST already, so the field is taken out and registered here.
+		unset( $wp_rest_additional_fields[ Event::POST_TYPE ][ Titles::REST_FIELD ] );
+		Titles::get_instance()->register_rest_field();
+		$this->assertArrayHasKey( Titles::REST_FIELD, $wp_rest_additional_fields[ Event::POST_TYPE ] );
 
 		$this->assertArrayNotHasKey(
 			Titles::REST_FIELD,
