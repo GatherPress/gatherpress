@@ -96,9 +96,21 @@ class Test_Import extends Base {
 				),
 				array(
 					'type'     => 'filter',
+					'name'     => 'wp_import_post_data_raw',
+					'priority' => 10,
+					'callback' => array( $instance, 'skip_without_event' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'wp_import_existing_post',
 					'priority' => PHP_INT_MAX,
 					'callback' => array( $instance, 'match' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'wp_import_post_data_processed',
+					'priority' => 10,
+					'callback' => array( $instance, 'attach' ),
 				),
 				array(
 					'type'     => 'action',
@@ -194,6 +206,7 @@ class Test_Import extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::match
+	 * @covers ::series_id
 	 *
 	 * @return void
 	 */
@@ -217,6 +230,95 @@ class Test_Import extends Base {
 			'Another site\'s event can have the same ID.'
 		);
 		$this->assertSame( 0, $this->matched( $first, array( 'post_type' => Occurrence_Overrides::POST_TYPE ) ) );
+	}
+
+	/**
+	 * An override whose event isn't in the file goes to the event with that ID, if it has the occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::attach
+	 * @covers ::series_id
+	 *
+	 * @return void
+	 */
+	public function test_attach(): void {
+		$instance = Import::get_instance();
+		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page     = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$parent   = static function ( int $parent_id, string $slug, string $type = '' ): int {
+			$post = array(
+				'post_type'   => $type ? $type : Occurrence_Overrides::POST_TYPE,
+				'post_name'   => $slug,
+				'post_parent' => $parent_id,
+				'post_date'   => '2026-12-01 10:00:00',
+			);
+
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The importer's hook.
+			$postdata = apply_filters( 'wp_import_post_data_processed', array( 'post_parent' => 0 ), $post );
+
+			return $postdata['post_parent'];
+		};
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'timezone'  => 'UTC',
+					'times'     => array( '19:00' ),
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$this->assertSame( $series, $parent( $series, '20990112t190000' ) );
+		$this->assertSame( 0, $parent( $series, '20990113t190000' ), 'The event has no such occurrence.' );
+		$this->assertSame( 0, $parent( $page, '20990112t190000' ), 'Not an event.' );
+		$this->assertSame( 0, $parent( 0, '20990112t190000' ), 'No event.' );
+		$this->assertSame( 0, $parent( $series, '20990112t190000', 'page' ), 'Other posts are left alone.' );
+		$this->assertNull( $instance->attach( null, array( 'post_type' => Occurrence_Overrides::POST_TYPE ) ) );
+
+		$instance->remember( $series, 71, array(), array( 'post_type' => Event::POST_TYPE ) );
+		$this->assertSame( $series, $parent( 71, '20990112t190000' ), 'The event in the file.' );
+	}
+
+	/**
+	 * An override that belongs to no event here is left out, and the importer's output says so.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::skip_without_event
+	 *
+	 * @return void
+	 */
+	public function test_skip_without_event(): void {
+		$instance = Import::get_instance();
+		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$post     = array(
+			'post_type'   => Occurrence_Overrides::POST_TYPE,
+			'post_name'   => '20990105t190000',
+			'post_parent' => $series,
+			'post_date'   => '2026-12-01 10:00:00',
+			'status'      => Occurrence_Overrides::STATUS,
+		);
+		$page     = array( 'post_type' => 'page' );
+
+		$skipped = '';
+		$output  = Utility::buffer_and_return(
+			static function () use ( $instance, $post, &$skipped ): void {
+				$skipped = $instance->skip_without_event( $post )['status'];
+			}
+		);
+
+		$this->assertSame( 'auto-draft', $skipped );
+		$this->assertStringContainsString( '20990105T190000', $output );
+
+		$this->override( $series, '20990105t190000' );
+		$this->expectOutputString( '' );
+		$this->assertSame( $post, $instance->skip_without_event( $post ), 'Its event is here.' );
+		$this->assertSame( $page, $instance->skip_without_event( $page ) );
+		$this->assertNull( $instance->skip_without_event( null ) );
 	}
 
 	/**
