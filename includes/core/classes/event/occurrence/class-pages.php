@@ -864,7 +864,7 @@ final class Pages {
 		$day     = Permalink::day_of( $key );
 		$carried = $this->carried_to( $event, $key );
 
-		if ( $carried || ! $day || ( 8 !== strlen( $key ) && Removals::get_instance()->find( $event, $key ) ) ) {
+		if ( $carried || ! $day || ( 8 !== strlen( $key ) && Removals::find( $event, $key ) ) ) {
 			return $carried;
 		}
 
@@ -897,8 +897,8 @@ final class Pages {
 	 *
 	 * @return bool True for a day within the series' occurrences, or an occurrence a schedule change removed.
 	 */
-	protected function was_scheduled( Event $event, string $key, DateTimeImmutable $day ): bool {
-		return $this->within_dates( $event, $day ) || null !== Removals::get_instance()->find( $event, $key );
+	public function was_scheduled( Event $event, string $key, DateTimeImmutable $day ): bool {
+		return $this->within_dates( $event, $day ) || null !== Removals::find( $event, $key );
 	}
 
 	/**

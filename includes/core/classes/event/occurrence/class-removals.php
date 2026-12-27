@@ -12,12 +12,10 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
-use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
-use GatherPress\Core\Traits\Singleton;
 
 /**
  * Tells when a schedule change removed an occurrence, so an old link to it can say so.
@@ -26,18 +24,15 @@ use GatherPress\Core\Traits\Singleton;
  * replaced, not with a list of the occurrences it removed, since a series
  * without an end loses more than a list can hold. An occurrence the event
  * no longer has was removed by the latest change whose replaced rules made it.
- * `Aliases` records the occurrences a change moved, which aren't removed.
+ * `Aliases` records the occurrences a change moved, which aren't removed, and
+ * has each change recorded here.
  *
  * @since TBD
  *
- * @phpstan-type Entry array{changed_at: int, from: string|null, rules: array<int, mixed>}
+ * @phpstan-type Entry array{changed_at: int, from: string|null, through: string|null, rules: array<int, mixed>}
+ * @phpstan-type Change array{changed_at: int, from: string, through: string|null, rules: Rule[]}
  */
 final class Removals {
-
-	/**
-	 * Enforces a single instance of this class.
-	 */
-	use Singleton;
 
 	/**
 	 * The post meta holding an event's schedule changes, oldest first.
@@ -58,78 +53,60 @@ final class Removals {
 	const LIMIT = 50;
 
 	/**
-	 * Class constructor.
+	 * Whether an event's schedule changes are recorded.
 	 *
-	 * @since TBD
-	 */
-	protected function __construct() {
-		$this->setup_hooks();
-	}
-
-	/**
-	 * Follow schedule changes.
+	 * A draft's occurrences had no links to keep. But once an event has a
+	 * record, its changes as a draft are recorded too, or an occurrence they
+	 * remove would seem removed earlier.
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True for a published event, or one with a record.
 	 */
-	protected function setup_hooks(): void {
-		add_filter( 'gatherpress_event_rules_written', array( $this, 'record' ), 10, 4 );
+	public static function applies_to( int $post_id ): bool {
+		return in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true )
+			|| array() !== self::entries( $post_id );
 	}
 
 	/**
 	 * Keep the rules a schedule change just replaced, with the time of the change.
 	 *
-	 * Hooked to `gatherpress_event_rules_written`. Part of the write, so a
-	 * change that can't be recorded is undone. A draft's occurrences had no links
-	 * to keep. But once an event has a record, its changes as a draft are
-	 * recorded too, or an occurrence they remove would seem removed earlier.
-	 *
 	 * @since TBD
 	 *
-	 * @param mixed       $carried  True so far, or why something couldn't follow.
-	 * @param int         $post_id  The event post ID.
-	 * @param Rule[]      $previous The rules before the change.
-	 * @param string|null $from     The first local date the change applies to, or null for a whole schedule.
+	 * @param int             $post_id  The event post ID.
+	 * @param Rule[]          $previous The rules before the change.
+	 * @param string|null     $from     The first local date the change applies to, or null for a whole schedule.
+	 * @param Occurrence|null $through  The last occurrence `Aliases` compared, or null when it compared them all.
 	 *
-	 * @return mixed What was given, or false when the change can't be recorded.
+	 * @return bool False when the change can't be recorded.
 	 */
-	public function record( mixed $carried, int $post_id, array $previous, ?string $from ): mixed {
-		if ( false === $carried || is_wp_error( $carried ) ) {
-			return $carried;
-		}
-
-		$entries = $this->entries( $post_id );
-		$date    = null === $from ? null : Rules::parse_date( $from );
+	public static function record( int $post_id, array $previous, ?string $from, ?Occurrence $through ): bool {
+		$date = null === $from ? null : Rules::parse_date( $from );
 		// A rule that ended before the change lost nothing to it.
 		$replaced = array_filter(
 			$previous,
 			static fn( Rule $rule ): bool => null === $date || null !== $rule->next_date( $date )
 		);
 
-		if (
-			! $replaced
-			|| ( ! $entries && ! in_array( get_post_status( $post_id ), Rules::PUBLISHED_STATUSES, true ) )
-		) {
-			return $carried;
+		if ( ! $replaced || ! self::applies_to( $post_id ) ) {
+			return true;
 		}
 
+		$entries   = self::entries( $post_id );
 		$entries[] = array(
 			'changed_at' => time(),
 			'from'       => $from,
+			'through'    => $through?->recurrence_id,
 			'rules'      => array_values( array_map( static fn( Rule $rule ): array => $rule->to_meta(), $replaced ) ),
 		);
 
-		$saved = update_post_meta( $post_id, self::META_KEY, array_slice( $entries, -self::LIMIT ) );
-
-		return false === $saved ? false : $carried;
+		return false !== update_post_meta( $post_id, self::META_KEY, array_slice( $entries, -self::LIMIT ) );
 	}
 
 	/**
 	 * When a schedule change removed the occurrence a key named.
-	 *
-	 * Not when its day got a new occurrence instead, since that can be the same one at a
-	 * new time. `Aliases` doesn't record every such move, such as one years ahead.
 	 *
 	 * @since TBD
 	 *
@@ -139,65 +116,88 @@ final class Removals {
 	 * @return int|null The time of the change, or null for an occurrence the event has or that can have moved, or
 	 *                  without a record of one.
 	 */
-	public function find( Event $event, string $key ): ?int {
-		$post_id = (int) ( $event->post->ID ?? 0 );
-		$entries = array_reverse( $this->entries( $post_id ) );
+	public static function find( Event $event, string $key ): ?int {
 		$day     = Permalink::day_of( $key );
+		$changes = $day ? self::changes( (int) ( $event->post->ID ?? 0 ) ) : array();
 
-		if ( ! $entries || ! $day ) {
+		if ( ! $day || ! $changes ) {
 			return null;
 		}
 
+		return self::removed_at( $event, $key, $changes )
+			?? ( 8 === strlen( $key ) ? self::removed_on( $event, $day, $changes ) : null );
+	}
+
+	/**
+	 * When one of the changes removed the occurrence with a key.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event  $event   The event.
+	 * @param string $key     The occurrence's key.
+	 * @param array  $changes The schedule changes, latest first.
+	 * @phpstan-param Change[] $changes
+	 *
+	 * @return int|null The time of the change, or null when none did.
+	 */
+	protected static function removed_at( Event $event, string $key, array $changes ): ?int {
+		$post_id = (int) ( $event->post->ID ?? 0 );
 		// By the ID the occurrence last had, since it can have moved on its own, or with an earlier change.
 		$id = Permalink::owner( $post_id, $key ) ?? $key;
 		$id = Aliases::get_instance()->follow( $post_id, $id ) ?? $id;
 
-		if ( $event->occurrences()->find( $id ) ) {
+		// The key first, since an occurrence can have the date another one had moved to before.
+		if ( Permalink::find( $event, $key ) || $event->occurrences()->find( $id ) ) {
 			return null;
 		}
 
-		foreach ( $entries as $entry ) {
-			if ( $this->has( $entry, $id ) ) {
-				return $this->gained( $event, $entry, substr( $id, 0, 8 ) ) ? null : $entry['changed_at'];
+		foreach ( $changes as $change ) {
+			if ( substr( $id, 0, 8 ) >= $change['from'] && self::makes( $change['rules'], $id ) ) {
+				// Past what `Aliases` compared, one that moved on its day has no alias, so it may not be removed.
+				$is_compared = null === $change['through'] || $id <= $change['through'];
+
+				return $is_compared || ! self::has_day( $event, substr( $id, 0, 8 ) ) ? $change['changed_at'] : null;
 			}
 		}
 
-		return 8 === strlen( $key ) ? $this->find_on( $event, $day, $entries ) : null;
+		return null;
 	}
 
 	/**
-	 * When a schedule change removed one of a day's timed occurrences.
+	 * When the changes removed the last of a day's timed occurrences.
 	 *
 	 * @since TBD
 	 *
 	 * @param Event             $event   The event.
 	 * @param DateTimeImmutable $day     The day, at midnight UTC.
-	 * @param array             $entries The schedule changes, latest first.
-	 * @phpstan-param Entry[] $entries
+	 * @param array             $changes The schedule changes, latest first.
+	 * @phpstan-param Change[] $changes
 	 *
 	 * @return int|null The time of the latest such change, or null when none did.
 	 */
-	protected function find_on( Event $event, DateTimeImmutable $day, array $entries ): ?int {
+	protected static function removed_on( Event $event, DateTimeImmutable $day, array $changes ): ?int {
+		$ids = array();
+
+		foreach ( array_merge( ...array_column( $changes, 'rules' ) ) as $rule ) {
+			// A day's local dates start within a day either side of it in UTC.
+			$occurrences = $rule->starting(
+				$day->modify( '-1 day' ),
+				$day->modify( '+2 days' ),
+				0,
+				Event_Status::STATUS_SCHEDULED
+			);
+
+			// Each once, as many changes can have replaced rules that made it.
+			foreach ( $occurrences as $occurrence ) {
+				$ids[ $occurrence->recurrence_id ] = $occurrence->recurrence_id;
+			}
+		}
+
 		$found = array();
 
-		foreach ( $entries as $entry ) {
-			foreach ( $this->rules( $entry ) as $rule ) {
-				// A day's local dates start within a day either side of it in UTC.
-				$occurrences = $rule->starting(
-					$day->modify( '-1 day' ),
-					$day->modify( '+2 days' ),
-					(int) ( $event->post->ID ?? 0 ),
-					Event_Status::STATUS_SCHEDULED
-				);
-
-				foreach ( $occurrences as $occurrence ) {
-					$id = $occurrence->recurrence_id;
-
-					// Once each, as many changes can have replaced rules that made it.
-					if ( str_starts_with( $id, $day->format( 'Ymd' ) . 'T' ) && ! array_key_exists( $id, $found ) ) {
-						$found[ $id ] = $this->find( $event, $id );
-					}
-				}
+		foreach ( $ids as $id ) {
+			if ( str_starts_with( $id, $day->format( 'Ymd' ) . 'T' ) ) {
+				$found[] = self::removed_at( $event, $id, $changes );
 			}
 		}
 
@@ -207,25 +207,23 @@ final class Removals {
 	}
 
 	/**
-	 * Whether a day has an occurrence that the rules a change replaced didn't make.
+	 * Whether the event's schedule still has an occurrence on a day.
 	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
-	 * @param array  $entry The schedule change.
 	 * @param string $day   The day, as `Ymd`.
-	 * @phpstan-param Entry $entry
 	 *
 	 * @return bool True when it does.
 	 */
-	protected function gained( Event $event, array $entry, string $day ): bool {
-		$date        = new DateTimeImmutable( $day, new DateTimeZone( 'UTC' ) );
-		$occurrences = $event->occurrences()->starting_in( $date->modify( '-1 day' ), $date->modify( '+2 days' ) );
+	protected static function has_day( Event $event, string $day ): bool {
+		$date        = Permalink::day_of( $day );
+		$occurrences = $date
+			? $event->occurrences()->starting_in( $date->modify( '-1 day' ), $date->modify( '+2 days' ) )
+			: array();
 
 		foreach ( $occurrences as $occurrence ) {
-			$id = $occurrence->recurrence_id;
-
-			if ( str_starts_with( $id, $day ) && ! $this->has( $entry, $id ) ) {
+			if ( str_starts_with( $occurrence->recurrence_id, $day ) ) {
 				return true;
 			}
 		}
@@ -234,22 +232,17 @@ final class Removals {
 	}
 
 	/**
-	 * Whether the rules a change replaced made an occurrence, on a day the change applied to.
+	 * Whether rules make an occurrence.
 	 *
 	 * @since TBD
 	 *
-	 * @param array  $entry The schedule change.
+	 * @param Rule[] $rules The rules.
 	 * @param string $id    The occurrence's recurrence ID.
-	 * @phpstan-param Entry $entry
 	 *
-	 * @return bool True when they did.
+	 * @return bool True when one does.
 	 */
-	protected function has( array $entry, string $id ): bool {
-		if ( substr( $id, 0, 8 ) < str_replace( '-', '', (string) $entry['from'] ) ) {
-			return false;
-		}
-
-		foreach ( $this->rules( $entry ) as $rule ) {
+	protected static function makes( array $rules, string $id ): bool {
+		foreach ( $rules as $rule ) {
 			if ( $rule->find( $id, 0, Event_Status::STATUS_SCHEDULED ) ) {
 				return true;
 			}
@@ -259,21 +252,31 @@ final class Removals {
 	}
 
 	/**
-	 * The rules a change replaced.
+	 * An event's recorded schedule changes, latest first, with their rules read once for a whole lookup.
 	 *
 	 * @since TBD
 	 *
-	 * @param array $entry The schedule change.
-	 * @phpstan-param Entry $entry
+	 * @param int $post_id The event post ID.
 	 *
-	 * @return Rule[] The rules, without any that can't be read.
+	 * @return array The changes, each with `from` as `Ymd`, or empty for a whole schedule.
+	 * @phpstan-return list<Change>
 	 */
-	protected function rules( array $entry ): array {
-		return array_filter( array_map( array( Rule::class, 'from_meta' ), $entry['rules'] ) );
+	protected static function changes( int $post_id ): array {
+		return array_map(
+			static fn( array $entry ): array => array(
+				'changed_at' => $entry['changed_at'],
+				'from'       => str_replace( '-', '', (string) $entry['from'] ),
+				'through'    => $entry['through'],
+				'rules'      => array_values(
+					array_filter( array_map( array( Rule::class, 'from_meta' ), $entry['rules'] ) )
+				),
+			),
+			array_reverse( self::entries( $post_id ) )
+		);
 	}
 
 	/**
-	 * An event's recorded schedule changes, oldest first.
+	 * An event's recorded schedule changes as stored, oldest first.
 	 *
 	 * @since TBD
 	 *
@@ -282,7 +285,7 @@ final class Removals {
 	 * @return array The changes, without any that isn't one, since meta can be written by an import.
 	 * @phpstan-return list<Entry>
 	 */
-	protected function entries( int $post_id ): array {
+	protected static function entries( int $post_id ): array {
 		$entries = get_post_meta( $post_id, self::META_KEY, true );
 
 		return array_values(
@@ -290,8 +293,10 @@ final class Removals {
 				is_array( $entries ) ? $entries : array(),
 				static fn( mixed $entry ): bool => is_array( $entry )
 					&& is_int( $entry['changed_at'] ?? null )
-					&& ( null === ( $entry['from'] ?? null ) || is_string( $entry['from'] ) )
 					&& array_key_exists( 'from', $entry )
+					&& ( null === $entry['from'] || is_string( $entry['from'] ) )
+					&& array_key_exists( 'through', $entry )
+					&& ( null === $entry['through'] || is_string( $entry['through'] ) )
 					&& is_array( $entry['rules'] ?? null )
 			)
 		);

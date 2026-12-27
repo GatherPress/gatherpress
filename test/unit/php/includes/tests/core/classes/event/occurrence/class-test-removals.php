@@ -14,6 +14,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Occurrence\Removals;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Tests\Base;
@@ -127,33 +128,7 @@ class Test_Removals extends Base {
 	 * @return int|null The time of the change, or null.
 	 */
 	private function removed( int $post_id, string $key ): ?int {
-		return Removals::get_instance()->find( new Event( $post_id ), $key );
-	}
-
-	/**
-	 * The class's hooks.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::__construct
-	 * @covers ::setup_hooks
-	 *
-	 * @return void
-	 */
-	public function test_setup_hooks(): void {
-		$instance = Removals::get_instance();
-
-		$this->assert_hooks(
-			array(
-				array(
-					'type'     => 'filter',
-					'name'     => 'gatherpress_event_rules_written',
-					'priority' => 10,
-					'callback' => array( $instance, 'record' ),
-				),
-			),
-			$instance
-		);
+		return Removals::find( new Event( $post_id ), $key );
 	}
 
 	/**
@@ -163,8 +138,9 @@ class Test_Removals extends Base {
 	 *
 	 * @covers ::record
 	 * @covers ::find
-	 * @covers ::has
-	 * @covers ::rules
+	 * @covers ::removed_at
+	 * @covers ::makes
+	 * @covers ::changes
 	 * @covers ::entries
 	 *
 	 * @return void
@@ -243,39 +219,94 @@ class Test_Removals extends Base {
 	}
 
 	/**
-	 * An occurrence whose day got a new one instead isn't called removed, since it can have moved without an alias.
+	 * One of a day's occurrences was removed whatever happens to the others, then or later.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::find
-	 * @covers ::gained
+	 * @covers ::removed_at
 	 *
 	 * @return void
 	 */
-	public function test_find_on_a_day_with_a_new_occurrence(): void {
-		$post_id = $this->series( array( 'times' => array( '14:00', '19:00' ) ) );
+	public function test_find_one_of_a_day(): void {
+		$both    = array( 'times' => array( '14:00', '19:00' ) );
+		$post_id = $this->series( $both );
 
-		$this->change( $post_id, '2099-01-19', array( 'times' => array( '14:00', '20:00' ) ), 100 );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '14:00' ) ), 100 );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '15:00' ) ), 200 );
 
-		// Without its alias, as for a change made years before the occurrence.
-		delete_post_meta( $post_id, Aliases::META_KEY );
-		$this->assertNull( $this->removed( $post_id, '20990126T190000' ) );
+		$this->assertSame( 100, $this->removed( $post_id, '20990126T190000' ), 'Not undone by the later change.' );
+		$this->assertNull( $this->removed( $post_id, '20990126T140000' ), 'It moved.' );
 
-		$this->change( $post_id, '2099-01-19', array( 'times' => array( '14:00' ) ), 200 );
-		$this->assertSame( 200, $this->removed( $post_id, '20990126T200000' ), 'The day only has one it had.' );
+		$post_id = $this->series( $both );
 
-		$entry  = get_post_meta( $post_id, Removals::META_KEY, true );
-		$gained = static fn( int $index, string $day ): bool => Utility::invoke_hidden_method(
-			Removals::get_instance(),
-			'gained',
-			array( new Event( $post_id ), $entry[ $index ], $day )
+		// The matinee, nearer to 15:00, is the one that moves.
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '15:00' ) ), 100 );
+
+		$this->assertNull( $this->removed( $post_id, '20990126T140000' ), 'It moved.' );
+		$this->assertSame( 100, $this->removed( $post_id, '20990126T190000' ), 'Removed as the other moved.' );
+	}
+
+	/**
+	 * Past the occurrences compared, one is only called removed when its day has none left, since it can have moved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed_at
+	 * @covers ::has_day
+	 *
+	 * @return void
+	 */
+	public function test_find_past_the_compared_occurrences(): void {
+		$post_id = $this->series();
+		$far     = '21980108T190000';
+
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '20:00' ) ), 100 );
+
+		$entries = get_post_meta( $post_id, Removals::META_KEY, true );
+
+		$this->assertLessThan( $far, $entries[0]['through'] );
+		$this->assertNull( $this->removed( $post_id, $far ), 'It has a new time.' );
+
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'times'   => array( '20:00' ),
+				'ends_on' => '2099-03-02',
+			),
+			200
+		);
+		$this->assertSame( 200, $this->removed( $post_id, '21980108T200000' ) );
+
+		$has_day = static fn( string $day ): bool => Utility::invoke_hidden_method(
+			new Removals(),
+			'has_day',
+			array( new Event( $post_id ), $day )
 		);
 
-		$this->assertFalse( $gained( 1, '20990126' ) );
-		$this->assertFalse( $gained( 1, '20990127' ), 'A day without any.' );
+		$this->assertTrue( $has_day( '20990126' ) );
+		$this->assertFalse( $has_day( '20990127' ) );
+		$this->assertFalse( $has_day( 'soon' ) );
+	}
 
-		$this->change( $post_id, '2099-01-19', array( 'times' => array( '21:00' ) ), 300 );
-		$this->assertTrue( $gained( 1, '20990126' ) );
+	/**
+	 * An occurrence that has the date another one had moved to isn't removed with that one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::removed_at
+	 *
+	 * @return void
+	 */
+	public function test_find_a_date_another_had(): void {
+		$post_id = $this->series();
+
+		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=2' ), 100 );
+		// January 26, removed, had moved to February 2, which the schedule has.
+		update_post_meta( $post_id, Permalink::META_KEY, array( '20990202T190000' => '20990126T190000' ) );
+
+		$this->assertSame( 100, $this->removed( $post_id, '20990126T190000' ) );
+		$this->assertNull( $this->removed( $post_id, '20990202T190000' ) );
 	}
 
 	/**
@@ -284,7 +315,7 @@ class Test_Removals extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::find
-	 * @covers ::find_on
+	 * @covers ::removed_on
 	 *
 	 * @return void
 	 */
@@ -299,11 +330,11 @@ class Test_Removals extends Base {
 		$this->assertSame( 200, $this->removed( $post_id, '20990126' ), 'When the last of them went.' );
 		$this->assertNull( $this->removed( $post_id, '20990127' ), 'A day without any.' );
 
-		$entries = array_reverse( get_post_meta( $post_id, Removals::META_KEY, true ) );
+		$changes = Utility::invoke_hidden_method( new Removals(), 'changes', array( $post_id ) );
 		$on      = static fn( string $date ): ?int => Utility::invoke_hidden_method(
-			Removals::get_instance(),
-			'find_on',
-			array( new Event( $post_id ), new DateTimeImmutable( $date, new DateTimeZone( 'UTC' ) ), $entries )
+			new Removals(),
+			'removed_on',
+			array( new Event( $post_id ), new DateTimeImmutable( $date, new DateTimeZone( 'UTC' ) ), $changes )
 		);
 
 		$this->assertSame( 200, $on( '2099-01-26' ) );
@@ -326,6 +357,7 @@ class Test_Removals extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record
+	 * @covers ::applies_to
 	 *
 	 * @return void
 	 */
@@ -342,6 +374,19 @@ class Test_Removals extends Base {
 		$this->change( $post_id, '2099-01-19', array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=4' ), 300 );
 
 		$this->assertSame( 300, $this->removed( $post_id, '20990202T190000' ) );
+
+		// A move is recorded as one too, so it isn't taken for a removal.
+		$this->change(
+			$post_id,
+			'2099-01-19',
+			array(
+				'rrule' => 'FREQ=WEEKLY;INTERVAL=4',
+				'times' => array( '18:00' ),
+			),
+			400
+		);
+		$this->assertNull( $this->removed( $post_id, '20990216T190000' ) );
+		$this->assertSame( '20990216T180000', Aliases::get_instance()->follow( $post_id, '20990216T190000' ) );
 	}
 
 	/**
@@ -350,20 +395,20 @@ class Test_Removals extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record
+	 * @covers ::applies_to
 	 *
 	 * @return void
 	 */
 	public function test_record_what_was_replaced(): void {
-		$post_id  = $this->series();
-		$instance = Removals::get_instance();
-		$ended    = Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-12' ) ) );
-		$current  = Rule::from_meta( $this->row( array( 'starts_on' => '2099-01-19' ) ) );
+		$post_id = $this->series();
+		$ended   = Rule::from_meta( $this->row( array( 'ends_on' => '2099-01-12' ) ) );
+		$current = Rule::from_meta( $this->row( array( 'starts_on' => '2099-01-19' ) ) );
 
-		$this->assertTrue( $instance->record( true, $post_id, array(), null ), 'It starts to repeat.' );
-		$this->assertTrue( $instance->record( true, $post_id, array( $ended ), '2099-01-19' ) );
+		$this->assertTrue( Removals::record( $post_id, array(), null, null ), 'It starts to repeat.' );
+		$this->assertTrue( Removals::record( $post_id, array( $ended ), '2099-01-19', null ) );
 		$this->assertSame( '', get_post_meta( $post_id, Removals::META_KEY, true ) );
 
-		$this->assertTrue( $instance->record( true, $post_id, array( $ended, $current ), '2099-01-19' ) );
+		$this->assertTrue( Removals::record( $post_id, array( $ended, $current ), '2099-01-19', null ) );
 
 		$entries = get_post_meta( $post_id, Removals::META_KEY, true );
 
@@ -373,11 +418,11 @@ class Test_Removals extends Base {
 		$this->assertEqualsWithDelta( time(), $entries[0]['changed_at'], 5 );
 
 		// A change of the whole schedule replaces every rule.
-		$this->assertTrue( $instance->record( true, $post_id, array( $ended, $current ), null ) );
+		$this->assertTrue( Removals::record( $post_id, array( $ended, $current ), null, null ) );
 		$this->assertCount( 2, get_post_meta( $post_id, Removals::META_KEY, true )[1]['rules'] );
 
 		update_post_meta( $post_id, Removals::META_KEY, array_fill( 0, Removals::LIMIT, $entries[0] ) );
-		$instance->record( true, $post_id, array( $current ), '2099-02-02' );
+		Removals::record( $post_id, array( $current ), '2099-02-02', null );
 
 		$entries = get_post_meta( $post_id, Removals::META_KEY, true );
 
@@ -391,17 +436,18 @@ class Test_Removals extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record
+	 * @covers ::applies_to
 	 *
 	 * @return void
 	 */
 	public function test_record_failures(): void {
-		$post_id  = $this->series();
-		$instance = Removals::get_instance();
-		$rules    = ( new Event( $post_id ) )->rules()->all();
-		$error    = new WP_Error( 'no' );
+		$post_id = $this->series();
+		$rules   = ( new Event( $post_id ) )->rules()->all();
+		$error   = new WP_Error( 'no' );
+		$aliases = Aliases::get_instance();
 
-		$this->assertFalse( $instance->record( false, $post_id, $rules, null ) );
-		$this->assertSame( $error, $instance->record( $error, $post_id, $rules, null ) );
+		$this->assertFalse( $aliases->carry( false, $post_id, $rules, null ) );
+		$this->assertSame( $error, $aliases->carry( $error, $post_id, $rules, null ) );
 		$this->assertSame( '', get_post_meta( $post_id, Removals::META_KEY, true ) );
 
 		$refuse = static fn( mixed $check, int $id, string $key ): mixed =>
@@ -431,8 +477,9 @@ class Test_Removals extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::entries
-	 * @covers ::has
-	 * @covers ::rules
+	 * @covers ::removed_at
+	 * @covers ::makes
+	 * @covers ::changes
 	 *
 	 * @return void
 	 */
@@ -442,6 +489,7 @@ class Test_Removals extends Base {
 		$valid   = array(
 			'changed_at' => 100,
 			'from'       => null,
+			'through'    => null,
 			'rules'      => array( 'rule', $this->row() ),
 		);
 
@@ -456,6 +504,7 @@ class Test_Removals extends Base {
 				'text',
 				array_merge( $valid, array( 'changed_at' => 'today' ) ),
 				array_merge( $valid, array( 'from' => 5 ) ),
+				array_merge( $valid, array( 'through' => 5 ) ),
 				array_merge( $valid, array( 'rules' => 'rules' ) ),
 				array(
 					'changed_at' => 200,
@@ -465,14 +514,13 @@ class Test_Removals extends Base {
 		);
 		$this->assertSame( 100, $this->removed( $post_id, '20990112T190000' ) );
 
-		$has = static fn( array $entry, string $id ): bool => Utility::invoke_hidden_method(
-			Removals::get_instance(),
-			'has',
-			array( $entry, $id )
+		$makes = static fn( string $id ): bool => Utility::invoke_hidden_method(
+			new Removals(),
+			'makes',
+			array( array( Rule::from_meta( $rules[0] ) ), $id )
 		);
 
-		$this->assertTrue( $has( $valid, '20990112T190000' ) );
-		$this->assertFalse( $has( $valid, '20990113T190000' ) );
-		$this->assertFalse( $has( array_merge( $valid, array( 'from' => '2099-01-19' ) ), '20990112T190000' ) );
+		$this->assertTrue( $makes( '20990112T190000' ) );
+		$this->assertFalse( $makes( '20990113T190000' ) );
 	}
 }

@@ -2070,17 +2070,12 @@ class Test_Pages extends Base {
 		$this->visit( $ended, '20261204T190000' );
 		$this->assertSame( $given, $instance->robots( $given ) );
 
-		// A removed occurrence after its last redirects there, and the notice doesn't call the earlier occurrence the
-		// next.
-		update_option( 'date_format', 'F j, Y' );
+		// A made-up link can't claim that a day the series never covered had an occurrence.
 		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261207T190000' ) );
 		Utility::set_and_get_hidden_property( Removed_Notice::get_instance(), 'noticed', false );
 		setup_postdata( get_queried_object() );
 
-		$this->assertStringContainsString(
-			'December 7, 2026 is no longer on the schedule.</p>',
-			Removed_Notice::get_instance()->add_notice( '' )
-		);
+		$this->assertSame( '', Removed_Notice::get_instance()->add_notice( '' ) );
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
 		// An event without rules shows its own occurrence, as before.

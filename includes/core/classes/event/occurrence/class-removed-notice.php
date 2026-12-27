@@ -88,11 +88,11 @@ final class Removed_Notice {
 
 		$event   = new Event( $post_id );
 		$left    = null !== Pages::get_instance()->left_on( $event, $day );
-		$removed = $left && 8 === strlen( $key ) ? null : Removals::get_instance()->find( $event, $key );
+		$removed = $left && 8 === strlen( $key ) ? null : Removals::find( $event, $key );
 
-		// A day that still has an occurrence, or whose occurrence moved, gets no notice unless a schedule change
-		// removed the one the link names, so a crafted link can't claim it was removed.
-		if ( $left && null === $removed ) {
+		// Without a record of its removal, no notice for a day that still has an occurrence or whose occurrence moved,
+		// or that the series never covered, so a crafted link can't claim it was removed.
+		if ( null === $removed && ( $left || ! Pages::get_instance()->was_scheduled( $event, $key, $day ) ) ) {
 			return $content;
 		}
 

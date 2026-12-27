@@ -100,8 +100,9 @@ final class Aliases {
 	 * Carry an event's occurrences over the schedule change just written.
 	 *
 	 * Hooked to `gatherpress_event_rules_written`. Only a published event's
-	 * old links are kept as aliases, but RSVPs follow their occurrences whatever
-	 * the status, since an event taken back to draft keeps the RSVPs it had.
+	 * old links are kept, as aliases or, for removed occurrences, by `Removals`.
+	 * But RSVPs follow their occurrences whatever the status, since an event
+	 * taken back to draft keeps the RSVPs it had.
 	 * Part of the write: false or a WP_Error undoes it, so occurrences and what's
 	 * bound to them never come apart.
 	 *
@@ -133,10 +134,13 @@ final class Aliases {
 			return false;
 		}
 
-		$published = in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true );
-
 		// A draft's moves need no aliases, but one from when it was published can still lead to the wrong date.
-		if ( ! $this->remember( $post_id, $published ? $map : array(), $compared['blocked'] ) ) {
+		$is_kept = Removals::applies_to( $post_id );
+
+		if (
+			! $this->remember( $post_id, $is_kept ? $map : array(), $compared['blocked'] )
+			|| ! Removals::record( $post_id, $previous, $from, $compared['through'] )
+		) {
 			return false;
 		}
 
