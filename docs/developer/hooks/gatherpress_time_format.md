@@ -31,6 +31,11 @@ apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
 ```
 
+- [includes/core/classes/event/occurrence/class-embed.php:248](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-embed.php#L248)
+```php
+apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )
+```
+
 - [includes/core/classes/rsvp/class-window.php:170](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window.php#L170)
 ```php
 apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) )

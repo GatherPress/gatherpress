@@ -31,6 +31,11 @@ apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
 
+- [includes/core/classes/event/occurrence/class-embed.php:241](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-embed.php#L241)
+```php
+apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
+```
+
 - [includes/core/classes/rsvp/class-window.php:156](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-window.php#L156)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
