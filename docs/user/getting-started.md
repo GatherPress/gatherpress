@@ -85,6 +85,8 @@ What “anonymous” does not mean:
 
 This setting controls visibility, not identity.
 
+If you turn it off for an event, attendees who are already anonymous stay anonymous. Someone who asks to be anonymous after that is told the event doesn’t allow it, and their RSVP isn’t saved with their name instead.
+
 Relationship with accounts:
 
 * Anonymous RSVP can be used with or without a WordPress account.  

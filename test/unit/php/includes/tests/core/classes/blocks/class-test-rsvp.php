@@ -1714,6 +1714,14 @@ class Test_Rsvp extends Base {
 			'The error shows on its own event, after the form.'
 		);
 
+		$error_id = $post_id . '-anonymous';
+
+		$this->assertStringContainsString(
+			'allow anonymous RSVPs, so your RSVP was not saved.',
+			$instance->submit_rsvp_without_javascript( $markup, $block ),
+			'A refused anonymous RSVP says why.'
+		);
+
 		$error_id = '999999';
 
 		$this->assertStringNotContainsString(

@@ -476,6 +476,62 @@ test.describe( 'RSVP flows', () => {
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );
 	} );
 
+	test( 'a member who asks to be anonymous is not listed by name once the event stops allowing it', async ( { browser } ) => {
+		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
+		const hidden = await openAs( browser, eventId, 'Quinn' );
+
+		await rsvpBlock( hidden ).getByRole( 'button', { name: 'RSVP', exact: true } ).click();
+		await hidden.getByRole( 'dialog' ).getByRole( 'checkbox', { name: 'List me as anonymous' } ).check();
+		await hidden.getByRole( 'dialog' ).getByRole( 'button', { name: 'Attend', exact: true } ).click();
+		await expect( hidden.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
+
+		// Someone else has the page open, and the box checked, as the organizer turns the option off.
+		const member = await openAs( browser, eventId, 'Robin' );
+		const dialog = member.getByRole( 'dialog', { name: 'RSVP to this event' } );
+		const anonymous = dialog.getByRole( 'checkbox', { name: 'List me as anonymous' } );
+		const attendButton = dialog.getByRole( 'button', { name: 'Attend', exact: true } );
+		const messages = [];
+
+		member.on( 'dialog', async ( alert ) => {
+			messages.push( alert.message() );
+			await alert.accept();
+		} );
+		await rsvpBlock( member ).getByRole( 'button', { name: 'RSVP', exact: true } ).click();
+		await anonymous.check();
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ eventId }`,
+			method: 'POST',
+			data: { meta: { gatherpress_enable_anonymous_rsvp: false } },
+		} );
+		await attendButton.click();
+		await expect.poll( () => messages.join( '' ) ).toContain( 'allow anonymous RSVPs' );
+
+		const visitor = await openAs( browser, eventId );
+
+		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
+		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+		await expect( attendees( visitor ) ).not.toContainText( 'Robin' );
+
+		// The box is still checked, so showing the name is their own choice.
+		await anonymous.uncheck();
+		await attendButton.click();
+		await expect( member.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
+
+		// The first one changes their RSVP, and stays anonymous.
+		await hidden.reload();
+		await rsvpBlock( hidden ).getByRole( 'button', { name: 'Edit RSVP' } ).click();
+		await hidden.getByRole( 'dialog' ).getByRole( 'button', { name: 'Not Attending' } ).click();
+		await expect( hidden.getByRole( 'dialog' ) ).toHaveCount( 0 );
+		await expect( status( hidden, 'Not Attending' ) ).toBeVisible();
+		await visitor.reload();
+		await expect( attendees( visitor ) ).toContainText( 'Robin' );
+		await expect( attendees( visitor ) ).not.toContainText( 'Quinn' );
+		await attendees( visitor ).getByRole( 'button', { name: /Attending/ } ).click();
+		await attendees( visitor ).getByText( 'Not Attending (1)' ).click();
+		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+		await expect( attendees( visitor ) ).not.toContainText( 'Quinn' );
+	} );
+
 	for ( const [ list, change ] of [
 		[ 'the list', ( blocks ) => blocks ],
 		[

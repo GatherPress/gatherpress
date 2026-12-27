@@ -15,6 +15,7 @@ namespace GatherPress\Core\Commands;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Anonymity;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use WP_CLI;
 
@@ -145,10 +146,20 @@ final class Event_Cli extends WP_CLI {
 
 		// A save that didn't happen, such as an occurrence link that couldn't be written, comes back without its event.
 		if ( empty( $response['post_id'] ) ) {
+			$is_refused = $anonymous
+				&& ( new Anonymity( new Rsvp( $event_id, $recurrence_id ) ) )->is_refused_for( $user_id, $status );
+
 			self::error(
 				sprintf(
-					/* translators: %1$d: event ID, %2$d: user ID. */
-					__( 'The RSVP for Event ID "%1$d" could not be saved for User ID "%2$d".', 'gatherpress' ),
+					$is_refused
+						/* translators: %1$d: event ID, %2$d: user ID. */
+						? __(
+							// phpcs:ignore Generic.Files.LineLength.TooLong
+							'Event ID "%1$d" does not allow anonymous RSVPs, so the RSVP for User ID "%2$d" was not saved.',
+							'gatherpress'
+						)
+						/* translators: %1$d: event ID, %2$d: user ID. */
+						: __( 'The RSVP for Event ID "%1$d" could not be saved for User ID "%2$d".', 'gatherpress' ),
 					$event_id,
 					$user_id
 				)

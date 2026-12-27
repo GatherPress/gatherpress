@@ -327,6 +327,23 @@ final class Form {
 			);
 		}
 
+		// Refused rather than saved with the name of someone who asked to hide it.
+		$anonymous = Utility::get_http_input( INPUT_POST, 'gatherpress_rsvp_form_anonymous' );
+
+		if ( $this->refuses_anonymous( $post_id, $anonymous ) ) {
+			$message = $this->get_anonymous_refusal();
+
+			$this->return_to_form( $post_id, array(), $message );
+			wp_die(
+				esc_html( $message ),
+				esc_html__( 'RSVP not saved', 'gatherpress' ),
+				array(
+					'response'  => 400,
+					'back_link' => true,
+				)
+			);
+		}
+
 		// A repeat submission gets the same answer as a first one. Core's
 		// checks, the 15-second limit among them, still apply to it, so it
 		// is answered after them, at `pre_comment_approved`, and no second
@@ -758,6 +775,7 @@ final class Form {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Applies the comment form's 15-second limit, and answers a repeat submission as a first one.
+	 * @since TBD    Refuses an anonymous RSVP the event does not allow.
 	 *
 	 * @param array<string, mixed> $data RSVP submission data containing post_id, author, email, and optional fields.
 	 *
@@ -796,6 +814,16 @@ final class Form {
 				'comment_id' => 0,
 				'error_code' => 400,
 				'errors'     => $field_errors,
+			);
+		}
+
+		// Before the repeat check, so the answer doesn't tell whether the address has an RSVP.
+		if ( $this->refuses_anonymous( $post_id, $data['gatherpress_rsvp_anonymous'] ?? '' ) ) {
+			return array(
+				'success'    => false,
+				'message'    => $this->get_anonymous_refusal(),
+				'comment_id' => 0,
+				'error_code' => 400,
 			);
 		}
 
@@ -838,6 +866,35 @@ final class Form {
 		$comment_id_result = wp_insert_comment( $comment_data );
 
 		return $this->handle_rsvp_creation( $comment_id_result, $data );
+	}
+
+	/**
+	 * Whether a submission asks to be anonymous at an event that doesn't allow it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id   The event post ID.
+	 * @param mixed $anonymous The submitted anonymous field.
+	 *
+	 * @return bool True when saving it would publish a name the person wanted hidden.
+	 */
+	private function refuses_anonymous( int $post_id, mixed $anonymous ): bool {
+		return (bool) $anonymous && ! ( new Anonymity( new Rsvp( $post_id ) ) )->is_allowed();
+	}
+
+	/**
+	 * What someone is told when the event doesn't allow the anonymous RSVP they asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The message.
+	 */
+	private function get_anonymous_refusal(): string {
+		return __(
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			'This event doesn’t allow anonymous RSVPs, so your RSVP was not saved. To RSVP with your name, send the form again without the anonymous option.',
+			'gatherpress'
+		);
 	}
 
 	/**

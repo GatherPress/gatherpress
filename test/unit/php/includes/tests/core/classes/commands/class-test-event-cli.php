@@ -49,6 +49,20 @@ class Test_Event_Cli extends Base {
 		);
 
 		$this->assertSame( $expects, $output, 'Failed to assert output matches.' );
+
+		// The event doesn't allow anonymous RSVPs, so it says so rather than saving the name.
+		$assoc_args['anonymous'] = 1;
+
+		$output = Utility::buffer_and_return( array( $cli_event, 'rsvp' ), array( array(), $assoc_args ) );
+
+		$this->assertSame(
+			sprintf(
+				'Error: Event ID "%1$d" does not allow anonymous RSVPs, so the RSVP for User ID "%2$d" was not saved.',
+				$event->ID,
+				$user->ID
+			),
+			trim( $output )
+		);
 	}
 
 	/**

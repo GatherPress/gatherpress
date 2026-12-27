@@ -304,7 +304,9 @@ final class General_Block {
 	/**
 	 * Process anonymous form field based on event settings.
 	 *
-	 * Hides the anonymous field when anonymous RSVP is disabled.
+	 * Hides and disables the anonymous field when anonymous RSVP is disabled. A
+	 * hidden field that is still checked, such as one the browser or a returned
+	 * form filled in, would otherwise be sent and the RSVP refused.
 	 *
 	 * @since 0.33.0
 	 *
@@ -343,6 +345,14 @@ final class General_Block {
 				if ( Utility::has_css_class( $class_attr, 'gatherpress-rsvp-field-anonymous' ) ) {
 					$existing_classes = $class_attr ? $class_attr . ' ' : '';
 					$tag->set_attribute( 'class', $existing_classes . 'gatherpress--is-hidden' );
+				}
+
+				if ( in_array(
+					$tag->get_attribute( 'name' ),
+					array( 'gatherpress_rsvp_anonymous', 'gatherpress_rsvp_form_anonymous' ),
+					true
+				) ) {
+					$tag->set_attribute( 'disabled', true );
 				}
 			}
 

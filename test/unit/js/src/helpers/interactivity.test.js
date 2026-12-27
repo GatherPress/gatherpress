@@ -237,6 +237,45 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( window.alert ).not.toHaveBeenCalled();
 	} );
 
+	it.each( [
+		[ 'attending', 0 ],
+		[ 'no_status', 1 ],
+	] )( 'says why an anonymous RSVP was refused (%s)', async ( status, anonymous ) => {
+		rsvpPayload = {
+			success: false,
+			code: 'anonymous_not_allowed',
+			message: 'This event doesn’t allow anonymous RSVPs.',
+		};
+		state.posts[ 123 ].currentUser = { status, guests: 0, anonymous: 1 };
+
+		await sendRsvpApiRequest( 123, { status: 'attending', anonymous: 1 }, state );
+
+		expect( window.alert ).toHaveBeenCalledWith( rsvpPayload.message );
+		expect( console ).toHaveWarned();
+		// A saved RSVP shows the name. Before a first one the choice stays.
+		expect( state.posts[ 123 ].currentUser.anonymous ).toBe( anonymous );
+	} );
+
+	it( 'keeps the anonymous choice when a save fails for another reason', async () => {
+		rsvpPayload = { success: false };
+		state.posts[ 123 ].currentUser = { status: 'attending', guests: 0, anonymous: 1 };
+
+		await sendRsvpApiRequest( 123, { status: 'attending', anonymous: 1 }, state );
+
+		expect( window.alert ).toHaveBeenCalledWith( I18N_FIXTURE.rsvpFailed );
+		expect( state.posts[ 123 ].currentUser.anonymous ).toBe( 1 );
+		expect( console ).toHaveWarned();
+	} );
+
+	it( 'says why an anonymous RSVP was refused without a state object', async () => {
+		rsvpPayload = { success: false, code: 'anonymous_not_allowed', message: 'Refused.' };
+
+		await sendRsvpApiRequest( 123, { status: 'attending', anonymous: 1 } );
+
+		expect( window.alert ).toHaveBeenCalledWith( 'Refused.' );
+		expect( console ).toHaveWarned();
+	} );
+
 	const sentBodies = () =>
 		global.fetch.mock.calls
 			.filter( ( [ url ] ) => url.endsWith( '/rsvp' ) )

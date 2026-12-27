@@ -12,6 +12,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rsvp\Anonymity;
 use GatherPress\Core\Rsvp\Cache;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -134,7 +135,7 @@ class Test_Rsvp extends Base {
 		$saved   = function ( string $recurrence_id ) use ( $post_id ): int {
 			$rsvp = new Rsvp( $post_id, $recurrence_id );
 
-			return $rsvp->save( $this->factory()->user->create(), 'attending', 1 )['anonymous'];
+			return (int) $rsvp->save( $this->factory()->user->create(), 'attending', 1 )['anonymous'];
 		};
 
 		$this->assertIsInt( $own );
@@ -152,6 +153,78 @@ class Test_Rsvp extends Base {
 
 		$this->assertSame( 1, $saved( '20990112T190000' ), 'Failed to assert the occurrence allows anonymity.' );
 		$this->assertSame( 0, $saved( '20990105T190000' ), "An occurrence without its own setting has the event's." );
+	}
+
+	/**
+	 * An anonymous RSVP the event doesn't allow is refused, not saved with the name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 * @covers \GatherPress\Core\Rsvp\Anonymity
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_rsvp_is_refused_when_not_allowed(): void {
+		$post_id   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id   = $this->factory()->user->create();
+		$rsvp      = new Rsvp( $post_id );
+		$anonymity = new Anonymity( $rsvp );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
+
+		$this->assertFalse( $anonymity->is_allowed() );
+		$this->assertTrue( $anonymity->is_refused_for( $user_id, 'attending' ) );
+		$this->assertFalse( $anonymity->is_refused_for( $user_id, 'no_status' ), 'A removal shows no name.' );
+		$this->assertSame( 0, $rsvp->save( $user_id, 'attending', 1 )['post_id'], 'The save fails.' );
+		$this->assertNull( $rsvp->find( $user_id ), 'Nothing is saved.' );
+
+		$this->assertSame( 'attending', $rsvp->save( $user_id, 'attending' )['status'], 'With the name it is saved.' );
+		$this->assertSame( 0, $rsvp->save( $user_id, 'not_attending', 1 )['post_id'], 'A named RSVP is refused too.' );
+		$this->assertSame( 'attending', $rsvp->find( $user_id )->data->status->value, 'The saved RSVP is unchanged.' );
+
+		$rsvp->save( $user_id, 'no_status', 1 );
+
+		$this->assertNull( $rsvp->find( $user_id ), 'Removing the RSVP is never refused.' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+
+		$this->assertTrue( $anonymity->is_allowed() );
+		$this->assertFalse( $anonymity->is_refused_for( $user_id, 'attending' ) );
+	}
+
+	/**
+	 * Someone anonymous stays so when they change their RSVP after the event stops allowing it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::constrain_rsvp_intent
+	 * @covers \GatherPress\Core\Rsvp\Anonymity
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_attendee_stays_anonymous_once_not_allowed(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$rsvp    = new Rsvp( $post_id );
+
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		$rsvp->save( $user_id, 'attending', 1 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
+
+		// The page sends the saved anonymity. A form without the field sends none.
+		foreach ( array( 1, 0 ) as $anonymous ) {
+			$saved = $rsvp->save( $user_id, 'attending', $anonymous, 1 + $anonymous );
+
+			$this->assertSame( 1 + $anonymous, $saved['guests'], 'The change is saved.' );
+			$this->assertTrue( $rsvp->find( $user_id )->data->anonymous, 'The name stays hidden.' );
+		}
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		$rsvp->save( $user_id, 'attending' );
+
+		$this->assertFalse( $rsvp->find( $user_id )->data->anonymous, 'With the option on, it is their choice.' );
 	}
 
 	/**
@@ -788,7 +861,8 @@ class Test_Rsvp extends Base {
 			'Failed to assert no_status due to invalid status.'
 		);
 
-		$rsvp = new Rsvp( $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rsvp     = new Rsvp( $event_id );
 
 		$this->set_capacity( $rsvp, 1 );
 
@@ -810,7 +884,7 @@ class Test_Rsvp extends Base {
 		$user_1_id = $this->factory->user->create();
 
 		// Enable anonymous RSVP for this test.
-		update_post_meta( $post->ID, 'gatherpress_enable_anonymous_rsvp', true );
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', true );
 
 		// Anonymous not_attending should preserve the record.
 		$this->assertSame(
@@ -1883,7 +1957,7 @@ class Test_Rsvp extends Base {
 
 	/**
 	 * The save pipeline clamps guests to the event's guest limit and
-	 * forces anonymity off unless the event enables anonymous RSVPs.
+	 * keeps anonymity when the event enables anonymous RSVPs.
 	 *
 	 * @covers ::save
 	 * @covers ::process
@@ -1897,11 +1971,10 @@ class Test_Rsvp extends Base {
 
 		$rsvp = new Rsvp( $event_id );
 
-		$constrained = $rsvp->save( $this->factory->user->create(), 'attending', 1, 5 );
+		$constrained = $rsvp->save( $this->factory->user->create(), 'attending', 0, 5 );
 
 		$this->assertSame( 'attending', $constrained['status'] );
 		$this->assertSame( 3, $constrained['guests'], 'Guests clamp to the event limit.' );
-		$this->assertFalse( $constrained['anonymous'], 'Anonymity is off while the event disallows it.' );
 
 		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', true );
 

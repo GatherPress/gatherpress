@@ -22,15 +22,17 @@ const { state: gatherPressState } = store( 'gatherpress' );
  *
  * @since 0.34.0
  *
- * @param {*} [error=null] Optional error to log for debugging.
+ * @param {*}           [error=null]   Optional error to log for debugging.
+ * @param {string|null} [message=null] Why the server refused the RSVP, already translated.
  *
  * @return {void}
  */
-function notifyRsvpFailure( error = null ) {
+function notifyRsvpFailure( error = null, message = null ) {
 	// eslint-disable-next-line no-console
 	console.warn( 'RSVP API request failed:', error );
 	// eslint-disable-next-line no-alert
 	alert(
+		message ??
 		gatherPressState.i18n?.rsvpFailed ??
 			'Sorry, there was an issue processing your RSVP. Please try again.',
 	);
@@ -459,7 +461,20 @@ export async function sendRsvpApiRequest(
 				}
 			}
 		} else {
-			notifyRsvpFailure();
+			const currentUser =
+				state?.posts?.[ postKey( { postId, recurrenceId: args.recurrenceId } ) ]?.currentUser;
+
+			// Someone with a saved RSVP is listed by name, so the checkbox goes back to that. Before a
+			// first RSVP it stays checked, so publishing the name takes a choice of their own.
+			if (
+				'anonymous_not_allowed' === res?.code &&
+				currentUser?.status &&
+				'no_status' !== currentUser.status
+			) {
+				currentUser.anonymous = 0;
+			}
+
+			notifyRsvpFailure( null, res?.message );
 		}
 	} catch ( error ) {
 		notifyRsvpFailure( error );

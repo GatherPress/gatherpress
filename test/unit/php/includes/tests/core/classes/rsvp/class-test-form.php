@@ -681,7 +681,9 @@ class Test_Form extends Base {
 	/**
 	 * Coverage for process_rsvp method with anonymous RSVP disabled.
 	 *
-	 * @covers ::process_fields
+	 * @covers ::process_rsvp
+	 * @covers ::refuses_anonymous
+	 * @covers ::get_anonymous_refusal
 	 *
 	 * @return void
 	 */
@@ -704,11 +706,60 @@ class Test_Form extends Base {
 		$instance = Form::get_instance();
 		$result   = $instance->process_rsvp( $data );
 
-		$this->assertTrue( $result['success'] );
+		$this->assertFalse( $result['success'], 'It is refused rather than saved with the name.' );
+		$this->assertSame( 400, $result['error_code'] );
+		$this->assertStringContainsString( 'allow anonymous RSVPs', $result['message'] );
+		$this->assertFalse( $instance->has_duplicate_rsvp( $post_id, 'test@example.com' ), 'Nothing is saved.' );
 
-		// Check that anonymous flag was NOT saved because it's disabled.
-		$anonymous = get_comment_meta( $result['comment_id'], 'gatherpress_rsvp_anonymous', true );
-		$this->assertEmpty( $anonymous );
+		unset( $data['gatherpress_rsvp_anonymous'] );
+
+		$this->assertTrue( $instance->process_rsvp( $data )['success'], 'With the name it is saved.' );
+	}
+
+	/**
+	 * A form posted without JavaScript that asks to be anonymous is refused when the event doesn't allow it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 * @covers ::refuses_anonymous
+	 * @covers ::get_anonymous_refusal
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_refuses_anonymous(): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 days' ) ),
+				'timezone'       => 'UTC',
+			)
+		);
+		$this->set_post_params(
+			array(
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_anonymous' => 'on',
+			)
+		);
+
+		foreach ( array( 'on', '' ) as $anonymous ) {
+			$this->assertSame(
+				'on' === $anonymous,
+				Utility::invoke_hidden_method(
+					Form::get_instance(),
+					'refuses_anonymous',
+					array( $post_id, $anonymous )
+				)
+			);
+		}
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'allow anonymous RSVPs' );
+
+		Form::get_instance()->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
 	}
 
 	/**

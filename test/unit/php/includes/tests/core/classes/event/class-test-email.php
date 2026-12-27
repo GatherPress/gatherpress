@@ -1555,6 +1555,7 @@ class Test_Email extends Base {
 		$rsvp->save( $not_attending_user_id, 'not_attending' );
 
 		// Create anonymous attending RSVP.
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 		$rsvp->save( 'attendee@example.com', 'attending', 1 );
 
 		$send = array(
@@ -1914,6 +1915,7 @@ class Test_Email extends Base {
 		)->get()->ID;
 		$rsvp     = new Rsvp( $event_id );
 
+		update_post_meta( $event_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 		$rsvp->save( 'attendee@example.com', 'attending', 1 );
 
 		// Append an unresolvable row to the RSVP lookup so a non-comment entry
