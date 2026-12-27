@@ -5,6 +5,7 @@ const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-e
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const {
+	moveOccurrence,
 	openOccurrence,
 	openPanel,
 	openSchedule,
@@ -312,12 +313,15 @@ test.describe( 'Recurring events', () => {
 		await test.step( 'click below the last block, which adds an empty paragraph', async () => {
 			const last = canvas.getByText( 'Bring a pen.' );
 
-			await last.scrollIntoViewIfNeeded();
+			// Blocks that are still loading can push the text down after it is scrolled to, and the click would miss.
+			await expect( async () => {
+				await last.evaluate( ( text ) => text.scrollIntoView( { block: 'center' } ) );
 
-			const { x, y, height } = await last.boundingBox();
+				const { x, y, height } = await last.boundingBox();
 
-			await page.mouse.click( x + 20, y + height + 60 );
-			await expect.poll( blocks ).toBe( before + 1 );
+				await page.mouse.click( x + 20, y + height + 60 );
+				await expect.poll( blocks, { timeout: 1000 } ).toBe( before + 1 );
+			} ).toPass( { timeout: 10000 } );
 		} );
 
 		await canvas.getByRole( 'textbox', { name: 'Add title' } ).fill( guest );
@@ -329,6 +333,53 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
 		await expect( visitor.getByText( 'Bring a book.' ) ).toBeVisible();
 		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
+	} );
+
+	test( 'an organizer gives one occurrence its own value of a plugin field', async ( { page, browser } ) => {
+		const setPlugin = ( state ) =>
+			requestUtils.rest( {
+				path: '/wp/v2/plugins/gatherpress-e2e-event-field/event-field',
+				method: 'PUT',
+				data: { status: state },
+			} );
+		const setSpeaker = ( name ) =>
+			requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				method: 'POST',
+				data: { meta: { e2e_speaker: name } },
+			} );
+		const binding = JSON.stringify( {
+			metadata: { bindings: { content: { source: 'core/post-meta', args: { key: 'e2e_speaker' } } } },
+		} );
+
+		await setPlugin( 'active' );
+
+		try {
+			await seed( [], { content: `<!-- wp:paragraph ${ binding } --><p></p><!-- /wp:paragraph -->` } );
+			await setSpeaker( 'Ada Lovelace' );
+
+			await test.step( 'change the speaker, which starts as the one of the event', async () => {
+				await openOccurrence( page, event.eventId, label( 7 ) );
+
+				const speaker = page.frameLocator( 'iframe[name="editor-canvas"]' ).getByText( 'Ada Lovelace' );
+
+				await expect( speaker ).toBeVisible();
+				await speaker.fill( 'Grace Hopper' );
+				await publish( page );
+			} );
+
+			await test.step( 'only that occurrence shows it, and the others still follow the event', async () => {
+				await setSpeaker( 'Annie Easley' );
+
+				const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+				await expect( visitor.getByText( 'Grace Hopper' ) ).toBeVisible();
+				await visitor.goto( occurrenceUrl( 14 ) );
+				await expect( visitor.getByText( 'Annie Easley' ) ).toBeVisible();
+			} );
+		} finally {
+			await setPlugin( 'inactive' );
+		}
 	} );
 
 	test( 'an organizer cancels one occurrence, and the others still take RSVPs', async ( { page, browser } ) => {
@@ -345,6 +396,74 @@ test.describe( 'Recurring events', () => {
 		await member.goto( `/?p=${ event.eventId }` );
 		await expect( member, 'The address of the event passes the canceled one' ).toHaveURL( occurrenceUrl( 7 ) );
 		await attend( member );
+	} );
+
+	test( 'an organizer moves one occurrence, and its old link and RSVPs follow it', async ( { page, browser } ) => {
+		await seed( [ [ 'Ann', 7 ] ] );
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 3,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:gatherpress/event-date /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+		const expectListed = async ( ...offsets ) => {
+			await visitor.goto( `/?page_id=${ pageId }` );
+
+			for ( const [ index, offset ] of offsets.entries() ) {
+				await expect( visitor.locator( '.wp-block-post-template > li' ).nth( index ) ).toContainText( label( offset ) );
+			}
+		};
+
+		await expect( eventDate( visitor ) ).toContainText( label( 7 ) );
+
+		await test.step( 'move it a day', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await moveOccurrence( page, scheduleDay( 8 ).label );
+			await expect( page.getByText( `Scheduled for ${ label( 7 ) }.` ) ).toBeVisible();
+			await publish( page );
+		} );
+
+		await test.step( 'follow its old link to the new day, with its RSVP', async () => {
+			const member = await view( browser, occurrenceUrl( 7 ), 'Ann' );
+
+			await expect( member ).toHaveURL( occurrenceUrl( 8 ) );
+			await expect( eventDate( member ) ).toContainText( label( 8 ) );
+			await expect( status( member, 'Attending' ) ).toBeVisible();
+			await expectListed( 0, 8, 14 );
+		} );
+
+		await test.step( 'be refused the time of another occurrence', async () => {
+			await moveOccurrence( page, scheduleDay( 14 ).label );
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+			await expect( page.getByText( /This event already has an occurrence on/ ).first() ).toBeVisible();
+			await visitor.goto( occurrenceUrl( 8 ) );
+			await expect( eventDate( visitor ) ).toContainText( label( 8 ) );
+		} );
+
+		await test.step( 'put it back', async () => {
+			await page.getByRole( 'button', { name: 'Use the scheduled date' } ).click();
+			await save( page );
+			await visitor.goto( occurrenceUrl( 8 ) );
+			await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
+			await expect( eventDate( visitor ) ).toContainText( label( 7 ) );
+			await expectListed( 0, 7, 14 );
+		} );
 	} );
 
 	test( 'each occurrence has its own RSVPs and attendee limit', async ( { browser } ) => {
@@ -411,6 +530,58 @@ test.describe( 'Recurring events', () => {
 			);
 			await expect( eventDate( visitor ) ).toContainText( label( 29 ) );
 		} );
+	} );
+
+	test( 'an organizer changes a series under way, and its past occurrences stay as they were', async ( { page, browser } ) => {
+		// Its first Monday is always past, and the first of next month always to come.
+		await seed( [], { first: -42 } );
+		await openSchedule( page, event.eventId );
+
+		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
+		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
+		const change = panel.getByRole( 'button', { name: 'Change the schedule' } );
+		const start = newSchedule.getByRole( 'button', { name: /^Date & time start/ } );
+		const pickHour = async ( hour ) => {
+			await start.click();
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).fill( hour );
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).press( 'Enter' );
+			await expect( start ).toContainText( `${ hour }:00 pm` );
+			// Closes the picker, which covers the fields below.
+			await page.keyboard.press( 'Escape' );
+		};
+
+		await test.step( 'the event opens with its current schedule, and no change', async () => {
+			await expect( panel.getByText( '7:00 pm, 1 hour' ) ).toBeVisible();
+			await expect( panel.getByText( 'This is the first date of the series.' ) ).toBeVisible();
+			await expect( panel.getByRole( 'combobox', { name: 'Duration' } ) ).toBeDisabled();
+			await expect( panel.getByRole( 'combobox', { name: 'Time Zone', exact: true } ) ).toBeDisabled();
+			await expect( newSchedule ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'keep the current schedule after all', async () => {
+			await change.click();
+			await pickHour( '9' );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toBeVisible();
+			await newSchedule.getByRole( 'button', { name: 'Keep the current schedule' } ).click();
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( 'Saving this change will:' ) ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'start an hour later from tomorrow, for longer', async () => {
+			await change.click();
+			await expect( start ).toContainText( '7:00 pm' );
+			await pickHour( '8' );
+			await newSchedule.getByRole( 'combobox', { name: 'Duration' } ).selectOption( '2 hours' );
+			await save( page );
+			await expect( newSchedule ).toHaveCount( 0 );
+			await expect( panel.getByText( '8:00 pm, 2 hours' ) ).toBeVisible();
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( -42 ) );
+
+		await expect( eventDate( visitor ) ).toContainText( label( -42 ) );
+		await visitor.goto( occurrenceUrl( 0 ) );
+		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
 	} );
 
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {

@@ -356,7 +356,7 @@ final class Rsvp extends Base {
 							),
 							'field'       => array(
 								'label'   => __(
-									'Email attendees when a schedule change moves or removes their date.',
+									'Email attendees when a schedule change moves, removes or brings back their date.',
 									'gatherpress'
 								),
 								'type'    => 'checkbox',

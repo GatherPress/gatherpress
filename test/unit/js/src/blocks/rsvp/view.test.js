@@ -71,7 +71,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import { getNonce } from '@src/helpers/interactivity';
+import { getNonce, sendRsvpApiRequest } from '@src/helpers/interactivity';
 // Import the actual modules so their actions register on the shared store.
 import '@src/blocks/rsvp/view';
 import '@src/blocks/modal-manager/view';
@@ -1496,5 +1496,97 @@ describe( 'rsvp confirmation after a magic link', () => {
 
 		expect( attending.classList ).not.toContain( 'gatherpress--is-hidden' );
 		expect( attending.textContent ).toBe( 'Attending' );
+	} );
+} );
+
+describe( 'rsvp starting data', () => {
+	const { state, actions, callbacks } = store( 'gatherpress' );
+	const block = () => document.querySelector( '.wp-block-gatherpress-rsvp' );
+	const shown = () =>
+		document.querySelector( '[data-rsvp-status]:not(.gatherpress--is-hidden)' ).dataset.rsvpStatus;
+
+	beforeEach( () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp" data-user-details='{"status":"no_status"}'>
+				<div data-rsvp-status="no_status"></div>
+				<div data-rsvp-status="attending" class="gatherpress--is-hidden"></div>
+			</div>
+		`;
+		state.posts = {};
+		getContext.mockReturnValue( { postId: 77 } );
+		getElement.mockReturnValue( { ref: block() } );
+		global.fetch = jest.fn( async () => ( {
+			status: 200,
+			json: async () => ( { nonce: 'nonce', success: true, status: 'attending', guests: 1, anonymous: 0 } ),
+		} ) );
+	} );
+
+	afterEach( () => {
+		delete global.fetch;
+	} );
+
+	it( 'starts from the status the page came with', () => {
+		block().dataset.userDetails = '{"status":"attending","guests":2}';
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser.guests ).toBe( 2 );
+		expect( block().dataset.userDetails ).toBeUndefined();
+	} );
+
+	it( 'keeps an RSVP saved before the block started', async () => {
+		await sendRsvpApiRequest( 77, { status: 'attending', guests: 1, anonymous: 0 }, state );
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser.guests ).toBe( 1 );
+	} );
+
+	it.each( [
+		[ 'attends', 'updateRsvp', { guests: 2, anonymous: 1 } ],
+		[ 'changes the guest count', 'updateGuestCount', { guests: 3, anonymous: 1 } ],
+		[ 'stops being anonymous', 'updateAnonymous', { guests: 2, anonymous: 0 } ],
+	] )( 'keeps the rest of the RSVP when someone %s before the block started', ( reason, action, expected ) => {
+		const field = document.createElement( 'input' );
+
+		field.dataset.setStatus = 'attending';
+		field.value = '3';
+		block().append( field );
+		block().dataset.userDetails = '{"status":"waiting_list","guests":2,"anonymous":1}';
+		getElement.mockReturnValue( { ref: field } );
+
+		actions[ action ]( { preventDefault: jest.fn() } );
+		// A guest count is saved after a delay, or as the field loses focus.
+		actions.saveGuestCount();
+
+		return waitFor( () => {
+			const [ , request ] = global.fetch.mock.calls.find( ( [ url ] ) => url.endsWith( '/rsvp' ) );
+
+			// A place in line is kept by asking to attend.
+			expect( JSON.parse( request.body ) ).toMatchObject( { ...expected, status: 'attending' } );
+		} );
+	} );
+
+	it( 'shows the RSVP the page came with when someone changes it before the block started', () => {
+		const field = document.createElement( 'input' );
+
+		field.type = 'checkbox';
+		block().append( field );
+		block().dataset.userDetails = '{"status":"attending","guests":2,"anonymous":1}';
+		getElement.mockReturnValue( { ref: field } );
+		actions.updateAnonymous();
+
+		getElement.mockReturnValue( { ref: block() } );
+		callbacks.renderRsvpBlock();
+
+		expect( shown() ).toBe( 'attending' );
+		expect( state.posts[ 77 ].currentUser ).toEqual( { status: 'attending', guests: 2, anonymous: 0 } );
+	} );
+
+	it( 'starts from the defaults outside an RSVP block', () => {
+		getElement.mockReturnValue( { ref: document.createElement( 'input' ) } );
+		actions.updateAnonymous();
+
+		expect( state.posts[ 77 ].currentUser ).toEqual( { status: 'no_status', guests: 0, anonymous: 0 } );
 	} );
 } );

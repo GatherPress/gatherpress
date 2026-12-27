@@ -20,7 +20,7 @@ import { store as coreDataStore } from '@wordpress/core-data';
  */
 import { usePostTypeLabel } from '../helpers/editor';
 import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
-import { getEventPostType, isPostTypeSupporting } from '../helpers/event';
+import { getEventPostType } from '../helpers/event';
 import { geocodeAddress } from '../helpers/geocoding';
 import AddressAutocompleteField from './AddressAutocompleteField';
 
@@ -265,23 +265,6 @@ function CreateVenueForm( { search, ...props } ) {
 	};
 
 	/**
-	 * Updates the venue block attributes with the newly created venue post ID.
-	 *
-	 * @param {number} postId     The ID of the newly created venue post.
-	 * @param {Object} blockProps Block props containing setAttributes function.
-	 */
-	const updateVenueDetailsBlockAttributes = ( postId, blockProps = null ) => {
-		if ( 'undefined' !== typeof blockProps.setAttributes ) {
-			const newAttributes = {
-				...blockProps.attributes,
-				selectedPostId: postId,
-				selectedPostType: venuePostType,
-			};
-			blockProps.setAttributes( newAttributes );
-		}
-	};
-
-	/**
 	 * Creates a new venue post with the provided details.
 	 *
 	 * Uses the new individual meta fields architecture.
@@ -300,14 +283,14 @@ function CreateVenueForm( { search, ...props } ) {
 	const createNewVenuePost = async (
 		newTitle,
 		newAddress,
-		latitude = '',
-		longitude = '',
+		latitude,
+		longitude,
 	) => {
 		return apiFetch( {
 			path: `/wp/v2/${ venueRestBase }`,
 			method: 'POST',
 			data: {
-				title,
+				title: newTitle,
 				status: 'publish', // 'draft' is the default
 				meta: {
 					gatherpress_address: newAddress,
@@ -385,30 +368,6 @@ function CreateVenueForm( { search, ...props } ) {
 	};
 
 	/**
-	 * Updates the venue post on block attributes when saving from non-event context.
-	 */
-	const updateVenuePostOnBlockAttributes = async () => {
-		try {
-			// Geocode the address to get lat/long coordinates.
-			const { latitude, longitude } = await geocodeAddress( address );
-
-			const newPost = await createNewVenuePost(
-				title,
-				address,
-				latitude,
-				longitude,
-			);
-			updateVenueDetailsBlockAttributes( newPost.id, props );
-		} catch ( error ) {
-			// eslint-disable-next-line no-console
-			console.error(
-				'Error in the updateVenuePostOnBlockAttributes process:',
-				error,
-			);
-		}
-	};
-
-	/**
 	 * Function to handle the save action for the venue form.
 	 * This function is called when the save button is clicked.
 	 */
@@ -420,15 +379,8 @@ function CreateVenueForm( { search, ...props } ) {
 		setIsCreating( true );
 		setSaveError( null );
 		try {
-			// The post being edited, or in one occurrence's editor its event, takes the venue as a term.
-			if ( isPostTypeSupporting( 'gatherpress-venue', getEventPostType() ) ) {
-				// This should only run for the VenueTermsCombobox.
-				await updateVenueTermOnEventPost();
-			} else {
-				// This should only run for the VenuePostsCombobox.
-				await updateVenuePostOnBlockAttributes();
-			}
-			// In both cases, go home.
+			// The post being edited, or in one occurrence's editor that occurrence, takes the venue as a term.
+			await updateVenueTermOnEventPost();
 			navigateBack();
 		} catch ( error ) {
 			// Stay on the form, showing why.
@@ -447,7 +399,7 @@ function CreateVenueForm( { search, ...props } ) {
 			title={ title ?? '' }
 			onChangeTitle={ handleTitleChange }
 			titleError={ titleError }
-			address={ address ?? '' }
+			address={ address }
 			onChangeAddress={ ( value ) => {
 				setAddress( value );
 				forgetCreatedVenue();

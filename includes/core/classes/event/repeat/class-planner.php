@@ -223,6 +223,33 @@ final class Planner {
 	}
 
 	/**
+	 * Whether a rule carries on the one before it, with the same pattern and no occurrence left out between them.
+	 *
+	 * A save that changes only when a schedule ends, or cancels a scheduled
+	 * change, splits the rule under way in two. To an organizer it is one
+	 * schedule, which started when the first of them did.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule|null $before The rule before it, if any.
+	 * @param Rule|null $rule   The rule, if any.
+	 *
+	 * @return bool True if it does.
+	 */
+	public function carries_on( ?Rule $before, ?Rule $rule ): bool {
+		if ( null === $rule || null === $before?->ends_on ) {
+			return false;
+		}
+
+		$meta = $this->without_change_id( $before->to_meta() );
+		$open = Rule::from_meta( array_merge( $meta, array( 'ends_on' => null ) ) );
+		$next = $open?->next_date( $before->ends_on->modify( '+1 day' ) )?->format( Rule::DATE_FORMAT );
+
+		return $this->same_pattern( $meta, $this->without_change_id( $rule->to_meta() ) )
+			&& $rule->starts_on->format( Rule::DATE_FORMAT ) === $next;
+	}
+
+	/**
 	 * A pattern whose end only marked where a scheduled change the request removes began, given the series' end.
 	 *
 	 * While a change is scheduled, the current rule ends the day before the

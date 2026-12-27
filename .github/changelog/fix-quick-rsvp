@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Show a new RSVP right away when it is made just as the page opens. Before, the RSVP was saved, but the page could still show the RSVP button and the old attendee count.

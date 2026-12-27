@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 
 /**
  * UrlRewritePreview component for GatherPress.
@@ -25,15 +25,14 @@ const UrlRewritePreview = ( props ) => {
 	const { name, value, suffix, homeUrl } = props.attrs;
 	const [ rewrittenUrlPart, setRewrittenUrlPart ] = useState( value );
 
-	const input = document.querySelector( `[name="${ name }"]` );
+	useEffect( () => {
+		const input = document.querySelector( `[name="${ name }"]` );
+		const update = ( event ) => setRewrittenUrlPart( event.target.value );
 
-	input.addEventListener(
-		'input',
-		( e ) => {
-			setRewrittenUrlPart( e.target.value );
-		},
-		{ once: true },
-	);
+		input.addEventListener( 'input', update );
+
+		return () => input.removeEventListener( 'input', update );
+	}, [ name ] );
 
 	return (
 		<>

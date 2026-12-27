@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Collection;
 use GatherPress\Core\Rsvp\Response\Serializer;
@@ -532,6 +533,7 @@ final class Rsvp {
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
 	 * @since TBD    Refuses an anonymous response the event does not allow.
+	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -568,6 +570,11 @@ final class Rsvp {
 			$intent,
 			$current_response ? (int) $current_response->comment->comment_ID : null
 		);
+
+		// Here rather than in `Storage`, since a promotion off the waiting list isn't the attendee's own change.
+		if ( $current_response && ! $this->is_organizer && $state instanceof State ) {
+			Schedule_Notifier::get_instance()->forget_returned( (int) $state->comment->comment_ID );
+		}
 
 		// The next request to take the lock counts from the saved responses.
 		Cache::delete( $post_id );

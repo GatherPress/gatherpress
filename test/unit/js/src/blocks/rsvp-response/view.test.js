@@ -246,6 +246,17 @@ describe( 'The "Show all" link of a limited attendee list', () => {
 		expect( link.getAttribute( 'aria-label' ) ).toBe( 'Show all' );
 	} );
 
+	it( 'still opens and folds up when both labels say the same', () => {
+		const { link, visible } = showList( 4 );
+
+		link.dataset.showFewer = link.dataset.showAll;
+
+		click();
+		expect( visible() ).toBe( 4 );
+		click();
+		expect( visible() ).toBe( 2 );
+	} );
+
 	it.each( [
 		[ 'the list has no limit', 'data-limit-enabled="0"', undefined ],
 		[ 'there is no list', undefined, 'other' ],
@@ -321,6 +332,15 @@ describe( 'The dropdown that filters the attendee list', () => {
 		state.posts = {};
 		actions.linkHandler = jest.fn();
 		getContext.mockReturnValue( { postId: 7 } );
+	} );
+
+	it( 'keeps the counts of an RSVP saved before the list started', () => {
+		state.posts = {
+			7: { eventResponses: { attending: 4, waitingList: 0, notAttending: 0 }, rsvpSelection: 'attending', isSaved: true },
+		};
+		show( { attending: 3 } );
+
+		expect( trigger().textContent ).toBe( 'Attending (4)' );
 	} );
 
 	it( 'has each response with its count, and hides those nobody gave', () => {

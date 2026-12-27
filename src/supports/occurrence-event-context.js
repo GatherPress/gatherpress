@@ -23,20 +23,25 @@ import { getOccurrenceSeries } from '../helpers/event';
  * @param {Object}           context The block's context.
  * @param {Object}           series  The override's `gatherpress_series` field.
  * @param {string|undefined} status  The status the occurrence sets, as edited.
+ * @param {Object|undefined} dates   The `start` and `end` the occurrence sets, as edited, both empty for the schedule's.
  *
  * @return {Object} The context.
  */
-export function occurrenceEventContext( context, series, status ) {
+export function occurrenceEventContext( context, series, status, dates ) {
+	const { start, end } = dates?.start ? dates : series.scheduled ?? series.occurrence;
+
 	return {
 		...context,
 		postId: series.id,
 		postType: series.post_type,
-		'gatherpress/occurrence': { ...series.occurrence, post_id: series.id, status },
+		'gatherpress/occurrence': { ...series.occurrence, start, end, post_id: series.id, status },
 	};
 }
 
 /**
- * Give GatherPress blocks in one occurrence's editor its repeating event and occurrence as their context.
+ * Give event blocks in one occurrence's editor its repeating event and occurrence as their context.
+ *
+ * These are GatherPress's blocks and WordPress's Date block, which can show an event's date.
  *
  * Only a block whose context is the occurrence being edited: one in a Query Loop
  * in the occurrence's content keeps the post the loop gives it.
@@ -46,24 +51,29 @@ export function occurrenceEventContext( context, series, status ) {
 export const withOccurrenceEventContext = createHigherOrderComponent(
 	( BlockEdit ) =>
 		function OccurrenceEventContextEdit( props ) {
-			const isGatherPressBlock = props.name?.startsWith( 'gatherpress/' );
+			const isEventBlock = 'core/post-date' === props.name || props.name?.startsWith( 'gatherpress/' );
 			const postId = props.context?.postId;
 			const series = useSelect(
 				( select ) =>
-					isGatherPressBlock && postId && postId === select( 'core/editor' )?.getCurrentPostId()
+					isEventBlock && postId && postId === select( 'core/editor' )?.getCurrentPostId()
 						? getOccurrenceSeries( select )
 						: null,
-				[ isGatherPressBlock, postId ],
+				[ isEventBlock, postId ],
 			);
-			// The edited status, so the Event Date block follows the control before a save.
+			// The edited status and dates, so the Event Date block follows the controls before a save.
 			const status = useSelect(
 				( select ) =>
 					series ? select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_status' ) : undefined,
 				[ series ],
 			);
+			const dates = useSelect(
+				( select ) =>
+					series ? select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_dates' ) : undefined,
+				[ series ],
+			);
 			const context = useMemo(
-				() => ( series?.occurrence ? occurrenceEventContext( props.context, series, status ) : null ),
-				[ props.context, series, status ],
+				() => ( series?.occurrence ? occurrenceEventContext( props.context, series, status, dates ) : null ),
+				[ props.context, series, status, dates ],
 			);
 
 			return context ? <BlockEdit { ...props } context={ context } /> : <BlockEdit { ...props } />;

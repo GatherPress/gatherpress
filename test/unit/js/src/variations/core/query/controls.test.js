@@ -120,6 +120,39 @@ describe( 'withEventQueryControls registration', () => {
 	} );
 } );
 
+describe( 'withEventQueryControls', () => {
+	const renderBlock = ( props ) => {
+		const Enhanced = withEventQueryControls( () => <div data-testid="block-edit" /> );
+		const setAttributes = jest.fn();
+
+		usePostTypeSupports.mockReturnValue( true );
+		render( <Enhanced clientId="abc" setAttributes={ setAttributes } { ...props } /> );
+
+		return setAttributes;
+	};
+
+	it( 'leaves other blocks alone', () => {
+		const setAttributes = renderBlock( { name: 'core/paragraph', attributes: {} } );
+
+		expect( screen.getByTestId( 'block-edit' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'panel-body' ) ).not.toBeInTheDocument();
+		expect( setAttributes ).not.toHaveBeenCalled();
+	} );
+
+	it( 'adds the settings to an event query', () => {
+		renderBlock( {
+			name: 'core/query',
+			attributes: {
+				namespace: 'gatherpress-event-query',
+				query: { postType: 'gatherpress_event', inherit: false },
+			},
+		} );
+
+		expect( screen.getByTestId( 'block-edit' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( 'panel-body' ) ).toHaveAttribute( 'data-title', 'Event Query Settings' );
+	} );
+} );
+
 describe( 'EventQueryControlsPanel', () => {
 	const baseProps = ( {
 		postType = 'gatherpress_event',

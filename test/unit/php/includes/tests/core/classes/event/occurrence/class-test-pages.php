@@ -12,10 +12,13 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -750,7 +753,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::resolve
 	 * @covers ::send_elsewhere
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 * @covers ::first_on
 	 * @covers ::redirect
 	 *
@@ -1203,7 +1206,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::send_elsewhere
 	 * @covers ::not_found
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 *
 	 * @return void
 	 */
@@ -1274,7 +1277,7 @@ class Test_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_notice
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 *
 	 * @return void
 	 */
@@ -2231,5 +2234,150 @@ class Test_Pages extends Base {
 			Occurrence_Pages::url( get_permalink( $post_id ), '20990124T190000' ),
 			$this->redirected[0] ?? null
 		);
+	}
+
+	/**
+	 * Move one of a series' occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $key     The occurrence's recurrence ID.
+	 * @param string $day     The day it moves to, at the same time.
+	 * @param string $status  Optional. The override's status.
+	 *
+	 * @return void
+	 */
+	private function move(
+		int $post_id,
+		string $key,
+		string $day,
+		string $status = Occurrence_Overrides::STATUS
+	): void {
+		$override = Occurrence_Overrides::get_instance()->save( $post_id, $key, $status );
+
+		$this->assertTrue(
+			Move::set(
+				get_post( $override ),
+				array(
+					'start' => "{$day} 19:00:00",
+					'end'   => "{$day} 20:00:00",
+				)
+			)
+		);
+	}
+
+	/**
+	 * A moved occurrence's URL has its new date, and the days it left and came to lead there.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::resolve
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::shown
+	 * @covers ::moved_to
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::moved_from
+	 * @covers ::next_after
+	 * @covers ::add_notice
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence(): void {
+		$series   = $this->series( '2026-12-18' );
+		$instance = Occurrence_Pages::get_instance();
+		$event    = new Event( $series );
+		$plain    = (string) get_permalink( $series );
+		$key      = '20261214T190000';
+		$day      = static fn( string $date ): DateTimeImmutable => new DateTimeImmutable(
+			$date,
+			new DateTimeZone( 'UTC' )
+		);
+
+		$this->move( $series, $key, '2026-12-16' );
+		$this->visit( $series, '20261216T190000' );
+
+		$this->assertNull( $this->redirected );
+		$this->assertSame(
+			'2026-12-16 19:00:00',
+			Current_Occurrence::get_instance()->get( $series )['datetime_start']
+		);
+
+		foreach ( array( $key, '20261214', '20261216', '20261214T180000' ) as $date ) {
+			$this->assertSame( $key, $instance->leads_to( $event, $date )->recurrence_id, $date );
+			$this->redirected = null;
+			$this->visit( $series, $date );
+			$this->assertSame(
+				array( Occurrence_Pages::url( $plain, '20261216T190000' ), 302 ),
+				$this->redirected,
+				$date
+			);
+		}
+
+		// A calendar link goes to the download at the new URL.
+		$ical = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$this->go_to( Occurrence_Pages::url( $plain, $key ) . $ical );
+		$instance->resolve();
+		$this->assertSame(
+			array( Occurrence_Pages::url( $plain, '20261216T190000' ) . $ical, 302 ),
+			$this->redirected
+		);
+
+		// A form sent to the old URL would lose its fields.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->redirected          = null;
+		$this->visit( $series, $key );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertNull( $this->redirected );
+		$this->assertSame( $key, Current_Occurrence::get_instance()->get( $series )['recurrence_id'] );
+
+		$next = static fn( string $date ): ?string => Utility::invoke_hidden_method(
+			$instance,
+			'next_after',
+			array( $event, $day( $date ) )
+		)?->recurrence_id;
+
+		$this->assertSame( $key, $next( '2026-12-05' ) );
+		$this->assertSame( '20261218T190000', $next( '2026-12-16' ), 'Not where it was scheduled.' );
+		$this->assertNull( $event->occurrences()->moved_from( $day( '2026-12-18' ) ) );
+
+		$this->go_to( $plain );
+		setup_postdata( get_post( $series ) );
+		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208' ) );
+		$this->assertStringContainsString( 'no longer on the schedule', $instance->add_notice( '' ), 'One that was.' );
+
+		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
+		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261214' ) );
+		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'It was not removed.' );
+	}
+
+	/**
+	 * An editor's preview shows a draft's date, which the page doesn't until it is published.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::shown
+	 *
+	 * @return void
+	 */
+	public function test_preview_of_a_move(): void {
+		$series = $this->series();
+		$key    = '20261214T190000';
+		$start  = function ( string $url ) use ( $series ): string {
+			$this->go_to( $url );
+			Utility::set_and_get_hidden_property( Occurrence_Editor::get_instance(), 'shown', array() );
+			Occurrence_Pages::get_instance()->resolve();
+
+			return Current_Occurrence::get_instance()->get( $series )['datetime_start'];
+		};
+		$url    = add_query_arg( Occurrence_Pages::QUERY_VAR, $key, get_permalink( $series ) );
+
+		$this->move( $series, $key, '2026-12-16', Occurrence_Overrides::DRAFT );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame( '2026-12-14 19:00:00', $start( $url ) );
+		$this->assertSame( '2026-12-16 19:00:00', $start( add_query_arg( 'preview', 'true', $url ) ) );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( '2026-12-14 19:00:00', $start( add_query_arg( 'preview', 'true', $url ) ) );
 	}
 }

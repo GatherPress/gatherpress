@@ -13,6 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -528,5 +529,39 @@ class Test_Nearby extends Base {
 
 		$this->assertSame( 'canceled', $occurrences[ $this->key( 2 ) ]['status'] );
 		$this->assertArrayNotHasKey( 'status', $occurrences[ $this->key( 3 ) ] );
+	}
+
+	/**
+	 * A moved occurrence is listed among those around its new date, even one long enough to be on still.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::before
+	 * @covers ::earliest_running
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence(): void {
+		$post_id = $this->series( -10, 30 );
+		$move    = function ( int $day, string $start, string $end ) use ( $post_id ): void {
+			$override = Occurrence_Overrides::get_instance()->save( $post_id, $this->key( $day ) );
+
+			$this->assertTrue(
+				Move::set(
+					get_post( $override ),
+					array(
+						'start' => gmdate( 'Y-m-d 08:00:00', strtotime( $start ) ),
+						'end'   => gmdate( 'Y-m-d 08:00:00', strtotime( $end ) ),
+					)
+				)
+			);
+		};
+
+		$move( 5, '+20 days', '+21 days' );
+		$this->assertNotContains( $this->key( 5 ), $this->around( $post_id, 4, 5 ) );
+		$this->assertContains( $this->key( 5 ), $this->around( $post_id, 20, 5 ) );
+
+		$move( -9, '-30 days', '+30 days' );
+		$this->assertSame( $this->key( -9 ), $this->around( $post_id, 1, 1000 )[0], 'Started before all others.' );
 	}
 }

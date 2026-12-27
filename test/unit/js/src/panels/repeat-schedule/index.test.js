@@ -20,6 +20,7 @@ jest.mock( '@wordpress/editor', () => ( {
 jest.mock( '@src/helpers/event', () => ( { usePostTypeSupports: jest.fn() } ) );
 jest.mock( '@src/components/RepeatSchedule', () => () => <p>Repeat controls</p> );
 jest.mock( '@src/components/RepeatSchedule/OccurrenceSearch', () => () => <p>Occurrence search</p> );
+jest.mock( '@src/components/RepeatSchedule/UnfinishedRsvps', () => () => <p>Unfinished RSVPs</p> );
 
 describe( 'Repeat schedule panel', () => {
 	it( 'shows the repeat controls and the occurrence search in their own panel on an event', () => {
@@ -30,6 +31,9 @@ describe( 'Repeat schedule panel', () => {
 
 		expect( panel ).toHaveTextContent( 'Repeat controls' );
 		expect( panel ).toHaveTextContent( 'Occurrence search' );
+		// Outside the panel, so it runs with the panel closed.
+		expect( panel ).not.toHaveTextContent( 'Unfinished RSVPs' );
+		expect( screen.getByText( 'Unfinished RSVPs' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows nothing on a post type without event dates', () => {

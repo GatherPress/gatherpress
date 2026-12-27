@@ -12,11 +12,16 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Changes as Repeat_Changes;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
@@ -1005,6 +1010,96 @@ class Test_Changes extends Base {
 	}
 
 	/**
+	 * A change that brings a date back says that people are emailed only when someone was told that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::returning
+	 *
+	 * @return void
+	 */
+	public function test_notifies_of_a_returning_date(): void {
+		$post_id  = $this->series();
+		$rules    = ( new Event( $post_id ) )->rules();
+		$notifies = fn(): bool
+			=> $this->preview_data( $post_id, array( 'pattern' => $this->weekly() ), $this->meta() )['notifies'];
+
+		$this->rsvp( $post_id, '20990126T190000' );
+
+		$row = array_merge( $rules->all()[0]->to_meta(), array( 'ends_on' => '2099-01-19' ) );
+
+		$this->assertTrue( $rules->replace( array( $row ) ) );
+		$this->assertFalse( $notifies(), 'Nobody was told yet.' );
+
+		$ids = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id' => $post_id,
+				'fields'  => 'ids',
+			)
+		);
+
+		$this->assertCount( 1, $ids );
+		update_comment_meta( $ids[0], Schedule_Notifier::REMOVED_META_KEY, array( 'start' => 1 ) );
+		$this->assertTrue( $notifies() );
+
+		$returning = fn( array $held ): array => array_values(
+			Utility::invoke_hidden_method(
+				$this->changes( $post_id ),
+				'returning',
+				array( $held, $this->next_weekly() )
+			)
+		);
+
+		$this->assertSame(
+			array( '20990126T190000', '21050105T190000' ),
+			$returning( array( '20990119T190000', '20990126T190000', '20990127T190000', '21050105T190000' ) ),
+			'Not one that was there all along, or that stays gone, but also one years ahead.'
+		);
+	}
+
+	/**
+	 * The rule of a weekly series on Mondays, without an end.
+	 *
+	 * @since TBD
+	 *
+	 * @return Rule[] The rule.
+	 */
+	private function next_weekly(): array {
+		return ( new Event( $this->series() ) )->rules()->all();
+	}
+
+	/**
+	 * An occurrence canceled on its own is left out of those attendees are told about.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::not_canceled
+	 *
+	 * @return void
+	 */
+	public function test_not_canceled(): void {
+		$post_id = $this->series();
+		$ids     = array( '20990112T190000', '20990119T190000' );
+
+		Occurrence_Status::set(
+			get_post( Overrides::get_instance()->save( $post_id, $ids[0] ) ),
+			Status::STATUS_CANCELED
+		);
+
+		$this->assertSame(
+			array( $ids[1] ),
+			array_values(
+				Utility::invoke_hidden_method(
+					$this->changes( $post_id ),
+					'not_canceled',
+					array( array_flip( $ids ) )
+				)
+			)
+		);
+	}
+
+	/**
 	 * An event's change, as a request describes it.
 	 *
 	 * @since TBD
@@ -1100,5 +1195,90 @@ class Test_Changes extends Base {
 		);
 
 		$this->assertNull( $found['occurrences'][0]['targets']['next'] );
+	}
+
+	/**
+	 * An occurrence moved on its own is listed at its own date, and one that a change carries along isn't moved by it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::at
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_moved_on_its_own(): void {
+		$post_id  = $this->series( array( 'ends_on' => '2099-01-26' ) );
+		$override = Overrides::get_instance()->save( $post_id, '20990119T190000' );
+
+		$this->rsvp( $post_id, '20990119T190000' );
+		$this->assertTrue(
+			Move::set(
+				get_post( $override ),
+				array(
+					'start' => '2099-01-20 18:00:00',
+					'end'   => '2099-01-20 19:00:00',
+				)
+			)
+		);
+
+		$until   = static fn( string $ends_on ): array => array( 'ends_on' => $ends_on );
+		$pattern = fn( string $ends_on ): array => array(
+			'pattern' => array_merge( $this->weekly(), $until( $ends_on ) ),
+		);
+		$later   = $this->preview_data( $post_id, $pattern( '2099-01-26' ), $this->meta( '20:00:00', '21:00:00' ) );
+
+		$this->assertSame( 3, $later['moved']['total'], 'All but the one with its own date.' );
+		$this->assertFalse( $later['notifies'], 'Its attendees\' date stays.' );
+
+		$shorter = $this->preview_data( $post_id, $pattern( '2099-01-18' ), $this->meta() );
+		$removed = array_column( $shorter['removed']['occurrences'], 'label', 'id' );
+
+		$this->assertStringContainsString( 'January 20, 2099', $removed['20990119T190000'] );
+		$this->assertStringContainsString( 'January 26, 2099', $removed['20990126T190000'] );
+		$this->assertTrue( $shorter['notifies'] );
+	}
+
+	/**
+	 * The preview lists a moved first occurrence that stopping the repeat puts back, and says attendees are emailed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::put_back
+	 *
+	 * @return void
+	 */
+	public function test_stopping_the_repeat_with_a_moved_first_occurrence(): void {
+		$post_id = $this->series( array( 'ends_on' => '2099-01-26' ) );
+		$first   = (string) ( new Event( $post_id ) )->occurrences()->primary()?->recurrence_id;
+		$stop    = array( 'pattern' => null );
+
+		$this->rsvp( $post_id, $first );
+		$this->assertFalse( $this->preview_data( $post_id, $stop, $this->meta() )['notifies'] );
+
+		$this->assertTrue(
+			Move::set(
+				get_post( Overrides::get_instance()->save( $post_id, $first ) ),
+				array(
+					'start' => '2099-01-07 18:00:00',
+					'end'   => '2099-01-07 19:00:00',
+				)
+			)
+		);
+
+		$preview = $this->preview_data( $post_id, $stop, $this->meta() );
+
+		$this->assertTrue( $preview['notifies'] );
+		$this->assertSame( 1, $preview['moved']['total'] );
+		$this->assertStringContainsString( 'January 7, 2099', $preview['moved']['occurrences'][0]['from']['label'] );
+		$this->assertStringContainsString( 'January 5, 2099', $preview['moved']['occurrences'][0]['to']['label'] );
+
+		// On another date than its first occurrence's, the event isn't left with that one, so it is removed.
+		$meta    = $this->meta( '2099-01-08 18:00:00', '2099-01-08 19:00:00' );
+		$preview = $this->preview_data( $post_id, $stop, $meta );
+
+		$this->assertSame( 0, $preview['moved']['total'] );
+		$this->assertStringContainsString( 'January 7, 2099', $preview['removed']['occurrences'][0]['label'] );
 	}
 }

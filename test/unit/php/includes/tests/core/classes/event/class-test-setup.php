@@ -14,6 +14,8 @@ use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
 use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
+use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -93,6 +95,8 @@ class Test_Setup extends Base {
 			Occurrence_Comments::class       => array( 'the_comments', 'remember_occurrences' ),
 			Occurrence_Comments_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
 			Current_Occurrence::class        => array( 'the_post', 'track_row' ),
+			Occurrence_Custom_Fields::class  => array( 'wp_loaded', 'register' ),
+			Occurrence_Import::class         => array( 'wp_import_insert_post', 'remember' ),
 			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
 			Meta::class                      => array( 'registered_post_type', 'register' ),
 			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
@@ -207,6 +211,12 @@ class Test_Setup extends Base {
 				'name'     => 'render_block_core/post-date',
 				'priority' => 10,
 				'callback' => array( $instance, 'render_event_post_date_block' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'block_bindings_source_value',
+				'priority' => 10,
+				'callback' => array( $instance, 'get_event_modified_date' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -1086,6 +1096,193 @@ class Test_Setup extends Base {
 			'2025-06-15',
 			$result,
 			'Should contain ISO event date in datetime attribute.'
+		);
+	}
+
+	/**
+	 * A Date block showing when an event was last modified keeps that date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_event_post_date_block
+	 *
+	 * @dataProvider data_modified_date_attributes
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return void
+	 */
+	public function test_render_event_post_date_block_keeps_modified_date( array $attributes ): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2025-06-15 10:00:00',
+				'datetime_end'   => '2025-06-15 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => '1' ) );
+
+		$content = '<div><time datetime="2025-03-26T12:00:00+00:00">March 26, 2025</time></div>';
+		$block   = array(
+			'blockName' => 'core/post-date',
+			'attrs'     => $attributes,
+		);
+
+		$this->assertSame(
+			$content,
+			Setup::get_instance()->render_event_post_date_block(
+				$content,
+				$block,
+				new WP_Block( $block, array( 'postId' => $post_id ) )
+			)
+		);
+	}
+
+	/**
+	 * The page shows when an event was last modified, if it was after publishing, whenever the event is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_modified_date
+	 *
+	 * @dataProvider data_event_modified_date
+	 *
+	 * @param string $event_day The day of the event.
+	 * @param string $modified  When the event was last modified.
+	 * @param string $setting   Whether the site shows event dates instead of publish dates.
+	 * @param string $status    The event's status.
+	 * @param string $expected  The date shown, or '' for none.
+	 *
+	 * @return void
+	 */
+	public function test_get_event_modified_date(
+		string $event_day,
+		string $modified,
+		string $setting,
+		string $status,
+		string $expected
+	): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => $status,
+				'post_date'   => '2025-03-01 09:00:00',
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $event_day . ' 10:00:00',
+				'datetime_end'   => $event_day . ' 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => $setting ) );
+
+		// WordPress sets the modified date itself when it saves a post.
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->posts,
+			array(
+				'post_modified'     => $modified,
+				'post_modified_gmt' => $modified,
+			),
+			array( 'ID' => $post_id )
+		);
+		clean_post_cache( $post_id );
+
+		foreach ( self::data_modified_date_attributes() as $attributes ) {
+			$block = new WP_Block(
+				array(
+					'blockName'    => 'core/post-date',
+					'attrs'        => $attributes[0],
+					'innerHTML'    => '',
+					'innerContent' => array(),
+					'innerBlocks'  => array(),
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => Event::POST_TYPE,
+				)
+			);
+
+			$this->assertSame( $expected, wp_strip_all_tags( $block->render() ) );
+		}
+	}
+
+	/**
+	 * Events, and the modified date a page shows for them.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string[]> The event's day, its modified date, the setting, its status and the date shown.
+	 */
+	public static function data_event_modified_date(): array {
+		return array(
+			'an upcoming event'        => array( '2099-06-15', '2025-04-02 09:00:00', '1', 'publish', 'April 2, 2025' ),
+			'a past event'             => array( '2025-02-15', '2025-04-02 09:00:00', '1', 'publish', 'April 2, 2025' ),
+			'one that has not changed' => array( '2025-02-15', '2025-03-01 09:00:00', '1', 'publish', '' ),
+			'without the setting'      => array( '2099-06-15', '2025-04-02 09:00:00', '0', 'publish', 'April 2, 2025' ),
+			'a private event'          => array( '2099-06-15', '2025-04-02 09:00:00', '1', 'private', '' ),
+		);
+	}
+
+	/**
+	 * Other bound values stay as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_modified_date
+	 *
+	 * @return void
+	 */
+	public function test_get_event_modified_date_leaves_other_values(): void {
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => '1' ) );
+
+		$setup    = Setup::get_instance();
+		$modified = array( 'field' => 'modified' );
+		$block_of = static fn( array $context ): WP_Block => new WP_Block(
+			array( 'blockName' => 'core/post-date' ),
+			$context
+		);
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event    = $block_of( array( 'postId' => $event_id ) );
+		$date     = array( 'field' => 'date' );
+		$no_post  = $block_of( array() );
+		$post     = $block_of( array( 'postId' => $this->factory()->post->create() ) );
+
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-meta', $modified, $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $date, $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', array(), $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $modified, $post ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $modified, $no_post ) );
+	}
+
+	/**
+	 * How a Date block says it shows the modified date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, array<string, mixed>>> The attributes.
+	 */
+	public static function data_modified_date_attributes(): array {
+		return array(
+			'its display type' => array( array( 'displayType' => 'modified' ) ),
+			'its binding'      => array(
+				array(
+					'metadata' => array(
+						'bindings' => array(
+							'datetime' => array(
+								'source' => 'core/post-data',
+								'args'   => array( 'field' => 'modified' ),
+							),
+						),
+					),
+				),
+			),
 		);
 	}
 

@@ -80,6 +80,27 @@ final class Occurrence {
 	}
 
 	/**
+	 * The occurrence at other dates, with the recurrence ID it has.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start, in the event's timezone.
+	 * @param DateTimeImmutable $end   The end, in the event's timezone.
+	 *
+	 * @return self The copy.
+	 */
+	public function with_dates( DateTimeImmutable $start, DateTimeImmutable $end ): self {
+		return new self(
+			$this->series_post_id,
+			$this->recurrence_id,
+			$start,
+			$end,
+			$this->is_all_day,
+			$this->status
+		);
+	}
+
+	/**
 	 * The occurrence's start, as the event's date blocks show it.
 	 *
 	 * GatherPress's date format, then its time format unless the occurrence

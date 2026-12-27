@@ -233,6 +233,9 @@ export function resolveEventDateData( select, contextPostType, contextQueryId, p
 	);
 
 	if ( ! hasResolved ) {
+		// Asking for the event is what loads it, and nothing else may have.
+		select( 'core' ).getEntityRecord( 'postType', postType, postId );
+
 		return { dateTimeStart: undefined, dateTimeEnd: undefined, timezone: undefined, isAllDay: false, timezonePreference: '', status: '', isLoading: true, isValidEvent: false };
 	}
 

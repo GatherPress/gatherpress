@@ -1,6 +1,7 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectEmails: expectMails, setMailLog } = require( '../helpers/mail-log' );
+const { setMailFailure, setRsvpFailure } = require( '../helpers/rsvp-failure' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
 
@@ -94,7 +95,12 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		event = null;
 	} );
 
-	test.afterEach( () => deleteEvent( requestUtils, event ) );
+	test.afterEach( async () => {
+		// Also when a test fails before it turns these off.
+		await setRsvpFailure( requestUtils, false );
+		await setMailFailure( requestUtils, false );
+		await deleteEvent( requestUtils, event );
+	} );
 
 	test.afterAll( async () => {
 		await setMailLog( requestUtils, false );
@@ -251,6 +257,101 @@ test.describe( 'RSVPs to removed occurrences', () => {
 					[ label( 11 ), `Your RSVP is now for ${ label( 14 ) }` ],
 				],
 			] ),
+		);
+	} );
+
+	// The database refuses to save the changes until the plugin is off (#3088).
+	test( 'should report RSVPs that could not be changed, and change them once on a retry', async ( { page } ) => {
+		const tryAgain = page.getByRole( 'button', { name: 'Try again' } );
+		const said = ( text ) => page.getByTestId( 'snackbar' ).filter( { hasText: text } );
+
+		await test.step( 'seed the event', () =>
+			seed( [
+				[ 'Mia', 7 ],
+				[ 'Noa', 14 ],
+			] ),
+		);
+		await setRsvpFailure( requestUtils, true );
+
+		await test.step( 'move one and cancel the other', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await page.getByRole( 'combobox', { name: `${ label( 14 ) } 7:00 pm (1 RSVP)` } ).selectOption( 'Cancel' );
+			await save( page );
+			await expect( tryAgain ).toBeVisible();
+			// The first of two, since it's also announced.
+			await expect( page.getByText( /The schedule is saved, but 2 RSVPs to removed occurrences/ ).first() ).toBeVisible();
+		} );
+
+		await test.step( 'try again while it still fails', async () => {
+			await tryAgain.click();
+			await expect( said( '2 RSVPs still couldn\'t be moved or canceled.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeVisible();
+		} );
+
+		await setRsvpFailure( requestUtils, false );
+
+		await test.step( 'open the event again, and try again', async () => {
+			await page.reload();
+			await tryAgain.click();
+			await expect( said( 'The remaining RSVPs were moved or canceled.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeHidden();
+		} );
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 28, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+				[ 'Noa', 14, CANCELED ],
+			] ),
+		);
+
+		await test.step( 'check the emails', () =>
+			expectEmails( {
+				Mia: [ label( 7 ), `Your RSVP is now for ${ label( 28 ) }` ],
+				Noa: [ label( 14 ), 'your RSVP for it was canceled' ],
+			} ),
+		);
+	} );
+
+	// The emails can't be queued until the plugin is off (#3102).
+	test( 'should report attendees who could not be emailed, and email them once on a retry', async ( { page } ) => {
+		const tryAgain = page.getByRole( 'button', { name: 'Try again' } );
+		const said = ( text ) => page.getByTestId( 'snackbar' ).filter( { hasText: text } );
+
+		await test.step( 'seed the event', () => seed( [ [ 'Mia', 7 ] ] ) );
+		await setMailFailure( requestUtils, true );
+
+		await test.step( 'move the RSVP', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await save( page );
+			// The first of two, since it's also announced.
+			await expect( page.getByText( /1 RSVP was moved or canceled, but the email about it couldn't be sent/ ).first() )
+				.toBeVisible();
+		} );
+
+		await test.step( 'try again with the keyboard while it still fails', async () => {
+			await tryAgain.focus();
+			await page.keyboard.press( 'Enter' );
+			await expect( said( 'The emails still couldn\'t be sent.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeFocused();
+		} );
+
+		await setMailFailure( requestUtils, false );
+
+		await test.step( 'try again once it can', async () => {
+			await page.keyboard.press( 'Enter' );
+			await expect( said( 'The remaining emails are on their way.' ) ).toBeVisible();
+			await expect( tryAgain ).toBeHidden();
+			// The part of the editor the notice was in, rather than the start of the page.
+			await expect( page.locator( '*:focus' ) ).toHaveAttribute( 'tabindex', '-1' );
+		} );
+
+		await test.step( 'check the email', () =>
+			expectEmails( { Mia: [ label( 7 ), `Your RSVP is now for ${ label( 28 ) }` ] } ),
 		);
 	} );
 

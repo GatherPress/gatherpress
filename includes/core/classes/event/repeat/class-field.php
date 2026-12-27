@@ -11,10 +11,12 @@ namespace GatherPress\Core\Event\Repeat;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
 use WeakMap;
@@ -151,7 +153,15 @@ final class Field {
 			return null;
 		}
 
-		return $this->describe_schedule( new Event( $post->ID ) );
+		$schedule = $this->describe_schedule( new Event( $post->ID ) );
+
+		// For organizers only: how many people had RSVPs isn't for anyone who can read the event.
+		$change = current_user_can( Event::edit_capability(), $post->ID ) ? new Schedule_Change( $post->ID ) : null;
+
+		$schedule['unfinished_rsvps']   = $change?->unfinished() ?? 0;
+		$schedule['unsent_rsvp_emails'] = $change?->unsent() ?? 0;
+
+		return $schedule;
 	}
 
 	/**
@@ -269,34 +279,58 @@ final class Field {
 			'type'        => array( 'object', 'null' ),
 			'context'     => array( 'view', 'edit' ),
 			'properties'  => array(
-				'pattern'   => array(
+				'pattern'            => array(
 					'description' => __( 'The rule that applies today, or null to stop repeating.', 'gatherpress' ),
 					'type'        => array( 'object', 'null' ),
 					'properties'  => $this->pattern_schema(),
 				),
-				'scheduled' => array(
+				'scheduled'          => array(
 					'description' => __(
 						'A change starting later. Left out of a save or sent back, it is kept; only null removes it.',
 						'gatherpress'
 					),
 					'type'        => array( 'object', 'null' ),
 				),
-				'from'      => array(
+				'from'               => array(
 					'description' => __( 'The first date a change to a started event applies.', 'gatherpress' ),
 					'type'        => array( 'string', 'null' ),
 				),
-				'rsvps'     => Rsvp_Choice::schema(),
-				'ended'     => array(
+				'rsvps'              => Schedule_Change_Choice::schema(),
+				'ended'              => array(
 					'description' => __( 'Whether every rule has ended.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'showable'  => array(
+				'continues'          => array(
+					'description' => __(
+						'Whether the pattern carries on from the rule before it, unchanged.',
+						'gatherpress'
+					),
+					'type'        => 'boolean',
+					'readonly'    => true,
+				),
+				'showable'           => array(
 					'description' => __( 'Whether one pattern can show the schedule.', 'gatherpress' ),
 					'type'        => 'boolean',
 					'readonly'    => true,
 				),
-				'last_end'  => array(
+				'unfinished_rsvps'   => array(
+					'description' => __(
+						'How many RSVPs to removed occurrences are still to be moved or canceled, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'integer',
+					'readonly'    => true,
+				),
+				'unsent_rsvp_emails' => array(
+					'description' => __(
+						'How many RSVPs were moved or canceled without an email about it yet, for event editors.',
+						'gatherpress'
+					),
+					'type'        => 'integer',
+					'readonly'    => true,
+				),
+				'last_end'           => array(
 					'description' => __(
 						'When the series\' last occurrence ends, in UTC, or null when it has no end.',
 						'gatherpress'
@@ -377,7 +411,7 @@ final class Field {
 	 * @param Event $event The event.
 	 *
 	 * @return array{pattern: array<string, mixed>|null, scheduled: array<string, mixed>|null, ended: bool,
-	 *     showable: bool, last_end: string|null} The schedule.
+	 *     continues: bool, showable: bool, last_end: string|null} The schedule.
 	 */
 	protected function describe_schedule( Event $event ): array {
 		$groups    = $this->planner->grouped( $event );
@@ -395,6 +429,7 @@ final class Field {
 			'pattern'   => $pattern,
 			'scheduled' => $this->describe( $scheduled ),
 			'ended'     => null === $current && null !== $last,
+			'continues' => $this->planner->carries_on( $last ? $last : null, $current ),
 			'showable'  => $this->planner->is_showable( $event ),
 			'last_end'  => $this->last_end( $event ),
 		);
@@ -415,9 +450,12 @@ final class Field {
 	 *                     occurrences.
 	 */
 	protected function last_end( Event $event ): ?string {
-		$post_id = (int) ( $event->post->ID ?? 0 );
-		$status  = ( new Status( $post_id ) )->get();
-		$ends    = array();
+		$occurrences = $event->occurrences();
+		// Those that moved can end after every rule does.
+		$after = array_map(
+			static fn( Occurrence $occurrence ): DateTimeImmutable => $occurrence->end->modify( '+1 second' ),
+			array_values( $occurrences->moved() )
+		);
 
 		foreach ( $event->rules()->all() as $rule ) {
 			if ( null === $rule->ends_on ) {
@@ -425,14 +463,14 @@ final class Field {
 			}
 
 			// Past the end date by more than an occurrence can last there, so its last occurrence has ended.
-			$margin = $rule->duration + 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS;
-			$after  = $rule->ends_on->modify( sprintf( '+%d minutes', $margin ) );
-			$last   = $rule->previous_occurrence( $after, $post_id, $status );
-
-			if ( null !== $last ) {
-				$ends[] = $last->end;
-			}
+			$margin  = $rule->duration + 2 * DAY_IN_SECONDS / MINUTE_IN_SECONDS;
+			$after[] = $rule->ends_on->modify( sprintf( '+%d minutes', $margin ) );
 		}
+
+		$ends = array_map(
+			static fn( Occurrence $occurrence ): DateTimeImmutable => $occurrence->end,
+			$after ? $occurrences->last_ended( max( $after ) ) : array()
+		);
 
 		return $ends ? max( $ends )->setTimezone( new DateTimeZone( 'UTC' ) )->format( DATE_ATOM ) : null;
 	}
@@ -485,17 +523,10 @@ final class Field {
 		$result = 'none' === $plan['action']
 			? $rules->keep_saved_dates()
 			: $rules->locked(
-				function () use ( $rules, $plan, $choices, $post_id ): bool|WP_Error {
-					$previous = $rules->all();
-					$written  = $this->write_plan( $rules, $plan );
-
-					// Once the schedule is saved, so an RSVP that can't move doesn't undo it.
-					if ( true === $written ) {
-						( new Schedule_Change( $post_id ) )->handle( $previous, $choices );
-					}
-
-					return $written;
-				}
+				fn(): bool|WP_Error => ( new Schedule_Change( $post_id ) )->follow(
+					fn(): bool|WP_Error => $this->write_plan( $rules, $plan ),
+					$choices
+				)
 			);
 
 		return is_wp_error( $result ) ? $this->with_status( $result ) : $result;

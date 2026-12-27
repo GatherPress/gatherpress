@@ -16,6 +16,7 @@ import {
 	initPostContext,
 	sendRsvpApiRequest,
 	postKey,
+	takeStartingData,
 } from '../../helpers/interactivity';
 
 /**
@@ -170,6 +171,35 @@ function getHeldBackContainer( block, status ) {
 		: null;
 }
 
+/**
+ * Starts the state from the RSVP the page came with, unless it already has.
+ *
+ * The block does this a moment after its buttons start working, so whatever changes an RSVP does it first.
+ * Otherwise someone quick would send the defaults, and lose their guests and anonymous choice.
+ *
+ * @since TBD
+ *
+ * @param {HTMLElement}   element  The RSVP block, or an element in it.
+ * @param {number|string} stateKey The event's state key, from `postKey()`.
+ *
+ * @return {void}
+ */
+function startFromPage( element, stateKey ) {
+	const block = element.closest( '.wp-block-gatherpress-rsvp' );
+
+	initPostContext( state, stateKey );
+
+	const userDetails = block && takeStartingData( state, stateKey, block, 'userDetails' );
+
+	if ( userDetails ) {
+		state.posts[ stateKey ].currentUser = {
+			status: userDetails.status || 'no_status',
+			guests: userDetails.guests || 0,
+			anonymous: userDetails.anonymous || 0,
+		};
+	}
+}
+
 const { state, actions } = store( 'gatherpress', {
 	actions: {
 		updateGuestCount() {
@@ -178,7 +208,7 @@ const { state, actions } = store( 'gatherpress', {
 			const postId = context.postId || 0;
 			const stateKey = postKey( context );
 
-			initPostContext( state, stateKey );
+			startFromPage( element.ref, stateKey );
 
 			const guests = parseInt( element.ref.value, 10 );
 
@@ -235,7 +265,7 @@ const { state, actions } = store( 'gatherpress', {
 			const postId = context.postId || 0;
 			const stateKey = postKey( context );
 
-			initPostContext( state, stateKey );
+			startFromPage( element.ref, stateKey );
 
 			const currentUser = state.posts[ stateKey ].currentUser;
 
@@ -262,7 +292,7 @@ const { state, actions } = store( 'gatherpress', {
 			const postId = context?.postId || 0;
 			const stateKey = postKey( context );
 
-			initPostContext( state, stateKey );
+			startFromPage( element.ref, stateKey );
 
 			const setStatus = element.ref.dataset.setStatus ?? '';
 			const currentUserStatus = state.posts[ stateKey ].currentUser.status;
@@ -487,24 +517,7 @@ const { state, actions } = store( 'gatherpress', {
 			const context = getContext();
 			const stateKey = postKey( context );
 
-			initPostContext( state, stateKey );
-
-			const userDetails = element.ref.dataset.userDetails
-				? JSON.parse( element.ref.dataset.userDetails )
-				: null;
-			// Delete attribute after setting variable. This is just to kick things off...
-			delete element.ref.dataset.userDetails;
-
-			if ( userDetails ) {
-				state.posts[ stateKey ] = {
-					...state.posts[ stateKey ],
-					currentUser: {
-						status: userDetails?.status || 'no_status',
-						guests: userDetails?.guests || 0,
-						anonymous: userDetails?.anonymous || 0,
-					},
-				};
-			}
+			startFromPage( element.ref, stateKey );
 
 			const innerBlocks =
 				element.ref.querySelectorAll( '[data-rsvp-status]' );

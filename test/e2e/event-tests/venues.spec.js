@@ -1,6 +1,7 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { openAs } = require( '../helpers/people' );
+const { deleteEvent, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent } = require( '../helpers/rsvp-event' );
 const { openPanel, save } = require( '../helpers/schedule-editor' );
 const { answerAddressLookups, createVenue, getCalendarLocation, VENUE_BLOCK } = require( '../helpers/venue' );
@@ -13,9 +14,9 @@ test.describe( 'Venues', () => {
 	let eventId;
 	let suffix;
 
-	const setVenue = ( termId ) =>
+	const setVenue = ( termId, id = eventId ) =>
 		requestUtils.rest( {
-			path: `/wp/v2/gatherpress_events/${ eventId }`,
+			path: `/wp/v2/gatherpress_events/${ id }`,
 			method: 'POST',
 			data: { _gatherpress_venue: [ termId ] },
 		} );
@@ -121,6 +122,62 @@ test.describe( 'Venues', () => {
 		await expect( venue ).not.toContainText( 'Library' );
 		expect( await getCalendarLocation( visitor ) ).toBe( `Theater ${ suffix }, 2 Stage Lane` );
 		await visitor.context().close();
+	} );
+
+	test( "a page that lists an event's occurrences doesn't offer to change the event's venue", async ( { page } ) => {
+		let pageId = null;
+		const { termId } = await createVenue( requestUtils, { title: `Library ${ suffix }`, address: '1 Book Road' } );
+		const event = await seedEvent( requestUtils, 'Book club', [], { content: VENUE_BLOCK } );
+		const inspector = page.locator( '.block-editor-block-inspector' );
+		const selectVenue = async () => {
+			await page.waitForFunction( () => window.wp?.data?.select( 'core/block-editor' )?.getBlockCount() );
+			await page.evaluate( () => {
+				const { getBlocksByName } = window.wp.data.select( 'core/block-editor' );
+
+				window.wp.data.dispatch( 'core/block-editor' ).selectBlock( getBlocksByName( 'gatherpress/venue' )[ 0 ] );
+			} );
+			await inspector.getByRole( 'tab', { name: 'Settings' } ).click();
+		};
+		const settings = inspector.getByRole( 'button', { name: 'Venue settings' } );
+
+		await answerAddressLookups( page );
+
+		try {
+			await setVenue( termId, event.eventId );
+			( { id: pageId } = await requestUtils.rest( {
+				path: '/wp/v2/pages',
+				method: 'POST',
+				data: {
+					title: `Occurrences ${ suffix }`,
+					status: 'publish',
+					content: [
+						`<!-- wp:gatherpress/occurrence-selector {"postId":${ event.eventId }} -->`,
+						'<!-- wp:group --><div class="wp-block-group"><!-- wp:gatherpress/occurrence-template -->',
+						VENUE_BLOCK,
+						'<!-- /wp:gatherpress/occurrence-template --></div><!-- /wp:group -->',
+						'<!-- /wp:gatherpress/occurrence-selector -->',
+					].join( '\n' ),
+				},
+			} ) );
+
+			// The event's own editor does offer it.
+			await page.goto( `/wp-admin/post.php?post=${ event.eventId }&action=edit` );
+			await selectVenue();
+			await expect( settings ).toBeVisible();
+
+			await page.goto( `/wp-admin/post.php?post=${ pageId }&action=edit` );
+			await selectVenue();
+			// Once the block shows the event's venue, it has everything it needs to offer the settings.
+			await expect(
+				page.frameLocator( 'iframe[name="editor-canvas"]' ).locator( '.gatherpress--is-active .wp-block-gatherpress-venue' ),
+			).toContainText( '1 Book Road' );
+			await expect( settings ).toHaveCount( 0 );
+		} finally {
+			if ( pageId ) {
+				await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
+			}
+			await deleteEvent( requestUtils, event );
+		}
 	} );
 
 	test( 'a change to a venue shows on its events', async ( { page, browser } ) => {

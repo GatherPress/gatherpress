@@ -11,6 +11,7 @@ Everything WordPress already handles comes along for free, because events and ve
 
 - Event and venue posts, with their titles, content, status, slug and dates
 - Topics and the hidden venue taxonomy, as term assignments
+- What single occurrences of a repeating event change, when you export **All content**. An export of only events leaves them out. See [Per-occurrence overrides](../data-model/README.md#per-occurrence-overrides)
 - All the post meta listed in the [data model](../data-model/README.md): RSVP limits, the online-event link, venue address and coordinates
 
 **RSVPs do not.** They are comments, and WordPress's exporter does not carry comments for custom post types in a form GatherPress can restore. An imported event arrives with no responses.

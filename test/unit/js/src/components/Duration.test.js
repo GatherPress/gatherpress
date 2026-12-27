@@ -80,19 +80,14 @@ describe( 'Duration', () => {
 		expect( mockSetDuration ).toHaveBeenCalledWith( false );
 	} );
 
-	it( 'is locked once the series has started, and keyboard users still reach it', () => {
+	it( 'is disabled, saying why, once the series has started', () => {
 		mockFrozen = true;
 
 		render( <Duration /> );
 
 		const select = screen.getByLabelText( 'Duration' );
 
-		expect( select ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( select ).toBeEnabled();
+		expect( select ).toBeDisabled();
 		expect( select ).toHaveAccessibleDescription( /The first date has passed/ );
-
-		fireEvent.change( select, { target: { value: '2' } } );
-		expect( mockSetDateTimeEnd ).not.toHaveBeenCalled();
-		expect( mockSetDuration ).not.toHaveBeenCalled();
 	} );
 } );

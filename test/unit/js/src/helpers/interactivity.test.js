@@ -276,6 +276,106 @@ describe( 'sendRsvpApiRequest', () => {
 		expect( console ).toHaveWarned();
 	} );
 
+	const sentBodies = () =>
+		global.fetch.mock.calls
+			.filter( ( [ url ] ) => url.endsWith( '/rsvp' ) )
+			.map( ( [ , request ] ) => JSON.parse( request.body ) );
+
+	it( 'saves a change by someone on the waiting list, asking to attend so they keep their place', async () => {
+		rsvpPayload = { success: true, status: 'waiting_list', guests: 2, anonymous: 1 };
+
+		await sendRsvpApiRequest( 123, { status: 'waiting_list', guests: 2, anonymous: 1 }, state );
+
+		expect( sentBodies() ).toEqual( [
+			expect.objectContaining( { status: 'attending', guests: 2, anonymous: 1 } ),
+		] );
+		expect( state.posts[ 123 ].currentUser ).toEqual( { status: 'waiting_list', guests: 2, anonymous: 1 } );
+	} );
+
+	it( 'saves and says so without a state to update', async () => {
+		rsvpPayload = { success: true, status: 'attending' };
+		const onSuccess = jest.fn();
+
+		await sendRsvpApiRequest( 123, { status: 'attending' }, undefined, onSuccess );
+
+		expect( onSuccess ).toHaveBeenCalledWith( rsvpPayload );
+		expect( window.alert ).not.toHaveBeenCalled();
+	} );
+
+	it( 'saves nothing without an RSVP', async () => {
+		await sendRsvpApiRequest( 123, { status: 'no_status', anonymous: 1 }, state );
+
+		expect( global.fetch ).not.toHaveBeenCalled();
+		expect( window.alert ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gets a new nonce and tries once more when the page was open too long', async () => {
+		const statuses = [ 403, 200 ];
+
+		rsvpPayload = { success: true, status: 'attending' };
+		global.fetch = jest.fn( ( url ) =>
+			Promise.resolve( {
+				status: url.endsWith( '/nonce' ) ? 200 : statuses.shift(),
+				json: () => Promise.resolve( url.endsWith( '/nonce' ) ? { nonce: 'test-nonce' } : rsvpPayload ),
+			} ),
+		);
+
+		await sendRsvpApiRequest( 123, { status: 'attending' }, state );
+
+		expect( global.fetch.mock.calls.map( ( [ url ] ) => url.split( '/' ).pop() ) ).toEqual( [
+			'nonce',
+			'rsvp',
+			'nonce',
+			'rsvp',
+		] );
+		// The same save, so the server can't take the second for an older or newer one.
+		expect( sentBodies()[ 1 ] ).toEqual( sentBodies()[ 0 ] );
+		expect( state.posts[ 123 ].currentUser.status ).toBe( 'attending' );
+		expect( window.alert ).not.toHaveBeenCalled();
+	} );
+
+	it.each( [
+		[
+			'the server refuses it twice',
+			( url ) =>
+				Promise.resolve( {
+					status: 403,
+					json: () => Promise.resolve( url.endsWith( '/nonce' ) ? { nonce: 'test-nonce' } : { code: 'forbidden' } ),
+				} ),
+			4,
+		],
+		[
+			'there is no connection',
+			( url ) =>
+				url.endsWith( '/nonce' )
+					? Promise.resolve( { json: () => Promise.resolve( { nonce: 'test-nonce' } ) } )
+					: Promise.reject( new TypeError( 'Failed to fetch' ) ),
+			2,
+		],
+		[ 'there is no connection for the nonce', () => Promise.reject( new TypeError( 'Failed to fetch' ) ), 1 ],
+	] )( 'says the RSVP was not saved, and stops loading, when %s', async ( description, respond, requests ) => {
+		const button = document.createElement( 'button' );
+		const onSuccess = jest.fn();
+		let wasLoading = false;
+
+		global.fetch = jest.fn( ( url ) => {
+			wasLoading = button.classList.contains( 'gatherpress--is-loading' );
+
+			return respond( url );
+		} );
+
+		await sendRsvpApiRequest( 123, { status: 'attending' }, state, onSuccess, button );
+
+		expect( global.fetch ).toHaveBeenCalledTimes( requests );
+		expect( window.alert ).toHaveBeenCalledTimes( 1 );
+		expect( window.alert ).toHaveBeenCalledWith( I18N_FIXTURE.rsvpFailed );
+		expect( console ).toHaveWarned();
+		expect( onSuccess ).not.toHaveBeenCalled();
+		expect( state.posts[ 123 ] ).toEqual( {} );
+		expect( wasLoading ).toBe( true );
+		expect( button.classList.contains( 'gatherpress--is-loading' ) ).toBe( false );
+	} );
+
 	it( 'invokes onSuccess with the response payload on success', async () => {
 		rsvpPayload = {
 			success: true,
@@ -802,41 +902,160 @@ describe( 'setupCloseHandlers Escape with nested elements', () => {
 	} );
 } );
 
+describe( 'setupCloseHandlers clicks', () => {
+	const isOpen = ( id ) => document.getElementById( id ).classList.contains( 'gatherpress--is-visible' );
+	const click = ( id ) => document.getElementById( id ).click();
+	let cleanup;
+
+	beforeEach( () => {
+		document.body.innerHTML = `
+			<div class="modal gatherpress--is-visible" id="modal">
+				<div class="content"><button id="in-modal"></button></div>
+			</div>
+			<div id="dropdown">
+				<button id="trigger"></button>
+				<div class="menu gatherpress--is-visible" id="menu"><a id="item"></a></div>
+			</div>
+			<button id="outside"></button>
+		`;
+	} );
+
+	afterEach( () => cleanup() );
+
+	it( 'closes a modal on its backdrop, not on its content or the page', () => {
+		const onClose = jest.fn();
+
+		cleanup = setupCloseHandlers( '.modal', '.content', onClose );
+
+		click( 'in-modal' );
+		click( 'outside' );
+		expect( isOpen( 'modal' ) ).toBe( true );
+		expect( onClose ).not.toHaveBeenCalled();
+
+		click( 'modal' );
+		expect( isOpen( 'modal' ) ).toBe( false );
+		expect( onClose ).toHaveBeenCalledWith( document.getElementById( 'modal' ) );
+	} );
+
+	it( 'closes a dropdown on a click anywhere else, also without a callback', () => {
+		cleanup = setupCloseHandlers( '.menu', null );
+
+		click( 'item' );
+		click( 'trigger' );
+		expect( isOpen( 'menu' ) ).toBe( true );
+
+		click( 'outside' );
+		expect( isOpen( 'menu' ) ).toBe( false );
+	} );
+
+	it( 'leaves everything alone after cleanup', () => {
+		cleanup = setupCloseHandlers( '.menu', null );
+		cleanup();
+
+		click( 'outside' );
+		expect( isOpen( 'menu' ) ).toBe( true );
+	} );
+} );
+
 /**
  * The focus trap stays in place on Escape; its owner removes it when its
  * element closes. Otherwise closing an inner modal would drop the trap of the
  * outer modal that is still open.
  */
 describe( 'manageFocusTrap', () => {
-	it( 'keeps trapping Tab after Escape until cleanup is called', () => {
-		document.body.innerHTML = '<button id="first">First</button><button id="last">Last</button>';
-		const first = document.getElementById( 'first' );
-		const last = document.getElementById( 'last' );
-		// jsdom has no layout, so give the buttons an offsetParent.
+	let cleanup;
+
+	const byId = ( id ) => document.getElementById( id );
+	const press = ( key, options = {} ) => {
+		const event = new KeyboardEvent( 'keydown', { key, bubbles: true, cancelable: true, ...options } );
+
+		document.dispatchEvent( event );
+
+		return event;
+	};
+	const trap = () => {
+		cleanup = manageFocusTrap( Array.from( document.querySelectorAll( 'button' ) ) );
+	};
+
+	beforeEach( () => {
+		document.body.innerHTML =
+			'<button id="first">First</button><button id="middle">Middle</button><button id="last">Last</button>';
+		// jsdom has no layout, so give the buttons an offsetParent, as an element that shows has.
 		Object.defineProperty( HTMLElement.prototype, 'offsetParent', {
 			configurable: true,
 			get() {
-				return this.parentNode;
+				return 'none' === this.style.display ? null : this.parentNode;
 			},
 		} );
+	} );
 
-		const cleanup = manageFocusTrap( [ first, last ] );
-		const tab = () =>
-			document.dispatchEvent(
-				new KeyboardEvent( 'keydown', { key: 'Tab', bubbles: true, cancelable: true } ),
-			);
+	afterEach( () => {
+		cleanup();
+		delete HTMLElement.prototype.offsetParent;
+	} );
 
-		document.dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape', bubbles: true } ) );
-		last.focus();
-		tab();
-		expect( document.activeElement ).toBe( first );
+	it( 'keeps trapping Tab after Escape until cleanup is called', () => {
+		trap();
+		press( 'Escape' );
+		byId( 'last' ).focus();
+		press( 'Tab' );
+		expect( byId( 'first' ) ).toBe( document.activeElement );
 
 		cleanup();
-		last.focus();
-		tab();
-		expect( document.activeElement ).toBe( last );
+		byId( 'last' ).focus();
+		press( 'Tab' );
+		expect( byId( 'last' ) ).toBe( document.activeElement );
+	} );
 
-		delete HTMLElement.prototype.offsetParent;
+	it( 'goes from the first control to the last with Shift+Tab', () => {
+		trap();
+		byId( 'first' ).focus();
+
+		expect( press( 'Tab', { shiftKey: true } ).defaultPrevented ).toBe( true );
+		expect( byId( 'last' ) ).toBe( document.activeElement );
+	} );
+
+	it.each( [
+		[ 'Tab from a control in between', 'middle', 'Tab', {} ],
+		[ 'Shift+Tab from a control in between', 'middle', 'Tab', { shiftKey: true } ],
+		[ 'another key on the last control', 'last', 'Enter', {} ],
+	] )( 'leaves %s to the browser', ( description, id, key, options ) => {
+		trap();
+		byId( id ).focus();
+
+		expect( press( key, options ).defaultPrevented ).toBe( false );
+		expect( byId( id ) ).toBe( document.activeElement );
+	} );
+
+	it.each( [
+		[ 'display', 'none' ],
+		[ 'visibility', 'hidden' ],
+		[ 'opacity', '0' ],
+	] )( 'skips a control hidden with %s', ( property, value ) => {
+		byId( 'last' ).style[ property ] = value;
+		trap();
+		byId( 'middle' ).focus();
+		press( 'Tab' );
+
+		expect( byId( 'first' ) ).toBe( document.activeElement );
+	} );
+
+	it.each( [
+		[ 'no list of controls', () => undefined ],
+		[ 'an empty list', () => [] ],
+		[
+			'only hidden controls',
+			() => {
+				byId( 'last' ).style.display = 'none';
+
+				return [ byId( 'last' ) ];
+			},
+		],
+	] )( 'traps nothing with %s', ( description, getControls ) => {
+		cleanup = manageFocusTrap( getControls() );
+		byId( 'last' ).focus();
+
+		expect( press( 'Tab' ).defaultPrevented ).toBe( false );
 	} );
 } );
 
@@ -873,5 +1092,17 @@ describe( 'getNonce', () => {
 				credentials: 'same-origin',
 			} ),
 		);
+	} );
+
+	it( 'asks once when two controls need it at the same time', async () => {
+		expect( await Promise.all( [ getNonce(), getNonce() ] ) ).toEqual( [ 'test-nonce', 'test-nonce' ] );
+		expect( global.fetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'asks again after a request that failed', async () => {
+		global.fetch.mockImplementationOnce( () => Promise.reject( new TypeError( 'Failed to fetch' ) ) );
+
+		expect( await getNonce() ).toBeNull();
+		expect( await getNonce() ).toBe( 'test-nonce' );
 	} );
 } );

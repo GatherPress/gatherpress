@@ -31,8 +31,12 @@ table names stay internal.
   (`Occurrences::recurrence_id()`), as in an occurrence's URL such as
   `/event/<slug>/20260904T150000/`. A key is stable while the schedule is.
   When a schedule change moves an occurrence, the old key is kept as an alias that
-  redirects to the new one, and its RSVPs follow. A key is what
-  `RECURRENCE-ID` holds in iCalendar.
+  redirects to the new one, and its RSVPs follow. An occurrence moved on its own
+  keeps its key, the start its schedule gives it, so read an occurrence's dates
+  from its start and end, not from its key. Its URL has its new start instead, and
+  its earlier URLs redirect there. `Event\Occurrence\Permalink` has the URL of an
+  occurrence, and the occurrence of a URL. A key is what `RECURRENCE-ID` holds
+  in iCalendar.
 
 ### Rules
 
@@ -74,11 +78,22 @@ occurrence. The admin, REST, feeds and ID-only queries list each event once, and
 the index only to tell upcoming from past.
 
 The event's own saved dates, and its row in `gatherpress_events`, stay on the
-series' first occurrence.
+first occurrence the rules make, even if it moved.
 
-The rules are the whole schedule, and a single occurrence can't be moved on its
-own. What an occurrence changes, such as its title, venue or status, is stored
-in a `gatherpress_override` post, a child of the event. Its status is a term of
+The rules are the whole schedule, and moving a single occurrence doesn't change
+them. What an occurrence changes, such as its title, venue, dates or status, is
+stored in a `gatherpress_override` post, a child of the event.
+
+An occurrence's own dates are the override's `_gatherpress_occurrence_dates`
+meta, a local `start` and `end` in the timezone the rules give the occurrence.
+`Event\Occurrence\Move::set()` moves an occurrence, or puts it back.
+`Event\Occurrence\Schedule` reads the rules with the moved occurrences at their
+new dates, and everything that picks occurrences by date goes through it: the
+index, lists, the calendar, reminders and `Occurrences`. The index has one row
+for a moved occurrence, under its key, at its new date. A schedule change that
+carries a moved occurrence along gives it a new key and leaves its dates alone.
+
+An occurrence's status is a term of
 the event status taxonomy on that post, and wins over the event's. Without one,
 it follows the event. WordPress gives every override the default term, so
 `Event\Occurrence\Status::own()` tells a chosen default from one that follows.
@@ -139,9 +154,9 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 A per-occurrence download of a canceled occurrence has `STATUS:CANCELLED`. It
 doesn't have the `RECURRENCE-ID` described above yet. When the generator writes rules,
 an occurrence canceled on its own maps to an `EXDATE` in the series' `VEVENT`,
-and an edited one to a second `VEVENT` with the series' `UID` and its original
-key as `RECURRENCE-ID`. An occurrence can't be moved yet. If that is added, it
-maps the same way as an edited one.
+and an edited or moved one to a second `VEVENT` with the series' `UID` and its
+key as `RECURRENCE-ID`. For a moved one, the key is the start the rules give it,
+and `DTSTART` and `DTEND` are its new dates.
 
 ### Example
 

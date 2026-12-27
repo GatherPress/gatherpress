@@ -22,6 +22,7 @@ jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 // The helpers read the editor's stores as they load.
 jest.mock( '@src/helpers/event', () => ( { OVERRIDE_POST_TYPE: 'gatherpress_override' } ) );
 jest.mock( '@src/components/EventStatus', () => () => <div>Status control</div> );
+jest.mock( '@src/components/OccurrenceDates', () => () => <div>Date controls</div> );
 jest.mock( '@wordpress/plugins', () => ( { registerPlugin: jest.fn() } ) );
 jest.mock( '@wordpress/editor', () => ( {
 	PluginDocumentSettingPanel: ( { title, children } ) => <section aria-label={ title }>{ children }</section>,
@@ -177,6 +178,7 @@ describe( 'OccurrenceOverridePanel', () => {
 			SERIES.edit_link,
 		);
 		expect( screen.queryByRole( 'note' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Date controls' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows the event\'s title as text, without entities', () => {

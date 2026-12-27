@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Importing repeating events keeps each occurrence's changes with their own occurrence, instead of merging untitled ones made at the same moment.

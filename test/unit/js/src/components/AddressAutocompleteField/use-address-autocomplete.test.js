@@ -77,4 +77,76 @@ describe( 'useAddressAutocomplete', () => {
 			expect( result.current.suggestions ).toHaveLength( 0 );
 		},
 	);
+
+	it( 'moves through the suggestions with the arrow keys, and around at both ends', async () => {
+		fetchAddressSuggestions.mockResolvedValue( [ { label: 'First St' }, { label: 'Second St' } ] );
+
+		const { result } = renderHook( () => useAddressAutocomplete( { onChange: jest.fn() } ) );
+		const press = ( key ) => {
+			act( () => result.current.handleKeyDown( keyEvent( key ) ) );
+
+			return result.current.activeIndex;
+		};
+
+		act( () => result.current.handleChange( 'First' ) );
+		await settle( 400 );
+
+		expect( [ 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp' ].map( press ) ).toEqual( [ 0, 1, 0, 1 ] );
+	} );
+
+	it( 'leaves Escape to the rest of the page when no list is open', () => {
+		const { result } = renderHook( () => useAddressAutocomplete( { onChange: jest.fn() } ) );
+		const event = keyEvent( 'Escape' );
+
+		act( () => result.current.handleKeyDown( event ) );
+
+		expect( event.preventDefault ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the newest suggestions when an older search answers last', async () => {
+		const answers = [];
+
+		fetchAddressSuggestions.mockImplementation( () => new Promise( ( resolve ) => answers.push( resolve ) ) );
+
+		const { result } = renderHook( () => useAddressAutocomplete( { onChange: jest.fn() } ) );
+
+		act( () => result.current.handleChange( 'First' ) );
+		await settle( 400 );
+		act( () => result.current.handleChange( 'Second' ) );
+		await settle( 400 );
+
+		await act( async () => answers[ 1 ]( [ { label: 'Second St' } ] ) );
+		await act( async () => answers[ 0 ]( [ { label: 'First St' } ] ) );
+
+		expect( result.current.suggestions ).toEqual( [ { label: 'Second St' } ] );
+	} );
+
+	it.each( [
+		[ 'says so when a search fails', 'Error', expect.stringContaining( 'temporarily unavailable' ) ],
+		[ 'shows no error for a search that was canceled', 'AbortError', '' ],
+	] )( '%s', async ( reason, name, message ) => {
+		fetchAddressSuggestions.mockRejectedValue( Object.assign( new Error( 'No.' ), { name } ) );
+
+		const { result } = renderHook( () => useAddressAutocomplete( { onChange: jest.fn() } ) );
+
+		act( () => result.current.handleChange( 'First' ) );
+		await settle( 400 );
+
+		expect( result.current.suggestionError ).toEqual( message );
+	} );
+
+	it( 'stops a search that is still running when the field goes away', async () => {
+		fetchAddressSuggestions.mockReturnValue( new Promise( () => {} ) );
+
+		const { result, unmount } = renderHook( () => useAddressAutocomplete( { onChange: jest.fn() } ) );
+
+		act( () => result.current.handleChange( 'First' ) );
+		await settle( 400 );
+
+		const [ , { signal } ] = fetchAddressSuggestions.mock.calls[ 0 ];
+
+		expect( signal.aborted ).toBe( false );
+		unmount();
+		expect( signal.aborted ).toBe( true );
+	} );
 } );

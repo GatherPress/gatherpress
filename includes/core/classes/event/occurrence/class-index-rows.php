@@ -110,6 +110,38 @@ final class Index_Rows {
 	}
 
 	/**
+	 * Delete the rows of some of an event's occurrences, whatever their dates, but not one past the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id The event's post ID.
+	 * @param string[] $keys    The occurrences' recurrence IDs.
+	 *
+	 * @return bool True if deleted, including when there was nothing to delete.
+	 */
+	public static function delete_occurrences( int $post_id, array $keys ): bool {
+		global $wpdb;
+
+		$quoted = implode(
+			', ',
+			array_map( static fn( string $key ): string => $wpdb->prepare( '%s', $key ), $keys )
+		);
+
+		if ( '' === $quoted ) {
+			return true;
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Writing a plugin-owned cache table; $quoted is prepared above.
+		$deleted = $wpdb->query(
+			$wpdb->prepare( 'DELETE FROM %i WHERE post_id = %d AND past_horizon = 0', Index::table(), $post_id )
+				. " AND recurrence_id IN ( {$quoted} )"
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+
+		return false !== $deleted;
+	}
+
+	/**
 	 * Store an event's next occurrence going ahead past the horizon, when those left within it are canceled.
 	 *
 	 * A list that shows each event once then shows it, as the event's own link

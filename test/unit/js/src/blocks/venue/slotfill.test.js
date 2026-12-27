@@ -34,11 +34,17 @@ jest.mock( '@src/helpers/event', () => ( {
 	usePostTypeSupports: jest.fn(),
 } ) );
 
+jest.mock( '@src/helpers/venue', () => ( {
+	getVenuePostType: ( postType ) => `venue-for-${ postType }`,
+	useRefreshPopularVenues: jest.fn(),
+} ) );
+
 /**
  * Internal dependencies
  */
 import VenueBlockPluginFill from '@src/blocks/venue/slotfill';
 import { getEventPostType, usePostTypeSupports } from '@src/helpers/event';
+import { useRefreshPopularVenues } from '@src/helpers/venue';
 
 describe( 'VenueBlockPluginFill', () => {
 	beforeEach( () => {
@@ -59,6 +65,14 @@ describe( 'VenueBlockPluginFill', () => {
 		const venueNavigator = getByTestId( 'venue-navigator' );
 		expect( venueNavigator ).toBeInTheDocument();
 		expect( fill ).toContainElement( venueNavigator );
+	} );
+
+	it( 'keeps the popular venues up to date while their panel is closed', () => {
+		usePostTypeSupports.mockReturnValue( true );
+
+		render( <VenueBlockPluginFill /> );
+
+		expect( useRefreshPopularVenues ).toHaveBeenCalledWith( 'venue-for-gatherpress_event' );
 	} );
 
 	it( 'should return null when usePostTypeSupports returns false', () => {

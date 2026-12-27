@@ -16,12 +16,15 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Choice;
+use GatherPress\Core\Rsvp\Schedule_Change_Targets;
 use WP_Error;
 use WP_REST_Request;
 
@@ -196,13 +199,31 @@ final class Changes {
 		$through = self::shown_through( array_merge( $compared['before'], $compared['after'] ), $compared['through'] );
 		$before  = self::by_id( $compared['before'] );
 		$after   = self::by_id( $compared['after'] );
-		$removed = $this->removed( $before, $after, $map, $through, $gone );
-		$counts  = Occurrence_Link::get_instance()->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES );
-		$rsvps   = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
-		$held    = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
+		$moves   = Move::of_occurrences( $this->post_id );
+		// Listed where they are, which for one that moved on its own isn't where the schedule has it.
+		$removed = array_map(
+			static fn( Occurrence $occurrence ): Occurrence => self::at( $occurrence, $occurrence, $moves ),
+			$this->removed( $before, $after, $map, $through, $gone )
+		);
+		$pairs   = array_map(
+			static fn( array $pair ): array => array(
+				self::at( $pair[0], $pair[0], $moves ),
+				self::at( $pair[1], $pair[0], $moves ),
+			),
+			self::moved( $before, $after, $map )
+		);
+		// Not one that is removed, since the event keeps another date than its first occurrence's.
+		$pairs = $next ? $pairs : $this->put_back( array_diff_key( $before, $removed ), $moves );
+		// One that moved on its own keeps its date when the change carries it along.
+		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
+		$counts = Occurrence_Link::get_instance()
+			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
+		$rsvps  = array_combine( array_keys( $counts ), array_column( $counts, 'total' ) );
+		$held   = Occurrence_Link::get_instance()->occurrences_with_rsvps( $this->post_id, false );
 		// Past the last occurrence compared in full, only those with RSVPs, pending ones too, as for removed ones.
 		$moved = array_filter(
-			self::moved( $before, $after, $map ),
+			$pairs,
 			static fn( array $pair ): bool => self::within( $pair[0], $through )
 				|| in_array( $pair[0]->recurrence_id, $held, true )
 		);
@@ -223,10 +244,49 @@ final class Changes {
 			'notifies' => Schedule_Notifier::get_instance()->would_email(
 				$this->post_id,
 				$previous,
-				$this->to_tell( $before, $after, $removed, $map )
+				$this->to_tell( $before, $after, $removed, array_fill_keys( $told, '' ) ),
+				$this->returning( $held, $next )
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
+	}
+
+	/**
+	 * The occurrence an event that stops repeating is left with, when it had moved and goes back to its saved start.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, Occurrence>                $before The schedule's occurrences, by ID.
+	 * @param array<int|string, array<string, string>> $moves  The dates of each occurrence that moved on its own.
+	 * @phpstan-param array<int|string, array{start: string, end: string}> $moves
+	 *
+	 * @return array<int, Occurrence[]> The occurrence where it is and where it goes back to, or empty without one.
+	 */
+	protected function put_back( array $before, array $moves ): array {
+		$first = $before[ Occurrence_Link::get_instance()->first_occurrence( $this->post_id ) ] ?? null;
+		$moved = $first ? self::at( $first, $first, $moves ) : null;
+
+		return $moved && $moved->start->getTimestamp() !== $first->start->getTimestamp()
+			? array( array( $moved, $first ) )
+			: array();
+	}
+
+	/**
+	 * An occurrence at the dates its override sets, which a schedule change that carries it leaves as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence                               $occurrence The occurrence, before or after the change.
+	 * @param Occurrence                               $before     The occurrence before the change.
+	 * @param array<int|string, array<string, string>> $moves      The dates of each occurrence that moved on its own.
+	 * @phpstan-param array<int|string, array{start: string, end: string}> $moves
+	 *
+	 * @return Occurrence The occurrence.
+	 */
+	protected static function at( Occurrence $occurrence, Occurrence $before, array $moves ): Occurrence {
+		$dates = $moves[ strtolower( $before->recurrence_id ) ] ?? null;
+
+		return $dates ? Move::apply( $occurrence, $dates ) : $occurrence;
 	}
 
 	/**
@@ -274,15 +334,52 @@ final class Changes {
 	 */
 	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
 		// A change of timezone keeps an occurrence's ID, but not its moment.
-		$retimed  = array_filter(
+		$retimed = array_filter(
 			array_intersect_key( $before, $after ),
 			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
 				!== $after[ $was->recurrence_id ]->start->getTimestamp()
 		);
+
+		return $this->not_canceled( $removed + $map + $retimed );
+	}
+
+	/**
+	 * The occurrences with RSVPs that the change would bring back, however far ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $held The recurrence IDs of occurrences with RSVPs.
+	 * @param Rule[]   $next The rules the plan would leave.
+	 *
+	 * @return string[] Their recurrence IDs, without those canceled on their own.
+	 */
+	protected function returning( array $held, array $next ): array {
+		$current   = $this->event->occurrences();
+		$returning = array_filter(
+			$held,
+			fn( string $id ): bool => null === $current->find( $id ) && array_filter(
+				$next,
+				fn( Rule $rule ): bool => null !== $rule->find( $id, $this->post_id, Status::STATUS_SCHEDULED )
+			)
+		);
+
+		return $this->not_canceled( array_flip( $returning ) );
+	}
+
+	/**
+	 * The IDs of occurrences that aren't canceled on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $occurrences Anything, by the occurrences' IDs.
+	 *
+	 * @return string[] The IDs.
+	 */
+	protected function not_canceled( array $occurrences ): array {
 		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
 
 		return array_filter(
-			array_map( 'strval', array_keys( $removed + $map + $retimed ) ),
+			array_map( 'strval', array_keys( $occurrences ) ),
 			static fn( string $id ): bool => Status::STATUS_CANCELED !== ( $statuses[ strtolower( $id ) ] ?? '' )
 		);
 	}
@@ -520,7 +617,7 @@ final class Changes {
 		array $holding,
 		array $map = array()
 	): array {
-		$targets = $next ? new Rsvp_Targets( $this->post_id, $next, $map ) : null;
+		$targets = $next ? new Schedule_Change_Targets( $this->post_id, $next, $map ) : null;
 		$now     = time();
 
 		foreach ( $group['occurrences'] as $index => $entry ) {
@@ -533,7 +630,7 @@ final class Changes {
 
 			$group['occurrences'][ $index ]['kept'] = $entry['rsvps'] - $affected;
 
-			foreach ( array( Rsvp_Choice::NEXT, Rsvp_Choice::SAME_MONTH ) as $choice ) {
+			foreach ( array( Schedule_Change_Choice::NEXT, Schedule_Change_Choice::SAME_MONTH ) as $choice ) {
 				$target = $targets->find( $choice, $occurrence );
 
 				$group['occurrences'][ $index ]['targets'][ $choice->value ] = $target ? array(

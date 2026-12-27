@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The settings that pick a page or organizers now show names with characters such as "&" as people read them. Where the network sets them, the keyboard can no longer change them on a site.

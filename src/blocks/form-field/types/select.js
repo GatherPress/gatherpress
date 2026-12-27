@@ -278,7 +278,6 @@ export default function SelectField( {
 					value={ previewValue }
 					disabled={ true }
 					tabIndex={ -1 }
-					onChange={ () => {} }
 				>
 					{ showPlaceholder && (
 						<option value="">

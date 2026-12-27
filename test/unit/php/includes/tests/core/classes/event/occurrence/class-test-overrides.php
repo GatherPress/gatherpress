@@ -3414,10 +3414,7 @@ class Test_Overrides extends Base {
 			Utility::invoke_hidden_method(
 				$only,
 				'next_active',
-				array(
-					( new Event( $series ) )->rules()->all()[0],
-					new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ),
-				)
+				array( new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) )
 			)
 		);
 	}

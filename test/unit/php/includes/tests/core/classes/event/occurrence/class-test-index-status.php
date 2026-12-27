@@ -14,6 +14,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -182,6 +183,7 @@ class Test_Index_Status extends Base {
 				'deleted_post_meta'          => 'handle_meta_change',
 				'save_post_' . Occurrence_Overrides::POST_TYPE => 'handle_override_change',
 				'after_delete_post'          => 'handle_override_change',
+				'post_updated'               => 'handle_rename',
 			) as $name => $method
 		) {
 			$hooks[] = array(
@@ -713,5 +715,165 @@ class Test_Index_Status extends Base {
 		$this->assertTrue( Occurrence_Index_Rows::insert_past_horizon( $single, $end ) );
 		$this->assertNull( $single->occurrences()->next_active_from( $end ) );
 		$this->assertGreaterThanOrEqual( $end, $event->occurrences()->next_active_from( $end )->end );
+	}
+
+	/**
+	 * Each of an event's rows' local dates, by recurrence ID.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return array<string, string> The GMT starts.
+	 */
+	private function starts( int $post_id ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT recurrence_id, datetime_start_gmt FROM %i WHERE post_id = %d AND past_horizon = 0',
+				Occurrence_Index::table(),
+				$post_id
+			),
+			ARRAY_A
+		);
+
+		return array_column( $rows, 'datetime_start_gmt', 'recurrence_id' );
+	}
+
+	/**
+	 * A moved occurrence has one row, at its new date, through a rebuild, a move past the horizon and back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_meta_change
+	 * @covers ::handle_override_change
+	 * @covers ::refresh
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::rows_end
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_rows_follow_moves(): void {
+		$series = $this->series();
+		$before = $this->starts( $series );
+		$key    = array_keys( $before )[2];
+		$move   = function ( ?string $when ) use ( $series, $key ): void {
+			$dates = null === $when ? null : array(
+				'start' => gmdate( 'Y-m-d 10:00:00', strtotime( $when ) ),
+				'end'   => gmdate( 'Y-m-d 11:00:00', strtotime( $when ) ),
+			);
+
+			$this->assertTrue( Move::set( get_post( $this->override( $series, $key ) ), $dates ) );
+		};
+
+		// Before the last week, after it, and among those to come.
+		foreach ( array( '-3 weeks', '+3 days', '-2 days' ) as $when ) {
+			$move( $when );
+
+			$expected = array_merge( $before, array( $key => gmdate( 'Y-m-d 10:00:00', strtotime( $when ) ) ) );
+
+			$this->assertEqualsCanonicalizing( $expected, $this->starts( $series ), $when );
+
+			Occurrence_Index::get_instance()->rebuild( $series );
+			$this->assertEquals( $expected, $this->starts( $series ), "Rebuilt: {$when}" );
+		}
+
+		$move( '+6 months' );
+		$this->assertArrayNotHasKey( $key, $this->starts( $series ), 'Past the horizon.' );
+
+		$move( null );
+		$this->assertEquals( $before, $this->starts( $series ), 'Back on schedule.' );
+
+		$move( '+3 days' );
+		Occurrence_Overrides::get_instance()->delete( $series, $key );
+		$this->assertEquals( $before, $this->starts( $series ), 'Reset.' );
+	}
+
+	/**
+	 * A moved occurrence that a schedule change carries along leaves no row under its old recurrence ID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rename
+	 *
+	 * @return void
+	 */
+	public function test_rename_leaves_no_row(): void {
+		$series   = $this->series();
+		$keys     = array_keys( $this->starts( $series ) );
+		$override = $this->override( $series, $keys[3] );
+
+		// A row the schedule no longer makes, as an occurrence moved to a past date leaves.
+		$gone = '20000101T000000';
+
+		Occurrence_Index_Rows::insert(
+			array( ( new Event( $series ) )->occurrences()->find( $keys[0] ) )
+		);
+		$this->rename_row( $series, $keys[0], $gone );
+
+		$after             = get_post( $override );
+		$before            = clone $after;
+		$before->post_name = strtolower( $gone );
+		$instance          = Occurrence_Index_Status::get_instance();
+
+		$instance->handle_rename( $override, $after, $after );
+		$this->assertArrayHasKey( $gone, $this->starts( $series ), 'The same name.' );
+
+		$instance->handle_rename( $override, $after, $before );
+		$this->assertArrayNotHasKey( $gone, $this->starts( $series ) );
+	}
+
+	/**
+	 * Give one of an event's rows another recurrence ID.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event's post ID.
+	 * @param string $from    The row's recurrence ID.
+	 * @param string $to      The new one.
+	 *
+	 * @return void
+	 */
+	private function rename_row( int $post_id, string $from, string $to ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			Occurrence_Index::table(),
+			array( 'recurrence_id' => $to ),
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $from,
+			)
+		);
+	}
+
+	/**
+	 * A failed write of a moved occurrence's row leaves the index stale, and nothing moved needs no write.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_failed_move(): void {
+		$series = $this->series();
+		$place  = static fn(): bool => Utility::invoke_hidden_method(
+			Occurrence_Index::get_instance(),
+			'place_moved',
+			array( new Event( $series ), new DateTimeImmutable( '+1 month' ), array( '20000101T000000' ) )
+		);
+
+		$this->assertTrue( Occurrence_Index_Rows::delete_occurrences( $series, array() ) );
+		$this->assertTrue( $place() );
+		$this->assertFalse( $this->while_broken( 'AND recurrence_id IN', $place ) );
 	}
 }

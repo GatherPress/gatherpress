@@ -6,7 +6,7 @@
  * @since TBD
  */
 
-namespace GatherPress\Core\Event\Repeat;
+namespace GatherPress\Core\Rsvp;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
@@ -15,14 +15,16 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
-use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Schedule;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Settings;
 use WP_Post;
 
 /**
- * Class Rsvp_Targets.
+ * Class Schedule_Change_Targets.
  *
  * Works from a list of rules, so the editor's preview, whose rules aren't
  * saved, and the save itself find the same occurrences. Only an upcoming
@@ -31,7 +33,7 @@ use WP_Post;
  *
  * @since TBD
  */
-final class Rsvp_Targets {
+final class Schedule_Change_Targets {
 
 	/**
 	 * The event's published overrides, by the recurrence ID in lowercase each has after the change.
@@ -52,6 +54,15 @@ final class Rsvp_Targets {
 	protected readonly string $status;
 
 	/**
+	 * The schedule after the change, with the occurrences that moved on their own at their dates.
+	 *
+	 * @since TBD
+	 *
+	 * @var Schedule
+	 */
+	protected readonly Schedule $schedule;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -63,11 +74,17 @@ final class Rsvp_Targets {
 	 */
 	public function __construct(
 		protected readonly int $post_id,
-		protected readonly array $rules,
+		array $rules,
 		array $moved = array()
 	) {
 		$this->status    = Occurrence_Status::of_series( $post_id );
 		$this->overrides = $this->carried( $moved );
+		$this->schedule  = new Schedule(
+			$post_id,
+			$rules,
+			$this->status,
+			array_filter( array_map( array( Move::class, 'own' ), $this->overrides ) )
+		);
 	}
 
 	/**
@@ -104,15 +121,15 @@ final class Rsvp_Targets {
 	 *
 	 * @since TBD
 	 *
-	 * @param Rsvp_Choice $choice  The choice.
-	 * @param Occurrence  $removed The removed occurrence.
+	 * @param Schedule_Change_Choice $choice  The choice.
+	 * @param Occurrence             $removed The removed occurrence.
 	 *
 	 * @return Occurrence|null The occurrence, or null when the choice moves nothing or the schedule has none.
 	 */
-	public function find( Rsvp_Choice $choice, Occurrence $removed ): ?Occurrence {
+	public function find( Schedule_Change_Choice $choice, Occurrence $removed ): ?Occurrence {
 		return match ( $choice ) {
-			Rsvp_Choice::NEXT       => $this->next( $removed ),
-			Rsvp_Choice::SAME_MONTH => $this->same_month( $removed ),
+			Schedule_Change_Choice::NEXT       => $this->next( $removed ),
+			Schedule_Change_Choice::SAME_MONTH => $this->same_month( $removed ),
 			default                 => null,
 		};
 	}
@@ -182,27 +199,13 @@ final class Rsvp_Targets {
 		$from    = max( $from, new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) );
 		$horizon = Occurrence_Index::get_instance()->horizon();
 		$until   = $to ? min( $to, $horizon ) : $horizon;
-		$found   = array();
-		$firsts  = array();
-
-		foreach ( $this->rules as $rule ) {
-			$firsts[] = $rule->first_occurrence( $this->post_id, $this->status );
-			$found    = array_merge(
-				$found,
-				$from < $until ? $rule->starting( $from, $until, $this->post_id, $this->status ) : array()
-			);
-		}
-
+		$found   = $from < $until ? $this->schedule->in_range( $from, $until, false ) : array();
 		// The series' first occurrence takes RSVPs however far ahead it is.
-		usort( $firsts, array( Occurrences::class, 'compare_start' ) );
-
-		$first = $firsts[0] ?? null;
+		$first = $this->schedule->first();
 
 		if ( $first && $first->start >= max( $from, $until ) && ( ! $to || $first->start < $to ) ) {
 			$found[] = $first;
 		}
-
-		usort( $found, array( Occurrences::class, 'compare_start' ) );
 
 		return array_values(
 			array_filter(

@@ -10,8 +10,9 @@ import {
 	activateOnSpace as activateOnSpaceHelper,
 	initPostContext,
 	postKey,
+	takeStartingData,
 } from '../../helpers/interactivity';
-import { getLimit, resetShowAll } from './show-all';
+import { isShowingAll, setShowAll } from './show-all';
 
 const { state, actions } = store( 'gatherpress', {
 	state: {
@@ -37,63 +38,11 @@ const { state, actions } = store( 'gatherpress', {
 		toggleRsvpVisibility( event ) {
 			event.preventDefault();
 
-			const element = getElement();
-			const rsvpResponseElement = element.ref.closest(
+			const rsvpResponseElement = getElement().ref.closest(
 				'.wp-block-gatherpress-rsvp-response',
 			);
-			const limitEnabled =
-				'1' === rsvpResponseElement.dataset.limitEnabled;
 
-			if ( ! limitEnabled ) {
-				return;
-			}
-
-			const rsvpResponsesElement = rsvpResponseElement.querySelector(
-				'.gatherpress--rsvp-responses',
-			);
-
-			if ( ! rsvpResponsesElement ) {
-				return;
-			}
-
-			const showAll =
-				element.ref.getAttribute( 'aria-label' ) ===
-				element.ref.dataset.showAll;
-
-			// Update the aria-label and inner text for the toggle link.
-			if ( showAll ) {
-				element.ref.setAttribute(
-					'aria-label',
-					element.ref.dataset.showFewer,
-				);
-				element.ref.textContent = element.ref.dataset.showFewer;
-
-				// Show all RSVP responses by removing the 'gatherpress--is-hidden' class.
-				const hiddenElements = rsvpResponsesElement.querySelectorAll(
-					'[data-id].gatherpress--is-hidden',
-				);
-				hiddenElements.forEach( ( el ) =>
-					el.classList.remove( 'gatherpress--is-hidden' ),
-				);
-			} else {
-				element.ref.setAttribute(
-					'aria-label',
-					element.ref.dataset.showAll,
-				);
-				element.ref.textContent = element.ref.dataset.showAll;
-
-				// Show only up to the limit and hide the rest.
-				const limit = getLimit( rsvpResponseElement.dataset.limit );
-				const rsvpItems =
-					rsvpResponsesElement.querySelectorAll( '[data-id]' );
-				rsvpItems.forEach( ( el, index ) => {
-					if ( index >= limit ) {
-						el.classList.add( 'gatherpress--is-hidden' );
-					} else {
-						el.classList.remove( 'gatherpress--is-hidden' );
-					}
-				} );
-			}
+			setShowAll( rsvpResponseElement, ! isShowingAll( rsvpResponseElement ) );
 		},
 	},
 	callbacks: {
@@ -107,12 +56,7 @@ const { state, actions } = store( 'gatherpress', {
 
 			initPostContext( state, stateKey );
 
-			const counts = rsvpResponseElement.dataset.counts
-				? JSON.parse( rsvpResponseElement.dataset.counts )
-				: null;
-
-			// Delete attribute after setting variable. This is just to kick things off...
-			delete rsvpResponseElement.dataset.counts;
+			const counts = takeStartingData( state, stateKey, rsvpResponseElement, 'counts' );
 
 			if ( counts ) {
 				state.posts[ stateKey ] = {
@@ -233,7 +177,7 @@ const { state, actions } = store( 'gatherpress', {
 		},
 		showHideToggle() {
 			// For the attendees the page came with. The RSVP Template block does it again when it lists others.
-			resetShowAll( getElement().ref.closest( '.wp-block-gatherpress-rsvp-response' ) );
+			setShowAll( getElement().ref.closest( '.wp-block-gatherpress-rsvp-response' ), false );
 		},
 	},
 } );

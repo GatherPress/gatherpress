@@ -34,6 +34,8 @@ use WP_Query;
  *
  * - The event's plain URL redirects to its next occurrence's page, or its last once all have ended,
  *   as do its feed, embed and calendar downloads. The sitemap lists that occurrence.
+ * - An occurrence that moved on its own has its new date in its URL, and its earlier URLs redirect there, as
+ *   `Permalink` has them.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
  *   moved it.
  * - A key the series no longer has, within its occurrences, redirects: to the same
@@ -400,13 +402,13 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null for a key whose page isn't found or an event without occurrences.
 	 */
 	public function leads_to( Event $event, string $key ): ?Occurrence {
-		$day = $this->day_of( $key );
+		$day = Permalink::day_of( $key );
 
 		if ( ! $day ) {
 			return null;
 		}
 
-		return $event->occurrences()->find( $key )
+		return Permalink::find( $event, $key )
 			?? $this->moved_to( $event, $key )
 			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
 	}
@@ -427,7 +429,7 @@ final class Pages {
 	public function requested( int $post_id ): ?Occurrence {
 		$key = (string) get_query_var( self::QUERY_VAR );
 
-		return '' === $key ? null : ( new Event( $post_id ) )->occurrences()->find( $key );
+		return '' === $key ? null : Permalink::find( new Event( $post_id ), $key );
 	}
 
 	/**
@@ -473,7 +475,7 @@ final class Pages {
 			&& ! post_password_required( $post )
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
 
-		return $repeats ? self::url( $link, $occurrence['recurrence_id'] ) : $link;
+		return $repeats ? self::url( $link, Permalink::key( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
 	}
 
 	/**
@@ -515,7 +517,7 @@ final class Pages {
 	}
 
 	/**
-	 * Whether a request for a repeating event's plain URL can go to an occurrence's.
+	 * Whether a request for a repeating event's plain URL, or for where an occurrence was, can go to an occurrence's.
 	 *
 	 * Not an editor's preview, which shows unsaved changes to the series. Anyone
 	 * can add the preview arg to a URL, so others are redirected. A form sent to
@@ -553,7 +555,7 @@ final class Pages {
 	 * @return string The URL.
 	 */
 	protected function next_url( WP_Post $post, Occurrence $occurrence ): string {
-		$url  = self::url( (string) get_permalink( $post ), $occurrence->recurrence_id );
+		$url  = Permalink::url( (string) get_permalink( $post ), $occurrence );
 		$args = array();
 		$own  = array();
 
@@ -671,7 +673,7 @@ final class Pages {
 		$occurrence = $repeats ? ( new Event( $post->ID ) )->occurrences()->primary() : null;
 
 		if ( $occurrence ) {
-			$entry['loc'] = self::url( (string) get_permalink( $post ), $occurrence->recurrence_id );
+			$entry['loc'] = Permalink::url( (string) get_permalink( $post ), $occurrence );
 		}
 
 		return $entry;
@@ -728,8 +730,16 @@ final class Pages {
 		}
 
 		$event      = new Event( $post->ID );
-		$valid      = null !== $this->day_of( $key );
-		$occurrence = $valid ? $event->occurrences()->find( $key ) : null;
+		$valid      = null !== Permalink::day_of( $key );
+		$named      = $valid ? Permalink::find( $event, $key ) : null;
+		$occurrence = $named ? Move::shown( $event, $named->recurrence_id ) : null;
+
+		// An occurrence that moved has its new date in its URL. Not a 301, which browsers keep, since it can move back.
+		if ( $named && Permalink::key( $post->ID, $named->recurrence_id ) !== $key && $this->can_redirect( $post ) ) {
+			$this->redirect( $this->next_url( $post, $named ), 302 );
+
+			return;
+		}
 
 		// The page's post carries the occurrence as a joined row does, so a loop's own rows still show theirs.
 		if ( $occurrence ) {
@@ -759,7 +769,7 @@ final class Pages {
 	 * @return void
 	 */
 	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
-		$day      = $this->day_of( $key );
+		$day      = Permalink::day_of( $key );
 		$calendar = $this->is_calendar_request();
 		$moved    = $calendar && 8 !== strlen( $key )
 			? $this->carried_to( $event, $key )
@@ -779,7 +789,7 @@ final class Pages {
 
 		$permalink = (string) get_permalink( $post );
 		$next      = $this->after_removed( $event, $day );
-		$target    = $next ? self::url( $permalink, $next->recurrence_id ) : $permalink;
+		$target    = $next ? Permalink::url( $permalink, $next ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
 	}
@@ -846,7 +856,8 @@ final class Pages {
 	 *
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
-	 * the day. For a day without one, the occurrence that moved from it.
+	 * the day. For a day without one, the occurrence that moved from it, on
+	 * its own or with a schedule change.
 	 *
 	 * @since TBD
 	 *
@@ -856,10 +867,11 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day = $this->day_of( $key );
+		$day = Permalink::day_of( $key );
 
 		return $this->carried_to( $event, $key )
 			?? ( $day ? $this->first_on( $event, $day ) : null )
+			?? ( $day ? $event->occurrences()->moved_from( $day ) : null )
 			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 
@@ -890,15 +902,17 @@ final class Pages {
 	 */
 	public function add_notice( string $content ): string {
 		$removed = Utility::get_http_input( INPUT_GET, self::REMOVED_ARG );
-		$day     = $this->day_of( $removed );
+		$day     = Permalink::day_of( $removed );
 		$post_id = get_queried_object_id();
 
 		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );
 
-		// A day that still has an occurrence gets no notice, so a crafted link can't claim it was removed.
+		// A day that still has an occurrence, or whose occurrence moved, gets no notice, so a crafted link can't
+		// claim it was removed.
 		if (
 			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
 			|| post_password_required( $post_id ) || $this->first_on( new Event( $post_id ), $day )
+			|| ( new Event( $post_id ) )->occurrences()->moved_from( $day )
 		) {
 			return $content;
 		}
@@ -951,30 +965,6 @@ final class Pages {
 	}
 
 	/**
-	 * The local day a key names.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $key A key, `Ymd` or `Ymd\THis`.
-	 *
-	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key or time.
-	 */
-	protected function day_of( string $key ): ?DateTimeImmutable {
-		$utc    = new DateTimeZone( 'UTC' );
-		$format = 8 === strlen( $key ) ? '!Ymd' : '!Ymd\THis';
-		$moment = 1 === preg_match( '/^' . self::KEY_PATTERN . '$/', $key )
-			? DateTimeImmutable::createFromFormat( $format, $key, $utc )
-			: false;
-
-		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
-		if ( ! $moment || $moment->format( substr( $format, 1 ) ) !== $key ) {
-			return null;
-		}
-
-		return $moment->setTime( 0, 0 );
-	}
-
-	/**
 	 * The event's first occurrence on a local day.
 	 *
 	 * @since TBD
@@ -1008,17 +998,28 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if the series has none later.
 	 */
 	protected function next_after( Event $event, DateTimeImmutable $day ): ?Occurrence {
-		$next = null;
+		$post_id = $event->post->ID ?? 0;
+		$moved   = $event->occurrences()->moved();
+		$found   = array_filter(
+			$moved,
+			static fn( Occurrence $occurrence ): bool => $occurrence->start->format( 'Ymd' ) > $day->format( 'Ymd' )
+		);
 
 		foreach ( $event->rules()->all() as $rule ) {
-			$late = $this->first_of( $rule, $rule->next_date( $day->modify( '+1 day' ) ), $event->post->ID ?? 0 );
+			$late = $this->first_of( $rule, $rule->next_date( $day->modify( '+1 day' ) ), $post_id );
 
-			if ( $late && ( ! $next || $late->start < $next->start ) ) {
-				$next = $late;
+			while ( $late && isset( $moved[ strtolower( $late->recurrence_id ) ] ) ) {
+				$late = $rule->next_occurrence(
+					$late->end->modify( '+1 second' ),
+					$post_id,
+					Event_Status::STATUS_SCHEDULED
+				);
 			}
+
+			$found[] = $late;
 		}
 
-		return $next;
+		return Schedule::merge( array_filter( $found ) )[0] ?? null;
 	}
 
 	/**
