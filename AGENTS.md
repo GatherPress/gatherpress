@@ -521,7 +521,9 @@ Unit tests can all pass while the feature is broken for the person using it. **A
 - fixes a bug that only shows when the editor, the saved data and the public page work together, or
 - changes who gets an email, or when.
 
-It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully. When a change looks like it needs one and you leave it out, say why in the pull request.
+It isn't needed for a refactor, styling, docs, tooling, or logic that unit tests cover fully.
+
+**The `E2E test` workflow checks this.** It fails a pull request into `develop` that changes code in `src/`, `includes/` or `uninstall.php` without adding to a spec in `test/e2e/`. Changes to only styles or comments pass. When a change doesn't need a test, say why in the pull request and add the `Skip E2E` label. Don't add the label because a test is hard to write, and don't make an empty edit to a spec to get through.
 
 - **Test what GatherPress does, never WordPress core or the browser.** If the test would still pass with GatherPress's code broken, it doesn't belong.
 - **Extend the spec that covers the area** before adding a file. `test/e2e/README.md` says what each one covers.

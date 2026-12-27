@@ -11,6 +11,7 @@ Fixes #
 - [ ] Have you written new tests for your changes, if applicable?
 - [ ] Have you added or updated an end-to-end test, if this changes what people can do or see, or who gets an email? If not, why isn't one needed?
 <!-- See "Does my pull request need one?" in docs/contributor/e2e-tests/README.md. -->
+<!-- If it doesn't need one, say why here and add the "Skip E2E" label, or ask a maintainer to add it. -->
 <!-- Not sure, or can't run them? Say so here, and a maintainer can help. -->
 
 ### AI assistance
