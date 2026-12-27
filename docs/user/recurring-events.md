@@ -52,6 +52,16 @@ If some RSVPs can't be moved or canceled, such as when the database has a proble
 
 RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
 
+## Rename a recurring event
+
+Change the event's title and save. Upcoming occurrences get the new title, and so does one that's under way. Occurrences that have ended keep the title they had, on their pages, in lists and in the calendar.
+
+When some do, a notice at the top of the editor says so, such as: Past occurrences keep the title "Book Club". To give them the new title too, for example after fixing a typo, click **Rename them too**. Occurrences from before an earlier rename keep the title they had then. If you closed the notice or left the editor, change the title back and save, then rename the event again. This works until another occurrence ends.
+
+An occurrence with [its own title](#edit-one-occurrence) keeps it either way, and links don't change. Everything else you change on the event, such as its description, image or venue, shows on past occurrences too.
+
+A rename in Quick Edit or another tool works the same way, without the notice. Once every occurrence has ended, or while the event is a draft, a rename gives past occurrences the new title too, without asking, except for those that kept a title from an earlier rename.
+
 ## Where each occurrence shows
 
 * **A page for each occurrence.** Each occurrence has its own link, the event's link followed by its date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next occurrence.

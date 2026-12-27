@@ -14,6 +14,7 @@ import {
  */
 import { usePostTypeSupports } from '../../helpers/event';
 import RepeatSchedule from '../../components/RepeatSchedule';
+import KeptTitle from '../../components/RepeatSchedule/KeptTitle';
 import OccurrenceSearch from '../../components/RepeatSchedule/OccurrenceSearch';
 import UnfinishedRsvps from '../../components/RepeatSchedule/UnfinishedRsvps';
 
@@ -23,8 +24,9 @@ import UnfinishedRsvps from '../../components/RepeatSchedule/UnfinishedRsvps';
  * A collapsible sidebar panel of its own for how an event repeats, beside
  * Event settings, which keeps the first occurrence's fields, and below it a
  * search of the occurrences to come that opens one of them in the editor.
- * Outside the panel, so it shows with the panel closed, a notice says when
- * RSVPs to removed occurrences couldn't be changed.
+ * Outside the panel, so they show with the panel closed, notices say when
+ * RSVPs to removed occurrences couldn't be changed, and when past occurrences
+ * keep the title the event had.
  *
  * @since TBD
  *
@@ -37,6 +39,7 @@ export const RepeatSchedulePanel = () => {
 		isEvent && (
 			<>
 				<UnfinishedRsvps />
+				<KeptTitle />
 				<PluginDocumentSettingPanel
 					name="gatherpress-repeat-schedule"
 					title={ __( 'Repeat schedule', 'gatherpress' ) }

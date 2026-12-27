@@ -656,6 +656,48 @@ test.describe( 'Recurring events', () => {
 		await expect( eventDate( visitor ) ).toContainText( `${ scheduleDay( 0 ).label } 8:00 pm` );
 	} );
 
+	test( 'an organizer renames a series under way, and chooses whether its past occurrences are renamed too', async ( { page, browser } ) => {
+		await seed( [], { first: -42 } );
+
+		const old = event.title;
+		const renamed = `Mystery readers ${ Date.now() }`;
+		// The address keeps the event's first title.
+		const [ past, upcoming ] = [ occurrenceUrl( -42 ), occurrenceUrl( 0 ) ];
+		const visitor = await view( browser, past );
+		const heading = visitor.getByRole( 'heading', { level: 1 } );
+		const rename = page.getByRole( 'button', { name: 'Rename them too' } );
+
+		await expect( heading ).toHaveText( old );
+
+		await test.step( 'rename the event, which its past occurrences do not follow', async () => {
+			await openSchedule( page, event.eventId );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'textbox', { name: 'Add title' } )
+				.fill( renamed );
+			await save( page );
+			await expect(
+				page
+					.getByRole( 'region', { name: 'Editor content' } )
+					.getByText( `Past occurrences keep the title "${ old }".` ),
+			).toBeVisible();
+			await visitor.goto( upcoming );
+			await expect( heading ).toHaveText( renamed );
+			await visitor.goto( past );
+			await expect( heading ).toHaveText( old );
+		} );
+
+		await test.step( 'rename them too', async () => {
+			await rename.click();
+			await expect(
+				page.getByTestId( 'snackbar' ).filter( { hasText: `Past occurrences renamed to "${ renamed }".` } ),
+			).toBeVisible();
+			await expect( rename ).toHaveCount( 0 );
+			await visitor.reload();
+			await expect( heading ).toHaveText( renamed );
+		} );
+	} );
+
 	test( 'a date that comes back keeps its own title and comments', async ( { page, browser } ) => {
 		await seed( [ [ 'Ann', 7 ] ], { weekdays: [ 'MO', 'TH' ] } );
 
