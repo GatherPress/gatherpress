@@ -91,7 +91,7 @@ final class Import {
 	}
 
 	/**
-	 * Leave out an override whose event can't be told, since nothing could ever use it.
+	 * Leave out an override whose event can't be told, since without one nothing can show it.
 	 *
 	 * Hooked to `wp_import_post_data_raw`. The importer passes over auto-drafts,
 	 * which is the only way to have it leave a post out without an error.
@@ -113,10 +113,7 @@ final class Import {
 
 		printf(
 			/* translators: %s: The occurrence's date and time, such as 20270111T190000. */
-			esc_html__(
-				'Skipped the changes to occurrence %s: no event here has it without other changes.',
-				'gatherpress'
-			),
+			esc_html__( 'Skipped the changes to occurrence %s: no event on this site matches them.', 'gatherpress' ),
 			esc_html( strtoupper( (string) ( $post['post_name'] ?? '' ) ) )
 		);
 		echo '<br />';
@@ -216,7 +213,8 @@ final class Import {
 	 * Another site's event can have the same ID, and even an occurrence at the
 	 * same time. A post's `guid` keeps the address of the site it was made on,
 	 * so it has to be this site's, or its event's, which differs once a site
-	 * has moved to another domain.
+	 * has moved to another domain. Only the host and port are compared, so
+	 * sites in directories of one domain aren't told apart.
 	 *
 	 * @since TBD
 	 *
