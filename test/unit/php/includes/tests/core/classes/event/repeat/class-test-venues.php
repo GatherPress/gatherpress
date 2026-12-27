@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Editor;
 use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Fields;
@@ -23,6 +24,7 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
 use WP_REST_Request;
+use WP_REST_Response;
 use WP_Term;
 
 /**
@@ -236,6 +238,12 @@ class Test_Venues extends Base {
 					'name'     => 'delete_term',
 					'priority' => 10,
 					'callback' => array( $instance, 'stop_deleting' ),
+				),
+				array(
+					'type'     => 'action',
+					'name'     => 'created_term',
+					'priority' => 10,
+					'callback' => array( $instance, 'follow_created' ),
 				),
 				array(
 					'type'     => 'action',
@@ -471,6 +479,7 @@ class Test_Venues extends Base {
 
 		$this->assertInstanceOf( Occurrence::class, $second );
 		$this->assertSame( '_park', $second->with_status( Status::STATUS_CANCELED )->venue );
+		$this->assertSame( '_park', $second->with_dates( $second->start, $second->end )->venue );
 		$this->assertSame( $park->term_id, Venues::term_id( $second ) );
 		$this->assertSame( 0, Venues::term_id( $first ) );
 
@@ -483,14 +492,163 @@ class Test_Venues extends Base {
 		$this->assertNull( $venues->term( $post_id, '_park' ) );
 
 		$other = $this->series( '_cafe' );
-		$this->assertSame( array(), $this->carried( $other ), "A venue that doesn't exist isn't carried." );
+		$this->assertSame( array( '_hall' ), $this->stored( $other ), "A venue that doesn't exist isn't carried." );
 
 		$cafe = $this->venue( 'cafe' );
 		$both = $this->series( '_cafe' );
 		wp_delete_term( $hall->term_id, self::TAXONOMY );
 		$this->assertSame( array( '_cafe' ), $this->stored( $both ) );
 		$this->assertSame( array( '_cafe' ), $this->carried( $both ), "The rule's venue doesn't become the event's." );
-		$this->assertSame( array( $both ), Venues::only_carrying( array( $cafe->term_id ) ) );
+		$this->assertEqualsCanonicalizing( array( $other, $both ), Venues::only_carrying( array( $cafe->term_id ) ) );
+	}
+
+	/**
+	 * A venue created again with a deleted one's slug has the occurrences back, in lists too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_created
+	 *
+	 * @return void
+	 */
+	public function test_venue_created_again(): void {
+		global $wpdb;
+
+		update_option( Index::SCHEMA_OPTION, Index::SCHEMA_VERSION );
+		$this->venue( 'hall' );
+
+		$park    = $this->venue( 'park' );
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$row     = $this->rows( '_park' )[1];
+
+		$row['starts_on'] = gmdate( 'Y-m-d', strtotime( '+2 days' ) );
+
+		wp_set_object_terms( $post_id, '_hall', self::TAXONOMY );
+		( new Event( $post_id ) )->rules()->replace( array( $row ) );
+		wp_delete_post( get_page_by_path( 'park', OBJECT, Venue::POST_TYPE )->ID, true );
+		wp_delete_term( $park->term_id, self::TAXONOMY );
+		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
+
+		$again = $this->venue( 'park' );
+		$this->assertNotSame( $park->term_id, $again->term_id );
+		$this->assertSame( array( '_hall', '_park' ), $this->stored( $post_id ) );
+		$this->assertSame(
+			array( (string) $again->term_id ),
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->get_col(
+				$wpdb->prepare( 'SELECT DISTINCT venue_term_id FROM %i WHERE post_id = %d', Index::table(), $post_id )
+			)
+		);
+
+		Venues::get_instance()->follow_created( $this->factory()->category->create(), 0, 'category' );
+		$this->assertSame( array( '_hall', '_park' ), $this->stored( $post_id ), 'Another taxonomy.' );
+	}
+
+	/**
+	 * A schedule change whose venue can't be carried is undone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::follow_rules
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_failed_writes_undo_the_change(): void {
+		$this->venue( 'hall' );
+		$this->venue( 'park' );
+
+		$post_id = $this->series( '' );
+		$rules   = ( new Event( $post_id ) )->rules();
+		$refuse  = static fn( $check, $id, $key ) => Venues::META_KEY === $key ? false : $check;
+
+		add_filter( 'add_post_metadata', $refuse, 10, 3 );
+		$refused = $rules->replace( $this->rows( '_park' ) );
+		remove_filter( 'add_post_metadata', $refuse );
+
+		$this->assertInstanceOf( WP_Error::class, $refused );
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
+		$this->assertSame( 'as given', Venues::get_instance()->follow_rules( 'as given', $post_id ) );
+	}
+
+	/**
+	 * A renamed venue is followed even while another save keeps the rules' lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::rename_venue
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::write_venue
+	 *
+	 * @return void
+	 */
+	public function test_rename_without_the_lock(): void {
+		$this->venue( 'hall' );
+		$this->venue( 'park' );
+
+		$post_id = $this->series();
+		$rules   = ( new Event( $post_id ) )->rules();
+		$busy    = static fn( string $sql ): string => str_contains( $sql, 'GET_LOCK' ) ? 'SELECT 0' : $sql;
+
+		add_filter( 'query', $busy );
+		$rules->rename_venue( '_park', '_garden' );
+		remove_filter( 'query', $busy );
+		$this->assertSame( '_garden', $rules->all()[1]->venue );
+
+		Utility::invoke_hidden_method( $rules, 'write_venue', array( '_garden', '_park' ) );
+		$this->assertSame( '_park', ( new Event( $post_id ) )->rules()->all()[1]->venue );
+	}
+
+	/**
+	 * An event's REST response names its own venue only, not those of its rules, which can be drafts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::terms
+	 *
+	 * @return void
+	 */
+	public function test_rest_response_leaves_out_carried_venues(): void {
+		$hall = $this->venue( 'hall' );
+		$this->venue( 'park' );
+
+		$post_id  = $this->series();
+		$response = rest_do_request( new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $hall->term_id ), $response->get_data()[ self::TAXONOMY ] );
+	}
+
+	/**
+	 * An occurrence's editor starts from its rule's venue, and saving that venue isn't a change of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Editor::prefill
+	 * @covers \GatherPress\Core\Event\Occurrence\Editor::keep_term_changes
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_editor(): void {
+		$hall = $this->venue( 'hall' );
+		$park = $this->venue( 'park' );
+
+		$editor   = Editor::get_instance();
+		$override = get_post( Overrides::get_instance()->save( $this->series(), self::SECOND, Overrides::STATUS ) );
+		$request  = new WP_REST_Request( 'GET', '/wp/v2/' . Overrides::POST_TYPE );
+		$request->set_param( 'context', 'edit' );
+		Overrides::get_instance()->register_taxonomies();
+
+		$filled = $editor->prefill( new WP_REST_Response( array( self::TAXONOMY => array() ) ), $override, $request );
+		$this->assertSame( array( $park->term_id ), $filled->get_data()[ self::TAXONOMY ] );
+
+		wp_set_object_terms( $override->ID, $hall->term_id, self::TAXONOMY );
+		$editor->keep_term_changes( $override );
+		$this->assertSame( array( '_hall' ), $this->stored( $override->ID ), "The event's venue is a change here." );
+
+		wp_set_object_terms( $override->ID, $park->term_id, self::TAXONOMY );
+		$editor->keep_term_changes( $override );
+		$this->assertSame( array(), $this->stored( $override->ID ), "The rule's venue is followed." );
 	}
 
 	/**

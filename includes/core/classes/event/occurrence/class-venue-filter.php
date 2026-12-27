@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Repeat\Venues;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Query;
 use WP_Tax_Query;
 use WP_Term;
@@ -58,7 +59,7 @@ final class Venue_Filter {
 		$sets      = $tax_query instanceof WP_Tax_Query
 			? self::sets_of( $tax_query->queries, Venues::taxonomies() )
 			: array();
-		// A venue that doesn't exist finds no events, so there is nothing to leave out.
+		// A venue that doesn't exist, alone, finds no events, so there is nothing to leave out.
 		$this->sets = array_values( array_filter( $sets ) );
 	}
 
@@ -156,10 +157,38 @@ final class Venue_Filter {
 			return array_merge( ...$children );
 		}
 
-		// Any of them will do, so the venues are known only when each of them is a filter by venue.
-		return in_array( array(), $children, true )
-			? array()
-			: array( array_values( array_unique( array_merge( ...array_merge( ...$children ) ) ) ) );
+		// Any of them will do, so with one that isn't a filter by venue, which has no sets, nothing is left.
+		$sets = array( array() );
+
+		foreach ( $children as $child ) {
+			$sets = self::either( $sets, $child );
+		}
+
+		return $sets;
+	}
+
+	/**
+	 * The sets an occurrence is in when it is in all of one group's sets, or all of another's.
+	 *
+	 * That is at least one of each pair: `(A and B) or C` is `(A or C) and (B or C)`.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, int[]> $one   The sets of one group.
+	 * @param array<int, int[]> $other The sets of the other.
+	 *
+	 * @return array<int, int[]> The sets.
+	 */
+	private static function either( array $one, array $other ): array {
+		$sets = array();
+
+		foreach ( $one as $first ) {
+			foreach ( $other as $second ) {
+				$sets[] = array_values( array_unique( array_merge( $first, $second ) ) );
+			}
+		}
+
+		return $sets;
 	}
 
 	/**
@@ -185,9 +214,16 @@ final class Venue_Filter {
 		foreach ( (array) ( $filter['terms'] ?? array() ) as $value ) {
 			$term = get_term_by( (string) ( $filter['field'] ?? 'term_id' ), $value, $filter['taxonomy'] );
 
-			if ( $term instanceof WP_Term ) {
-				$ids[] = $term->term_id;
+			if ( ! $term instanceof WP_Term ) {
+				continue;
 			}
+
+			// An online event stays online wherever a rule holds it, so its term says nothing about the venue.
+			if ( ! Venue_Setup::get_instance()->is_venue_term_slug( $term->slug ) ) {
+				return array();
+			}
+
+			$ids[] = $term->term_id;
 		}
 
 		// Without any, it's still a filter by venue, which one that is only one of several ways to match depends on.

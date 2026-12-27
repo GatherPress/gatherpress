@@ -670,9 +670,12 @@ test.describe( 'Recurring events', () => {
 	test( 'an organizer moves a series to another venue, and its past occurrences keep theirs', async ( { page, browser } ) => {
 		const suffix = Date.now();
 		const hall = await createVenue( requestUtils, { title: `Town Hall ${ suffix }`, address: '1 Main Street' } );
+
+		venueIds.push( hall.id );
+
 		const theater = await createVenue( requestUtils, { title: `Theater ${ suffix }`, address: '2 Stage Lane' } );
 
-		venueIds = [ hall.id, theater.id ];
+		venueIds.push( theater.id );
 		await seed( [], { first: -42, content: VENUE_BLOCK } );
 		await requestUtils.rest( {
 			path: `/wp/v2/gatherpress_events/${ event.eventId }`,

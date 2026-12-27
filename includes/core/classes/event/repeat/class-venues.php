@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -102,6 +103,7 @@ final class Venues {
 		add_filter( 'gatherpress_event_rules_written', array( $this, 'follow_rules' ), 10, 2 );
 		add_action( 'pre_delete_term', array( $this, 'start_deleting' ) );
 		add_action( 'delete_term', array( $this, 'stop_deleting' ) );
+		add_action( 'created_term', array( $this, 'follow_created' ), 10, 3 );
 		add_action( 'edit_terms', array( $this, 'note_slug' ), 10, 2 );
 		add_action( 'edited_term', array( $this, 'follow_slug' ), 10, 3 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_hooks' ) );
@@ -385,16 +387,16 @@ final class Venues {
 	 * @param mixed $carried Whether everything so far followed the write.
 	 * @param int   $post_id The event's post ID.
 	 *
-	 * @return mixed `$carried`, unchanged.
+	 * @return mixed False when the terms couldn't be written, which undoes the write, otherwise `$carried` unchanged.
 	 */
 	public function follow_rules( mixed $carried, int $post_id ): mixed {
 		$taxonomy = self::taxonomy_of( $post_id );
 
-		if ( '' !== $taxonomy && $this->has_venues( $post_id, $taxonomy ) ) {
-			$this->carry( $post_id, $this->own( $post_id ) );
-		}
+		$is_written = '' === $taxonomy
+			|| ! $this->has_venues( $post_id, $taxonomy )
+			|| $this->carry( $post_id, $this->own( $post_id ) );
 
-		return $carried;
+		return $is_written ? $carried : false;
 	}
 
 	/**
@@ -421,6 +423,52 @@ final class Venues {
 	 */
 	public function stop_deleting(): void {
 		$this->deleting = false;
+	}
+
+	/**
+	 * Bring events back to a venue their rules name, when one is created again with the slug of a deleted one.
+	 *
+	 * Hooked to `created_term`. The occurrences show it at once, so lists have
+	 * to find them there too.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @param int    $term_id  The term ID.
+	 * @param int    $tt_id    The term taxonomy ID. Required by the hook's signature.
+	 * @param string $taxonomy The taxonomy.
+	 *
+	 * @return void
+	 */
+	public function follow_created( int $term_id, int $tt_id, string $taxonomy ): void {
+		$term = in_array( $taxonomy, self::taxonomies(), true ) ? get_term( $term_id, $taxonomy ) : null;
+
+		if ( ! $term instanceof WP_Term ) {
+			return;
+		}
+
+		// The meta outlives the term, so it still says which events were there.
+		$post_ids = get_posts(
+			array(
+				'post_type'        => get_post_types_by_support( Event::SUPPORT ),
+				'post_status'      => array_keys( get_post_stati() ),
+				'fields'           => 'ids',
+				'posts_per_page'   => -1,
+				'suppress_filters' => true,
+				// phpcs:disable WordPress.DB.SlowDBQuery -- Few events have the meta.
+				'meta_key'         => self::META_KEY,
+				'meta_value'       => $term->slug,
+				// phpcs:enable WordPress.DB.SlowDBQuery
+			)
+		);
+
+		foreach ( $post_ids as $post_id ) {
+			if ( self::taxonomy_of( $post_id ) === $taxonomy ) {
+				$this->carry( $post_id, $this->own( $post_id ) );
+				Index::get_instance()->rebuild( $post_id );
+			}
+		}
 	}
 
 	/**
@@ -476,7 +524,7 @@ final class Venues {
 
 		foreach ( $post_ids as $post_id ) {
 			if ( in_array( $before, self::rule_venues( $post_id ), true ) ) {
-				Rules::rename_venue( $post_id, $before, $term->slug );
+				( new Event( $post_id ) )->rules()->rename_venue( $before, $term->slug );
 			}
 
 			if ( in_array( $before, self::carried( $post_id ), true ) ) {
@@ -547,44 +595,55 @@ final class Venues {
 	/**
 	 * Give an event the terms of its rules' venues that aren't its own, and take off those no rule has any more.
 	 *
+	 * The meta also names a venue that was deleted, for as long as a rule does.
+	 *
 	 * @since TBD
 	 *
 	 * @param int      $post_id The event's post ID.
 	 * @param string[] $own     The slugs of the event's own venue terms.
 	 *
-	 * @return void
+	 * @return bool False if any of it couldn't be written.
 	 */
-	protected function carry( int $post_id, array $own ): void {
+	protected function carry( int $post_id, array $own ): bool {
 		$taxonomy = self::taxonomy_of( $post_id );
 		$before   = self::carried( $post_id );
+		$venues   = array_values( array_diff( self::rule_venues( $post_id ), $own ) );
 		$ids      = array();
 
-		foreach ( array_diff( self::rule_venues( $post_id ), $own ) as $slug ) {
+		foreach ( $venues as $slug ) {
 			$term = $this->term( $post_id, $slug );
 
 			if ( $term ) {
-				$ids[ $slug ] = $term->term_id;
+				$ids[] = $term->term_id;
 			}
 		}
 
-		$gone          = array_diff( $before, array_keys( $ids ) );
+		$gone          = array_diff( $before, $venues );
+		$is_written    = true;
 		$this->writing = true;
 
 		try {
 			// The meta covers a term for as long as the event has it, so it's never read as the event's own.
-			foreach ( array_diff( array_keys( $ids ), $before ) as $slug ) {
-				add_post_meta( $post_id, self::META_KEY, $slug );
+			foreach ( array_diff( $venues, $before ) as $slug ) {
+				$is_written = add_post_meta( $post_id, self::META_KEY, $slug ) && $is_written;
 			}
 
-			wp_set_object_terms( $post_id, array_values( $ids ), $taxonomy, true );
-			wp_remove_object_terms( $post_id, array_values( array_diff( $gone, $own ) ), $taxonomy );
+			if ( $is_written ) {
+				wp_set_object_terms( $post_id, $ids, $taxonomy, true );
+				wp_remove_object_terms( $post_id, array_values( array_diff( $gone, $own ) ), $taxonomy );
 
-			foreach ( $gone as $slug ) {
-				delete_post_meta( $post_id, self::META_KEY, $slug );
+				foreach ( $gone as $slug ) {
+					delete_post_meta( $post_id, self::META_KEY, $slug );
+				}
 			}
 		} finally {
 			$this->writing = false;
 		}
+
+		// Read back, since core doesn't report a term it couldn't insert.
+		return $is_written
+			&& ! array_diff( $ids, array_column( self::stored( $post_id ), 'term_id' ) )
+			&& ! array_diff( self::carried( $post_id ), $venues );
 	}
 
 	/**

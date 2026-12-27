@@ -8,8 +8,10 @@
 
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
+use GatherPress\Core\Blocks\Calendar_Query;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
+use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index;
@@ -19,6 +21,8 @@ use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use WP_Post;
 use WP_Query;
+use WP_REST_Request;
+use WP_REST_Response;
 use WP_Term;
 
 /**
@@ -224,6 +228,7 @@ class Test_Venue_Filter extends Base {
 	 * @covers ::sql
 	 * @covers ::allows
 	 * @covers ::carrying
+	 * @covers ::either
 	 * @covers ::sets_of
 	 * @covers ::set_of
 	 *
@@ -261,6 +266,15 @@ class Test_Venue_Filter extends Base {
 		$this->assertSame( array( true, true ), $this->allowed( $either ) );
 		$this->assertSame( " AND `i`.venue_term_id IN ( 0, {$hall}, {$park} )", $either->sql( 'i' ) );
 
+		$nested = $this->venue_filter(
+			array(
+				'relation' => 'OR',
+				array( $this->filter( 'park' ), $this->filter( 'cafe' ) ),
+				$this->filter( 'hall' ),
+			)
+		);
+		$this->assertSame( array( true, false ), $this->allowed( $nested ), 'At the park, but not the cafe too.' );
+
 		$both = $this->venue_filter( array( $this->filter( 'hall' ), $this->filter( 'park' ) ) );
 		$this->assertSame( array( false, false ), $this->allowed( $both ), 'No occurrence is at both.' );
 	}
@@ -279,15 +293,18 @@ class Test_Venue_Filter extends Base {
 	 * @return void
 	 */
 	public function test_other_filters(): void {
-		$topic   = array(
+		$topic = array(
 			'taxonomy' => 'category',
 			'field'    => 'slug',
 			'terms'    => 'news',
 		);
+		wp_insert_term( 'Online', self::TAXONOMY, array( 'slug' => 'online-event' ) );
+
 		$filters = array(
 			'no terms'           => array(),
 			'another taxonomy'   => array( $topic ),
 			'an excluded venue'  => array( $this->filter( 'park', array( 'operator' => 'NOT IN' ) ) ),
+			'online events'      => array( $this->filter( 'online', array( 'terms' => 'online-event' ) ) ),
 			'a missing venue'    => array( $this->filter( 'missing' ) ),
 			'a venue or a topic' => array(
 				'relation' => 'OR',
@@ -323,6 +340,50 @@ class Test_Venue_Filter extends Base {
 		$this->assertSame( array( $this->day( 15 ), $this->day( 22 ) ), $this->dates( $at( 'park' ) ) );
 		$this->assertSame( array(), $this->dates( $at( 'cafe' ) ) );
 		$this->assertCount( 4, $this->dates( array() ) );
+
+		$once = array( Query::OCCURRENCES_PARAM => false );
+		$this->assertSame( array( $this->day( 1 ) ), $this->dates( $at( 'hall' ) + $once ) );
+		$this->assertSame( array( $this->day( 15 ) ), $this->dates( $at( 'park' ) + $once ), 'Its first one there.' );
+	}
+
+	/**
+	 * The calendar editor's preview lists only the occurrences at the venue it's filtered by.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Blocks\Calendar_Query::add_rest_occurrences
+	 * @covers \GatherPress\Core\Blocks\Calendar_Query::rest_post_type_query
+	 *
+	 * @return void
+	 */
+	public function test_calendar_editor(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$calendar = Calendar_Query::get_instance();
+		$request  = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', $this->day( 0 ) );
+		$request->set_param( 'end_date', $this->day( 40 ) );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
+
+		$dates = function ( string $name ) use ( $calendar, $request ): array {
+			$args = $this->args( array( $this->filter( $name ) ) ) + array( 'post_type' => Event::POST_TYPE );
+			$calendar->rest_post_type_query( $args, $request );
+
+			$response = $calendar->add_rest_occurrences(
+				new WP_REST_Response( array() ),
+				get_post( $this->series ),
+				$request
+			);
+
+			return array_map(
+				static fn( array $row ): string => substr( $row['start'], 0, 10 ),
+				$response->get_data()['gatherpress_occurrences']
+			);
+		};
+
+		$this->assertSame( array( $this->day( 15 ), $this->day( 22 ) ), $dates( 'park' ) );
+		$this->assertSame( array( $this->day( 1 ), $this->day( 8 ) ), $dates( 'hall' ) );
 	}
 
 	/**

@@ -23,13 +23,16 @@ use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
+use WeakMap;
 use WP_Block;
 use WP_Block_Supports;
 use WP_HTML_Tag_Processor;
 use WP_Post;
+use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -67,6 +70,14 @@ final class Calendar_Query {
 	protected array $calendar_queries = array();
 
 	/**
+	 * The venues each of the editor's calendar requests is filtered by.
+	 *
+	 * @since TBD
+	 * @var WeakMap<WP_REST_Request<array<string, mixed>>, Venue_Filter>
+	 */
+	protected WeakMap $venue_filters;
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -74,6 +85,7 @@ final class Calendar_Query {
 	 * @since 0.37.0
 	 */
 	protected function __construct() {
+		$this->venue_filters = new WeakMap();
 		$this->setup_hooks();
 	}
 
@@ -208,8 +220,14 @@ final class Calendar_Query {
 		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
 		$statuses    = Occurrence_Status::of_occurrences( $post->ID );
 		$rows        = array();
+		$filter      = $this->venue_filters[ $request ] ?? null;
 
 		foreach ( $occurrences as $occurrence ) {
+			// A list filtered by a venue has the event when any of its occurrences is there.
+			if ( $filter && ! $filter->allows( $occurrence ) ) {
+				continue;
+			}
+
 			$row = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $occurrence->start->format( 'Y-m-d H:i:s' ),
@@ -357,6 +375,11 @@ final class Calendar_Query {
 
 		if ( $is_event ) {
 			unset( $args[ Query::EVENT_QUERY_PARAM ] );
+
+			$query = new WP_Query();
+			$vars  = $query->fill_query_vars( $args );
+			$query->parse_tax_query( $vars );
+			$this->venue_filters[ $request ] = new Venue_Filter( $query );
 		}
 
 		$date_clause = $this->build_rest_date_clause( $parameters, $is_event );
