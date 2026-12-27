@@ -126,12 +126,20 @@ final class Index {
 	const BUILD_ACTION = 'gatherpress_event_occurrence_index_build';
 
 	/**
-	 * How many repeating events a build or daily run expands per request.
+	 * How many repeating events a build or daily run expands per batch.
 	 *
 	 * @since TBD
 	 * @var int
 	 */
 	const BATCH_SIZE = 50;
+
+	/**
+	 * How long a cron run works through batches before it leaves the rest to the next, in seconds.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const TIME_LIMIT = 20;
 
 	/**
 	 * Seconds a scheduled build batch can wait before a page view runs it instead.
@@ -244,8 +252,8 @@ final class Index {
 		add_action( 'deleted_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
 		add_action( 'delete_post_meta', array( $this, 'handle_rule_meta_bulk_delete' ), 10, 3 );
 		add_action( 'shutdown', array( $this, 'rebuild_pending' ) );
-		add_action( self::CRON_ACTION, array( $this, 'extend' ) );
-		add_action( self::BUILD_ACTION, array( $this, 'build_batch' ) );
+		add_action( self::CRON_ACTION, array( $this, 'run_extend' ) );
+		add_action( self::BUILD_ACTION, array( $this, 'run_build' ) );
 	}
 
 	/**
@@ -335,9 +343,55 @@ final class Index {
 	}
 
 	/**
+	 * Run a build's batches until it is done or the time is up.
+	 *
+	 * Hooked to `BUILD_ACTION`. A site with thousands of repeating events
+	 * would otherwise wait for a cron run per batch, which takes hours where
+	 * cron runs every few minutes.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function run_build(): void {
+		$this->run_batches(
+			function (): bool {
+				$before = $this->stored( self::BUILD_OPTION );
+
+				$this->build_batch();
+
+				$after = $this->stored( self::BUILD_OPTION );
+
+				// The same event as before means another request holds the lock, so the build is left to it.
+				return null !== $after && $after !== $before;
+			},
+			microtime( true ) + self::TIME_LIMIT
+		);
+	}
+
+	/**
+	 * Run batches while more remain, until the time is up.
+	 *
+	 * Each batch has scheduled the next by the time it ends, so a run that
+	 * PHP stops, or that has no time left, leaves the rest to cron.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $batch Runs a batch, and returns whether to go on with the next.
+	 * @param float    $end   When to start no more batches, as `microtime( true )` gives it.
+	 *
+	 * @return void
+	 */
+	protected function run_batches( callable $batch, float $end ): void {
+		do {
+			$more = $batch();
+		} while ( $more && microtime( true ) < $end );
+	}
+
+	/**
 	 * Expand the next batch of events with rules, and publish the index after the last.
 	 *
-	 * Hooked to `BUILD_ACTION`, and run in the request that starts a build.
+	 * Run by `run_build()`, and in the request that starts a build.
 	 * Each batch schedules the next while more remain. A batch whose
 	 * writes fail, or that finds the index went stale, ends the build and
 	 * keeps the lock, so the next build waits out `LOCK_TIMEOUT`.
@@ -385,6 +439,8 @@ final class Index {
 			} else {
 				delete_option( self::BUILD_OPTION );
 				update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+				// The batch before this one scheduled it, and a cron run may have gone straight on to it.
+				wp_clear_scheduled_hook( self::BUILD_ACTION );
 			}
 
 			$this->unlock();
@@ -961,10 +1017,39 @@ final class Index {
 	}
 
 	/**
-	 * Move published repeating events' rows forward to the horizon, a batch at a time.
+	 * Run the daily run's batches until it is done or the time is up.
 	 *
-	 * Hooked to the daily cron, which starts at the first event, and to the
-	 * runs each batch schedules for the next, which `EXTEND_OPTION` notes so
+	 * Hooked to `CRON_ACTION`: daily, which starts at the first event, and as
+	 * the single events each batch schedules for the next.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $after Start after this post ID.
+	 *
+	 * @return void
+	 */
+	public function run_extend( int $after = 0 ): void {
+		$this->run_batches(
+			function () use ( &$after ): bool {
+				$this->extend( $after );
+
+				if ( 0 < $after ) {
+					// After the batch rather than before, so one that PHP stops is still scheduled.
+					wp_clear_scheduled_hook( self::CRON_ACTION, array( $after ) );
+				}
+
+				$after = (int) ( get_option( self::EXTEND_OPTION )['after'] ?? 0 );
+
+				return 0 < $after;
+			},
+			microtime( true ) + self::TIME_LIMIT
+		);
+	}
+
+	/**
+	 * Move a batch of published repeating events' rows forward to the horizon.
+	 *
+	 * Each full batch schedules the next, which `EXTEND_OPTION` notes so
 	 * a page view can run one WP-Cron doesn't. Only occurrences after an event's
 	 * last row are added, so a run that stops leaves nothing to undo, and
 	 * the next day's run adds what it missed. Drafts and trashed events

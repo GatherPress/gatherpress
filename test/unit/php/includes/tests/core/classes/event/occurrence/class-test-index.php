@@ -271,13 +271,13 @@ class Test_Index extends Base {
 				'type'     => 'action',
 				'name'     => Occurrence_Index::CRON_ACTION,
 				'priority' => 10,
-				'callback' => array( $instance, 'extend' ),
+				'callback' => array( $instance, 'run_extend' ),
 			),
 			array(
 				'type'     => 'action',
 				'name'     => Occurrence_Index::BUILD_ACTION,
 				'priority' => 10,
-				'callback' => array( $instance, 'build_batch' ),
+				'callback' => array( $instance, 'run_build' ),
 			),
 		);
 
@@ -727,6 +727,107 @@ class Test_Index extends Base {
 
 		$this->assertTrue( $index->is_ready(), 'A full last batch.' );
 		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ) );
+	}
+
+	/**
+	 * One cron run works through every batch it has time for, rather than waiting for a run per batch.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::run_build
+	 * @covers ::run_extend
+	 * @covers ::run_batches
+	 * @covers ::build_batch
+	 *
+	 * @return void
+	 */
+	public function test_cron_run_goes_on(): void {
+		$index    = Occurrence_Index::get_instance();
+		$post_ids = $this->series( Occurrence_Index::BATCH_SIZE + 1 );
+		$last     = end( $post_ids );
+		$next     = array( $post_ids[ Occurrence_Index::BATCH_SIZE - 1 ] );
+
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
+		$index->delete( $last );
+		$index->run_extend();
+
+		$this->assertSame( array( '20990105T190000' ), $this->keys( $last ), 'The daily run reached the last event.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::CRON_ACTION, $next ), 'Nothing left for cron.' );
+		$this->assertSame( array(), get_option( Occurrence_Index::EXTEND_OPTION ), 'Nor for a page view.' );
+
+		$index->delete( $last );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		$index->run_build();
+
+		$this->assertTrue( $index->is_ready(), 'The build is done.' );
+		$this->assertSame( array( '20990105T190000' ), $this->keys( $last ), 'With the last event in it.' );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'No empty run follows.' );
+
+		// Another request's build is left to it, rather than tried again until the time is up.
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
+		add_option( Occurrence_Index::LOCK_OPTION, (string) time(), '', false );
+
+		$start = microtime( true );
+
+		$index->run_build();
+
+		$this->assertLessThan( Occurrence_Index::TIME_LIMIT / 2, microtime( true ) - $start );
+		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Untouched.' );
+	}
+
+	/**
+	 * A run starts no batch once its time is up, and one that is stopped leaves its batch scheduled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::run_batches
+	 * @covers ::run_extend
+	 *
+	 * @return void
+	 */
+	public function test_cron_run_cut_short(): void {
+		$index = Occurrence_Index::get_instance();
+		$runs  = 0;
+		$batch = static function () use ( &$runs ): bool {
+			return ++$runs < 3;
+		};
+
+		Utility::invoke_hidden_method( $index, 'run_batches', array( $batch, microtime( true ) - 1 ) );
+		$this->assertSame( 1, $runs, 'Out of time.' );
+
+		Utility::invoke_hidden_method( $index, 'run_batches', array( $batch, microtime( true ) + 60 ) );
+		$this->assertSame( 3, $runs, 'Until none is left.' );
+
+		$post_ids = $this->series( Occurrence_Index::BATCH_SIZE + 1 );
+		$next     = $post_ids[ Occurrence_Index::BATCH_SIZE - 1 ];
+		$stop     = static function ( mixed $value ) use ( $next ): mixed {
+			// The second batch starts by clearing the note the first one left.
+			if ( ( get_option( Occurrence_Index::EXTEND_OPTION )['after'] ?? 0 ) === $next ) {
+				throw new RuntimeException( 'Stopped.' );
+			}
+
+			return $value;
+		};
+
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION );
+		add_filter( 'pre_update_option_' . Occurrence_Index::EXTEND_OPTION, $stop );
+
+		try {
+			$index->run_extend();
+			$this->fail( 'The second batch did not start.' );
+		} catch ( RuntimeException $error ) {
+			$this->assertSame( 'Stopped.', $error->getMessage() );
+		} finally {
+			remove_filter( 'pre_update_option_' . Occurrence_Index::EXTEND_OPTION, $stop );
+		}
+
+		$this->assertIsInt(
+			wp_next_scheduled( Occurrence_Index::CRON_ACTION, array( $next ) ),
+			'Cron still has the batch that was stopped.'
+		);
+		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION, array( $next ) );
 	}
 
 	/**
