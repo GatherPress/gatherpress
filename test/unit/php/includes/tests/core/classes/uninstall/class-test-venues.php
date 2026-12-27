@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Uninstall\Preferences;
 use GatherPress\Core\Uninstall\Venues;
 use GatherPress\Core\Venue;
@@ -210,6 +211,184 @@ class Test_Venues extends Base {
 			0,
 			$relationship_rows,
 			'The event stops being tagged with a venue that is gone.'
+		);
+	}
+
+	/**
+	 * The meta keys a post still has, read from the table since the task deletes with SQL.
+	 *
+	 * Leaves out the two keys WordPress adds to a post when it's published.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return string[] The meta keys, sorted.
+	 */
+	protected function stored_keys( int $post_id ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying rows in a test.
+		return $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT meta_key FROM {$wpdb->postmeta}
+				WHERE post_id = %d AND meta_key NOT IN ( '_pingme', '_encloseme' )
+				ORDER BY meta_key",
+				$post_id
+			)
+		);
+	}
+
+	/**
+	 * Every key GatherPress registers for venues is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::meta_keys
+	 * @covers ::information_keys
+	 *
+	 * @return void
+	 */
+	public function test_meta_keys_cover_the_registered_venue_meta(): void {
+		$expected = array_filter(
+			array_keys( get_registered_meta_keys( 'post', Venue::POST_TYPE ) ),
+			static fn( string $key ): bool => str_contains( $key, 'gatherpress_' )
+		);
+
+		$this->assertContains( 'gatherpress_address', $expected, 'The venue meta is registered.' );
+		$this->assertSame(
+			array(),
+			array_values( array_diff( $expected, Venues::meta_keys() ) ),
+			'A key added to venues has to be added to the uninstall task too.'
+		);
+		$this->assertContains(
+			'gatherpress_country_code',
+			Venues::information_keys(),
+			'The address parts are details.'
+		);
+		$this->assertNotContains( 'gatherpress_map_zoom', Venues::information_keys(), 'The map display is not.' );
+		$this->assertSame(
+			array(),
+			array_intersect( Venues::meta_keys(), Geo_Sync::FIELDS ),
+			'The shared location keys are not removed by name alone.'
+		);
+	}
+
+	/**
+	 * Another plugin's venue and its revisions stay, and lose only GatherPress's venue meta.
+	 *
+	 * The post type isn't registered when the task runs, as in a real uninstall.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_locations
+	 * @covers \GatherPress\Core\Uninstall\Post_Type::remove_meta
+	 *
+	 * @return void
+	 */
+	public function test_removes_venue_meta_from_other_plugins_posts(): void {
+		global $wpdb;
+
+		register_post_type( 'unit_hall' );
+
+		$this->arm_uninstall( Preferences::TASK_VENUES );
+
+		$hall_id     = (int) self::factory()->post->create( array( 'post_type' => 'unit_hall' ) );
+		$revision_id = (int) self::factory()->post->create(
+			array(
+				'post_type'   => 'revision',
+				'post_parent' => $hall_id,
+			)
+		);
+		$kept        = array( 'gatherpress_capacity', 'gatherpress_companion_note', 'hall_owner' );
+
+		foreach ( array_merge( Venues::meta_keys(), Geo_Sync::FIELDS, $kept ) as $meta_key ) {
+			add_post_meta( $hall_id, $meta_key, '1' );
+		}
+
+		// Not `add_post_meta()`, which writes a revision's meta to its parent.
+		add_metadata( 'post', $revision_id, 'gatherpress_address', '1 Main St' );
+
+		unregister_post_type( 'unit_hall' );
+
+		( new Venues() )->run();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verifying the rows survived.
+		$rows = (int) $wpdb->get_var(
+			$wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE ID IN ( %d, %d )", $hall_id, $revision_id )
+		);
+
+		$this->assertSame( 2, $rows, 'The posts belong to the other plugin, so they stay.' );
+		$this->assertSame(
+			$kept,
+			$this->stored_keys( $hall_id ),
+			'Event meta, a companion plugin\'s meta and the other plugin\'s own meta stay.'
+		);
+		$this->assertSame( array(), $this->stored_keys( $revision_id ), 'A revision loses its copy of the address.' );
+	}
+
+	/**
+	 * Another plugin's venue keeps its meta when venues were not opted in to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 *
+	 * @return void
+	 */
+	public function test_leaves_other_plugins_venue_meta_without_opt_in(): void {
+		register_post_type( 'unit_hall' );
+
+		$hall_id = (int) self::factory()->post->create( array( 'post_type' => 'unit_hall' ) );
+
+		add_post_meta( $hall_id, 'gatherpress_address', '1 Main St' );
+
+		unregister_post_type( 'unit_hall' );
+
+		( new Venues() )->run();
+
+		$this->assertSame( array( 'gatherpress_address' ), $this->stored_keys( $hall_id ), 'Nothing is removed.' );
+	}
+
+	/**
+	 * A location only goes from a post with GatherPress venue details.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove_locations
+	 *
+	 * @return void
+	 */
+	public function test_remove_locations_only_from_venues(): void {
+		register_post_type( 'unit_hall' );
+
+		$hall_id = (int) self::factory()->post->create( array( 'post_type' => 'unit_hall' ) );
+		$post_id = (int) self::factory()->post->create();
+
+		foreach ( Geo_Sync::FIELDS as $geo_key ) {
+			add_post_meta( $hall_id, $geo_key, '1' );
+			add_post_meta( $post_id, $geo_key, '1' );
+		}
+
+		add_post_meta( $hall_id, 'gatherpress_city', 'Montclair' );
+
+		unregister_post_type( 'unit_hall' );
+
+		Utility::invoke_hidden_method( new Venues(), 'remove_locations' );
+
+		$geo_keys = Geo_Sync::FIELDS;
+		sort( $geo_keys );
+
+		$this->assertSame(
+			array( 'gatherpress_city' ),
+			$this->stored_keys( $hall_id ),
+			'GatherPress derived this location from the venue details.'
+		);
+		$this->assertSame(
+			$geo_keys,
+			$this->stored_keys( $post_id ),
+			'Another plugin wrote this location, so it stays.'
 		);
 	}
 

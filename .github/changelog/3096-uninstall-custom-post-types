@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Deleting GatherPress with the option to remove events or venues turned on now also removes the details it stored on events and venues that belong to another plugin, such as dates, RSVP settings, and addresses. The posts themselves stay.
