@@ -75,6 +75,7 @@ final class Custom_Fields {
 
 		// Once every plugin has registered its meta on `init`, at whatever priority.
 		add_action( 'wp_loaded', array( $this, 'register' ) );
+		add_filter( 'map_meta_cap', array( $this, 'map_meta_cap' ), 10, 4 );
 		add_filter( "rest_prepare_{$post_type}", array( $this, 'prefill' ), 10, 3 );
 		add_filter( 'rest_prepare_autosave', array( $this, 'prefill' ), 10, 3 );
 		add_action( "rest_after_insert_{$post_type}", array( $this, 'keep_changes' ), 10, 2 );
@@ -87,7 +88,8 @@ final class Custom_Fields {
 	 * doesn't set a field has nothing stored and reads the event's. Overrides
 	 * don't have revisions, so neither do their fields. A key two event post
 	 * types register keeps the first one's arguments, since they share the
-	 * override post type.
+	 * override post type, but who may set it is up to the occurrence's own
+	 * event, through `map_meta_cap()`.
 	 *
 	 * @since TBD
 	 *
@@ -106,6 +108,47 @@ final class Custom_Fields {
 				register_post_meta( Overrides::POST_TYPE, (string) $meta_key, $args );
 			}
 		}
+	}
+
+	/**
+	 * Let someone set an occurrence's field only if they may set its event's.
+	 *
+	 * Hooked to `map_meta_cap`. A field's own rule on who may set it belongs to
+	 * the event's post type, and overrides of every event post type share one.
+	 * A key registered for overrides but not for the event's post type keeps
+	 * the rule it was registered with.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $caps    The capabilities required.
+	 * @param string   $cap     The capability checked.
+	 * @param int      $user_id The user ID.
+	 * @param mixed[]  $args    The arguments, the post ID first, then the meta key.
+	 *
+	 * @return string[] The capabilities the event's field takes, for an override's, or the capabilities.
+	 */
+	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
+		if (
+			! isset( $args[0], $args[1] )
+			|| ! in_array( $cap, array( 'edit_post_meta', 'add_post_meta', 'delete_post_meta' ), true )
+		) {
+			return $caps;
+		}
+
+		$series   = Editor::series_of( get_post( (int) $args[0] ) );
+		$meta_key = (string) $args[1];
+
+		if (
+			! $series
+			|| (
+				registered_meta_key_exists( 'post', $meta_key, Overrides::POST_TYPE )
+				&& ! registered_meta_key_exists( 'post', $meta_key, $series->post_type )
+			)
+		) {
+			return $caps;
+		}
+
+		return map_meta_cap( $cap, $user_id, $series->ID, $meta_key );
 	}
 
 	/**
@@ -180,8 +223,7 @@ final class Custom_Fields {
 			if (
 				array_key_exists( $name, $sent )
 				&& metadata_exists( 'post', $post->ID, $meta_key )
-				// As JSON, since a field can hold a list or an object.
-				&& wp_json_encode( $theirs[ $name ] ?? null ) === wp_json_encode( $own[ $name ] ?? null )
+				&& self::comparable( $theirs[ $name ] ?? null ) === self::comparable( $own[ $name ] ?? null )
 			) {
 				delete_post_meta( $post->ID, $meta_key );
 			}
@@ -222,6 +264,32 @@ final class Custom_Fields {
 		}
 
 		return array_combine( $keys, Rest_Fields::rest_names( $post_type, $keys ) );
+	}
+
+	/**
+	 * A field's value as text that is the same for the same value, whatever order an object's keys are in.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $value The value, as the REST API shows it.
+	 *
+	 * @return string The value as JSON.
+	 */
+	protected static function comparable( mixed $value ): string {
+		$sort = static function ( mixed $item ) use ( &$sort ): mixed {
+			if ( ! is_array( $item ) ) {
+				return $item;
+			}
+
+			if ( ! array_is_list( $item ) ) {
+				ksort( $item );
+			}
+
+			return array_map( $sort, $item );
+		};
+
+		// Decoded first, so an object reads as an array too.
+		return (string) wp_json_encode( $sort( json_decode( (string) wp_json_encode( $value ), true ) ) );
 	}
 
 	/**

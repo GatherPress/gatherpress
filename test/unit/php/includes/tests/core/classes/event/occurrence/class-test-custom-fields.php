@@ -100,6 +100,15 @@ class Test_Custom_Fields extends Base {
 			unregister_post_meta( Occurrence_Overrides::POST_TYPE, $meta_key );
 		}
 
+		foreach ( array( Event::POST_TYPE, 'acme_meetup', Occurrence_Overrides::POST_TYPE ) as $post_type ) {
+			unregister_post_meta( $post_type, 'acme_guarded' );
+			unregister_post_meta( $post_type, 'acme_rows' );
+		}
+
+		if ( post_type_exists( 'acme_meetup' ) ) {
+			unregister_post_type( 'acme_meetup' );
+		}
+
 		unregister_meta_key( 'post', 'acme_everywhere' );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 
@@ -184,6 +193,12 @@ class Test_Custom_Fields extends Base {
 					'name'     => 'wp_loaded',
 					'priority' => 10,
 					'callback' => array( $instance, 'register' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'map_meta_cap',
+					'priority' => 10,
+					'callback' => array( $instance, 'map_meta_cap' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -431,5 +446,139 @@ class Test_Custom_Fields extends Base {
 		update_post_meta( $series, 'acme_speaker', 'Edsger' );
 		$this->assertSame( 'Edsger', $shown( 'acme_speaker' ), 'Set back, it follows the event.' );
 		$this->assertFalse( metadata_exists( 'post', $override_id, 'acme_topics' ) );
+	}
+
+	/**
+	 * Who may set an occurrence's field is up to its event's post type, even when another registered the key first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::map_meta_cap
+	 * @covers ::register
+	 *
+	 * @return void
+	 */
+	public function test_map_meta_cap(): void {
+		$series      = $this->series();
+		$override_id = Occurrence_Overrides::get_instance()->save( $series, self::FIRST );
+		$args        = array(
+			'show_in_rest'      => true,
+			'single'            => true,
+			'type'              => 'string',
+			'sanitize_callback' => 'sanitize_key',
+		);
+		$guard       = static fn( bool $allowed, string $key, int $post_id, int $user_id ): bool =>
+			user_can( $user_id, 'manage_options' );
+
+		register_post_type( 'acme_meetup', array( 'supports' => array( Event::SUPPORT ) ) );
+		// The open one first, so its arguments are the ones overrides have.
+		register_post_meta( Occurrence_Overrides::POST_TYPE, 'acme_guarded', $args );
+		register_post_meta( 'acme_meetup', 'acme_guarded', $args );
+		register_post_meta( Event::POST_TYPE, 'acme_guarded', $args + array( 'auth_callback' => $guard ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		foreach ( array( 'edit_post_meta', 'add_post_meta', 'delete_post_meta' ) as $cap ) {
+			$this->assertFalse( current_user_can( $cap, $series, 'acme_guarded' ) );
+			$this->assertFalse( current_user_can( $cap, $override_id, 'acme_guarded' ), $cap );
+			$this->assertTrue( current_user_can( $cap, $override_id, 'acme_speaker' ), $cap );
+		}
+
+		$this->assertSame( 403, $this->save( $override_id, array( 'acme_guarded' => 'Mine' ) )->get_status() );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'acme_guarded' ) );
+
+		unregister_post_meta( Event::POST_TYPE, 'acme_guarded' );
+		$this->assertTrue(
+			current_user_can( 'edit_post_meta', $override_id, 'acme_guarded' ),
+			'A key only overrides have keeps its own rule.'
+		);
+		$this->assertTrue( current_user_can( 'edit_post', $override_id ), 'Other capabilities are left alone.' );
+
+		register_post_meta( Event::POST_TYPE, 'acme_guarded', $args );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->save( $override_id, array( 'acme_guarded' => 'MINE!' ) );
+		$this->assertSame( 'mine', get_post_meta( $override_id, 'acme_guarded', true ), 'It is sanitized too.' );
+	}
+
+	/**
+	 * Meta of every post type, and a field with several rows, are saved for one occurrence and follow the event again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prefill
+	 * @covers ::keep_changes
+	 *
+	 * @return void
+	 */
+	public function test_save_shared_and_multiple_values(): void {
+		$series      = $this->series();
+		$override_id = Occurrence_Overrides::get_instance()->save( $series, self::FIRST );
+		$rows        = array(
+			'show_in_rest' => true,
+			'single'       => false,
+			'type'         => 'string',
+		);
+
+		register_meta( 'post', 'acme_everywhere', array_merge( $rows, array( 'single' => true ) ) );
+		register_post_meta( Event::POST_TYPE, 'acme_rows', $rows );
+		Custom_Fields::get_instance()->register();
+		add_post_meta( $series, 'acme_rows', 'One' );
+		add_post_meta( $series, 'acme_rows', 'Two' );
+		update_post_meta( $series, 'acme_everywhere', 'Series' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$own = array(
+			'acme_everywhere' => 'Own',
+			'acme_rows'       => array( 'Three' ),
+		);
+
+		$this->save( $override_id, $own );
+		$this->assertSame( 'Own', get_post_meta( $override_id, 'acme_everywhere', true ) );
+		$this->assertSame( array( 'Three' ), get_post_meta( $override_id, 'acme_rows', false ) );
+
+		$theirs = array(
+			'acme_everywhere' => 'Series',
+			'acme_rows'       => array( 'One', 'Two' ),
+		);
+		$meta   = $this->save( $override_id, $theirs )->get_data()['meta'];
+
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'acme_everywhere' ) );
+		$this->assertFalse( metadata_exists( 'post', $override_id, 'acme_rows' ) );
+		$this->assertSame( $theirs, array_intersect_key( $meta, $theirs ), 'The editor shows the event\'s values.' );
+	}
+
+	/**
+	 * The same value compares the same, whatever order an object's keys are in, and a list's order counts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::comparable
+	 *
+	 * @return void
+	 */
+	public function test_comparable(): void {
+		$comparable = static fn( mixed $value ): string => Utility::invoke_hidden_method(
+			Custom_Fields::get_instance(),
+			'comparable',
+			array( $value )
+		);
+		$nested     = array(
+			'a' => 1,
+			'b' => array(
+				'c' => 2,
+				'd' => 3,
+			),
+		);
+		$reordered  = (object) array(
+			'b' => array(
+				'd' => 3,
+				'c' => 2,
+			),
+			'a' => 1,
+		);
+
+		$this->assertSame( $comparable( $nested ), $comparable( $reordered ) );
+		$this->assertNotSame( $comparable( array( 1, 2 ) ), $comparable( array( 2, 1 ) ) );
+		$this->assertNotSame( $comparable( '1' ), $comparable( 1 ) );
 	}
 }

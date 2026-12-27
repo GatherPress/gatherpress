@@ -58,16 +58,42 @@ final class Import {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
+		add_filter( 'wp_import_posts', array( $this, 'events_first' ) );
 		// Last, to see the event other plugins matched.
 		add_filter( 'wp_import_existing_post', array( $this, 'match' ), PHP_INT_MAX, 2 );
 		add_action( 'wp_import_insert_post', array( $this, 'remember' ), 10, 4 );
 	}
 
 	/**
+	 * Import overrides after everything else, so each one's event is known by then.
+	 *
+	 * Hooked to `wp_import_posts`. An export lists posts in the order the
+	 * database finds them, which can put overrides before their events.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $posts The posts in the file.
+	 *
+	 * @return mixed The posts, in the same order but for the overrides.
+	 */
+	public function events_first( mixed $posts ): mixed {
+		if ( ! is_array( $posts ) ) {
+			return $posts;
+		}
+
+		$is_override = static fn( mixed $post ): bool =>
+			is_array( $post ) && Overrides::POST_TYPE === ( $post['post_type'] ?? '' );
+		$overrides   = array_filter( $posts, $is_override );
+
+		return array_merge( array_diff_key( $posts, $overrides ), $overrides );
+	}
+
+	/**
 	 * Match an override in the file to the one its occurrence already has.
 	 *
 	 * Hooked to `wp_import_existing_post`. When its event isn't in the file, the
-	 * importer's match counts only if it's for an occurrence with the same key.
+	 * file may be from this same site, so the event with its ID is looked at,
+	 * and the override there counts if it was made at the same moment.
 	 *
 	 * @since TBD
 	 *
@@ -88,13 +114,12 @@ final class Import {
 			return $existing;
 		}
 
-		$series_id = $this->events[ (int) ( $post['post_parent'] ?? 0 ) ] ?? 0;
+		$parent_id = (int) ( $post['post_parent'] ?? 0 );
+		$series_id = $this->events[ $parent_id ] ?? 0;
+		$override  = Overrides::get_instance()->find( $series_id ? $series_id : $parent_id, $slug );
+		$is_same   = $override && ( $series_id || ( $post['post_date'] ?? '' ) === $override->post_date );
 
-		if ( $series_id ) {
-			return Overrides::get_instance()->find( $series_id, $slug )->ID ?? 0;
-		}
-
-		return $existing && get_post_field( 'post_name', (int) $existing ) === $slug ? $existing : 0;
+		return $is_same ? $override->ID : 0;
 	}
 
 	/**

@@ -90,6 +90,12 @@ class Test_Import extends Base {
 			array(
 				array(
 					'type'     => 'filter',
+					'name'     => 'wp_import_posts',
+					'priority' => 10,
+					'callback' => array( $instance, 'events_first' ),
+				),
+				array(
+					'type'     => 'filter',
 					'name'     => 'wp_import_existing_post',
 					'priority' => PHP_INT_MAX,
 					'callback' => array( $instance, 'match' ),
@@ -154,7 +160,36 @@ class Test_Import extends Base {
 	}
 
 	/**
-	 * An override whose event isn't in the file is matched by the importer, but only to one with the same key.
+	 * Overrides are imported after their events, wherever the file has them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::events_first
+	 *
+	 * @return void
+	 */
+	public function test_events_first(): void {
+		$post  = static fn( int $id, string $type ): array => array(
+			'post_id'   => $id,
+			'post_type' => $type,
+		);
+		$posts = array(
+			$post( 3, Occurrence_Overrides::POST_TYPE ),
+			$post( 1, 'page' ),
+			$post( 4, Occurrence_Overrides::POST_TYPE ),
+			$post( 2, 'zz_meetup' ),
+		);
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The importer's hook.
+		$sorted = apply_filters( 'wp_import_posts', $posts );
+
+		$this->assertSame( array( 1, 2, 3, 4 ), array_column( $sorted, 'post_id' ) );
+		$this->assertNull( Import::get_instance()->events_first( null ), 'Anything but a list is left alone.' );
+	}
+
+	/**
+	 * An override whose event isn't in the file is matched only to one of the event with that ID, made at the same
+	 * moment, and never to another event's.
 	 *
 	 * @since TBD
 	 *
@@ -164,15 +199,24 @@ class Test_Import extends Base {
 	 */
 	public function test_match_without_its_event(): void {
 		$series  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$other   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$first   = $this->override( $series, '20990105t190000' );
-		$in_file = static fn( string $slug ): array => array(
-			'post_type' => Occurrence_Overrides::POST_TYPE,
-			'post_name' => $slug,
+		$in_file = static fn( int $parent_id, string $slug, string $date = '2026-12-01 10:00:00' ): array => array(
+			'post_type'   => Occurrence_Overrides::POST_TYPE,
+			'post_name'   => $slug,
+			'post_parent' => $parent_id,
+			'post_date'   => $date,
 		);
 
-		$this->assertSame( $first, $this->matched( $first, $in_file( '20990105t190000' ) ) );
-		$this->assertSame( 0, $this->matched( $first, $in_file( '20990112t190000' ) ) );
-		$this->assertSame( 0, $this->matched( 0, $in_file( '20990105t190000' ) ) );
+		$this->assertSame( $first, $this->matched( $first, $in_file( $series, '20990105t190000' ) ) );
+		$this->assertSame( 0, $this->matched( $first, $in_file( $other, '20990105t190000' ) ), 'Another event.' );
+		$this->assertSame( 0, $this->matched( $first, $in_file( $series, '20990112t190000' ) ), 'Another occurrence.' );
+		$this->assertSame(
+			0,
+			$this->matched( 0, $in_file( $series, '20990105t190000', '2025-01-01 10:00:00' ) ),
+			'Another site\'s event can have the same ID.'
+		);
+		$this->assertSame( 0, $this->matched( $first, array( 'post_type' => Occurrence_Overrides::POST_TYPE ) ) );
 	}
 
 	/**
