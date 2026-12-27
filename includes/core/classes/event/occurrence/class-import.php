@@ -175,11 +175,13 @@ final class Import {
 	/**
 	 * The event here that an override in the file belongs to.
 	 *
-	 * When the event isn't in the file, the file may be from this same site, so
-	 * the post with the event's ID is looked at. On another site that can be
-	 * any post, so it has to be an event with that occurrence, and an override
-	 * the occurrence already has must be the one in the file, made at the same
-	 * moment.
+	 * When the event isn't in the file, it's the event with that ID here, if
+	 * the override was made on this site and the event has the occurrence. An
+	 * override the occurrence already has must be the one in the file, made at
+	 * the same moment.
+	 *
+	 * An event in the file needs none of that. The site keeps the overrides of
+	 * occurrences an event no longer has, so an import does too.
 	 *
 	 * @since TBD
 	 *
@@ -192,7 +194,11 @@ final class Import {
 		$slug      = (string) ( $post['post_name'] ?? '' );
 		$series_id = $this->events[ $parent_id ] ?? 0;
 
-		if ( $series_id || ! post_type_supports( (string) get_post_type( $parent_id ), Event::SUPPORT ) ) {
+		if (
+			$series_id
+			|| ! post_type_supports( (string) get_post_type( $parent_id ), Event::SUPPORT )
+			|| ! $this->is_from_here( $post, $parent_id )
+		) {
 			return $series_id;
 		}
 
@@ -202,6 +208,33 @@ final class Import {
 			: null !== ( new Event( $parent_id ) )->occurrences()->find( strtoupper( $slug ) );
 
 		return $is_its ? $parent_id : 0;
+	}
+
+	/**
+	 * Whether an override in the file was made on this site.
+	 *
+	 * Another site's event can have the same ID, and even an occurrence at the
+	 * same time. A post's `guid` keeps the address of the site it was made on,
+	 * so it has to be this site's, or its event's, which differs once a site
+	 * has moved to another domain.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $post      The override in the file.
+	 * @param int                  $series_id The event post ID here.
+	 *
+	 * @return bool True if its address is this site's or its event's.
+	 */
+	protected function is_from_here( array $post, int $series_id ): bool {
+		$site = static function ( string $url ): string {
+			$parts = wp_parse_url( $url );
+
+			return strtolower( ( $parts['host'] ?? '' ) . ':' . ( $parts['port'] ?? '' ) );
+		};
+		$from = $site( (string) ( $post['guid'] ?? '' ) );
+
+		return ':' !== $from
+			&& in_array( $from, array( $site( home_url() ), $site( (string) get_post( $series_id )?->guid ) ), true );
 	}
 
 	/**

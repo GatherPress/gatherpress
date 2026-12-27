@@ -219,6 +219,7 @@ class Test_Import extends Base {
 			'post_name'   => $slug,
 			'post_parent' => $parent_id,
 			'post_date'   => $date,
+			'guid'        => home_url( '/?p=1' ),
 		);
 
 		$this->assertSame( $first, $this->matched( $first, $in_file( $series, '20990105t190000' ) ) );
@@ -227,7 +228,7 @@ class Test_Import extends Base {
 		$this->assertSame(
 			0,
 			$this->matched( 0, $in_file( $series, '20990105t190000', '2025-01-01 10:00:00' ) ),
-			'Another site\'s event can have the same ID.'
+			'The occurrence has been given other changes.'
 		);
 		$this->assertSame( 0, $this->matched( $first, array( 'post_type' => Occurrence_Overrides::POST_TYPE ) ) );
 	}
@@ -252,6 +253,7 @@ class Test_Import extends Base {
 				'post_name'   => $slug,
 				'post_parent' => $parent_id,
 				'post_date'   => '2026-12-01 10:00:00',
+				'guid'        => home_url( '/?p=1' ),
 			);
 
 			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The importer's hook.
@@ -284,6 +286,51 @@ class Test_Import extends Base {
 	}
 
 	/**
+	 * An override made on another site is never taken for one of an event here with the same ID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_from_here
+	 * @covers ::series_id
+	 *
+	 * @return void
+	 */
+	public function test_is_from_here(): void {
+		$series    = $this->factory()->post->create(
+			array(
+				'post_type' => Event::POST_TYPE,
+				'guid'      => 'https://old.example.test/event/huddle/',
+			)
+		);
+		$override  = $this->override( $series, '20990105t190000' );
+		$from_here = static fn( array $post ): bool => Utility::invoke_hidden_method(
+			Import::get_instance(),
+			'is_from_here',
+			array( $post, $series )
+		);
+		$in_file   = array(
+			'post_type'   => Occurrence_Overrides::POST_TYPE,
+			'post_name'   => '20990105t190000',
+			'post_parent' => $series,
+			'post_date'   => '2026-12-01 10:00:00',
+			'guid'        => 'https://other.example.test/?p=1',
+		);
+
+		$this->assertTrue( $from_here( array( 'guid' => home_url( '/event/huddle/20990105T190000/' ) ) ) );
+		$this->assertTrue(
+			$from_here( array( 'guid' => 'http://OLD.example.test/?p=1' ) ),
+			'The site had another address when both were made.'
+		);
+		$this->assertFalse( $from_here( array( 'guid' => 'https://old.example.test:8080/?p=1' ) ), 'Another port.' );
+		$this->assertFalse( $from_here( array( 'guid' => 'not an address' ) ) );
+		$this->assertFalse( $from_here( array() ) );
+
+		$this->assertSame( 0, $this->matched( 0, $in_file ), 'Another site.' );
+		$in_file['guid'] = home_url( '/?p=1' );
+		$this->assertSame( $override, $this->matched( 0, $in_file ), 'This site.' );
+	}
+
+	/**
 	 * An override that belongs to no event here is left out, and the importer's output says so.
 	 *
 	 * @since TBD
@@ -301,6 +348,7 @@ class Test_Import extends Base {
 			'post_parent' => $series,
 			'post_date'   => '2026-12-01 10:00:00',
 			'status'      => Occurrence_Overrides::STATUS,
+			'guid'        => home_url( '/?p=1' ),
 		);
 		$page     = array( 'post_type' => 'page' );
 
