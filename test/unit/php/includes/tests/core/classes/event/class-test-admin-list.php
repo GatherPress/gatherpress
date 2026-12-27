@@ -2925,6 +2925,45 @@ class Test_Admin_List extends Base {
 	}
 
 	/**
+	 * RSVPs without a recorded occurrence count for the first day of an all-day series, whose ID has no time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shown_rsvps_condition
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_counts_unlinked_rsvps_of_an_all_day_series(): void {
+		global $wpdb;
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$all_day = $this->rsvp_series();
+		$other   = $this->rsvp_series();
+
+		Occurrence_Index::get_instance()->rebuild( $all_day );
+		Occurrence_Index::get_instance()->rebuild( $other );
+
+		$this->dated_rsvp( $all_day, 1 );
+		$this->dated_rsvp( $all_day, 1 );
+		$this->dated_rsvp( $other, 1 );
+
+		// As the index stores an all-day occurrence.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row of a plugin-owned table.
+		$updated = $wpdb->update(
+			Occurrence_Index::table(),
+			array( 'recurrence_id' => '20990105' ),
+			array(
+				'post_id'       => $all_day,
+				'recurrence_id' => '20990105T190000',
+			)
+		);
+
+		$this->assertSame( 1, $updated );
+		$this->assertSame( array( $all_day, $other ), $this->sorted( array( $all_day, $other ) ) );
+	}
+
+	/**
 	 * An event that doesn't repeat counts every RSVP, whatever occurrence is still recorded for it.
 	 *
 	 * @since TBD

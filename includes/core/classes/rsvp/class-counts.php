@@ -27,8 +27,9 @@ use WP_Comment;
  * - The first sort creates and fills the table, so a site that never sorts by
  *   RSVPs doesn't keep counts.
  * - The counts only cache what the RSVPs say. An event whose RSVPs change is
- *   counted again when the request ends, rather than adjusted, and counts that
- *   may be wrong are dropped, for the next sort to fill again.
+ *   counted again when the request ends, rather than adjusted. Counts that may be
+ *   wrong are dropped, and all of them after a day, in case a request was stopped
+ *   before it counted. The next sort fills them again.
  *
  * @since TBD
  */
@@ -48,7 +49,7 @@ final class Counts {
 	const TABLE_FORMAT = '%sgatherpress_rsvp_counts';
 
 	/**
-	 * Option holding `READY` once the current site's counts are filled, or a token while a request fills them.
+	 * Option holding `READY` and when the current site's counts were filled, or a token while a request writes them.
 	 *
 	 * @since TBD
 	 * @var string
@@ -56,15 +57,23 @@ final class Counts {
 	const STATE_OPTION = 'gatherpress_rsvp_counts_state';
 
 	/**
-	 * The state of filled counts: the table's schema version.
+	 * What the state of filled counts starts with: the table's schema version. The time they were filled follows.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	const READY = '1';
+	const READY = '1:';
 
 	/**
-	 * The most events to count again in one query.
+	 * Seconds the counts are used for before a sort fills them again.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const LIFETIME = DAY_IN_SECONDS;
+
+	/**
+	 * The most events to count in one query.
 	 *
 	 * @since TBD
 	 * @var int
@@ -121,14 +130,17 @@ final class Counts {
 	}
 
 	/**
-	 * Whether the current site's counts are filled.
+	 * Whether the current site's counts are filled, and recently enough to use.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True once filled.
+	 * @return bool True if so.
 	 */
 	public function is_ready(): bool {
-		return self::READY === $this->state();
+		$state = (string) $this->state();
+
+		return str_starts_with( $state, self::READY )
+			&& time() - (int) substr( $state, strlen( self::READY ) ) < self::LIFETIME;
 	}
 
 	/**
@@ -177,25 +189,17 @@ final class Counts {
 				add_option( self::STATE_OPTION, $token, '', false );
 				$this->create_table();
 
-				// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Filling a plugin-owned cache table.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Emptying a plugin-owned table.
 				$filled = false !== $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', self::table() ) )
-					&& $this->insert()
-					&& 1 === $wpdb->query(
-						$wpdb->prepare(
-							'UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s',
-							$wpdb->options,
-							self::READY,
-							self::STATE_OPTION,
-							$token
-						)
-					);
-				// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-
-				wp_cache_delete( self::STATE_OPTION, 'options' );
+					&& $this->count( $this->events() )
+					&& $this->change_state( $token, self::READY . time() );
 
 				if ( ! $filled ) {
 					$this->invalidate();
 				}
+
+				// A list may be cached in the order of the counts before these.
+				wp_cache_set_posts_last_changed();
 
 				return $filled;
 			}
@@ -286,11 +290,11 @@ final class Counts {
 	 */
 	public function handle_update( mixed $data, array $comment ): mixed {
 		$updated = is_array( $data ) ? $data + $comment : $comment;
-		$types   = array( $comment['comment_type'] ?? '', $updated['comment_type'] ?? '' );
+		$types   = array( $comment['comment_type'], $updated['comment_type'] );
 
 		if ( in_array( Rsvp::COMMENT_TYPE, $types, true ) ) {
-			$this->mark( $comment['comment_post_ID'] ?? 0 );
-			$this->mark( $updated['comment_post_ID'] ?? 0 );
+			$this->mark( $comment['comment_post_ID'] );
+			$this->mark( $updated['comment_post_ID'] );
 		}
 
 		return $data;
@@ -331,6 +335,9 @@ final class Counts {
 	 * Without a state, a request that fills the counts from now on reads the
 	 * RSVPs as they are, so there is nothing to do.
 	 *
+	 * The counts aren't ready while they are replaced. A sort waits for them, and
+	 * fills them again if this request is stopped halfway.
+	 *
 	 * @since TBD
 	 *
 	 * @param int[] $post_ids The event post IDs.
@@ -344,13 +351,17 @@ final class Counts {
 
 		$updated = $this->lock()->run(
 			function () use ( $post_ids ): bool {
-				$written = true;
+				$state = (string) $this->state();
+				$token = wp_generate_uuid4();
 
-				foreach ( array_chunk( $post_ids, self::BATCH_SIZE ) as $batch ) {
-					$written = $written && $this->delete( $batch ) && $this->insert( $batch );
+				// Dropped meanwhile, or left by a request that was stopped: the next sort fills them again.
+				if ( ! str_starts_with( $state, self::READY ) ) {
+					return true;
 				}
 
-				return $written;
+				return $this->change_state( $state, $token )
+					&& $this->count( $post_ids )
+					&& $this->change_state( $token, $state );
 			}
 		);
 
@@ -358,7 +369,7 @@ final class Counts {
 			$this->invalidate();
 		}
 
-		// The sort's SQL doesn't name the counts, so a cached list would still be found.
+		// WordPress can have cached a list since the RSVPs changed, in the order of the old counts.
 		wp_cache_set_posts_last_changed();
 	}
 
@@ -378,7 +389,7 @@ final class Counts {
 	 *
 	 * @since TBD
 	 *
-	 * @return string|null `READY`, the token of the request filling them, or null without counts.
+	 * @return string|null `READY` and a time, the token of the request writing them, or null without counts.
 	 */
 	protected function state(): ?string {
 		global $wpdb;
@@ -390,7 +401,38 @@ final class Counts {
 	}
 
 	/**
+	 * Change the state, unless another request changed or removed it first.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $from The state it must have.
+	 * @param string $to   The new state.
+	 *
+	 * @return bool True once changed.
+	 */
+	protected function change_state( string $from, string $to ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update_option() can't compare.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET option_value = %s WHERE option_name = %s AND option_value = %s',
+				$wpdb->options,
+				$to,
+				self::STATE_OPTION,
+				$from
+			)
+		);
+
+		wp_cache_delete( self::STATE_OPTION, 'options' );
+
+		return 1 === $changed;
+	}
+
+	/**
 	 * Create or update the current site's table.
+	 *
+	 * Recurrence IDs are ASCII, which compares with the other tables' whatever collation those were created with.
 	 *
 	 * @since TBD
 	 *
@@ -403,7 +445,7 @@ final class Counts {
 		$charset_collate = $wpdb->get_charset_collate();
 		$sql             = "CREATE TABLE {$table} (
 					post_id bigint(20) unsigned NOT NULL,
-					recurrence_id varchar(16) NOT NULL default '',
+					recurrence_id varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL default '',
 					approved bigint(20) unsigned NOT NULL,
 					PRIMARY KEY  (post_id,recurrence_id)
 				) {$charset_collate};";
@@ -415,42 +457,87 @@ final class Counts {
 	}
 
 	/**
-	 * Remove events' counts.
+	 * The events that have approved RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @return int[]|null The post IDs, or null when they couldn't be read.
+	 */
+	protected function events(): ?array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read once a day at most.
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT comment_post_ID FROM %i WHERE comment_type = %s AND comment_approved = '1'",
+				$wpdb->comments,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+
+		return '' === $wpdb->last_error ? array_map( 'intval', $post_ids ) : null;
+	}
+
+	/**
+	 * Count events' RSVPs and store the counts, a batch at a time.
+	 *
+	 * The counts are read before they are written, rather than with
+	 * `INSERT ... SELECT`, which locks every comment it reads until it is done.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[]|null $post_ids The event post IDs, or null when they couldn't be read.
+	 *
+	 * @return bool True once stored.
+	 */
+	protected function count( ?array $post_ids ): bool {
+		$written = null !== $post_ids;
+
+		foreach ( array_chunk( (array) $post_ids, self::BATCH_SIZE ) as $batch ) {
+			$written = $written && $this->store( $batch );
+		}
+
+		return $written;
+	}
+
+	/**
+	 * Replace the stored counts of a batch of events.
 	 *
 	 * @since TBD
 	 *
 	 * @param int[] $post_ids The event post IDs, at least one.
 	 *
-	 * @return bool True once removed.
-	 */
-	protected function delete( array $post_ids ): bool {
-		global $wpdb;
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Writing a plugin-owned table. Both pieces are prepared.
-		return false !== $wpdb->query(
-			$wpdb->prepare( 'DELETE FROM %i', self::table() ) . ' WHERE ' . $this->in_sql( 'post_id', $post_ids )
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
-	}
-
-	/**
-	 * Store the counts of events that have none stored.
-	 *
-	 * @since TBD
-	 *
-	 * @param int[] $post_ids Optional. The event post IDs. Defaults to every event.
-	 *
 	 * @return bool True once stored.
 	 */
-	protected function insert( array $post_ids = array() ): bool {
+	protected function store( array $post_ids ): bool {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Writing a plugin-owned table. Both pieces are prepared.
-		return false !== $wpdb->query(
-			$wpdb->prepare( 'INSERT INTO %i (post_id, recurrence_id, approved) ', self::table() )
-			. $this->select_sql( $post_ids )
-		);
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- A plugin-owned table. Every piece is prepared.
+		$rows   = $wpdb->get_results( $this->select_sql( $post_ids ), ARRAY_A );
+		$stored = '' === $wpdb->last_error
+			&& false !== $wpdb->query(
+				$wpdb->prepare( 'DELETE FROM %i WHERE ', self::table() ) . $this->in_sql( 'post_id', $post_ids )
+			);
+
+		// In chunks too, since each event can have RSVPs for many occurrences.
+		foreach ( array_chunk( (array) $rows, self::BATCH_SIZE ) as $chunk ) {
+			$values = array_map(
+				static fn( array $row ): string => $wpdb->prepare(
+					'(%d, %s, %d)',
+					$row['post_id'],
+					$row['recurrence_id'],
+					$row['approved']
+				),
+				$chunk
+			);
+			$stored = $stored && false !== $wpdb->query(
+				$wpdb->prepare( 'INSERT INTO %i (post_id, recurrence_id, approved) VALUES ', self::table() )
+				. implode( ', ', $values )
+			);
+		}
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+
+		return $stored;
 	}
 
 	/**

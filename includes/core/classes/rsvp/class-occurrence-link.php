@@ -206,6 +206,9 @@ final class Occurrence_Link {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking the table now exists.
 		if ( self::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
 			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+
+			// RSVPs counted without this table have no occurrence.
+			Counts::get_instance()->invalidate();
 		}
 	}
 

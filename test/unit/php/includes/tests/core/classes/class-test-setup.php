@@ -818,7 +818,7 @@ class Test_Setup extends Base {
 
 		// The option is written once the external ID table is created, so its return shows that happened here.
 		delete_option( External_Id::SCHEMA_OPTION );
-		update_option( Rsvp_Counts::STATE_OPTION, Rsvp_Counts::READY );
+		update_option( Rsvp_Counts::STATE_OPTION, Rsvp_Counts::READY . time() );
 
 		// Call create_tables.
 		Utility::invoke_hidden_method( $instance, 'create_tables' );

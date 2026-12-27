@@ -363,9 +363,9 @@ The ID is also in the `gatherpress_rsvp_external_id` comment meta, which it is r
 
 `{prefix}gatherpress_rsvp_counts` holds how many approved RSVPs each occurrence of an event has, so sorting the admin list of events by RSVPs doesn't read every RSVP on the site: `post_id`, `recurrence_id` (together the key) and `approved`. RSVPs without a recorded occurrence are counted under an empty `recurrence_id`, and the sort adds them to the event's first occurrence. An occurrence without approved RSVPs has no row.
 
-`Rsvp\Counts` owns the table. The first sort by RSVPs creates and fills it, so a site that never sorts by them has no table. After that, an event whose RSVPs change is counted again when the request ends. The table only caches what the RSVPs say: when a count can't be written, or the plugin is activated or updated, the next sort fills it again, and when it can't be filled, the sort counts the RSVPs themselves. The numbers in the list's RSVPs column are always counted from the RSVPs.
+`Rsvp\Counts` owns the table. The first sort by RSVPs creates and fills it, so a site that never sorts by them has no table. After that, an event whose RSVPs change is counted again when the request ends. The table only caches what the RSVPs say: when a count can't be written, or the plugin is activated or updated, the next sort fills it again. A sort also fills it again once it is a day old, in case a request was stopped before it counted. When it can't be filled, the sort counts the RSVPs themselves. The numbers in the list's RSVPs column are always counted from the RSVPs.
 
-RSVPs changed directly in the database aren't noticed. Call `Rsvp\Counts::get_instance()->mark( $post_id )` after changing an event's, or run [`wp gatherpress event recount-rsvps`](../wp-cli/README.md#wp-gatherpress-event-recount-rsvps).
+RSVPs changed directly in the database aren't noticed until then. To have them counted sooner, call `Rsvp\Counts::get_instance()->mark( $post_id )` after changing an event's, or run [`wp gatherpress event recount-rsvps`](../wp-cli/README.md#wp-gatherpress-event-recount-rsvps).
 
 ## Comment occurrences
 

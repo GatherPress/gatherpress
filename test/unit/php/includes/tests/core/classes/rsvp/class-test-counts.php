@@ -16,6 +16,7 @@ use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use RuntimeException;
 use WP_Error;
 
 /**
@@ -174,7 +175,9 @@ class Test_Counts extends Base {
 	 * @covers ::lock
 	 * @covers ::fill
 	 * @covers ::create_table
-	 * @covers ::insert
+	 * @covers ::events
+	 * @covers ::count
+	 * @covers ::store
 	 * @covers ::select_sql
 	 * @covers ::invalidate
 	 *
@@ -222,6 +225,35 @@ class Test_Counts extends Base {
 	}
 
 	/**
+	 * Counts are filled again after a day, so one that a stopped request missed doesn't stay wrong.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_ready
+	 * @covers ::source
+	 *
+	 * @return void
+	 */
+	public function test_counts_expire(): void {
+		$counts = Counts::get_instance();
+		$event  = $this->event();
+
+		$this->assertTrue( $counts->fill() );
+
+		// The request was stopped before it counted the event again.
+		$this->rsvp( $event );
+		Utility::set_and_get_hidden_property( $counts, 'pending', array() );
+		$counts->source();
+		$this->assertSame( array(), $this->stored( $event ) );
+
+		update_option( Counts::STATE_OPTION, Counts::READY . ( time() - Counts::LIFETIME ) );
+		$this->assertFalse( $counts->is_ready() );
+		$counts->source();
+		$this->assertTrue( $counts->is_ready() );
+		$this->assertSame( array( '' => 1 ), $this->stored( $event ) );
+	}
+
+	/**
 	 * Counts that couldn't be written, or that a failed count dropped meanwhile, aren't used.
 	 *
 	 * @since TBD
@@ -234,8 +266,13 @@ class Test_Counts extends Base {
 		$counts  = Counts::get_instance();
 		$missing = 'SELECT * FROM gatherpress_missing_table';
 		$insert  = 'INSERT INTO `' . Counts::table() . '`';
+		$delete  = 'DELETE FROM `' . Counts::table() . '`';
 
-		foreach ( array( 'DELETE FROM `' . Counts::table() . '`', $insert ) as $query ) {
+		$this->rsvp( $this->event() );
+
+		$reads = array( 'SELECT DISTINCT comment_post_ID', 'SELECT c.comment_post_ID' );
+
+		foreach ( array( $delete, "{$delete} WHERE", $insert, ...$reads ) as $query ) {
 			$this->assertFalse( $this->refusing( $query, $missing, array( $counts, 'fill' ) ), $query );
 			$this->assertFalse( $counts->is_ready(), $query );
 		}
@@ -273,6 +310,8 @@ class Test_Counts extends Base {
 		$table  = '`' . Counts::table() . '`';
 		$event  = $this->event();
 
+		$this->rsvp( $event );
+
 		$live = $this->refusing(
 			'INSERT INTO ' . $table,
 			'SELECT * FROM gatherpress_missing_table',
@@ -287,7 +326,7 @@ class Test_Counts extends Base {
 		$this->rsvp( $event );
 		$this->assertSame( $table, $counts->source() );
 		$this->assertSame( array(), Utility::get_hidden_property( $counts, 'pending' ) );
-		$this->assertSame( array( '' => 1 ), $this->stored( $event ) );
+		$this->assertSame( array( '' => 2 ), $this->stored( $event ) );
 	}
 
 	/**
@@ -301,8 +340,8 @@ class Test_Counts extends Base {
 	 * @covers ::handle_update
 	 * @covers ::update_pending
 	 * @covers ::update
-	 * @covers ::delete
-	 * @covers ::insert
+	 * @covers ::count
+	 * @covers ::store
 	 * @covers ::select_sql
 	 * @covers ::in_sql
 	 *
@@ -429,7 +468,7 @@ class Test_Counts extends Base {
 		);
 		$this->assertSame( array(), Utility::get_hidden_property( $counts, 'pending' ) );
 
-		$this->assertSame( $error, $counts->handle_update( $error, array() ) );
+		$this->assertSame( $error, $counts->handle_update( $error, get_comment( $comment, ARRAY_A ) ) );
 		$this->assertSame( array(), Utility::get_hidden_property( $counts, 'pending' ) );
 	}
 
@@ -461,6 +500,7 @@ class Test_Counts extends Base {
 		foreach (
 			array(
 				'INSERT INTO `' . Counts::table() . '`' => 'SELECT * FROM gatherpress_missing_table',
+				'DELETE FROM `' . Counts::table() . '`' => 'SELECT * FROM gatherpress_missing_table',
 				'SELECT GET_LOCK'                       => 'SELECT 0',
 			) as $start => $instead
 		) {
@@ -469,6 +509,126 @@ class Test_Counts extends Base {
 			$this->refusing( $start, $instead, array( $counts, 'update_pending' ) );
 			$this->assertFalse( $counts->is_ready(), $start );
 		}
+	}
+
+	/**
+	 * Counts of a recount that was stopped halfway aren't used, and the next sort fills them again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update
+	 * @covers ::change_state
+	 * @covers ::source
+	 *
+	 * @return void
+	 */
+	public function test_update_stopped_halfway(): void {
+		$counts = Counts::get_instance();
+		$event  = $this->event();
+		$stop   = static function ( string $query ): string {
+			if ( str_starts_with( $query, 'INSERT INTO `' . Counts::table() . '`' ) ) {
+				throw new RuntimeException( 'Stopped.' );
+			}
+
+			return $query;
+		};
+
+		$this->rsvp( $event );
+		$this->assertTrue( $counts->fill() );
+		$this->rsvp( $event );
+		add_filter( 'query', $stop );
+
+		try {
+			$counts->update_pending();
+			$this->fail( 'The recount was not stopped.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'Stopped.', $exception->getMessage() );
+		} finally {
+			remove_filter( 'query', $stop );
+		}
+
+		$this->assertSame( array(), $this->stored( $event ) );
+		$this->assertFalse( $counts->is_ready() );
+
+		// Another change leaves them for the next sort, which counts every event.
+		$this->rsvp( $event );
+		$counts->update_pending();
+		$this->assertFalse( $counts->is_ready() );
+
+		$counts->source();
+		$this->assertTrue( $counts->is_ready() );
+		$this->assertSame( array( '' => 3 ), $this->stored( $event ) );
+	}
+
+	/**
+	 * More events than fit in one query are counted in batches, and none are after one that failed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update
+	 * @covers ::count
+	 *
+	 * @return void
+	 */
+	public function test_update_in_batches(): void {
+		$counts  = Counts::get_instance();
+		$event   = $this->event();
+		$deletes = 0;
+		$count   = static function ( string $query ) use ( &$deletes ): string {
+			$deletes += (int) str_starts_with( $query, 'DELETE FROM `' . Counts::table() . '`' );
+
+			return $query;
+		};
+		$mark    = static function () use ( $counts, $event ): void {
+			// IDs without RSVPs, and the event in the last batch.
+			array_map( array( $counts, 'mark' ), range( $event + 1, $event + Counts::BATCH_SIZE ) );
+			$counts->mark( $event );
+		};
+
+		$this->assertTrue( $counts->fill() );
+		$this->rsvp( $event );
+		Utility::set_and_get_hidden_property( $counts, 'pending', array() );
+
+		// Before the callback that refuses queries, so it sees them as they were sent.
+		add_filter( 'query', $count, 9 );
+		$mark();
+		$counts->update_pending();
+		$this->assertSame( 2, $deletes );
+		$this->assertTrue( $counts->is_ready() );
+		$this->assertSame( array( '' => 1 ), $this->stored( $event ) );
+
+		$deletes = 0;
+		$mark();
+		$this->refusing(
+			'DELETE FROM `' . Counts::table() . '`',
+			'SELECT * FROM gatherpress_missing_table',
+			array( $counts, 'update_pending' )
+		);
+		remove_filter( 'query', $count, 9 );
+		$this->assertSame( 1, $deletes );
+		$this->assertFalse( $counts->is_ready() );
+	}
+
+	/**
+	 * Filling the counts drops cached lists, and the table that links RSVPs to occurrences drops the counts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fill
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::create_table
+	 *
+	 * @return void
+	 */
+	public function test_fill_drops_cached_lists_and_a_new_link_table_drops_the_counts(): void {
+		$counts = Counts::get_instance();
+
+		wp_cache_set( 'last_changed', 'before', 'posts' );
+		$this->assertTrue( $counts->fill( true ) );
+		$this->assertNotSame( 'before', wp_cache_get( 'last_changed', 'posts' ) );
+		$this->assertTrue( $counts->is_ready() );
+
+		Occurrence_Link::get_instance()->create_table();
+		$this->assertFalse( $counts->is_ready() );
 	}
 
 	/**
