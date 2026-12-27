@@ -376,6 +376,7 @@ export function editablePattern( pattern ) {
 		ends_on: pattern.ends_on ?? null,
 		...( pattern.times ? { times: pattern.times } : {} ),
 		...( null === ( pattern.duration ?? null ) ? {} : { duration: pattern.duration } ),
+		...( pattern.venue ? { venue: pattern.venue } : {} ),
 	};
 }
 
@@ -646,6 +647,24 @@ export function timeAndLength( pattern ) {
 		range,
 		days,
 	);
+}
+
+/**
+ * Where a schedule with a venue of its own is held.
+ *
+ * @since TBD
+ *
+ * @param {Object} pattern The schedule, as the field describes a rule.
+ *
+ * @return {string} Such as "At Town Hall", or that the venue was deleted, which leaves its dates without one.
+ */
+export function atVenue( pattern ) {
+	if ( ! pattern.venue_name ) {
+		return __( 'Its venue was deleted, so its dates have none.', 'gatherpress' );
+	}
+
+	/* translators: %s: A venue's name. */
+	return sprintf( __( 'At %s', 'gatherpress' ), pattern.venue_name );
 }
 
 /**

@@ -25,7 +25,8 @@ The **Repeat schedule** panel shows the **Current schedule**. To change it:
 1. Click **Change the schedule**.
 2. Under **New schedule**, **Date & time start** is the first date the new schedule applies to, tomorrow by default, and the time its occurrences start. **Duration** is how long they last. Both work as in **Event settings**.
 3. Change how the event repeats. To stop repeating from that date, choose **Does not repeat**.
-4. Check the list of what the change does, and save the event. To leave the schedule as it is, click **Keep the current schedule** instead.
+4. To hold the event somewhere else from that date, choose a **Venue**. Leave it empty to follow the venue in the event's **Venue settings**. Occurrences before that date keep the venue they had. If the schedule's venue is deleted later, its occurrences show none until you change the schedule and choose another or clear it. When only the venue changes, every occurrence stays on its date with its RSVPs. Attendees aren't emailed about it automatically, so tell them yourself.
+5. Check the list of what the change does, and save the event. To leave the schedule as it is, click **Keep the current schedule** instead.
 
 * A new schedule set for a later date shows under the current one until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last occurrence.
@@ -87,9 +88,9 @@ Only what you change is saved for the occurrence. Anything you leave as it is ke
 
 To go back to the event's details, open the occurrence and, in the **Occurrence** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every occurrence, click **Edit all occurrences**.
 
-An occurrence with no venue of its own shows the event's, so removing an occurrence's venue brings back the event's, and so does removing all of its topics. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
+An occurrence with no venue of its own shows the venue of its schedule, or the event's when the schedule has none, so removing an occurrence's venue brings that one back. In the same way, removing all of its topics brings back the event's. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
 
-An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the event under its own venue and topics.
+An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the occurrence under the event's topics, and under the venue of its schedule or of the event.
 
 ## Move one occurrence
 

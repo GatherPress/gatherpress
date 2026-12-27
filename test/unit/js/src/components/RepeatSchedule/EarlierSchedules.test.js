@@ -20,6 +20,8 @@ const schedules = [
 		ends_on: '2026-11-24',
 		times: [ '18:00' ],
 		duration: 120,
+		venue: 7,
+		venue_name: 'Town Hall',
 		is_all_day: false,
 		showable: true,
 	},
@@ -62,7 +64,7 @@ describe( 'EarlierSchedules component', () => {
 		// Safari drops the list's own role with its bullets.
 		expect( screen.getByRole( 'list' ) ).toHaveAttribute( 'role', 'list' );
 		expect( screen.getAllByRole( 'listitem' ).map( ( item ) => item.textContent ) ).toEqual( [
-			'November 3, 2026 to November 24, 2026: Every week on Tuesday.6:00 pm, 2 hours',
+			'November 3, 2026 to November 24, 2026: Every week on Tuesday.6:00 pm, 2 hoursAt Town Hall',
 			'October 5, 20267:00 pm, 1 hour',
 		] );
 

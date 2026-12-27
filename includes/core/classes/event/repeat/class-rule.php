@@ -163,6 +163,8 @@ final class Rule {
 	 * @param DateTimeZone           $timezone   The timezone the dates and times are in.
 	 * @param int                    $duration   Minutes, or whole days of 1440 minutes when all day.
 	 * @param string                 $change_id  The schedule change that created the rule.
+	 * @param int                    $venue      The ID of the venue term its occurrences are at, or 0 for the event's
+	 *                                           venue.
 	 * @phpstan-param RulePattern $pattern
 	 */
 	public function __construct(
@@ -173,7 +175,8 @@ final class Rule {
 		public readonly array $times,
 		public readonly DateTimeZone $timezone,
 		public readonly int $duration,
-		public readonly string $change_id = ''
+		public readonly string $change_id = '',
+		public readonly int $venue = 0
 	) {
 		$this->frequency       = $pattern['frequency'];
 		$this->interval        = $pattern['interval'];
@@ -207,7 +210,8 @@ final class Rule {
 			$fields['times'],
 			$fields['timezone'],
 			$fields['duration'],
-			is_string( $row['change_id'] ?? null ) ? $row['change_id'] : ''
+			is_string( $row['change_id'] ?? null ) ? $row['change_id'] : '',
+			is_int( $row['venue'] ?? null ) ? $row['venue'] : 0
 		);
 
 		return $rule->can_repeat() ? $rule : null;
@@ -221,7 +225,7 @@ final class Rule {
 	 * @return array<string, mixed> The row.
 	 */
 	public function to_meta(): array {
-		return array(
+		$row = array(
 			'change_id'  => $this->change_id,
 			'starts_on'  => $this->starts_on->format( self::DATE_FORMAT ),
 			'ends_on'    => $this->ends_on?->format( self::DATE_FORMAT ),
@@ -231,6 +235,9 @@ final class Rule {
 			'timezone'   => $this->timezone->getName(),
 			'duration'   => $this->duration,
 		);
+
+		// Only a rule with a venue of its own has the key, so one without follows the event's.
+		return 0 === $this->venue ? $row : $row + array( 'venue' => $this->venue );
 	}
 
 	/**
@@ -700,7 +707,15 @@ final class Rule {
 			$end   = $start->modify( sprintf( '+%d days', $this->span_days() - 1 ) )->setTime( 23, 59, 59 );
 
 			return array(
-				new Occurrence( $post_id, Occurrences::recurrence_id( $start, true ), $start, $end, true, $status ),
+				new Occurrence(
+					$post_id,
+					Occurrences::recurrence_id( $start, true ),
+					$start,
+					$end,
+					true,
+					$status,
+					$this->venue
+				),
 			);
 		}
 
@@ -715,7 +730,7 @@ final class Rule {
 			$start         = new DateTimeImmutable( $day . ' ' . $time, $this->timezone );
 			$end           = $start->add( new DateInterval( sprintf( 'PT%dM', $this->duration ) ) );
 			$key           = Occurrences::recurrence_id( $start );
-			$occurrences[] = new Occurrence( $post_id, $key, $start, $end, false, $status );
+			$occurrences[] = new Occurrence( $post_id, $key, $start, $end, false, $status, $this->venue );
 		}
 
 		// A spring-forward gap can move an earlier time past a later one, or onto it.

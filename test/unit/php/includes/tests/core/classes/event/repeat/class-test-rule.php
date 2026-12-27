@@ -150,10 +150,12 @@ class Test_Rule extends Base {
 				'is_all_day' => true,
 				'times'      => array(),
 				'duration'   => 2880,
+				'venue'      => 8,
 			)
 		)->first_occurrence( 7, 'scheduled' );
 
 		$this->assertSame( '20261211', $all_day->recurrence_id );
+		$this->assertSame( 8, $all_day->venue );
 		$this->assertSame( '2026-12-12 23:59:59', $all_day->end->format( 'Y-m-d H:i:s' ) );
 	}
 

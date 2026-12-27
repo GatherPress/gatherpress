@@ -257,11 +257,11 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
 				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
 					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
 
-			// An occurrence with its own venue terms has its own venue, or none
-			// when its only term is the online one.
+			// An occurrence with its own venue terms has its own venue, or none when
+			// its only term is the online one, or its schedule's venue was deleted.
 			const ownTermIds = ownTerms?.[ venueTax ];
 
-			if ( ownTermIds?.length ) {
+			if ( ownTermIds ) {
 				return {
 					termId:
 						ownTermIds.find(
@@ -392,6 +392,34 @@ export function useVenueOptions(
 	);
 
 	return { venueOptions };
+}
+
+/**
+ * A venue term, which may have been deleted.
+ *
+ * @since TBD
+ *
+ * @param {number} termId        The term's ID, or 0 for none.
+ * @param {string} venuePostType The venue post type.
+ *
+ * @return {Object|null|undefined} The term, null when there is none, or undefined without an ID or while it loads.
+ */
+export function useVenueTerm( termId, venuePostType ) {
+	return useSelect(
+		( wpSelect ) => {
+			// A list, since asking for one that was deleted is an error.
+			const terms = termId
+				? wpSelect( coreStore ).getEntityRecords(
+					'taxonomy',
+					getVenueTaxonomy( venuePostType ),
+					{ include: [ termId ], per_page: 1, context: 'view' },
+				)
+				: null;
+
+			return terms ? terms[ 0 ] ?? null : undefined;
+		},
+		[ termId, venuePostType ],
+	);
 }
 
 /**

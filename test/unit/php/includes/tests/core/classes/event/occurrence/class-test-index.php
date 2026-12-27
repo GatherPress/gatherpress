@@ -403,6 +403,7 @@ class Test_Index extends Base {
 				'timezone'           => 'America/New_York',
 				'status'             => 'scheduled',
 				'past_horizon'       => '0',
+				'venue_term_id'      => '0',
 			),
 			$this->rows( $timed )[0]
 		);

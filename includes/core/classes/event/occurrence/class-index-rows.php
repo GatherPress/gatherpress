@@ -55,7 +55,7 @@ final class Index_Rows {
 
 		foreach ( $occurrences as $occurrence ) {
 			$values[] = $wpdb->prepare(
-				'(%d, %s, %s, %s, %s, %s, %s, %s, %d)',
+				'(%d, %s, %s, %s, %s, %s, %s, %s, %d, %d)',
 				$occurrence->series_post_id,
 				$occurrence->recurrence_id,
 				$occurrence->start->format( Event::DATETIME_FORMAT ),
@@ -64,7 +64,8 @@ final class Index_Rows {
 				$occurrence->end->setTimezone( $utc )->format( Event::DATETIME_FORMAT ),
 				$occurrence->start->getTimezone()->getName(),
 				$occurrence->status,
-				(int) $past_horizon
+				(int) $past_horizon,
+				$occurrence->venue
 			);
 		}
 
@@ -77,7 +78,7 @@ final class Index_Rows {
 			$wpdb->prepare(
 				'INSERT IGNORE INTO %i
 					(post_id, recurrence_id, datetime_start, datetime_start_gmt,
-					datetime_end, datetime_end_gmt, timezone, status, past_horizon)
+					datetime_end, datetime_end_gmt, timezone, status, past_horizon, venue_term_id)
 				VALUES ',
 				Index::table()
 			) . implode( ', ', $values )

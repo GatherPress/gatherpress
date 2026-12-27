@@ -83,7 +83,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const SCHEMA_VERSION = '1';
+	const SCHEMA_VERSION = '2';
 
 	/**
 	 * Option used as a lock while a site builds its index.
@@ -604,6 +604,7 @@ final class Index {
 					timezone varchar(64) NOT NULL default '',
 					status varchar(200) NOT NULL default '',
 					past_horizon tinyint(1) unsigned NOT NULL default '0',
+					venue_term_id bigint(20) NOT NULL default '0',
 					PRIMARY KEY  (post_id,recurrence_id,datetime_start_gmt),
 					KEY datetime_start_gmt (datetime_start_gmt),
 					KEY datetime_end_gmt (datetime_end_gmt)

@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Meta;
+use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -20,6 +21,7 @@ use WP_Post;
 use WP_REST_Post_Meta_Fields;
 use WP_REST_Request;
 use WP_REST_Response;
+use WP_Term;
 
 /**
  * Class Rest_Fields.
@@ -74,10 +76,6 @@ final class Rest_Fields {
 		$title  = Event::is_hidden_by_password( $post, $request ) ? '' : $overrides->own_title( $post );
 		$fields = '' === $title ? array() : array( 'title' => $title );
 
-		if ( ! $override ) {
-			return $fields;
-		}
-
 		$current    = Current::get_instance();
 		$occurrence = Current::from_post( $post ) ?? $current->get( $post->ID ) ?? array();
 		$previous   = $current->replace( $post->ID, $occurrence );
@@ -87,7 +85,14 @@ final class Rest_Fields {
 		$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		try {
-			return $fields + $this->occurrence_rest_fields( $post, $override, $request );
+			$fields += $override ? $this->occurrence_rest_fields( $post, $override, $request ) : array();
+			$venue   = $this->rule_venue( $post, $occurrence, $override, $request );
+
+			if ( $venue ) {
+				$fields['terms'] = array_merge( $fields['terms'] ?? array(), $venue );
+			}
+
+			return $fields;
 		} finally {
 			$current->replace( $post->ID, $previous );
 			$GLOBALS['post'] = $global; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
@@ -203,6 +208,43 @@ final class Rest_Fields {
 		}
 
 		return $fields;
+	}
+
+	/**
+	 * The venue terms an occurrence has from its repeat rule, for a list row whose occurrence sets none itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post               $post       The event, carrying the occurrence of its list row.
+	 * @param array<string, string> $occurrence The row's occurrence.
+	 * @param WP_Post|null          $override   The occurrence's override, if any.
+	 * @param WP_REST_Request|null  $request    The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>>|null $request
+	 *
+	 * @return array<string, int[]> The term IDs by taxonomy, or empty when the rule sets no venue or it's hidden.
+	 */
+	protected function rule_venue(
+		WP_Post $post,
+		array $occurrence,
+		?WP_Post $override,
+		?WP_REST_Request $request
+	): array {
+		$setup    = Venue_Setup::get_instance();
+		$venues   = Venues::get_instance();
+		$taxonomy = $setup->taxonomy_for_event_post_type( $post->post_type );
+		$id       = $occurrence['recurrence_id'] ?? '';
+		$own      = $override ? get_the_terms( $override, $taxonomy ) : false;
+
+		if ( $own || 0 === $venues->venue_of( $post->ID, $id ) || $setup->is_event_venue_hidden( $post, $request ) ) {
+			return array();
+		}
+
+		return array(
+			$taxonomy => array_map(
+				static fn( WP_Term $term ): int => $term->term_id,
+				$venues->terms_of( $post->ID, $id )
+			),
+		);
 	}
 
 	/**
