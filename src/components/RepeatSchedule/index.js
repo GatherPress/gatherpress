@@ -426,7 +426,7 @@ const RepeatSchedule = () => {
 			) }
 			{ pattern && (
 				<RuleVenue
-					venue={ pattern.venue ?? '' }
+					venue={ pattern.venue ?? 0 }
 					// Without one, the pattern is as the server gives it, so choosing the saved one back is no change.
 					onChange={ ( venue ) => change( { venue: venue || undefined } ) }
 				/>

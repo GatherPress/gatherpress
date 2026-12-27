@@ -77,16 +77,13 @@ final class Venue_Filter {
 
 		$sql = '';
 
-		foreach ( $this->sets as $index => $term_ids ) {
-			$ids      = implode( ', ', $term_ids );
-			$carrying = implode( ', ', $this->carrying( $index ) );
-			$sql     .= $wpdb->prepare( ' AND %i.venue_term_id IN ( 0, ', $table ) . "{$ids} )";
+		foreach ( $this->sets as $term_ids ) {
+			$sql .= $wpdb->prepare( ' AND %i.venue_term_id IN ( 0, ', $table ) . implode( ', ', $term_ids ) . ' )';
 
-			// Without a venue in its rule, an occurrence is at the event's own, which isn't one of these.
-			if ( '' !== $carrying ) {
-				$sql .= $wpdb->prepare( ' AND NOT ( %i.venue_term_id = 0 AND %i.post_id IN ( ', $table, $table )
-					. "{$carrying} ) )";
-			}
+			// Without a venue in its rule, an occurrence is at the event's own, which isn't one of these for an event
+			// that only carries them. A subquery, since a venue can have thousands of those.
+			$sql .= $wpdb->prepare( ' AND NOT ( %i.venue_term_id = 0 AND %i.post_id IN ( ', $table, $table )
+				. Venues::only_carrying_sql( $term_ids ) . ' ) )';
 		}
 
 		return $sql;
@@ -102,7 +99,7 @@ final class Venue_Filter {
 	 * @return bool True if it is, or the list isn't filtered by a venue.
 	 */
 	public function allows( Occurrence $occurrence ): bool {
-		$term_id = $this->sets ? Venues::term_id( $occurrence ) : 0;
+		$term_id = $occurrence->venue;
 
 		foreach ( $this->sets as $index => $term_ids ) {
 			$is_there = 0 === $term_id

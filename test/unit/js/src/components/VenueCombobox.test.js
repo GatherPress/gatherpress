@@ -13,7 +13,7 @@ import { useVenueOptions } from '@src/helpers/venue';
 
 jest.mock( '@src/helpers/venue', () => ( {
 	getVenueTaxonomy: ( postType ) => `_${ postType }`,
-	useVenueOptions: jest.fn( () => ( { venueOptions: [ { value: 8, label: 'Park', slug: '_park' } ] } ) ),
+	useVenueOptions: jest.fn( () => ( { venueOptions: [ { value: 8, label: 'Park' } ] } ) ),
 } ) );
 jest.mock( '@wordpress/components', () => ( {
 	ComboboxControl: ( { label, help, value, onChange } ) => (
@@ -26,7 +26,7 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 describe( 'VenueCombobox component', () => {
-	it( "gives the picked venue's term ID and slug, and neither once it's cleared", () => {
+	it( "gives the picked venue's term ID, and none once it's cleared", () => {
 		const onChange = jest.fn();
 
 		render(
@@ -45,8 +45,8 @@ describe( 'VenueCombobox component', () => {
 		expect( useVenueOptions ).toHaveBeenCalledWith( 'Pa', 7, '_my_place', 'my_place' );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Park' } ) );
-		expect( onChange ).toHaveBeenLastCalledWith( 8, '_park' );
+		expect( onChange ).toHaveBeenLastCalledWith( 8 );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Clear' } ) );
-		expect( onChange ).toHaveBeenLastCalledWith( null, undefined );
+		expect( onChange ).toHaveBeenLastCalledWith( null );
 	} );
 } );

@@ -20,7 +20,7 @@ const schedules = [
 		ends_on: '2026-11-24',
 		times: [ '18:00' ],
 		duration: 120,
-		venue: '_town-hall',
+		venue: 7,
 		venue_name: 'Town Hall',
 		is_all_day: false,
 		showable: true,

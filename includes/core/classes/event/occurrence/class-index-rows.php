@@ -14,7 +14,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Event\Status as Event_Status;
 
 /**
@@ -66,7 +65,7 @@ final class Index_Rows {
 				$occurrence->start->getTimezone()->getName(),
 				$occurrence->status,
 				(int) $past_horizon,
-				Venues::term_id( $occurrence )
+				$occurrence->venue
 			);
 		}
 

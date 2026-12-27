@@ -235,7 +235,7 @@ final class Rest_Fields {
 		$id       = $occurrence['recurrence_id'] ?? '';
 		$own      = $override ? get_the_terms( $override, $taxonomy ) : false;
 
-		if ( $own || '' === $venues->venue_of( $post->ID, $id ) || $setup->is_event_venue_hidden( $post, $request ) ) {
+		if ( $own || 0 === $venues->venue_of( $post->ID, $id ) || $setup->is_event_venue_hidden( $post, $request ) ) {
 			return array();
 		}
 

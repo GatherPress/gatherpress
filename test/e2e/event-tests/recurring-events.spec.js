@@ -754,6 +754,17 @@ test.describe( 'Recurring events', () => {
 		await expect( venue ).toContainText( '2 Stage Lane' );
 		await expect( venue ).not.toContainText( 'Town Hall' );
 		expect( await getCalendarLocation( visitor ) ).toBe( `Theater ${ suffix }, 2 Stage Lane` );
+
+		await test.step( 'the schedule keeps the venue once it is trashed and restored', async () => {
+			const path = `/wp/v2/gatherpress_venues/${ theater.id }`;
+
+			await requestUtils.rest( { path, method: 'DELETE' } );
+			await visitor.reload();
+			await expect( venue ).toHaveCount( 0 );
+			await requestUtils.rest( { path, method: 'POST', data: { status: 'publish' } } );
+			await visitor.reload();
+			await expect( venue ).toContainText( '2 Stage Lane' );
+		} );
 	} );
 
 	test( 'an organizer renames a series under way, and chooses whether its past occurrences are renamed too', async ( { page, browser } ) => {

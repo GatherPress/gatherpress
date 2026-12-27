@@ -1295,7 +1295,7 @@ class Test_Meta extends Base {
 				'times'     => array( '19:00' ),
 				'timezone'  => 'UTC',
 				'duration'  => 60,
-				'venue'     => '_secret-place',
+				'venue'     => 8,
 			)
 		);
 
@@ -1308,7 +1308,7 @@ class Test_Meta extends Base {
 		$this->assertSame( 'FREQ=WEEKLY;BYDAY=MO', $rule()['rrule'], 'The rest of the rule stays.' );
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$this->assertSame( '_secret-place', $rule()['venue'] );
+		$this->assertSame( 8, $rule()['venue'] );
 
 		wp_set_current_user( 0 );
 

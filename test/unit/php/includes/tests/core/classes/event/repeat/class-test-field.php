@@ -573,22 +573,23 @@ class Test_Field extends Base {
 			)
 		);
 
+		$park     = get_term_by( 'slug', '_park', Venue::TAXONOMY )->term_id;
 		$pattern  = $this->schedule( $post_id )['pattern'];
 		$response = $this->save(
 			$post_id,
-			array( Repeat_Field::FIELD => array( 'pattern' => array_merge( $pattern, array( 'venue' => '_park' ) ) ) )
+			array( Repeat_Field::FIELD => array( 'pattern' => array_merge( $pattern, array( 'venue' => $park ) ) ) )
 		);
 		$value    = $response->get_data()[ Repeat_Field::FIELD ];
 		$rules    = ( new Event( $post_id ) )->rules()->all();
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertCount( 2, $rules );
-		$this->assertSame( '', $rules[0]->venue );
-		$this->assertSame( '_park', $rules[1]->venue );
+		$this->assertSame( 0, $rules[0]->venue );
+		$this->assertSame( $park, $rules[1]->venue );
 		$this->assertSame( $this->day( 6 ), $rules[1]->starts_on->format( 'Y-m-d' ), 'The same weeks.' );
 
 		$shown = $value['scheduled'] ?? $value['pattern'];
-		$this->assertSame( '_park', $shown['venue'] );
+		$this->assertSame( $park, $shown['venue'] );
 		$this->assertSame( 'Park & Garden', $shown['venue_name'] );
 
 		$again = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
@@ -600,7 +601,7 @@ class Test_Field extends Base {
 		$public = rest_do_request( new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) ) );
 		$value  = $public->get_data()[ Repeat_Field::FIELD ];
 		$shown  = $value['scheduled'] ?? $value['pattern'];
-		$this->assertSame( '', $shown['venue'], 'The venue can be hidden.' );
+		$this->assertSame( 0, $shown['venue'], 'The venue can be hidden.' );
 		$this->assertSame( '', $shown['venue_name'] );
 		$this->assertNull(
 			Utility::invoke_hidden_method(
@@ -629,7 +630,7 @@ class Test_Field extends Base {
 				Repeat_Field::FIELD => array(
 					'pattern' => array(
 						'frequency' => 'DAILY',
-						'venue'     => '_missing',
+						'venue'     => 999999,
 					),
 				),
 			)

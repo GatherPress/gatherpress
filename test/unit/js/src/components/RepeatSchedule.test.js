@@ -48,7 +48,7 @@ jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value, choices, o
 
 // The venue control has tests of its own too.
 jest.mock( '@src/components/RepeatSchedule/RuleVenue', () => ( { venue, onChange } ) => (
-	<input aria-label="Venue" value={ venue } onChange={ ( e ) => onChange( e.target.value ) } />
+	<input aria-label="Venue" value={ venue } onChange={ ( e ) => onChange( Number( e.target.value ) ) } />
 ) );
 
 jest.mock( '@wordpress/components', () => {
@@ -687,36 +687,36 @@ describe( 'RepeatSchedule component', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true }, status: 'publish', json: past } );
 		render( <RepeatSchedule /> );
 		openControls();
-		fireEvent.change( screen.getByRole( 'textbox', { name: 'Venue' } ), { target: { value: '_park' } } );
-		expect( lastSaved().pattern.venue ).toBe( '_park' );
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Venue' } ), { target: { value: '8' } } );
+		expect( lastSaved().pattern.venue ).toBe( 8 );
 
 		const edited = lastSaved();
 
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
 		cleanup();
 		render( <RepeatSchedule /> );
-		expect( screen.getByRole( 'textbox', { name: 'Venue' } ) ).toHaveValue( '_park' );
+		expect( screen.getByRole( 'textbox', { name: 'Venue' } ) ).toHaveValue( '8' );
 		fireEvent.change( screen.getByRole( 'combobox', { name: 'Repeats' } ), { target: { value: 'DAILY' } } );
-		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: '_park' } );
+		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: 8 } );
 
 		fireEvent.change( screen.getByRole( 'textbox', { name: 'Venue' } ), { target: { value: '' } } );
 		expect( lastSaved().pattern.venue ).toBeUndefined();
 	} );
 
 	it( 'names the venue of the current and the scheduled schedule, and only when they have one', () => {
-		const later = { ...weekly, starts_on: '2099-06-01', venue: '_park', venue_name: 'Park' };
+		const later = { ...weekly, starts_on: '2099-06-01', venue: 8, venue_name: 'Park' };
 		const started = { status: 'publish', json: past };
 
 		mockEditor( {
 			...started,
-			saved: { pattern: { ...weekly, venue: '_hall', venue_name: 'Hall' }, scheduled: later, showable: true },
+			saved: { pattern: { ...weekly, venue: 7, venue_name: 'Hall' }, scheduled: later, showable: true },
 		} );
 		render( <RepeatSchedule /> );
 		expect( screen.getByText( 'At Hall' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'At Park' ) ).toBeInTheDocument();
 
 		cleanup();
-		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue: '', venue_name: '' }, showable: true } } );
+		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue: 0, venue_name: '' }, showable: true } } );
 		render( <RepeatSchedule /> );
 		expect( screen.queryByText( /^At |venue was deleted/ ) ).not.toBeInTheDocument();
 
@@ -727,10 +727,10 @@ describe( 'RepeatSchedule component', () => {
 	} );
 
 	it( 'keeps the venue of a series that has not started through a new frequency', () => {
-		mockEditor( { saved: { pattern: { ...weekly, venue: '_park' }, showable: true }, status: 'publish', json: future } );
+		mockEditor( { saved: { pattern: { ...weekly, venue: 8 }, showable: true }, status: 'publish', json: future } );
 		render( <RepeatSchedule /> );
 		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
-		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: '_park' } );
+		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: 8 } );
 	} );
 
 	it( 'offers no venue of its own before the series has started', () => {

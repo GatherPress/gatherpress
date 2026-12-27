@@ -163,8 +163,8 @@ final class Rule {
 	 * @param DateTimeZone           $timezone   The timezone the dates and times are in.
 	 * @param int                    $duration   Minutes, or whole days of 1440 minutes when all day.
 	 * @param string                 $change_id  The schedule change that created the rule.
-	 * @param string                 $venue      The slug of the venue term its occurrences are at, or empty for the
-	 *                                           event's venue.
+	 * @param int                    $venue      The ID of the venue term its occurrences are at, or 0 for the event's
+	 *                                           venue.
 	 * @phpstan-param RulePattern $pattern
 	 */
 	public function __construct(
@@ -176,7 +176,7 @@ final class Rule {
 		public readonly DateTimeZone $timezone,
 		public readonly int $duration,
 		public readonly string $change_id = '',
-		public readonly string $venue = ''
+		public readonly int $venue = 0
 	) {
 		$this->frequency       = $pattern['frequency'];
 		$this->interval        = $pattern['interval'];
@@ -211,7 +211,7 @@ final class Rule {
 			$fields['timezone'],
 			$fields['duration'],
 			is_string( $row['change_id'] ?? null ) ? $row['change_id'] : '',
-			is_string( $row['venue'] ?? null ) ? $row['venue'] : ''
+			is_int( $row['venue'] ?? null ) ? $row['venue'] : 0
 		);
 
 		return $rule->can_repeat() ? $rule : null;
@@ -237,7 +237,7 @@ final class Rule {
 		);
 
 		// Only a rule with a venue of its own has the key, so one without follows the event's.
-		return '' === $this->venue ? $row : $row + array( 'venue' => $this->venue );
+		return 0 === $this->venue ? $row : $row + array( 'venue' => $this->venue );
 	}
 
 	/**

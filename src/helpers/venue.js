@@ -315,7 +315,7 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
  *                                                     venue post type so the sentinel
  *                                                     filter matches the right term.
  *
- * @return {Array} A list options prepared for a typical combobox, with ID, label and slug.
+ * @return {Array} A list options prepared for a typical combobox, with ID and label.
  */
 export function useVenueOptions(
 	search,
@@ -364,7 +364,6 @@ export function useVenueOptions(
 					return {
 						value: venueObj.id,
 						label: decodeEntities( venueObj.name ),
-						slug: venueObj.slug,
 					};
 				} );
 
@@ -380,7 +379,6 @@ export function useVenueOptions(
 					{
 						value: venue.id,
 						label: decodeEntities( venue.name ),
-						slug: venue.slug,
 					},
 					...fetchedVenues,
 				];
@@ -397,29 +395,30 @@ export function useVenueOptions(
 }
 
 /**
- * The venue term with a slug.
+ * A venue term, which may have been deleted.
  *
  * @since TBD
  *
- * @param {string} slug          The term's slug, or empty for none.
+ * @param {number} termId        The term's ID, or 0 for none.
  * @param {string} venuePostType The venue post type.
  *
- * @return {Object|null|undefined} The term, null when there is none, or undefined without a slug or while it loads.
+ * @return {Object|null|undefined} The term, null when there is none, or undefined without an ID or while it loads.
  */
-export function useVenueTermBySlug( slug, venuePostType ) {
+export function useVenueTerm( termId, venuePostType ) {
 	return useSelect(
 		( wpSelect ) => {
-			const terms = slug
+			// A list, since asking for one that was deleted is an error.
+			const terms = termId
 				? wpSelect( coreStore ).getEntityRecords(
 					'taxonomy',
 					getVenueTaxonomy( venuePostType ),
-					{ slug, per_page: 1, context: 'view' },
+					{ include: [ termId ], per_page: 1, context: 'view' },
 				)
 				: null;
 
 			return terms ? terms[ 0 ] ?? null : undefined;
 		},
-		[ slug, venuePostType ],
+		[ termId, venuePostType ],
 	);
 }
 

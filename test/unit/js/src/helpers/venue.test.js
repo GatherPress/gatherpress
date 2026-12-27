@@ -58,7 +58,7 @@ import {
 	usePopularVenues,
 	useRefreshPopularVenues,
 	useVenueTaxonomyIds,
-	useVenueTermBySlug,
+	useVenueTerm,
 	findVenuePostById,
 } from '@src/helpers/venue';
 
@@ -1019,8 +1019,8 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 1, label: 'Venue One', slug: '_one' },
-			{ value: 2, label: 'Venue Two', slug: '_two' },
+			{ value: 1, label: 'Venue One' },
+			{ value: 2, label: 'Venue Two' },
 		] );
 	} );
 
@@ -1044,9 +1044,9 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 99, label: 'Current Venue', slug: '_current' },
-			{ value: 1, label: 'Venue One', slug: '_one' },
-			{ value: 2, label: 'Venue Two', slug: '_two' },
+			{ value: 99, label: 'Current Venue' },
+			{ value: 1, label: 'Venue One' },
+			{ value: 2, label: 'Venue Two' },
 		] );
 	} );
 
@@ -1070,8 +1070,8 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 1, label: 'Venue One', slug: '_one' },
-			{ value: 2, label: 'Venue Two', slug: '_two' },
+			{ value: 1, label: 'Venue One' },
+			{ value: 2, label: 'Venue Two' },
 		] );
 	} );
 
@@ -1099,7 +1099,7 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 7, label: 'My Venue', slug: '_my-venue' },
+			{ value: 7, label: 'My Venue' },
 		] );
 	} );
 
@@ -1129,7 +1129,7 @@ describe( 'useVenueOptions', () => {
 		);
 
 		expect( result.current.venueOptions ).toEqual( [
-			{ value: 7, label: 'My Venue', slug: '_my-venue' },
+			{ value: 7, label: 'My Venue' },
 		] );
 	} );
 
@@ -1725,37 +1725,37 @@ describe( 'getOnlineEventTermId', () => {
 } );
 
 /**
- * Coverage for useVenueTermBySlug.
+ * Coverage for useVenueTerm.
  */
-describe( 'useVenueTermBySlug', () => {
-	const read = ( slug, records ) => {
+describe( 'useVenueTerm', () => {
+	const read = ( termId, records ) => {
 		const getEntityRecords = jest.fn( () => records );
 
 		useSelect.mockImplementation( ( callback ) => callback( () => ( { getEntityRecords } ) ) );
 
-		const { result } = renderHook( () => useVenueTermBySlug( slug, 'my_place' ) );
+		const { result } = renderHook( () => useVenueTerm( termId, 'my_place' ) );
 
 		return { term: result.current, getEntityRecords };
 	};
 
-	it( 'finds the term with the slug in the venue type\'s taxonomy', () => {
-		const { term, getEntityRecords } = read( '_park', [ { id: 8, slug: '_park' } ] );
+	it( 'finds the term in the venue type\'s taxonomy', () => {
+		const { term, getEntityRecords } = read( 8, [ { id: 8, slug: '_park' } ] );
 
 		expect( term ).toEqual( { id: 8, slug: '_park' } );
 		expect( getEntityRecords ).toHaveBeenCalledWith(
 			'taxonomy',
 			'_my_place',
-			{ slug: '_park', per_page: 1, context: 'view' },
+			{ include: [ 8 ], per_page: 1, context: 'view' },
 		);
 	} );
 
 	it( 'tells a term that is loading from one that does not exist', () => {
-		expect( read( '_park', null ).term ).toBeUndefined();
-		expect( read( '_park', [] ).term ).toBeNull();
+		expect( read( 8, null ).term ).toBeUndefined();
+		expect( read( 8, [] ).term ).toBeNull();
 	} );
 
-	it( 'asks for nothing without a slug', () => {
-		const { term, getEntityRecords } = read( '', [ { id: 8 } ] );
+	it( 'asks for nothing without an ID', () => {
+		const { term, getEntityRecords } = read( 0, [ { id: 8 } ] );
 
 		expect( term ).toBeUndefined();
 		expect( getEntityRecords ).not.toHaveBeenCalled();

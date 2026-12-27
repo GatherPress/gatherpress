@@ -171,8 +171,8 @@ describe( 'repeat helpers', () => {
 		// A zero length is kept; a missing one is left out.
 		expect( editablePattern( { frequency: 'DAILY', duration: 0 } ).duration ).toBe( 0 );
 		expect( editablePattern( { frequency: 'DAILY', duration: null } ) ).not.toHaveProperty( 'duration' );
-		expect( editablePattern( { frequency: 'DAILY', venue: '_park', venue_name: 'Park' } ).venue ).toBe( '_park' );
-		expect( editablePattern( { frequency: 'DAILY', venue: '' } ) ).not.toHaveProperty( 'venue' );
+		expect( editablePattern( { frequency: 'DAILY', venue: 8, venue_name: 'Park' } ).venue ).toBe( 8 );
+		expect( editablePattern( { frequency: 'DAILY', venue: 0 } ) ).not.toHaveProperty( 'venue' );
 	} );
 
 	it( 'labels the interval field for each frequency', () => {

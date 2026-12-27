@@ -21,8 +21,7 @@ import { getVenueTaxonomy, useVenueOptions } from '../helpers/venue';
  * @param {string}      props.venuePostType The venue post type.
  * @param {string}      props.search        What is typed.
  * @param {Function}    props.setSearch     Called with what is typed, once typing pauses.
- * @param {Function}    props.onChange      Called with the chosen venue's term ID and its slug, or without either
- *                                          when the venue is cleared.
+ * @param {Function}    props.onChange      Called with the chosen venue's term ID, or without one when it's cleared.
  *
  * @return {JSX.Element} The list.
  */
@@ -36,7 +35,7 @@ const VenueCombobox = ( { label, help, venueId, venuePostType, search, setSearch
 			label={ label }
 			help={ help }
 			__next40pxDefaultSize
-			onChange={ ( id ) => onChange( id, venueOptions.find( ( { value } ) => value === id )?.slug ) }
+			onChange={ onChange }
 			onFilterValueChange={ setSearchDebounced }
 			options={ venueOptions }
 			value={ venueId || 'loading' }

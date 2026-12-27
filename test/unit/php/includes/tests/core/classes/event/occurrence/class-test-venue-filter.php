@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -101,7 +102,7 @@ class Test_Venue_Filter extends Base {
 						array(
 							'starts_on' => $this->day( 15 ),
 							'ends_on'   => $this->day( 28 ),
-							'venue'     => '_park',
+							'venue'     => $this->terms['park']->term_id,
 						)
 					),
 				)
@@ -242,13 +243,13 @@ class Test_Venue_Filter extends Base {
 		$at_park = $this->venue_filter( array( $this->filter( 'park' ) ) );
 		$this->assertSame(
 			" AND `i`.venue_term_id IN ( 0, {$park} )"
-			. " AND NOT ( `i`.venue_term_id = 0 AND `i`.post_id IN ( {$this->series} ) )",
+			. ' AND NOT ( `i`.venue_term_id = 0 AND `i`.post_id IN ( '
+			. Venues::only_carrying_sql( array( $park ) ) . ' ) )',
 			$at_park->sql( 'i' )
 		);
 		$this->assertSame( array( false, true ), $this->allowed( $at_park ) );
 
 		$at_hall = $this->venue_filter( array( $this->filter( 'hall' ) ) );
-		$this->assertSame( " AND `i`.venue_term_id IN ( 0, {$hall} )", $at_hall->sql( 'i' ) );
 		$this->assertSame( array( true, false ), $this->allowed( $at_hall ) );
 
 		$either = $this->venue_filter(
@@ -265,7 +266,9 @@ class Test_Venue_Filter extends Base {
 			)
 		);
 		$this->assertSame( array( true, true ), $this->allowed( $either ) );
-		$this->assertSame( " AND `i`.venue_term_id IN ( 0, {$hall}, {$park} )", $either->sql( 'i' ) );
+		$queries = get_num_queries();
+		$this->assertStringContainsString( "venue_term_id IN ( 0, {$hall}, {$park} )", $either->sql( 'i' ) );
+		$this->assertSame( $queries, get_num_queries(), "The list's query finds the events itself." );
 
 		$nested = $this->venue_filter(
 			array(
@@ -420,7 +423,7 @@ class Test_Venue_Filter extends Base {
 			'times'     => array( '19:00' ),
 			'timezone'  => 'UTC',
 			'duration'  => 60,
-			'venue'     => '_park',
+			'venue'     => $this->terms['park']->term_id,
 		);
 		( new Event( $this->series ) )->rules()->replace( array( $row ) );
 

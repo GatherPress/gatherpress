@@ -1091,64 +1091,6 @@ final class Rules {
 	}
 
 	/**
-	 * Follow a venue term's new slug in the event's rules.
-	 *
-	 * Not a schedule change: the rules stay as they are, past ones included.
-	 * Under the lock, so a save planned with the old slug finds the rules
-	 * changed and is refused. The term already has the new slug, so when
-	 * another save keeps the lock, the rules follow it without.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $before The slug the rules have.
-	 * @param string $after  The slug to give them.
-	 *
-	 * @return void
-	 */
-	public function rename_venue( string $before, string $after ): void {
-		$rename = function () use ( $before, $after ): bool {
-			$this->write_venue( $before, $after );
-
-			return true;
-		};
-
-		if ( is_wp_error( $this->locked( $rename ) ) ) {
-			$rename();
-		}
-
-		$this->rules = null;
-	}
-
-	/**
-	 * Give each rule row that names a venue its new slug.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $before The slug the rows have.
-	 * @param string $after  The slug to give them.
-	 *
-	 * @return void
-	 */
-	protected function write_venue( string $before, string $after ): void {
-		$post_id = $this->event->post->ID ?? 0;
-
-		self::$writing[ $post_id ] = true;
-
-		try {
-			foreach ( (array) get_post_meta( $post_id, self::META_KEY, false ) as $row ) {
-				if ( is_array( $row ) && ( $row['venue'] ?? '' ) === $before ) {
-					$renamed = array_merge( $row, array( 'venue' => $after ) );
-
-					// Slashed, since `update_post_meta()` unslashes the value.
-					update_post_meta( $post_id, self::META_KEY, wp_slash( $renamed ), $row );
-				}
-			}
-		} finally {
-			unset( self::$writing[ $post_id ] );
-		}
-	}
-
-	/**
 	 * The series' first occurrence: the earliest first occurrence of its rules.
 	 *
 	 * @since TBD

@@ -70,7 +70,7 @@ final class Planner {
 			);
 		}
 
-		if ( ! Venues::get_instance()->is_allowed( $post_id, (string) ( $pattern['venue'] ?? '' ) ) ) {
+		if ( ! Venues::get_instance()->is_allowed( $post_id, (int) ( $pattern['venue'] ?? 0 ) ) ) {
 			return $this->error(
 				__( "The new schedule's venue doesn't exist. Choose another venue.", 'gatherpress' )
 			);
@@ -765,7 +765,7 @@ final class Planner {
 			'times'      => $dates['is_all_day'] ? array() : ( $pattern['times'] ?? $times ),
 			'timezone'   => $dates['timezone'],
 			'duration'   => $pattern['duration'] ?? $dates['duration'],
-			'venue'      => $pattern['venue'] ?? '',
+			'venue'      => (int) ( $pattern['venue'] ?? 0 ),
 		);
 	}
 

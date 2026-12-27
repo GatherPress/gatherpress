@@ -12,9 +12,7 @@ namespace GatherPress\Core\Event\Repeat;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current;
-use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
@@ -26,10 +24,11 @@ use WP_Term;
  * Class Venues.
  *
  * A repeat rule can hold its occurrences at another venue than the event's, such as
- * after a series moves. The rule names the venue's term by its slug. The event
- * also carries that term beside its own, so a list filtered by the venue finds
- * it, and its meta says which terms it only carries. Everywhere else those are
- * left out: an occurrence shows its rule's venue, and the event its own.
+ * after a series moves. The rule names the venue's term by its ID, so renaming,
+ * trashing or restoring a venue leaves its events alone, however many it has. The
+ * event also carries that term beside its own, so a list filtered by the venue
+ * finds it, and its meta says which terms it only carries. Everywhere else those
+ * are left out: an occurrence shows its rule's venue, and the event its own.
  *
  * @since TBD
  */
@@ -41,7 +40,7 @@ final class Venues {
 	use Singleton;
 
 	/**
-	 * Post meta key holding the slug of each venue term an event has only for its repeat rules, a row for each.
+	 * Post meta key holding the ID of each venue term an event has only for its repeat rules, a row for each.
 	 *
 	 * @since TBD
 	 * @var string
@@ -49,7 +48,7 @@ final class Venues {
 	const META_KEY = '_gatherpress_rule_venue';
 
 	/**
-	 * The term ID the occurrence index holds for a rule's venue that no longer exists.
+	 * What an import gives a rule whose venue isn't on this site, so it isn't taken for the event's venue.
 	 *
 	 * @since TBD
 	 * @var int
@@ -73,12 +72,12 @@ final class Venues {
 	protected bool $deleting = false;
 
 	/**
-	 * The slugs of venue terms about to be updated, by term ID.
+	 * The venues found for each event's occurrences, with the rule rows they were found in, by post ID.
 	 *
 	 * @since TBD
-	 * @var array<int, string>
+	 * @var array<int, array{rows: mixed, venues: array<string, int>}>
 	 */
-	protected array $slugs = array();
+	protected array $found = array();
 
 	/**
 	 * The venue terms this request gave each event or took off it, by post ID.
@@ -111,10 +110,8 @@ final class Venues {
 		add_filter( 'gatherpress_event_rules_written', array( $this, 'follow_rules' ), 10, 2 );
 		add_action( 'pre_delete_term', array( $this, 'start_deleting' ) );
 		add_action( 'delete_term', array( $this, 'stop_deleting' ) );
-		add_action( 'created_term', array( $this, 'follow_created' ), 10, 3 );
-		add_action( 'edit_terms', array( $this, 'note_slug' ), 10, 2 );
-		add_action( 'edited_term', array( $this, 'follow_slug' ), 10, 3 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_hooks' ) );
+		add_filter( 'wxr_export_skip_postmeta', array( $this, 'export' ), 10, 3 );
 	}
 
 	/**
@@ -168,8 +165,11 @@ final class Venues {
 	 * @return WP_Term[] The terms.
 	 */
 	public function terms_of( int $post_id, string $recurrence_id ): array {
+		// A list has read its events' terms already.
+		$terms = get_object_term_cache( $post_id, self::taxonomy_of( $post_id ) );
+
 		return $this->resolve(
-			self::stored( $post_id ),
+			is_array( $terms ) ? $terms : self::stored( $post_id ),
 			$post_id,
 			$this->venue_of( $post_id, $recurrence_id )
 		);
@@ -200,25 +200,33 @@ final class Venues {
 	/**
 	 * The venue the repeat rule of an event's occurrence sets.
 	 *
+	 * Kept for as long as the event's rules stay the same, since a page asks for
+	 * an occurrence's terms many times.
+	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event's post ID.
 	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return string The venue term's slug, or empty when the rule follows the event's venue.
+	 * @return int The venue's term ID, or 0 when the rule follows the event's venue.
 	 */
-	public function venue_of( int $post_id, string $recurrence_id ): string {
+	public function venue_of( int $post_id, string $recurrence_id ): int {
 		if ( '' === $recurrence_id || ! self::rule_venues( $post_id ) ) {
-			return '';
+			return 0;
 		}
 
-		foreach ( ( new Event( $post_id ) )->rules()->all() as $rule ) {
-			if ( $rule->find( $recurrence_id, $post_id, '' ) ) {
-				return $rule->venue;
-			}
+		$rows = get_post_meta( $post_id, Rules::META_KEY, false );
+
+		if ( ( $this->found[ $post_id ]['rows'] ?? null ) !== $rows ) {
+			$this->found[ $post_id ] = array(
+				'rows'   => $rows,
+				'venues' => array(),
+			);
 		}
 
-		return '';
+		$this->found[ $post_id ]['venues'][ $recurrence_id ] ??= $this->find_venue( $post_id, $recurrence_id );
+
+		return $this->found[ $post_id ]['venues'][ $recurrence_id ];
 	}
 
 	/**
@@ -246,62 +254,23 @@ final class Venues {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event's post ID, or 0 for a post not created yet.
-	 * @param string $slug    The venue term's slug, or empty for the event's venue.
+	 * @param int $post_id The event's post ID, or 0 for a post not created yet.
+	 * @param int $term_id The venue's term ID, or 0 for the event's venue.
 	 *
 	 * @return bool True if it can.
 	 */
-	public function is_allowed( int $post_id, string $slug ): bool {
-		if ( '' === $slug || in_array( $slug, self::rule_venues( $post_id ), true ) ) {
+	public function is_allowed( int $post_id, int $term_id ): bool {
+		if ( 0 === $term_id || in_array( $term_id, self::rule_venues( $post_id ), true ) ) {
 			return true;
 		}
 
 		// The type of an event not created yet isn't known here, so its venue can be of any type.
-		$taxonomies = $post_id ? array_filter( array( self::taxonomy_of( $post_id ) ) ) : self::taxonomies();
-		$found      = array_filter(
-			$taxonomies,
-			static fn( string $taxonomy ): bool => get_term_by( 'slug', $slug, $taxonomy ) instanceof WP_Term
-		);
+		$taxonomies = $post_id ? array( self::taxonomy_of( $post_id ) ) : self::taxonomies();
+		$term       = get_term( $term_id );
 
-		return $found && Venue_Setup::get_instance()->is_venue_term_slug( $slug );
-	}
-
-	/**
-	 * The terms of the venues planned rules name, read again from the database.
-	 *
-	 * Another request can rename a venue after a schedule was checked. The IDs
-	 * let `follow_planned()` find one renamed while the rules are written.
-	 *
-	 * @since TBD
-	 *
-	 * @param int                              $post_id The event's post ID.
-	 * @param array<int, array<string, mixed>> $rows    The planned rules' rows.
-	 *
-	 * @return array<string, int>|null Term IDs by slug, or null if a rule can't have its venue any more.
-	 */
-	public function planned( int $post_id, array $rows ): ?array {
-		$slugs = array_unique( array_filter( array_map( 'strval', array_column( $rows, 'venue' ) ) ) );
-		$ids   = array();
-
-		if ( $slugs ) {
-			// This request has looked the terms up before, and would get the same answer from its cache.
-			wp_cache_set_terms_last_changed();
-		}
-
-		foreach ( $slugs as $slug ) {
-			if ( ! $this->is_allowed( $post_id, $slug ) ) {
-				return null;
-			}
-
-			$term = $this->term( $post_id, $slug );
-
-			// A deleted venue a rule keeps has no term.
-			if ( $term ) {
-				$ids[ $slug ] = $term->term_id;
-			}
-		}
-
-		return $ids;
+		return $term instanceof WP_Term
+			&& in_array( $term->taxonomy, $taxonomies, true )
+			&& Venue_Setup::get_instance()->is_venue_term_slug( $term->slug );
 	}
 
 	/**
@@ -327,64 +296,19 @@ final class Venues {
 	}
 
 	/**
-	 * Follow venues renamed while the rules that name them were being written.
-	 *
-	 * Runs once the rules are committed. A rename that looked for events before
-	 * then missed this one, but had changed the term already, so it shows here.
-	 *
-	 * @since TBD
-	 *
-	 * @param int                $post_id The event's post ID.
-	 * @param array<string, int> $planned Term IDs by slug, from `planned()`.
-	 *
-	 * @return void
-	 */
-	public function follow_planned( int $post_id, array $planned ): void {
-		foreach ( $planned as $slug => $term_id ) {
-			clean_term_cache( $term_id, self::taxonomy_of( $post_id ) );
-
-			$term = get_term( $term_id );
-
-			if ( $term instanceof WP_Term && $slug !== $term->slug ) {
-				$this->rename( $post_id, $slug, $term->slug );
-			}
-		}
-	}
-
-	/**
 	 * The venue term a repeat rule of an event names.
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event's post ID.
-	 * @param string $slug    The term's slug.
+	 * @param int $post_id The event's post ID.
+	 * @param int $term_id The term's ID.
 	 *
-	 * @return WP_Term|null The term, or null without a slug or when the venue no longer exists.
+	 * @return WP_Term|null The term, or null without an ID or when the venue no longer exists.
 	 */
-	public function term( int $post_id, string $slug ): ?WP_Term {
-		$taxonomy = '' === $slug ? '' : self::taxonomy_of( $post_id );
-		$term     = '' === $taxonomy ? null : get_term_by( 'slug', $slug, $taxonomy );
+	public function term( int $post_id, int $term_id ): ?WP_Term {
+		$term = 0 < $term_id ? get_term( $term_id ) : null;
 
-		return $term instanceof WP_Term ? $term : null;
-	}
-
-	/**
-	 * What the occurrence index holds for the venue of an occurrence's repeat rule.
-	 *
-	 * @since TBD
-	 *
-	 * @param Occurrence $occurrence The occurrence.
-	 *
-	 * @return int The venue's term ID, 0 for the event's venue, or `MISSING` for one that no longer exists.
-	 */
-	public static function term_id( Occurrence $occurrence ): int {
-		if ( '' === $occurrence->venue || '' === self::taxonomy_of( $occurrence->series_post_id ) ) {
-			return 0;
-		}
-
-		$term = self::get_instance()->term( $occurrence->series_post_id, $occurrence->venue );
-
-		return $term->term_id ?? self::MISSING;
+		return $term instanceof WP_Term && self::taxonomy_of( $post_id ) === $term->taxonomy ? $term : null;
 	}
 
 	/**
@@ -399,35 +323,47 @@ final class Venues {
 	public static function only_carrying( array $term_ids ): array {
 		global $wpdb;
 
-		$ids = implode( ', ', array_map( 'intval', $term_ids ) );
-
-		if ( '' === $ids ) {
+		if ( ! $term_ids ) {
 			return array();
 		}
 
-		// An event that has a term without the meta row for it has it as its own venue.
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The IDs are integers, and few events have the meta.
-		$post_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT r.object_id
-				FROM %i m
-				INNER JOIN %i r ON r.object_id = m.post_id
-				INNER JOIN %i x ON x.term_taxonomy_id = r.term_taxonomy_id AND x.term_id IN ( {$ids} )
-				INNER JOIN %i t ON t.term_id = x.term_id
-				WHERE m.meta_key = %s
-				GROUP BY r.object_id
-				HAVING COUNT( DISTINCT t.term_id )
-					= COUNT( DISTINCT CASE WHEN m.meta_value = t.slug THEN t.term_id END )",
-				$wpdb->postmeta,
-				$wpdb->term_relationships,
-				$wpdb->term_taxonomy,
-				$wpdb->terms,
-				self::META_KEY
-			)
-		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Prepared in the method.
+		return array_map( 'intval', $wpdb->get_col( self::only_carrying_sql( $term_ids ) ) );
+	}
 
-		return array_map( 'intval', $post_ids );
+	/**
+	 * SQL for the IDs of the events `only_carrying()` finds, to use inside a list's query.
+	 *
+	 * Starts from the meta, which only events with a rule at another venue have,
+	 * rather than from the venue's terms, which every event there has.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $term_ids The venue terms' IDs, at least one.
+	 *
+	 * @return string The query.
+	 */
+	public static function only_carrying_sql( array $term_ids ): string {
+		global $wpdb;
+
+		$term_ids = array_map( 'intval', $term_ids );
+		$ids      = implode( ', ', $term_ids );
+		// Quoted, as meta values are strings.
+		$values = "'" . implode( "', '", $term_ids ) . "'";
+
+		// An event that has more of the terms than its meta names has one of them as its own venue.
+		return $wpdb->prepare(
+			'SELECT m.post_id FROM %i m WHERE m.meta_key = %s',
+			$wpdb->postmeta,
+			self::META_KEY
+		)
+			. " AND m.meta_value IN ( {$values} ) GROUP BY m.post_id HAVING COUNT( DISTINCT m.meta_value ) >= ( "
+			. $wpdb->prepare(
+				'SELECT COUNT(*) FROM %i r INNER JOIN %i x ON x.term_taxonomy_id = r.term_taxonomy_id',
+				$wpdb->term_relationships,
+				$wpdb->term_taxonomy
+			)
+			. " WHERE r.object_id = m.post_id AND x.term_id IN ( {$ids} ) )";
 	}
 
 	/**
@@ -459,7 +395,7 @@ final class Venues {
 
 		if ( ! $own ) {
 			$tt_ids = array_map( 'intval', $tt_ids );
-			$own    = self::venue_slugs(
+			$own    = self::venue_ids(
 				array_filter(
 					self::stored( $object_id ),
 					static fn( WP_Term $term ): bool => in_array( $term->term_taxonomy_id, $tt_ids, true )
@@ -519,112 +455,6 @@ final class Venues {
 	}
 
 	/**
-	 * Bring events back to a venue their rules name, when one is created again with the slug of a deleted one.
-	 *
-	 * Hooked to `created_term`. The occurrences show it at once, so lists have
-	 * to find them there too.
-	 *
-	 * @since TBD
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
-	 *
-	 * @param int    $term_id  The term ID.
-	 * @param int    $tt_id    The term taxonomy ID. Required by the hook's signature.
-	 * @param string $taxonomy The taxonomy.
-	 *
-	 * @return void
-	 */
-	public function follow_created( int $term_id, int $tt_id, string $taxonomy ): void {
-		$term = in_array( $taxonomy, self::taxonomies(), true ) ? get_term( $term_id, $taxonomy ) : null;
-
-		if ( ! $term instanceof WP_Term ) {
-			return;
-		}
-
-		// By the rules themselves, since an event whose own venue it was too has no meta for it. The rows are
-		// serialized, and this is how one holds its venue.
-		$post_ids = get_posts(
-			array(
-				'post_type'        => get_post_types_by_support( Event::SUPPORT ),
-				'post_status'      => array_keys( get_post_stati() ),
-				'fields'           => 'ids',
-				'posts_per_page'   => -1,
-				'suppress_filters' => true,
-				// phpcs:disable WordPress.DB.SlowDBQuery -- Few events have the meta, and venues are seldom created.
-				'meta_key'         => Rules::META_KEY,
-				'meta_value'       => trim( maybe_serialize( array( 'venue' => $term->slug ) ), 'a:1{}' ),
-				'meta_compare'     => 'LIKE',
-				// phpcs:enable WordPress.DB.SlowDBQuery
-			)
-		);
-
-		foreach ( $post_ids as $post_id ) {
-			if ( self::taxonomy_of( $post_id ) === $taxonomy ) {
-				$this->carry( $post_id, $this->own( $post_id ) );
-				// Without its rows the event is indexed in full, so past occurrences are at the venue again too.
-				Index::get_instance()->delete( $post_id );
-				Index::get_instance()->rebuild( $post_id );
-			}
-		}
-	}
-
-	/**
-	 * Note a venue term's slug before it's updated.
-	 *
-	 * Hooked to `edit_terms`.
-	 *
-	 * @since TBD
-	 *
-	 * @param int    $term_id  The term ID.
-	 * @param string $taxonomy The taxonomy.
-	 *
-	 * @return void
-	 */
-	public function note_slug( int $term_id, string $taxonomy ): void {
-		$term = in_array( $taxonomy, self::taxonomies(), true ) ? get_term( $term_id, $taxonomy ) : null;
-
-		if ( $term instanceof WP_Term ) {
-			$this->slugs[ $term_id ] = $term->slug;
-		}
-	}
-
-	/**
-	 * Give the rules of a venue's events its term's new slug.
-	 *
-	 * Hooked to `edited_term`. The term is renamed with its venue.
-	 *
-	 * @since TBD
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
-	 *
-	 * @param int    $term_id  The term ID.
-	 * @param int    $tt_id    The term taxonomy ID. Required by the hook's signature.
-	 * @param string $taxonomy The taxonomy.
-	 *
-	 * @return void
-	 */
-	public function follow_slug( int $term_id, int $tt_id, string $taxonomy ): void {
-		$before = $this->slugs[ $term_id ] ?? '';
-		$term   = '' === $before ? null : get_term( $term_id, $taxonomy );
-
-		unset( $this->slugs[ $term_id ] );
-
-		if ( ! $term instanceof WP_Term || $before === $term->slug ) {
-			return;
-		}
-
-		// An event has the terms of all of its rules' venues.
-		$post_ids = get_objects_in_term( $term_id, $taxonomy );
-		$post_ids = is_array( $post_ids ) ? array_map( 'intval', $post_ids ) : array();
-
-		update_meta_cache( 'post', $post_ids );
-
-		foreach ( $post_ids as $post_id ) {
-			$this->rename( $post_id, $before, $term->slug );
-		}
-	}
-
-	/**
 	 * Leave the terms an event only carries out of a REST list of its venue terms.
 	 *
 	 * Hooked to `rest_{taxonomy}_query`. `/wp/v2/<venue taxonomy>?post=<id>` reads
@@ -640,11 +470,7 @@ final class Venues {
 	 */
 	public function exclude_carried( array $prepared_args, WP_REST_Request $request ): array {
 		$post_id  = (int) $request->get_param( 'post' );
-		$excluded = array();
-
-		foreach ( $post_id ? self::carried( $post_id ) : array() as $slug ) {
-			$excluded[] = $this->term( $post_id, $slug )->term_id ?? 0;
-		}
+		$excluded = $post_id ? self::carried( $post_id ) : array();
 
 		if ( $excluded ) {
 			$prepared_args['exclude'] = array_merge(
@@ -657,111 +483,177 @@ final class Venues {
 	}
 
 	/**
+	 * Name venues by their slugs in an export, since the same venue has another ID on another site.
+	 *
+	 * Hooked to `wxr_export_skip_postmeta`. The filter is given the row before
+	 * it's written, and an object, so changing it changes the file.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $skip     Whether to leave the row out. Passed on as it is.
+	 * @param string $meta_key The row's key.
+	 * @param object $meta     The row, with its `meta_value` as stored.
+	 * @phpstan-param \stdClass $meta
+	 *
+	 * @return mixed `$skip`, unchanged.
+	 */
+	public function export( mixed $skip, string $meta_key, object $meta ): mixed {
+		if ( ! in_array( $meta_key, array( Rules::META_KEY, self::META_KEY ), true ) ) {
+			return $skip;
+		}
+
+		$value = maybe_unserialize( $meta->meta_value );
+		$name  = static function ( mixed $term_id ): string {
+			$term = get_term( (int) $term_id );
+
+			return $term instanceof WP_Term ? $term->slug : (string) self::MISSING;
+		};
+
+		if ( is_array( $value ) && isset( $value['venue'] ) ) {
+			$value['venue'] = $name( $value['venue'] );
+		} elseif ( self::META_KEY === $meta_key ) {
+			$value = $name( $value );
+		}
+
+		$meta->meta_value = maybe_serialize( $value );
+
+		return $skip;
+	}
+
+	/**
+	 * The ID on this site of the venue an imported row names by its slug.
+	 *
+	 * Sanitizes both meta keys. Everything else saves an ID, which is left as it
+	 * is. The importer adds an event's terms before its meta.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed  $value     A repeat rule's row, or the venue of a row of `META_KEY`.
+	 * @param string $meta_key  The meta key. Required by the filter's signature.
+	 * @param string $type      The object type. Required by the filter's signature.
+	 * @param string $post_type The event's post type.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
+	 *
+	 * @return mixed The value, with the venue's term ID, or `MISSING` for a venue this site doesn't have.
+	 */
+	public static function sanitize( mixed $value, string $meta_key, string $type, string $post_type ): mixed {
+		$slug = is_array( $value ) ? ( $value['venue'] ?? null ) : $value;
+
+		if ( ! is_string( $slug ) ) {
+			return $value;
+		}
+
+		$term    = get_term_by( 'slug', $slug, self::taxonomy_for( $post_type ) );
+		$term_id = $term instanceof WP_Term ? $term->term_id : self::MISSING;
+
+		return is_array( $value ) ? array_merge( $value, array( 'venue' => $term_id ) ) : $term_id;
+	}
+
+	/**
+	 * Find the venue the repeat rule of an event's occurrence sets, for `venue_of()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event's post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return int The venue's term ID, or 0 when the rule follows the event's venue or there is no such occurrence.
+	 */
+	protected function find_venue( int $post_id, string $recurrence_id ): int {
+		foreach ( ( new Event( $post_id ) )->rules()->all() as $rule ) {
+			if ( $rule->find( $recurrence_id, $post_id, '' ) ) {
+				return $rule->venue;
+			}
+		}
+
+		return 0;
+	}
+
+	/**
 	 * An event's stored terms as one of its occurrences, or the event itself, has them.
 	 *
-	 * A rule's venue replaces the event's. The term for an online event stays.
+	 * A rule's venue replaces the event's. The term for an online event stays. The
+	 * event has the term of each of its rules' venues, so one it doesn't have was
+	 * deleted, and a list filtered by it wouldn't find the event either.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Term[] $terms   The event's terms, as stored.
 	 * @param int       $post_id The event's post ID.
-	 * @param string    $venue   The slug of the venue term the occurrence's rule sets, or empty for the event's.
+	 * @param int       $venue   The ID of the venue term the occurrence's rule sets, or 0 for the event's.
 	 *
 	 * @return WP_Term[] The terms.
 	 */
-	protected function resolve( array $terms, int $post_id, string $venue ): array {
+	protected function resolve( array $terms, int $post_id, int $venue ): array {
 		$carried = self::carried( $post_id );
 		$setup   = Venue_Setup::get_instance();
-		$kept    = array_filter(
-			$terms,
-			static fn( WP_Term $term ): bool => '' === $venue
-				? ! in_array( $term->slug, $carried, true )
-				: ! $setup->is_venue_term_slug( $term->slug )
-		);
-		$term    = $this->term( $post_id, $venue );
+		$first   = array();
+		$kept    = array();
 
-		return array_values( $term ? array_merge( array( $term ), $kept ) : $kept );
-	}
+		foreach ( $terms as $term ) {
+			if ( $venue === $term->term_id ) {
+				$first[] = $term;
+				continue;
+			}
 
-	/**
-	 * Give an event's rules, and the meta that marks their terms, a venue's new slug.
-	 *
-	 * @since TBD
-	 *
-	 * @param int    $post_id The event's post ID.
-	 * @param string $before  The slug the venue had.
-	 * @param string $after   The slug it has.
-	 *
-	 * @return void
-	 */
-	protected function rename( int $post_id, string $before, string $after ): void {
-		if ( in_array( $before, self::rule_venues( $post_id ), true ) ) {
-			( new Event( $post_id ) )->rules()->rename_venue( $before, $after );
+			$is_kept = $venue
+				? ! $setup->is_venue_term_slug( $term->slug )
+				: ! in_array( $term->term_id, $carried, true );
+
+			if ( $is_kept ) {
+				$kept[] = $term;
+			}
 		}
 
-		if ( in_array( $before, self::carried( $post_id ), true ) ) {
-			update_post_meta( $post_id, self::META_KEY, $after, $before );
-		}
+		return array_merge( $first, $kept );
 	}
 
 	/**
 	 * Give an event the terms of its rules' venues that aren't its own, and take off those no rule has any more.
 	 *
-	 * The meta also names a venue that was deleted, for as long as a rule does.
-	 *
 	 * @since TBD
 	 *
-	 * @param int      $post_id The event's post ID.
-	 * @param string[] $own     The slugs of the event's own venue terms.
+	 * @param int   $post_id The event's post ID.
+	 * @param int[] $own     The IDs of the event's own venue terms.
 	 *
 	 * @return bool False if any of it couldn't be written.
 	 */
 	protected function carry( int $post_id, array $own ): bool {
 		$taxonomy = self::taxonomy_of( $post_id );
 		$before   = self::carried( $post_id );
-		$venues   = array_values( array_diff( self::rule_venues( $post_id ), $own ) );
-		$ids      = array();
-		$removed  = array();
+		// A rule can still name a venue that was deleted.
+		$venues = array_filter(
+			array_diff( self::rule_venues( $post_id ), $own ),
+			fn( int $term_id ): bool => null !== $this->term( $post_id, $term_id )
+		);
+		$gone   = array_diff( $before, $venues );
+		// Only those the event has, since the term of a deleted venue is already gone.
+		$removed = array_intersect( array_diff( $gone, $own ), array_column( self::stored( $post_id ), 'term_id' ) );
 
-		foreach ( $venues as $slug ) {
-			$term = $this->term( $post_id, $slug );
+		$this->changed[ $post_id ] = array_merge( $this->changed[ $post_id ] ?? array(), $venues, $removed );
 
-			if ( $term ) {
-				$ids[] = $term->term_id;
-			}
-		}
-
-		// By ID, and only those the event has, since the term of a deleted venue is already gone.
-		foreach ( self::stored( $post_id ) as $term ) {
-			if ( in_array( $term->slug, array_diff( $before, $venues, $own ), true ) ) {
-				$removed[] = $term->term_id;
-			}
-		}
-
-		$this->changed[ $post_id ] = array_merge( $this->changed[ $post_id ] ?? array(), $ids, $removed );
-
-		$gone          = array_diff( $before, $venues );
 		$is_written    = true;
 		$this->writing = true;
 
 		try {
 			// The meta covers a term for as long as the event has it, so it's never read as the event's own.
-			foreach ( array_diff( $venues, $before ) as $slug ) {
-				$is_written = add_post_meta( $post_id, self::META_KEY, $slug ) && $is_written;
+			foreach ( array_diff( $venues, $before ) as $term_id ) {
+				$is_written = add_post_meta( $post_id, self::META_KEY, $term_id ) && $is_written;
 			}
 
 			if ( $is_written ) {
-				wp_set_object_terms( $post_id, $ids, $taxonomy, true );
+				wp_set_object_terms( $post_id, $venues, $taxonomy, true );
 				wp_remove_object_terms( $post_id, $removed, $taxonomy );
 
 				// Read back, since core doesn't report a term it couldn't insert or delete.
 				$stored     = array_column( self::stored( $post_id ), 'term_id' );
-				$is_written = ! array_diff( $ids, $stored ) && ! array_intersect( $removed, $stored );
+				$is_written = ! array_diff( $venues, $stored ) && ! array_intersect( $removed, $stored );
 			}
 
 			// Kept for a term that is still there, which would otherwise be the event's own.
-			foreach ( $is_written ? $gone : array() as $slug ) {
-				$is_written = delete_post_meta( $post_id, self::META_KEY, $slug ) && $is_written;
+			foreach ( $is_written ? $gone : array() as $term_id ) {
+				$is_written = delete_post_meta( $post_id, self::META_KEY, $term_id ) && $is_written;
 			}
 		} finally {
 			$this->writing = false;
@@ -771,33 +663,33 @@ final class Venues {
 	}
 
 	/**
-	 * The slugs of an event's own venue terms: those stored that it doesn't only carry.
+	 * The IDs of an event's own venue terms: those stored that it doesn't only carry.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
-	 * @return string[] The slugs.
+	 * @return int[] The term IDs.
 	 */
 	protected function own( int $post_id ): array {
-		return array_values( array_diff( self::venue_slugs( self::stored( $post_id ) ), self::carried( $post_id ) ) );
+		return array_values( array_diff( self::venue_ids( self::stored( $post_id ) ), self::carried( $post_id ) ) );
 	}
 
 	/**
-	 * The slugs of the terms that are venues, unlike the one for an online event.
+	 * The IDs of the terms that are venues, unlike the one for an online event.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Term[] $terms The terms.
 	 *
-	 * @return string[] The slugs.
+	 * @return int[] The term IDs.
 	 */
-	protected static function venue_slugs( array $terms ): array {
-		return array_values(
-			array_filter(
-				array_map( static fn( WP_Term $term ): string => $term->slug, $terms ),
-				array( Venue_Setup::get_instance(), 'is_venue_term_slug' )
-			)
+	protected static function venue_ids( array $terms ): array {
+		$setup = Venue_Setup::get_instance();
+
+		return array_column(
+			array_filter( $terms, static fn( WP_Term $term ): bool => $setup->is_venue_term_slug( $term->slug ) ),
+			'term_id'
 		);
 	}
 
@@ -817,20 +709,20 @@ final class Venues {
 	}
 
 	/**
-	 * The slugs of the venue terms an event has only for its repeat rules.
+	 * The IDs of the venue terms an event has only for its repeat rules.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
-	 * @return string[] The slugs.
+	 * @return int[] The term IDs.
 	 */
 	protected static function carried( int $post_id ): array {
-		return array_map( 'strval', (array) get_post_meta( $post_id, self::META_KEY, false ) );
+		return array_map( 'intval', (array) get_post_meta( $post_id, self::META_KEY, false ) );
 	}
 
 	/**
-	 * The slugs of the venues an event's repeat rules set, each once.
+	 * The IDs of the venue terms an event's repeat rules set, each once.
 	 *
 	 * Read from the rows without building the rules, as every read of an event's
 	 * terms asks.
@@ -839,15 +731,15 @@ final class Venues {
 	 *
 	 * @param int $post_id The event's post ID, or 0 for a post not created yet.
 	 *
-	 * @return string[] The slugs.
+	 * @return int[] The term IDs.
 	 */
 	protected static function rule_venues( int $post_id ): array {
 		$venues = array();
 
 		foreach ( $post_id ? (array) get_post_meta( $post_id, Rules::META_KEY, false ) : array() as $row ) {
-			$venue = is_array( $row ) ? ( $row['venue'] ?? '' ) : '';
+			$venue = is_array( $row ) ? ( $row['venue'] ?? 0 ) : 0;
 
-			if ( is_string( $venue ) && '' !== $venue ) {
+			if ( is_int( $venue ) && 0 !== $venue ) {
 				$venues[ $venue ] = $venue;
 			}
 		}
@@ -865,8 +757,19 @@ final class Venues {
 	 * @return string The taxonomy, or empty for a post that isn't an event with a venue.
 	 */
 	protected static function taxonomy_of( int $post_id ): string {
-		$post_type = (string) get_post_type( $post_id );
+		return self::taxonomy_for( (string) get_post_type( $post_id ) );
+	}
 
+	/**
+	 * The taxonomy the venues of an event type are in.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $post_type The post type.
+	 *
+	 * @return string The taxonomy, or empty for a type that isn't an event with a venue.
+	 */
+	protected static function taxonomy_for( string $post_type ): string {
 		return post_type_supports( $post_type, Event::SUPPORT )
 			&& post_type_supports( $post_type, Venue::ASSIGNMENT_SUPPORT )
 				? Venue_Setup::get_instance()->taxonomy_for_event_post_type( $post_type )

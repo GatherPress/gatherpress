@@ -27,6 +27,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Window_Offset;
@@ -227,10 +228,11 @@ final class Meta {
 		// One row per repeat rule. Read-only until rules have a write API that
 		// keeps a schedule's past intact.
 		$event_date_meta[ Rules::META_KEY ] = array(
-			'auth_callback' => '__return_false',
-			'single'        => false,
-			'type'          => 'object',
-			'show_in_rest'  => array(
+			'auth_callback'     => '__return_false',
+			'sanitize_callback' => array( Venues::class, 'sanitize' ),
+			'single'            => false,
+			'type'              => 'object',
+			'show_in_rest'      => array(
 				'prepare_callback' => array( $this, 'prepare_rule' ),
 				'schema'           => array(
 					'type'                 => 'object',
@@ -253,6 +255,14 @@ final class Meta {
 					),
 				),
 			),
+		);
+
+		// Registered only for its sanitizer, which an import needs.
+		$event_date_meta[ Venues::META_KEY ] = array(
+			'auth_callback'     => '__return_false',
+			'sanitize_callback' => array( Venues::class, 'sanitize' ),
+			'single'            => false,
+			'type'              => 'integer',
 		);
 
 		foreach ( $event_date_meta as $meta_key => $args ) {
@@ -568,7 +578,7 @@ final class Meta {
 	/**
 	 * Leaves the venues of an event's repeat rules out of a REST response for anyone who can't edit the event.
 	 *
-	 * A venue can be a draft or have a password, and its slug says its name.
+	 * A venue can be a draft or have a password, and its term has its name.
 	 * The `gatherpress_repeat` field leaves them out the same way.
 	 *
 	 * @since TBD
