@@ -753,7 +753,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::resolve
 	 * @covers ::send_elsewhere
-	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 * @covers ::first_on
 	 * @covers ::redirect
 	 *
@@ -1206,7 +1206,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::send_elsewhere
 	 * @covers ::not_found
-	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 *
 	 * @return void
 	 */
@@ -1277,7 +1277,7 @@ class Test_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_notice
-	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
 	 *
 	 * @return void
 	 */
@@ -2311,6 +2311,15 @@ class Test_Pages extends Base {
 				$date
 			);
 		}
+
+		// A calendar link goes to the download at the new URL.
+		$ical = '&' . Calendar_Setup::QUERY_VAR . '=ical';
+		$this->go_to( Occurrence_Pages::url( $plain, $key ) . $ical );
+		$instance->resolve();
+		$this->assertSame(
+			array( Occurrence_Pages::url( $plain, '20261216T190000' ) . $ical, 302 ),
+			$this->redirected
+		);
 
 		// A form sent to the old URL would lose its fields.
 		$_SERVER['REQUEST_METHOD'] = 'POST';

@@ -25,7 +25,7 @@ use WP_Post;
  * An occurrence can have a start and end of its own, such as a meeting pushed
  * back a day, stored as meta on its override. It keeps its recurrence ID, the
  * date its series' schedule gives it, as iCalendar's `RECURRENCE-ID` does, so
- * its RSVPs stay with it. `Schedule` puts it at its new date, and `Address`
+ * its RSVPs stay with it. `Schedule` puts it at its new date, and `Permalink`
  * gives its URL that date.
  *
  * @since TBD

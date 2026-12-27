@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Event\Occurrence\Address.
+ * Class handles unit tests for GatherPress\Core\Event\Occurrence\Permalink.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -9,7 +9,7 @@
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Address;
+use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Comments;
 use GatherPress\Core\Event\Occurrence\Current;
@@ -18,11 +18,11 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
 /**
- * Class Test_Address.
+ * Class Test_Permalink.
  *
- * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Address
+ * @coversDefaultClass \GatherPress\Core\Event\Occurrence\Permalink
  */
-class Test_Address extends Base {
+class Test_Permalink extends Base {
 
 	use Move_Fixture;
 
@@ -45,16 +45,16 @@ class Test_Address extends Base {
 	 * @return string|null The recurrence ID, or null for none.
 	 */
 	private function named( int $post_id, string $key ): ?string {
-		return Address::find( new Event( $post_id ), $key )?->recurrence_id;
+		return Permalink::find( new Event( $post_id ), $key )?->recurrence_id;
 	}
 
 	/**
-	 * A moved occurrence's address is its new date, and each it had still names it.
+	 * A moved occurrence's key is its new date, and each it had still names it.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::of
 	 * @covers ::key
+	 * @covers ::key_for
 	 * @covers ::url
 	 * @covers ::find
 	 * @covers ::id
@@ -64,86 +64,86 @@ class Test_Address extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_address_follows_each_move(): void {
+	public function test_key_follows_each_move(): void {
 		$post_id = $this->mondays();
 
-		$this->assertSame( self::SECOND, Address::of( $post_id, self::SECOND ), 'It has not moved.' );
+		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ), 'It has not moved.' );
 		$this->assertSame( self::SECOND, $this->named( $post_id, self::SECOND ) );
 		$this->assertNull( $this->named( $post_id, '20990113T190000' ) );
 
 		$this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
 
-		$this->assertSame( '20990113T190000', Address::of( $post_id, self::SECOND ) );
-		$this->assertSame( '20990119T190000', Address::of( $post_id, '20990119T190000' ), 'The next one stays.' );
+		$this->assertSame( '20990113T190000', Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990119T190000', Permalink::key( $post_id, '20990119T190000' ), 'The next one stays.' );
 		$this->assertSame(
 			Pages::url( 'https://example.org/?p=1', '20990113T190000' ),
-			Address::url(
+			Permalink::url(
 				'https://example.org/?p=1',
 				( new Event( $post_id ) )->occurrences()->find( self::SECOND )
 			)
 		);
 
 		// Again, without the first kept, and then back.
-		delete_post_meta( $post_id, Address::META_KEY );
+		delete_post_meta( $post_id, Permalink::META_KEY );
 		$this->move( $post_id, self::SECOND, '2099-01-14 18:30:00', '2099-01-14 20:00:00' );
-		$this->assertSame( '20990114T183000', Address::of( $post_id, self::SECOND ) );
+		$this->assertSame( '20990114T183000', Permalink::key( $post_id, self::SECOND ) );
 
 		foreach ( array( 'moved', 'put back' ) as $state ) {
 			foreach ( array( self::SECOND, '20990113T190000', '20990114T183000' ) as $key ) {
 				$this->assertSame( self::SECOND, $this->named( $post_id, $key ), "{$key} {$state}" );
-				$this->assertSame( self::SECOND, Address::id( $post_id, $key ), "{$key} {$state}" );
+				$this->assertSame( self::SECOND, Permalink::id( $post_id, $key ), "{$key} {$state}" );
 			}
 
 			$this->move( $post_id, self::SECOND, null );
 		}
 
-		$this->assertSame( self::SECOND, Address::of( $post_id, self::SECOND ) );
-		$this->assertSame( '20990115T190000', Address::id( $post_id, '20990115T190000' ), 'It names none.' );
-		$this->assertSame( '', Address::id( $post_id, '' ) );
-		$this->assertSame( self::SECOND, Address::id( 0, self::SECOND ), 'No event.' );
+		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990115T190000', Permalink::id( $post_id, '20990115T190000' ), 'It names none.' );
+		$this->assertSame( '', Permalink::id( $post_id, '' ) );
+		$this->assertSame( self::SECOND, Permalink::id( 0, self::SECOND ), 'No event.' );
 	}
 
 	/**
-	 * An occurrence moved onto another's date keeps its own address, as do two moved to one date.
+	 * An occurrence moved onto another's date keeps its own key, as do two moved to one date.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::of
+	 * @covers ::key
 	 * @covers ::find
 	 * @covers ::remember
 	 *
 	 * @return void
 	 */
-	public function test_taken_addresses(): void {
+	public function test_taken_keys(): void {
 		$post_id = $this->mondays();
 		$third   = '20990119T190000';
 
 		$this->move( $post_id, self::SECOND, '2099-01-19 19:00:00', '2099-01-19 20:00:00' );
 
-		$this->assertSame( self::SECOND, Address::of( $post_id, self::SECOND ) );
+		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
 		$this->assertSame( $third, $this->named( $post_id, $third ) );
-		$this->assertSame( '', get_post_meta( $post_id, Address::META_KEY, true ), 'Not its address to keep.' );
+		$this->assertSame( '', get_post_meta( $post_id, Permalink::META_KEY, true ), 'Not its key to keep.' );
 
 		$this->move( $post_id, self::SECOND, '2099-01-21 19:00:00', '2099-01-21 20:00:00' );
 		$this->move( $post_id, $third, '2099-01-21 19:00:00', '2099-01-21 21:00:00' );
 
-		$this->assertSame( self::SECOND, Address::of( $post_id, self::SECOND ) );
-		$this->assertSame( $third, Address::of( $post_id, $third ) );
+		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
 		$this->assertSame( $third, $this->named( $post_id, '20990121T190000' ), 'The last to move there.' );
 	}
 
 	/**
-	 * An all-day occurrence's address is a day.
+	 * An all-day occurrence's key is a day.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::of
 	 * @covers ::key
+	 * @covers ::key_for
 	 * @covers ::find
 	 *
 	 * @return void
 	 */
-	public function test_all_day_address(): void {
+	public function test_all_day_key(): void {
 		$post_id = $this->mondays(
 			array(
 				'times'      => array(),
@@ -154,7 +154,7 @@ class Test_Address extends Base {
 
 		$this->move( $post_id, '20990112', '2099-01-14 00:00:00', '2099-01-14 23:59:59' );
 
-		$this->assertSame( '20990114', Address::of( $post_id, '20990112' ) );
+		$this->assertSame( '20990114', Permalink::key( $post_id, '20990112' ) );
 		$this->assertSame( '20990112', $this->named( $post_id, '20990114' ) );
 
 		$this->move( $post_id, '20990112', '2099-01-15 00:00:00', '2099-01-15 23:59:59' );
@@ -162,7 +162,7 @@ class Test_Address extends Base {
 	}
 
 	/**
-	 * An earlier address leads to the occurrence after a schedule change gave it a new recurrence ID.
+	 * An earlier key leads to the occurrence after a schedule change gave it a new recurrence ID.
 	 *
 	 * @since TBD
 	 *
@@ -170,7 +170,7 @@ class Test_Address extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_address_after_a_schedule_change(): void {
+	public function test_key_after_a_schedule_change(): void {
 		$post_id = $this->mondays();
 
 		$this->move( $post_id, self::SECOND, '2099-01-14 19:00:00', '2099-01-14 20:00:00' );
@@ -192,7 +192,7 @@ class Test_Address extends Base {
 	}
 
 	/**
-	 * Meta that isn't a list of addresses names no occurrence.
+	 * Meta that isn't a list of keys names no occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -200,11 +200,11 @@ class Test_Address extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_malformed_addresses(): void {
+	public function test_malformed_keys(): void {
 		$post_id = $this->mondays();
 
 		foreach ( array( 'text', array( '20990114T190000' => array() ) ) as $value ) {
-			update_post_meta( $post_id, Address::META_KEY, $value );
+			update_post_meta( $post_id, Permalink::META_KEY, $value );
 			$this->assertNull( $this->named( $post_id, '20990114T190000' ) );
 		}
 	}

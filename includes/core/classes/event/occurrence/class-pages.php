@@ -35,7 +35,7 @@ use WP_Query;
  * - The event's plain URL redirects to its next occurrence's page, or its last once all have ended,
  *   as do its feed, embed and calendar downloads. The sitemap lists that occurrence.
  * - An occurrence that moved on its own has its new date in its URL, and its earlier URLs redirect there, as
- *   `Address` has them.
+ *   `Permalink` has them.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
  *   moved it.
  * - A key the series no longer has, within its occurrences, redirects: to the same
@@ -402,13 +402,13 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null for a key whose page isn't found or an event without occurrences.
 	 */
 	public function leads_to( Event $event, string $key ): ?Occurrence {
-		$day = Address::day_of( $key );
+		$day = Permalink::day_of( $key );
 
 		if ( ! $day ) {
 			return null;
 		}
 
-		return Address::find( $event, $key )
+		return Permalink::find( $event, $key )
 			?? $this->moved_to( $event, $key )
 			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
 	}
@@ -429,7 +429,7 @@ final class Pages {
 	public function requested( int $post_id ): ?Occurrence {
 		$key = (string) get_query_var( self::QUERY_VAR );
 
-		return '' === $key ? null : Address::find( new Event( $post_id ), $key );
+		return '' === $key ? null : Permalink::find( new Event( $post_id ), $key );
 	}
 
 	/**
@@ -475,7 +475,7 @@ final class Pages {
 			&& ! post_password_required( $post )
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
 
-		return $repeats ? self::url( $link, Address::of( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
+		return $repeats ? self::url( $link, Permalink::key( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
 	}
 
 	/**
@@ -555,7 +555,7 @@ final class Pages {
 	 * @return string The URL.
 	 */
 	protected function next_url( WP_Post $post, Occurrence $occurrence ): string {
-		$url  = Address::url( (string) get_permalink( $post ), $occurrence );
+		$url  = Permalink::url( (string) get_permalink( $post ), $occurrence );
 		$args = array();
 		$own  = array();
 
@@ -673,7 +673,7 @@ final class Pages {
 		$occurrence = $repeats ? ( new Event( $post->ID ) )->occurrences()->primary() : null;
 
 		if ( $occurrence ) {
-			$entry['loc'] = Address::url( (string) get_permalink( $post ), $occurrence );
+			$entry['loc'] = Permalink::url( (string) get_permalink( $post ), $occurrence );
 		}
 
 		return $entry;
@@ -730,12 +730,12 @@ final class Pages {
 		}
 
 		$event      = new Event( $post->ID );
-		$valid      = null !== Address::day_of( $key );
-		$named      = $valid ? Address::find( $event, $key ) : null;
+		$valid      = null !== Permalink::day_of( $key );
+		$named      = $valid ? Permalink::find( $event, $key ) : null;
 		$occurrence = $named ? Move::shown( $event, $named->recurrence_id ) : null;
 
 		// An occurrence that moved has its new date in its URL. Not a 301, which browsers keep, since it can move back.
-		if ( $named && Address::of( $post->ID, $named->recurrence_id ) !== $key && $this->can_redirect( $post ) ) {
+		if ( $named && Permalink::key( $post->ID, $named->recurrence_id ) !== $key && $this->can_redirect( $post ) ) {
 			$this->redirect( $this->next_url( $post, $named ), 302 );
 
 			return;
@@ -769,7 +769,7 @@ final class Pages {
 	 * @return void
 	 */
 	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
-		$day      = Address::day_of( $key );
+		$day      = Permalink::day_of( $key );
 		$calendar = $this->is_calendar_request();
 		$moved    = $calendar && 8 !== strlen( $key )
 			? $this->carried_to( $event, $key )
@@ -789,7 +789,7 @@ final class Pages {
 
 		$permalink = (string) get_permalink( $post );
 		$next      = $this->after_removed( $event, $day );
-		$target    = $next ? Address::url( $permalink, $next ) : $permalink;
+		$target    = $next ? Permalink::url( $permalink, $next ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
 	}
@@ -867,7 +867,7 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day = Address::day_of( $key );
+		$day = Permalink::day_of( $key );
 
 		return $this->carried_to( $event, $key )
 			?? ( $day ? $this->first_on( $event, $day ) : null )
@@ -902,7 +902,7 @@ final class Pages {
 	 */
 	public function add_notice( string $content ): string {
 		$removed = Utility::get_http_input( INPUT_GET, self::REMOVED_ARG );
-		$day     = Address::day_of( $removed );
+		$day     = Permalink::day_of( $removed );
 		$post_id = get_queried_object_id();
 
 		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );

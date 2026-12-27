@@ -116,7 +116,7 @@ final class Overrides {
 		'gatherpress_timezone',
 		'gatherpress_is_all_day',
 		Rules::META_KEY,
-		Address::META_KEY,
+		Permalink::META_KEY,
 		Aliases::META_KEY,
 		Change::META_KEY,
 		Move::META_KEY,
@@ -1057,7 +1057,7 @@ final class Overrides {
 		$key        = (string) $query->get( Pages::QUERY_VAR );
 		$event      = new Event( $post->ID );
 		$occurrence = '' !== $key
-			? Address::find( $event, $key )
+			? Permalink::find( $event, $key )
 			: ( get_post_meta( $post->ID, Rules::META_KEY, false ) ? $event->occurrences()->primary() : null );
 		$override   = $occurrence
 			? Current::get_instance()->with( $post->ID, $occurrence, fn(): ?WP_Post => $this->current( $post ) )

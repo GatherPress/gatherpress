@@ -165,8 +165,8 @@ final class Move_Changes {
 		}
 
 		// The one it leaves too, in case it wasn't kept when the occurrence got it.
-		Address::remember( $before );
-		Address::remember( $now );
+		Permalink::remember( $before );
+		Permalink::remember( $now );
 
 		$record = static fn() => Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
 
