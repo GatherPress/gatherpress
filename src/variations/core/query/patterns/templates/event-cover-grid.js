@@ -20,12 +20,23 @@ const CARD_TEXT_PADDING = {
 };
 
 /**
+ * Height of each card, in pixels.
+ *
+ * The cover and the group inside it both use it. The cover's inner container
+ * is only as tall as its content, so a group height of `100%` would leave the
+ * texts together in the middle of the card.
+ *
+ * @since TBD
+ */
+const CARD_HEIGHT = 430;
+
+/**
  * Event Cover Grid starter template for the Event Query Loop.
  *
  * A three-column grid of cover cards that use the featured image as the
- * background, with a dark overlay. Each card shows the start date and the
- * event's topics at the top, and the linked title and the venue name at the
- * bottom.
+ * background, with a dark overlay. Each card shows the start date, without
+ * the time zone, and the event's topics at the top, and the linked title and
+ * the venue name at the bottom.
  *
  * @since TBD
  *
@@ -55,18 +66,20 @@ const EVENT_COVER_GRID_TEMPLATE = [
 					isUserOverlayColor: true,
 					// Older core versions read the height from these two
 					// attributes, newer ones from `style.dimensions.minHeight`.
-					minHeight: 430,
+					minHeight: CARD_HEIGHT,
 					minHeightUnit: 'px',
 					contentPosition: 'center center',
 					textColor: 'base',
 					borderColor: 'base',
 					style: {
 						dimensions: {
-							minHeight: '430px',
+							minHeight: `${ CARD_HEIGHT }px`,
 						},
 						spacing: {
 							padding: {
+								top: '0',
 								right: '0',
+								bottom: '0',
 								left: '0',
 							},
 						},
@@ -91,7 +104,13 @@ const EVENT_COVER_GRID_TEMPLATE = [
 						{
 							style: {
 								dimensions: {
-									minHeight: '100%',
+									minHeight: `${ CARD_HEIGHT }px`,
+								},
+								spacing: {
+									padding: {
+										top: 'var:preset|spacing|20',
+										bottom: 'var:preset|spacing|20',
+									},
 								},
 							},
 							layout: {
@@ -117,6 +136,8 @@ const EVENT_COVER_GRID_TEMPLATE = [
 										{
 											displayType: 'start',
 											startDateFormat: 'M j, Y',
+											// Without a time, a time zone says nothing.
+											showTimezone: 'no',
 											style: {
 												spacing: {
 													margin: {

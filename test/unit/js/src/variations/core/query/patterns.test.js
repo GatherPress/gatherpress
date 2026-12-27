@@ -330,6 +330,26 @@ describe( 'Event Query Loop starter patterns', () => {
 		);
 		expect( names ).toContain( 'core/post-title' );
 		expect(
+			findBlock( blocks, 'gatherpress/event-date' ).attributes.showTimezone,
+		).toBe( 'no' );
+
+		// The texts sit at the top and bottom only if the group inside the
+		// cover is as tall as the cover itself.
+		const cover = findBlock( blocks, 'core/cover' );
+		const card = cover.innerBlocks[ 0 ];
+
+		expect( card.attributes.layout ).toMatchObject( {
+			orientation: 'vertical',
+			verticalAlignment: 'space-between',
+		} );
+		expect( card.attributes.style.dimensions.minHeight ).toBe(
+			cover.attributes.style.dimensions.minHeight,
+		);
+		expect( cover.attributes.style.spacing.padding ).toMatchObject( {
+			top: '0',
+			bottom: '0',
+		} );
+		expect(
 			findBlock( blocks, 'core/query-pagination' ).attributes.layout,
 		).toMatchObject( { type: 'flex', justifyContent: 'center' } );
 	} );
