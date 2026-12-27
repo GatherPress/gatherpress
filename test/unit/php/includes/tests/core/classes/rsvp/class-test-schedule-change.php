@@ -650,7 +650,7 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * The email doesn't offer an occurrence a later change removed too.
+	 * The email doesn't offer an occurrence a later change removed too, or say that an RSVP kept there was canceled.
 	 *
 	 * @since TBD
 	 *
@@ -671,8 +671,12 @@ class Test_Schedule_Change extends Base {
 		);
 		$this->run_mail_jobs();
 
-		$this->assertStringContainsString( 'your RSVP for it was canceled', $this->sent[0]['message'] );
-		$this->assertStringNotContainsString( 'February 2', $this->sent[0]['message'] );
+		$this->assertStringContainsString(
+			'Your RSVP moved to February 2, 2099 7:00 pm, but that date is no longer on the schedule.',
+			$this->sent[0]['message']
+		);
+		$this->assertStringNotContainsString( 'canceled', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'View or change your RSVP', $this->sent[0]['message'] );
 	}
 
 	/**
@@ -724,7 +728,10 @@ class Test_Schedule_Change extends Base {
 			$messages['bob@example.test']
 		);
 		$this->assertStringNotContainsString( 'canceled', $messages['bob@example.test'] );
-		$this->assertStringContainsString( 'your RSVP for it was canceled', $messages['cat@example.test'] );
+		$this->assertStringContainsString(
+			'Your RSVP moved to February 2, 2099 7:00 pm, but that date is no longer on the schedule.',
+			$messages['cat@example.test']
+		);
 
 		// The email about the later change has the date it moved to.
 		$this->sent = array();
@@ -986,7 +993,7 @@ class Test_Schedule_Change extends Base {
 		$this->assertStringContainsString( 'canceled', $line( 'gone', null, Status::NO_STATUS ) );
 		$this->assertStringContainsString(
 			'still being updated',
-			$line( '20990112T190000', null, Status::ATTENDING, false, true )
+			$line( '20990112T190000', '20990209T190000', Status::ATTENDING, false, true )
 		);
 		$this->assertFalse( $email->queue( $post_id, array( 999999 => '20990112T190000' ) ) );
 		$this->assertNull( Utility::invoke_hidden_method( $email, 'recipient', array( 0 ) ) );

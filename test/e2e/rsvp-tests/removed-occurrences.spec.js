@@ -437,6 +437,48 @@ test.describe( 'RSVPs to removed occurrences', () => {
 		);
 	} );
 
+	// Both saves are done before the emails about the first one go out (#3159).
+	test( 'should not say an RSVP was canceled when a second change removes its new date and keeps it', async ( { page } ) => {
+		await test.step( 'seed the event', () => seed( [ [ 'Mia', 7 ] ] ) );
+
+		await test.step( 'move the RSVP to day 28', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryFourWeeks( page );
+			await choice( page ).selectOption( 'Move to the next occurrence' );
+			await save( page );
+		} );
+
+		await test.step( 'remove day 28, and keep the RSVP', async () => {
+			await openSchedule( page, event.eventId );
+			await repeatEveryWeeks( page, 8 );
+			await expect( choice( page ).locator( 'option:checked' ) ).toHaveText( 'Keep as they are' );
+			await save( page );
+		} );
+
+		await test.step( 'check the emails', async () => {
+			const { email } = event.people.Mia;
+			const mails = await expectMails( requestUtils, event.title, [
+				[
+					email,
+					`Your RSVP for ${ event.title } changed`,
+					[ label( 7 ), `Your RSVP moved to ${ label( 28 ) } 7:00 pm, but that date is no longer on the schedule.` ],
+				],
+				[ email, `Your date for ${ event.title } was removed`, [ label( 28 ) ] ],
+			] );
+
+			for ( const { message } of mails ) {
+				expect( message ).not.toContain( 'canceled' );
+			}
+		} );
+
+		await test.step( 'check the RSVPs', () =>
+			expectRsvps( page, [
+				[ 'Mia', 28, 'Attending' ],
+				[ 'Mia', 7, MOVED ],
+			] ),
+		);
+	} );
+
 	// The emails can't be queued until the plugin is off (#3102).
 	test( 'should report attendees who could not be emailed, and email them once on a retry', async ( { page } ) => {
 		const tryAgain = page.getByRole( 'button', { name: 'Try again' } );
