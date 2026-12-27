@@ -68,7 +68,7 @@ jest.mock( '@wordpress/components', () => {
 			isPressed,
 			id,
 			'aria-label': ariaLabel,
-			'aria-labelledby': labelledBy,
+			'aria-labelledby': labeledBy,
 			'aria-describedby': describedBy,
 		}, ref ) => (
 			<button
@@ -76,7 +76,7 @@ jest.mock( '@wordpress/components', () => {
 				id={ id }
 				type="button"
 				aria-label={ label ?? ariaLabel }
-				aria-labelledby={ labelledBy }
+				aria-labelledby={ labeledBy }
 				aria-describedby={ describedBy }
 				aria-pressed={ isPressed }
 				onClick={ onClick }
