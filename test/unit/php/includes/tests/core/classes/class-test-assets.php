@@ -1174,25 +1174,19 @@ class Test_Assets extends Base {
 	/**
 	 * Coverage for enqueue_tooltip_assets method.
 	 *
-	 * This test must run first to ensure the static $enqueued variable is false.
-	 * The 'a_' prefix ensures alphabetical ordering runs it early.
-	 *
 	 * @covers ::enqueue_tooltip_assets
 	 *
 	 * @return void
 	 */
-	public function test_a_enqueue_tooltip_assets(): void {
+	public function test_enqueue_tooltip_assets(): void {
 		$instance = Assets::get_instance();
 
 		// First register the utility style.
 		$instance->register_block_assets();
 
-		// Reset state in case a previous test enqueued tooltip assets.
-		Utility::set_and_get_hidden_property( $instance, 'tooltip_assets_enqueued', false );
 		wp_dequeue_style( 'gatherpress-utility-style' );
 
-		// Use invoke_hidden_method to call the protected method.
-		Utility::invoke_hidden_method( $instance, 'enqueue_tooltip_assets' );
+		$instance->enqueue_tooltip_assets();
 
 		$this->assertTrue(
 			wp_style_is( 'gatherpress-utility-style', 'enqueued' ),
@@ -1201,28 +1195,22 @@ class Test_Assets extends Base {
 	}
 
 	/**
-	 * Coverage for enqueue_tooltip_assets early return when already enqueued.
+	 * A tooltip loads its script even when WordPress dropped the script of an earlier, empty block.
+	 *
+	 * @since TBD
 	 *
 	 * @covers ::enqueue_tooltip_assets
 	 *
 	 * @return void
 	 */
-	public function test_enqueue_tooltip_assets_early_return(): void {
+	public function test_enqueue_tooltip_assets_after_an_empty_block(): void {
 		$instance = Assets::get_instance();
 
-		// First register the utility style.
-		$instance->register_block_assets();
+		$instance->enqueue_tooltip_assets();
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+		$instance->enqueue_tooltip_assets();
 
-		// Reset state to ensure clean start.
-		Utility::set_and_get_hidden_property( $instance, 'tooltip_assets_enqueued', false );
-		wp_dequeue_style( 'gatherpress-utility-style' );
-
-		// Call enqueue_tooltip_assets twice - second call should return early.
-		Utility::invoke_hidden_method( $instance, 'enqueue_tooltip_assets' );
-		Utility::invoke_hidden_method( $instance, 'enqueue_tooltip_assets' );
-
-		// The test passes if no errors occur - the early return path is covered.
-		$this->assertTrue( true, 'Second call should return early without error.' );
+		$this->assertTrue( wp_script_is( 'gatherpress-tooltip-view' ) );
 	}
 
 	/**

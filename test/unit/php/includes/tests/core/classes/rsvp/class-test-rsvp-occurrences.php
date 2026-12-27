@@ -170,13 +170,13 @@ class Test_Rsvp_Occurrences extends Base {
 
 		wp_set_current_user( $member );
 		$this->assertStringContainsString( 'Real Name', $row( '20990105T190000' ) );
-		$this->assertStringContainsString( 'Shown to others as Anonymous', $row( '20990105T190000' ) );
-		$this->assertStringNotContainsString( 'Shown to others', $row( '20990112T190000' ) );
+		$this->assertStringContainsString( 'Others see “Anonymous”', $row( '20990105T190000' ) );
+		$this->assertStringNotContainsString( 'Others see', $row( '20990112T190000' ) );
 
 		foreach ( array( $this->user(), 0 ) as $viewer ) {
 			wp_set_current_user( $viewer );
 			$this->assertStringNotContainsString( 'Real Name', $row( '20990105T190000' ) );
-			$this->assertStringNotContainsString( 'Shown to others', $row( '20990105T190000' ) );
+			$this->assertStringNotContainsString( 'Others see', $row( '20990105T190000' ) );
 			$this->assertStringContainsString( 'Real Name', $row( '20990112T190000' ) );
 		}
 	}

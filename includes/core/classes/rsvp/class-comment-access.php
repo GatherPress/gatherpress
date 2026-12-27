@@ -222,8 +222,8 @@ final class Comment_Access {
 	public function mask_anonymous_rsvp_rest_author( $response, $comment ) {
 		$data = $response->get_data();
 
-		// Re-read the responder's own state rather than the masked output, so
-		// this does not depend on what the mask above happens to write.
+		// Asks the stored state rather than the masked output, so this does
+		// not depend on what the mask above happens to write.
 		if (
 			isset( $data['author'] )
 			&& Rsvp::is_comment_type( $comment )

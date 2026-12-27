@@ -659,7 +659,8 @@ Without the capability, a viewer gets:
   real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
   anyone what that returns.
   Someone logged in sees their own name and avatar on their own anonymous RSVP,
-  with a note in the attendee list that others don't
+  with a tooltip on the name in the attendee list that others don't
+  (`Blocks\Rsvp_Template::add_anonymous_tooltip()`)
   (`Rsvp\Comment_Access::is_hidden_from_viewer()`). The response record stays
   masked for them too, because `Rsvp::responses()` keeps one cached copy for
   everyone without the capability.
@@ -686,7 +687,8 @@ always gets the default avatar.
 Anonymity also needs the event to allow it. When the event's
 `gatherpress_enable_anonymous_rsvp` meta is off, `Rsvp::process()` refuses a
 request to be anonymous: it saves nothing and returns `null`, since saving it
-would publish a name the responder wanted hidden. Someone who is anonymous
+would publish a name the responder wanted hidden. Removing an RSVP is never
+refused, and an occurrence with its own setting uses that. Someone who is anonymous
 already stays anonymous when they change their RSVP (`Rsvp\Anonymity`).
 
 ## Custom fields and the form schema

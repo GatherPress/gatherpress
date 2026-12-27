@@ -12,6 +12,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Comment_Access;
@@ -71,6 +72,7 @@ final class Rsvp_Template {
 
 		add_filter( $render_block_hook, array( $this, 'ensure_block_styles_loaded' ) );
 		add_filter( $render_block_hook, array( $this, 'generate_rsvp_template_block' ), 10, 3 );
+		add_filter( 'render_block_core/comment-author-name', array( $this, 'add_anonymous_tooltip' ), 10, 3 );
 	}
 
 	/**
@@ -143,6 +145,11 @@ final class Rsvp_Template {
 
 		if ( ! $rsvp->is_enabled() ) {
 			return '';
+		}
+
+		// Someone's RSVP can add a tooltip to the list after the page has loaded (see `add_anonymous_tooltip()`).
+		if ( is_user_logged_in() ) {
+			Assets::get_instance()->enqueue_tooltip_assets();
 		}
 
 		$responses     = $rsvp->responses()['attending']['records'];
@@ -236,7 +243,6 @@ final class Rsvp_Template {
 	 *
 	 * @since 0.33.0
 	 * @since TBD    The `data-id` no longer carries the comment ID.
-	 * @since TBD    Tells someone who is anonymous that others don't see their name.
 	 *
 	 * @param array<string, mixed>                                  $parsed_block The parsed block data, typically from
 	 *                                                                            a block's JSON structure.
@@ -283,31 +289,45 @@ final class Rsvp_Template {
 			'<div class="%1$s" data-id="%2$s">%3$s</div>',
 			$class_name,
 			esc_attr( self::get_row_id( $response_id ) ),
-			$block_content . $this->get_anonymous_note( $response_id )
+			$block_content
 		);
 	}
 
 	/**
-	 * Gets the note on someone's own row that others don't see their name.
+	 * Tells someone who is anonymous, in a tooltip on their own name, that others don't see it.
 	 *
-	 * They see their name there themselves, so without it the anonymous option would seem not to have worked.
+	 * They see their name themselves, so without it the anonymous option would seem not to have worked.
+	 * The tooltip replaces the link to their own profile: a link would open it when tapped, before the
+	 * tooltip can be read.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $response_id The RSVP's comment ID.
+	 * @param string               $block_content The rendered `core/comment-author-name` block.
+	 * @param array<string, mixed> $block         The parsed block data.
+	 * @param WP_Block             $instance      The block instance.
 	 *
-	 * @return string The note, or empty on any other row.
+	 * @return string The block content, with the tooltip on the viewer's own anonymous RSVP.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block is part of core's `render_block_{$name}` signature.
 	 */
-	private function get_anonymous_note( int $response_id ): string {
-		$comment = Comment_Access::get_stored_comment( $response_id );
+	public function add_anonymous_tooltip( string $block_content, array $block, WP_Block $instance ): string {
+		$comment = Comment_Access::get_stored_comment( (int) ( $instance->context['commentId'] ?? 0 ) );
 
 		if ( null === $comment || ! Comment_Access::is_own_anonymous( $comment ) ) {
-			return '';
+			return $block_content;
 		}
 
-		return sprintf(
-			'<p class="gatherpress-rsvp-template__anonymous-note">%s</p>',
-			esc_html__( 'Shown to others as Anonymous', 'gatherpress' )
+		// The block is one element around the name, which is text or a link.
+		return (string) preg_replace_callback(
+			'#^(\s*<div[^>]*>)(.*)(</div>\s*)$#s',
+			static fn( array $matches ): string => sprintf(
+				'%1$s<span class="gatherpress-tooltip" data-gatherpress-tooltip="%2$s" tabindex="0">%3$s</span>%4$s',
+				$matches[1],
+				esc_attr__( 'Others see “Anonymous”', 'gatherpress' ),
+				wp_kses( $matches[2], array() ),
+				$matches[3]
+			),
+			$block_content
 		);
 	}
 

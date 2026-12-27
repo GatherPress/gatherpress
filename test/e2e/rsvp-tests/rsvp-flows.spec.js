@@ -459,33 +459,35 @@ test.describe( 'RSVP flows', () => {
 				await member.reload();
 			}
 
-			await expect( attendees( member ) ).toContainText( 'Quinn' );
-			await expect( attendees( member ) ).toContainText( 'Shown to others as Anonymous' );
+			const name = attendees( member ).locator( '.gatherpress-tooltip' );
+
+			await expect( name ).toContainText( 'Quinn' );
+			await expect( name ).toHaveAttribute( 'data-gatherpress-tooltip', 'Others see “Anonymous”' );
+			// What a screen reader reads, which the tooltip script adds.
+			await expect( name ).toContainText( '(Others see “Anonymous”)' );
 		}
 
-		const other = await openAs( browser, eventId, 'Rory' );
+		// Another member, and a visitor.
+		for ( const login of [ 'Rory', undefined ] ) {
+			const other = await openAs( browser, eventId, login );
 
-		await expect( attendees( other ) ).toContainText( 'Anonymous' );
-		await expect( attendees( other ) ).not.toContainText( /Quinn|Shown to others/ );
+			await expect( attendees( other ) ).toContainText( 'Attending (1)' );
+			await expect( attendees( other ) ).toContainText( 'Anonymous' );
 
-		const visitor = await openAs( browser, eventId );
+			// The page also loads the attendees over REST, so check what that sends, not only what shows.
+			const received = [];
 
-		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
-		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+			await other.route( /event\/rsvp-status-html/, async ( route ) => {
+				const response = await route.fetch();
 
-		// The page also loads the attendees over REST, so check what that sends, not only what shows.
-		const received = [];
-
-		await visitor.route( /event\/rsvp-status-html/, async ( route ) => {
-			const response = await route.fetch();
-
-			received.push( await response.text() );
-			await route.fulfill( { response } );
-		} );
-		await visitor.reload();
-		await expect.poll( () => received.join( '' ) ).toContain( 'Anonymous' );
-		received.push( await ( await visitor.request.get( visitor.url() ) ).text() );
-		expect( received.join( '' ), 'What a visitor’s browser gets' ).not.toMatch( /quinn/i );
+				received.push( await response.text() );
+				await route.fulfill( { response } );
+			} );
+			await other.reload();
+			await expect.poll( () => received.join( '' ) ).toContain( 'Anonymous' );
+			received.push( await ( await other.request.get( other.url() ) ).text() );
+			expect( received.join( '' ), 'What their browser gets' ).not.toMatch( /quinn|others see/i );
+		}
 
 		await openRsvpsScreen( page, eventId );
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );
