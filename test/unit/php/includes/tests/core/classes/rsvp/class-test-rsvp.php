@@ -459,6 +459,36 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * Someone waiting who asks to attend again, as the RSVP block does to save their
+	 * other choices, keeps their guests and their place in line.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_attending_again_while_waiting_keeps_guests_and_place(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true );
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+
+		$before = ( new Rsvp( $post_id ) )->save( $user_id, 'attending', 0, 2 );
+		$after  = ( new Rsvp( $post_id ) )->save( $user_id, 'attending', 1, 0 );
+
+		$this->assertSame( 'waiting_list', $before['status'], 'The event is full.' );
+		$this->assertSame( 'waiting_list', $after['status'] );
+		$this->assertSame( 2, $after['guests'] );
+		$this->assertTrue( (bool) $after['anonymous'] );
+		$this->assertSame( $before['comment_id'], $after['comment_id'] );
+		$this->assertSame( $before['timestamp'], $after['timestamp'], 'The place in line is unchanged.' );
+	}
+
+	/**
 	 * A published repeating event every Monday at 19:00 UTC from January 5, 2099.
 	 *
 	 * @since TBD
