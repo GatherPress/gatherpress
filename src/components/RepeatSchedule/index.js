@@ -550,25 +550,42 @@ const RepeatSchedule = () => {
 					{ started && ! isRunning && fromField }
 					{ started && ! isAllDay && (
 						<HStack spacing={ 2 } alignment="top">
-							<TextControl
-								type="time"
-								label={ __( 'Time', 'gatherpress' ) }
-								value={ pattern.times?.[ 0 ] ?? '' }
-								onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
-								__next40pxDefaultSize
-							/>
-							<NumberControl
-								label={ __( 'Length in minutes', 'gatherpress' ) }
-								min={ 0 }
-								max={ 527040 }
-								value={ pattern.duration ?? '' }
-								onChange={ ( value ) =>
-									change( {
-										duration: Math.min( 527040, Math.max( 0, parseInt( value, 10 ) || 0 ) ),
-									} )
-								}
-								__next40pxDefaultSize
-							/>
+							<div style={ { flex: '1 1 0', minWidth: 0 } }>
+								<TextControl
+									type="time"
+									label={ __( 'Time', 'gatherpress' ) }
+									value={ pattern.times?.[ 0 ] ?? '' }
+									onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
+									__next40pxDefaultSize
+								/>
+							</div>
+							<div style={ { flex: '1 1 0', minWidth: 0 } }>
+								<NumberControl
+									label={ __( 'Length', 'gatherpress' ) }
+									// The unit shows beside the number, which assistive technology doesn't read with the label.
+									aria-label={ __( 'Length in minutes', 'gatherpress' ) }
+									min={ 0 }
+									max={ 527040 }
+									value={ pattern.duration ?? '' }
+									suffix={
+										<InputControlSuffixWrapper>
+											{ _nx(
+												'minute',
+												'minutes',
+												pattern.duration ?? 0,
+												'unit after a length',
+												'gatherpress',
+											) }
+										</InputControlSuffixWrapper>
+									}
+									onChange={ ( value ) =>
+										change( {
+											duration: Math.min( 527040, Math.max( 0, parseInt( value, 10 ) || 0 ) ),
+										} )
+									}
+									__next40pxDefaultSize
+								/>
+							</div>
 						</HStack>
 					) }
 				</>
@@ -615,7 +632,15 @@ const RepeatSchedule = () => {
 					ref={ newScheduleRef }
 					tabIndex={ -1 }
 					aria-label={ __( 'New schedule', 'gatherpress' ) }
-					style={ { border: 0, borderTop: '1px solid #ddd', margin: 0, padding: '16px 0 0' } }
+					style={ {
+						border: 0,
+						borderTop: '1px solid #ddd',
+						margin: 0,
+						minWidth: 0,
+						// Focused only by the button that opens it, and not a control itself.
+						outline: 'none',
+						padding: '16px 0 0',
+					} }
 				>
 					<VStack spacing={ 4 }>
 						{ isRunning && fromField }

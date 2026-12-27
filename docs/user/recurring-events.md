@@ -24,7 +24,7 @@ The **Repeat schedule** panel shows the **Current schedule**. To change it:
 
 1. Click **Change the schedule**.
 2. Under **New schedule from**, choose the first date the new schedule applies to. It is tomorrow by default.
-3. Change how the event repeats. **Time** and **Length in minutes** set the time and length of the occurrences from that date on. To stop repeating from that date, choose **Does not repeat**.
+3. Change how the event repeats. **Time** and **Length** set the time and length of the occurrences from that date on. To stop repeating from that date, choose **Does not repeat**.
 4. Check the list of what the change does, and save the event. To leave the schedule as it is, click **Keep the current schedule** instead.
 
 * A new schedule set for a later date shows under the current one until that date. **Cancel this scheduled change** removes it.

@@ -134,9 +134,9 @@ jest.mock( '@wordpress/components', () => {
 		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 		__experimentalText: ( { children, id } ) => <p id={ id }>{ children }</p>,
 		__experimentalInputControlSuffixWrapper: ( { children } ) => <span>{ children }</span>,
-		__experimentalNumberControl: ( { label, value, suffix, onChange } ) => (
+		__experimentalNumberControl: ( { label, 'aria-label': ariaLabel, value, suffix, onChange } ) => (
 			<span>
-				<input aria-label={ label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+				<input aria-label={ ariaLabel ?? label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 				{ suffix }
 			</span>
 		),
@@ -760,6 +760,7 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByLabelText( 'Time' ) ).toHaveValue( '' );
 		expect( screen.getByLabelText( 'Length in minutes' ) ).toHaveValue( null );
+		expect( screen.getByText( 'minutes' ) ).toBeInTheDocument();
 	} );
 
 	it( 'says when a series ended', () => {
