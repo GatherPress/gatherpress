@@ -328,11 +328,13 @@ final class Titles {
 		// Calendar apps ignore an entry that changed unless its sequence, read from this, goes up.
 		Move_Observer::mark_modified( $post_id );
 
-		return new WP_REST_Response( array( 'title' => get_post( $post_id )->post_title ?? '' ) );
+		return new WP_REST_Response( array( 'title' => get_post_field( 'post_title', $post_id, 'raw' ) ) );
 	}
 
 	/**
-	 * An event's earlier titles, the oldest first.
+	 * A repeating event's earlier titles, the oldest first.
+	 *
+	 * One that no longer repeats has none, since its past occurrences are gone.
 	 *
 	 * @since TBD
 	 *
@@ -342,7 +344,7 @@ final class Titles {
 	 * @phpstan-return list<Earlier_Title>
 	 */
 	private static function all( int $post_id ): array {
-		return array_values(
+		$titles = array_values(
 			array_filter(
 				(array) get_post_meta( $post_id, self::META_KEY, false ),
 				// An import can bring anything.
@@ -351,6 +353,8 @@ final class Titles {
 					&& is_string( $row['until'] ?? null )
 			)
 		);
+
+		return $titles && ( new Event( $post_id ) )->rules()->all() ? $titles : array();
 	}
 
 	/**

@@ -386,6 +386,35 @@ class Test_Titles extends Base {
 	}
 
 	/**
+	 * An event that no longer repeats has its own title, and nothing to ask about.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::at
+	 * @covers ::kept
+	 *
+	 * @return void
+	 */
+	public function test_event_that_stopped_repeating(): void {
+		$post_id = $this->series();
+
+		$this->rename( $post_id, 'Mystery Readers' );
+		$this->assertSame( 'Book Club', Titles::at( $post_id, '2020-01-06 20:00:00' ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+
+		$this->assertSame( '', Titles::at( $post_id, '2020-01-06 20:00:00' ) );
+		$this->assertNull( Titles::kept( $post_id ) );
+	}
+
+	/**
 	 * Only a rename of a repeating event people may have seen, with an occurrence that ended, keeps a title.
 	 *
 	 * @since TBD
@@ -703,6 +732,7 @@ class Test_Titles extends Base {
 			$send( 'Book Club', '2020-01-10 00:00:00' )->get_status(),
 			'An earlier time the event had this title.'
 		);
+		$this->assertSame( 409, $send( 'Reading Circle', $until )->get_status(), 'Another title at that time.' );
 
 		$sent = $send( 'Book Club', $until );
 
