@@ -33,7 +33,9 @@ table names stay internal.
   When a schedule change moves an occurrence, the old key is kept as an alias that
   redirects to the new one, and its RSVPs follow. An occurrence moved on its own
   keeps its key, the start its schedule gives it, so read an occurrence's dates
-  from its start and end, not from its key. A key is what `RECURRENCE-ID` holds
+  from its start and end, not from its key. Its URL has its new start instead, and
+  its earlier URLs redirect there. `Event\Occurrence\Address` has the URL of an
+  occurrence, and the occurrence of a URL. A key is what `RECURRENCE-ID` holds
   in iCalendar.
 
 ### Rules

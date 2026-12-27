@@ -753,7 +753,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::resolve
 	 * @covers ::send_elsewhere
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
 	 * @covers ::first_on
 	 * @covers ::redirect
 	 *
@@ -1206,7 +1206,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::send_elsewhere
 	 * @covers ::not_found
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
 	 *
 	 * @return void
 	 */
@@ -1277,7 +1277,7 @@ class Test_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::add_notice
-	 * @covers ::day_of
+	 * @covers \GatherPress\Core\Event\Occurrence\Address::day_of
 	 *
 	 * @return void
 	 */
@@ -2268,7 +2268,7 @@ class Test_Pages extends Base {
 	}
 
 	/**
-	 * A moved occurrence keeps its URL, and the days it left and came to lead there.
+	 * A moved occurrence's URL has its new date, and the days it left and came to lead there.
 	 *
 	 * @since TBD
 	 *
@@ -2293,7 +2293,7 @@ class Test_Pages extends Base {
 		);
 
 		$this->move( $series, $key, '2026-12-16' );
-		$this->visit( $series, $key );
+		$this->visit( $series, '20261216T190000' );
 
 		$this->assertNull( $this->redirected );
 		$this->assertSame(
@@ -2301,12 +2301,25 @@ class Test_Pages extends Base {
 			Current_Occurrence::get_instance()->get( $series )['datetime_start']
 		);
 
-		foreach ( array( '20261214', '20261216', '20261214T180000' ) as $date ) {
+		foreach ( array( $key, '20261214', '20261216', '20261214T180000' ) as $date ) {
 			$this->assertSame( $key, $instance->leads_to( $event, $date )->recurrence_id, $date );
 			$this->redirected = null;
 			$this->visit( $series, $date );
-			$this->assertSame( Occurrence_Pages::url( $plain, $key ), $this->redirected[0], $date );
+			$this->assertSame(
+				array( Occurrence_Pages::url( $plain, '20261216T190000' ), 302 ),
+				$this->redirected,
+				$date
+			);
 		}
+
+		// A form sent to the old URL would lose its fields.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->redirected          = null;
+		$this->visit( $series, $key );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertNull( $this->redirected );
+		$this->assertSame( $key, Current_Occurrence::get_instance()->get( $series )['recurrence_id'] );
 
 		$next = static fn( string $date ): ?string => Utility::invoke_hidden_method(
 			$instance,

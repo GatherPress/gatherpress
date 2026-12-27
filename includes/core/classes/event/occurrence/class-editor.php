@@ -341,8 +341,11 @@ final class Editor {
 	 * @return bool True when the page is the override's occurrence of its event.
 	 */
 	protected static function previewing( WP_Post $override ): bool {
-		return get_queried_object_id() === (int) $override->post_parent
-			&& strtolower( (string) get_query_var( Pages::QUERY_VAR ) ) === $override->post_name;
+		$series_id = (int) $override->post_parent;
+		$key       = (string) get_query_var( Pages::QUERY_VAR );
+
+		return get_queried_object_id() === $series_id
+			&& strtolower( Address::id( $series_id, $key ) ) === $override->post_name;
 	}
 
 	/**
@@ -406,7 +409,9 @@ final class Editor {
 		}
 
 		// The slug is the recurrence ID in lowercase.
-		return Pages::url( (string) get_permalink( $series ), strtoupper( $post->post_name ) );
+		$key = Address::of( $series->ID, strtoupper( $post->post_name ) );
+
+		return Pages::url( (string) get_permalink( $series ), $key );
 	}
 
 	/**
@@ -566,7 +571,7 @@ final class Editor {
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $occurrence->recurrence_id,
 			'date'           => self::label( $occurrence ),
-			'url'            => Pages::url( (string) get_permalink( $series ), $occurrence->recurrence_id ),
+			'url'            => Address::url( (string) get_permalink( $series ), $occurrence ),
 			// The occurrence as event blocks read it from a list row, so they show this occurrence.
 			'occurrence'     => array(
 				'recurrence_id' => $occurrence->recurrence_id,
@@ -623,7 +628,7 @@ final class Editor {
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => self::label( $occurrence ),
-				'url'           => Pages::url( $permalink, $occurrence->recurrence_id ),
+				'url'           => Address::url( $permalink, $occurrence ),
 				'edit_link'     => self::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
 				'status_label'  => null === $own ? null : Event_Status::label( $own ),

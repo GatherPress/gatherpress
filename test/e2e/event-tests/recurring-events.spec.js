@@ -395,7 +395,7 @@ test.describe( 'Recurring events', () => {
 		await attend( member );
 	} );
 
-	test( 'an organizer moves one occurrence, and its page and RSVPs stay with it', async ( { page, browser } ) => {
+	test( 'an organizer moves one occurrence, and its old link and RSVPs follow it', async ( { page, browser } ) => {
 		await seed( [ [ 'Ann', 7 ] ] );
 		const query = {
 			queryId: 1,
@@ -436,10 +436,10 @@ test.describe( 'Recurring events', () => {
 			await publish( page );
 		} );
 
-		await test.step( 'find it on the new day, at the same address, with its RSVP', async () => {
+		await test.step( 'follow its old link to the new day, with its RSVP', async () => {
 			const member = await view( browser, occurrenceUrl( 7 ), 'Ann' );
 
-			await expect( member ).toHaveURL( occurrenceUrl( 7 ) );
+			await expect( member ).toHaveURL( occurrenceUrl( 8 ) );
 			await expect( eventDate( member ) ).toContainText( label( 8 ) );
 			await expect( status( member, 'Attending' ) ).toBeVisible();
 			await expectListed( 0, 8, 14 );
@@ -448,7 +448,8 @@ test.describe( 'Recurring events', () => {
 		await test.step( 'put it back', async () => {
 			await page.getByRole( 'button', { name: 'Use the scheduled date' } ).click();
 			await save( page );
-			await visitor.goto( occurrenceUrl( 7 ) );
+			await visitor.goto( occurrenceUrl( 8 ) );
+			await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 			await expect( eventDate( visitor ) ).toContainText( label( 7 ) );
 			await expectListed( 0, 7, 14 );
 		} );

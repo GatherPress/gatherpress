@@ -83,7 +83,7 @@ Move one occurrence to another date or time, such as a meeting pushed back a day
 2. In the **Occurrence** panel, click the date under **Date & time start** and choose the new one. The end moves with it, so the occurrence lasts as long as before. To change how long it lasts, choose another **Date & time end**.
 3. Click **Publish**, or **Save** if it already has published changes.
 
-The occurrence keeps its page, its RSVPs and its comments, so links to it still work. Its page, event lists, the Occurrence Selector and the calendar show the new date, and its reminders and RSVP window follow it. Because its link doesn't change, the link still has the original date in it.
+The occurrence keeps its RSVPs and its comments. Its link changes to the new date, and the old link redirects there, as does the link of any other date you moved it to before. Its page, event lists, the Occurrence Selector and the calendar show the new date, and its reminders and RSVP window follow it. If you move it to the exact date and time of another occurrence, it keeps its original link, since the new one is already that occurrence's.
 
 A few minutes after you save a new start, people attending or on the waiting list get an email with the old and new date. If you change only the end, nothing is sent on its own, and the editor offers to tell them instead. See [Emails](./emails.md).
 

@@ -269,7 +269,10 @@ final class Occurrences {
 	 * @return Occurrence|null The occurrence, or null if the schedule has none with that key.
 	 */
 	public function scheduled( string $recurrence_id ): ?Occurrence {
-		return $this->schedule()->scheduled( $recurrence_id );
+		// Without the moves, which don't matter here and take a read each.
+		$schedule = new Schedule( $this->post_id(), $this->rules(), $this->status(), array() );
+
+		return $schedule->scheduled( $recurrence_id );
 	}
 
 	/**

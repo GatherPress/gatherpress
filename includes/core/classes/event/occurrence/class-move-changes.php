@@ -164,6 +164,10 @@ final class Move_Changes {
 			return;
 		}
 
+		// The one it leaves too, in case it wasn't kept when the occurrence got it.
+		Address::remember( $before );
+		Address::remember( $now );
+
 		$record = static fn() => Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
 
 		// Waits for an email being queued, which would drop what this records. Recorded anyway if that takes long.
