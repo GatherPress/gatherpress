@@ -41,19 +41,18 @@ class Test_Pages extends Base {
 	protected ?array $redirected = null;
 
 	/**
-	 * The `Current_Occurrence` occurrences and `Occurrence_Pages` notice state each test found, put back after it.
+	 * The `Current_Occurrence` occurrences each test found, put back after it.
 	 *
 	 * @since TBD
 	 *
-	 * @var array{current: mixed, noticed: mixed}
+	 * @var array{current: mixed}
 	 */
 	protected array $found = array(
 		'current' => array(),
-		'noticed' => false,
 	);
 
 	/**
-	 * Capture redirects instead of sending them, and reset the notice and current occurrences.
+	 * Capture redirects instead of sending them, and reset the current occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -66,9 +65,7 @@ class Test_Pages extends Base {
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
 		$this->found = array(
 			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
-			'noticed' => Utility::get_hidden_property( Occurrence_Pages::get_instance(), 'noticed' ),
 		);
-		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', false );
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
 
@@ -81,7 +78,6 @@ class Test_Pages extends Base {
 	 */
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
-		Utility::set_and_get_hidden_property( Occurrence_Pages::get_instance(), 'noticed', $this->found['noticed'] );
 
 		parent::tear_down();
 	}
@@ -215,12 +211,6 @@ class Test_Pages extends Base {
 					'name'     => 'post_type_link',
 					'priority' => 10,
 					'callback' => array( $instance, 'link' ),
-				),
-				array(
-					'type'     => 'filter',
-					'name'     => 'the_content',
-					'priority' => 10,
-					'callback' => array( $instance, 'add_notice' ),
 				),
 				array(
 					'type'     => 'filter',
@@ -637,7 +627,6 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::link
 	 * @covers ::resolve
-	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -656,13 +645,6 @@ class Test_Pages extends Base {
 
 		$this->assertNull( $this->redirected, 'No redirect reveals the time.' );
 		$this->assertEmpty( Current_Occurrence::get_instance()->get( $post_id ), 'No occurrence is shown.' );
-
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208' ) );
-		setup_postdata( get_post( $post_id ) );
-
-		$this->assertSame( '<p>Form</p>', $instance->add_notice( '<p>Form</p>' ), 'No notice tells days apart.' );
-
-		wp_reset_postdata();
 
 		Current_Occurrence::get_instance()->set( $post_id, array( 'recurrence_id' => '20261214T190000' ) );
 
@@ -1158,7 +1140,7 @@ class Test_Pages extends Base {
 	}
 
 	/**
-	 * An occurrence the series no longer has goes to the next occurrence, with the removed key for the notice.
+	 * An occurrence the series no longer has goes to the next occurrence, or to the last when none follows.
 	 *
 	 * @since TBD
 	 *
@@ -1176,11 +1158,7 @@ class Test_Pages extends Base {
 
 		$this->assertSame(
 			array(
-				add_query_arg(
-					Occurrence_Pages::REMOVED_ARG,
-					'20261208T190000',
-					Occurrence_Pages::url( get_permalink( $post_id ), '20261214T190000' )
-				),
+				Occurrence_Pages::url( get_permalink( $post_id ), '20261214T190000' ),
 				302,
 			),
 			$this->redirected
@@ -1188,15 +1166,12 @@ class Test_Pages extends Base {
 
 		$ended = $this->series( '2026-12-20' );
 
-		// After the last occurrence: the last occurrence's page, with the notice.
+		// After the last occurrence: the last occurrence's page.
 		$last = Occurrence_Pages::url( get_permalink( $ended ), '20261218T190000' );
 
 		$this->visit( $ended, '20261219T190000' );
 
-		$this->assertSame(
-			array( add_query_arg( Occurrence_Pages::REMOVED_ARG, '20261219T190000', $last ), 302 ),
-			$this->redirected
-		);
+		$this->assertSame( array( $last, 302 ), $this->redirected );
 	}
 
 	/**
@@ -1269,70 +1244,6 @@ class Test_Pages extends Base {
 		Occurrence_Pages::get_instance()->resolve();
 
 		$this->assertNull( $this->redirected, 'An event without rules keeps its plain URL.' );
-	}
-
-	/**
-	 * The page a redirect lands on says the bookmarked occurrence is no longer on the schedule, once.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::add_notice
-	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
-	 *
-	 * @return void
-	 */
-	public function test_add_notice(): void {
-		$instance = Occurrence_Pages::get_instance();
-		$post_id  = $this->series();
-
-		update_option( 'date_format', 'F j, Y' );
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208T190000' ) );
-		$this->visit( $post_id, '20261214T190000' );
-		setup_postdata( get_post( $post_id ) );
-
-		$content = $instance->add_notice( '<p>Body</p>' );
-
-		$this->assertStringContainsString(
-			'December 8, 2026 is no longer on the schedule. This is the next occurrence.',
-			$content
-		);
-		$this->assertStringEndsWith( '<p>Body</p>', $content );
-		$this->assertSame( '<p>Again</p>', $instance->add_notice( '<p>Again</p>' ), 'Once per page.' );
-
-		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
-		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
-		$this->go_to( get_permalink( $post_id ) );
-		setup_postdata( get_post( $post_id ) );
-
-		$this->assertStringContainsString(
-			'December 8, 2026 is no longer on the schedule.</p>',
-			$instance->add_notice( '' ),
-			'On the series page, without "next occurrence".'
-		);
-
-		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => 'soon' ) );
-
-		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'Not for a malformed key.' );
-
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261214' ) );
-
-		$this->assertSame(
-			'<p>Body</p>',
-			$instance->add_notice( '<p>Body</p>' ),
-			'Not for a day that still has an occurrence.'
-		);
-
-		// A page that isn't an event gets no notice, whatever its URL says.
-		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
-
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208' ) );
-		$this->go_to( get_permalink( $page ) );
-		setup_postdata( get_post( $page ) );
-
-		$this->assertSame( '<p>Page</p>', $instance->add_notice( '<p>Page</p>' ) );
-
-		wp_reset_postdata();
 	}
 
 	/**
@@ -1873,7 +1784,6 @@ class Test_Pages extends Base {
 	 * @covers ::is_plain_page
 	 * @covers ::link
 	 * @covers ::robots
-	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -1930,19 +1840,6 @@ class Test_Pages extends Base {
 
 		$this->visit( $ended, '20261204T190000' );
 		$this->assertSame( $given, $instance->robots( $given ) );
-
-		// A removed occurrence after its last redirects there, and the notice doesn't call the earlier occurrence the
-		// next.
-		update_option( 'date_format', 'F j, Y' );
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261207T190000' ) );
-		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
-		setup_postdata( get_queried_object() );
-
-		$this->assertStringContainsString(
-			'December 7, 2026 is no longer on the schedule.</p>',
-			$instance->add_notice( '' )
-		);
-		remove_all_filters( 'gatherpress_pre_get_http_input' );
 
 		// An event without rules shows its own occurrence, as before.
 		$one_off = $this->factory()->post->create(
@@ -2277,7 +2174,6 @@ class Test_Pages extends Base {
 	 * @covers ::moved_to
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::moved_from
 	 * @covers ::next_after
-	 * @covers ::add_notice
 	 *
 	 * @return void
 	 */
@@ -2339,15 +2235,6 @@ class Test_Pages extends Base {
 		$this->assertSame( $key, $next( '2026-12-05' ) );
 		$this->assertSame( '20261218T190000', $next( '2026-12-16' ), 'Not where it was scheduled.' );
 		$this->assertNull( $event->occurrences()->moved_from( $day( '2026-12-18' ) ) );
-
-		$this->go_to( $plain );
-		setup_postdata( get_post( $series ) );
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261208' ) );
-		$this->assertStringContainsString( 'no longer on the schedule', $instance->add_notice( '' ), 'One that was.' );
-
-		Utility::set_and_get_hidden_property( $instance, 'noticed', false );
-		$this->set_url_params( array( Occurrence_Pages::REMOVED_ARG => '20261214' ) );
-		$this->assertSame( '<p>Body</p>', $instance->add_notice( '<p>Body</p>' ), 'It was not removed.' );
 	}
 
 	/**
