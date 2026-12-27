@@ -1500,7 +1500,7 @@ describe( 'rsvp confirmation after a magic link', () => {
 } );
 
 describe( 'rsvp starting data', () => {
-	const { state, callbacks } = store( 'gatherpress' );
+	const { state, actions, callbacks } = store( 'gatherpress' );
 	const block = () => document.querySelector( '.wp-block-gatherpress-rsvp' );
 	const shown = () =>
 		document.querySelector( '[data-rsvp-status]:not(.gatherpress--is-hidden)' ).dataset.rsvpStatus;
@@ -1540,5 +1540,37 @@ describe( 'rsvp starting data', () => {
 
 		expect( shown() ).toBe( 'attending' );
 		expect( state.posts[ 77 ].currentUser.guests ).toBe( 1 );
+	} );
+
+	it.each( [
+		[ 'attends', 'updateRsvp', { guests: 2, anonymous: 1 } ],
+		[ 'changes the guest count', 'updateGuestCount', { guests: 3, anonymous: 1 } ],
+		[ 'stops being anonymous', 'updateAnonymous', { guests: 2, anonymous: 0 } ],
+	] )( 'keeps the rest of the RSVP when someone %s before the block started', ( reason, action, expected ) => {
+		const field = document.createElement( 'input' );
+
+		field.dataset.setStatus = 'attending';
+		field.value = '3';
+		block().append( field );
+		block().dataset.userDetails = '{"status":"waiting_list","guests":2,"anonymous":1}';
+		getElement.mockReturnValue( { ref: field } );
+
+		actions[ action ]( { preventDefault: jest.fn() } );
+		// A guest count is saved after a delay, or as the field loses focus.
+		actions.saveGuestCount();
+
+		return waitFor( () => {
+			const [ , request ] = global.fetch.mock.calls.find( ( [ url ] ) => url.endsWith( '/rsvp' ) );
+
+			// A place in line is kept by asking to attend.
+			expect( JSON.parse( request.body ) ).toMatchObject( { ...expected, status: 'attending' } );
+		} );
+	} );
+
+	it( 'starts from the defaults outside an RSVP block', () => {
+		getElement.mockReturnValue( { ref: document.createElement( 'input' ) } );
+		actions.updateAnonymous();
+
+		expect( state.posts[ 77 ].currentUser ).toEqual( { status: 'no_status', guests: 0, anonymous: 0 } );
 	} );
 } );
