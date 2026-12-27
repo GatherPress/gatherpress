@@ -47,7 +47,7 @@ const KeptTitle = () => {
 		};
 	}, [] );
 	const saved = useRef( { postId, title } );
-	// The rename to ask about: the event, the title it left on past occurrences, and the new one.
+	// The rename to ask about: the event, and the title it left on past occurrences with when it was replaced.
 	const [ rename, setRename ] = useState( null );
 	const [ isRenaming, setIsRenaming ] = useState( false );
 	const clicked = useRef( null );
@@ -61,7 +61,7 @@ const KeptTitle = () => {
 		if ( before.postId !== postId || undefined === before.title ) {
 			setRename( null );
 		} else if ( before.title !== title ) {
-			setRename( kept ? { postId, kept, title } : null );
+			setRename( kept ? { postId, ...kept } : null );
 		}
 	}, [ postId, title, kept ] );
 
@@ -76,21 +76,21 @@ const KeptTitle = () => {
 			speak( __( 'Renaming…', 'gatherpress' ) );
 
 			try {
-				await apiFetch( {
+				const { title: current } = await apiFetch( {
 					path: `${ EVENT_REST_API }/rename-past-occurrences`,
 					method: 'POST',
-					data: { post_id: rename.postId, title: rename.kept },
+					data: { post_id: rename.postId, title: rename.title, until: rename.until },
 				} );
 				createSuccessNotice(
 					sprintf(
 						/* translators: %s: The event's title. */
 						__( 'Past occurrences renamed to "%s".', 'gatherpress' ),
-						decodeEntities( rename.title ),
+						decodeEntities( current ),
 					),
 					{ type: 'snackbar' },
 				);
-				// Unless the event was renamed again meanwhile.
-				setRename( ( current ) => ( current === rename ? null : current ) );
+				// A save meanwhile can have asked about the same title again, or about another one, which stays.
+				setRename( ( latest ) => ( latest?.until === rename.until ? null : latest ) );
 			} catch ( error ) {
 				createErrorNotice(
 					error?.message || __( 'The past occurrences couldn\'t be renamed. Try again.', 'gatherpress' ),
@@ -106,7 +106,7 @@ const KeptTitle = () => {
 			sprintf(
 				/* translators: %s: The title the event had. */
 				__( 'Past occurrences keep the title "%s".', 'gatherpress' ),
-				decodeEntities( rename.kept ),
+				decodeEntities( rename.title ),
 			),
 			{
 				id: NOTICE_ID,

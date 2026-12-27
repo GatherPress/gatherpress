@@ -45,6 +45,8 @@ const noticesStore = () => {
 	} );
 };
 
+const kept = ( title, until = '2027-01-05 10:00:00' ) => ( { title, until } );
+
 describe( 'KeptTitle', () => {
 	let registry;
 	let view;
@@ -92,7 +94,7 @@ describe( 'KeptTitle', () => {
 	afterEach( () => view.unmount() );
 
 	it( 'says nothing until the event is renamed', async () => {
-		show( { id: 7, title: 'Book Club', gatherpress_kept_title: 'Reading Circle' } );
+		show( { id: 7, title: 'Book Club', gatherpress_kept_title: kept( 'Reading Circle' ) } );
 		await saved( { modified: 'now' } );
 
 		expect( notices() ).toEqual( [] );
@@ -100,7 +102,7 @@ describe( 'KeptTitle', () => {
 
 	it( 'says nothing when the event finishes loading, or another opens', async () => {
 		show( { id: 7 } );
-		await saved( { title: 'Book Club', gatherpress_kept_title: 'Reading Circle' } );
+		await saved( { title: 'Book Club', gatherpress_kept_title: kept( 'Reading Circle' ) } );
 
 		expect( notices() ).toEqual( [] );
 
@@ -111,14 +113,14 @@ describe( 'KeptTitle', () => {
 
 	it( 'says nothing after a rename that left no past occurrence with the old title', async () => {
 		show( { id: 7, title: 'Book Club' } );
-		await saved( { title: 'Mystery Readers', gatherpress_kept_title: '' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: null } );
 
 		expect( notices() ).toEqual( [] );
 	} );
 
 	it( 'says which title past occurrences keep, until the rename is taken back', async () => {
 		show( { id: 7, title: 'Books &amp; Tea' } );
-		await saved( { title: 'Mystery Readers', gatherpress_kept_title: 'Books &amp; Tea' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Books &amp; Tea' ) } );
 
 		expect( notice() ).toMatchObject( {
 			status: 'info',
@@ -126,14 +128,14 @@ describe( 'KeptTitle', () => {
 			actions: [ { label: 'Rename them too', disabled: false } ],
 		} );
 
-		await saved( { title: 'Books &amp; Tea', gatherpress_kept_title: '' } );
+		await saved( { title: 'Books &amp; Tea', gatherpress_kept_title: null } );
 
 		expect( notice() ).toBeUndefined();
 	} );
 
 	it( 'renames the past occurrences too', async () => {
 		show( { id: 7, title: 'Book Club' } );
-		await saved( { title: 'Mystery &amp; Crime', gatherpress_kept_title: 'Book Club' } );
+		await saved( { title: 'Mystery &amp; Crime', gatherpress_kept_title: kept( 'Book Club' ) } );
 
 		let answer;
 
@@ -146,12 +148,12 @@ describe( 'KeptTitle', () => {
 		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/gatherpress/v1/event/rename-past-occurrences',
 			method: 'POST',
-			data: { post_id: 7, title: 'Book Club' },
+			data: { post_id: 7, title: 'Book Club', until: '2027-01-05 10:00:00' },
 		} );
 		expect( speak ).toHaveBeenCalledWith( 'Renaming…' );
 		expect( notice().actions[ 0 ] ).toMatchObject( { label: 'Renaming…', disabled: true } );
 
-		await act( async () => answer( { success: true } ) );
+		await act( async () => answer( { title: 'Mystery &amp; Crime' } ) );
 
 		expect( notice() ).toBeUndefined();
 		expect( snackbars() ).toEqual( [ [ 'success', 'Past occurrences renamed to "Mystery & Crime".' ] ] );
@@ -160,7 +162,7 @@ describe( 'KeptTitle', () => {
 
 	it( 'keeps the notice of a rename saved while an earlier one is answered', async () => {
 		show( { id: 7, title: 'Book Club' } );
-		await saved( { title: 'Mystery Readers', gatherpress_kept_title: 'Book Club' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Book Club' ) } );
 
 		let answer;
 
@@ -168,8 +170,8 @@ describe( 'KeptTitle', () => {
 			answer = resolve;
 		} ) );
 		await renamePast();
-		await saved( { title: 'Crime Club', gatherpress_kept_title: 'Mystery Readers' } );
-		await act( async () => answer( { success: true } ) );
+		await saved( { title: 'Crime Club', gatherpress_kept_title: kept( 'Mystery Readers', '2027-01-12 10:00:00' ) } );
+		await act( async () => answer( { title: 'Crime Club' } ) );
 
 		expect( notice() ).toMatchObject( {
 			content: 'Past occurrences keep the title "Mystery Readers".',
@@ -177,12 +179,45 @@ describe( 'KeptTitle', () => {
 		} );
 	} );
 
+	it( 'takes the notice away when a save meanwhile asked about the same title again', async () => {
+		show( { id: 7, title: 'Book Club' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Book Club' ) } );
+
+		let answer;
+
+		apiFetch.mockReturnValue( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await renamePast();
+		await saved( { title: 'Crime Club', gatherpress_kept_title: kept( 'Book Club' ) } );
+		await act( async () => answer( { title: 'Crime Club' } ) );
+
+		expect( notice() ).toBeUndefined();
+		expect( snackbars() ).toEqual( [ [ 'success', 'Past occurrences renamed to "Crime Club".' ] ] );
+	} );
+
+	it( 'takes nothing away when the event was taken back meanwhile', async () => {
+		show( { id: 7, title: 'Book Club' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Book Club' ) } );
+
+		let answer;
+
+		apiFetch.mockReturnValue( new Promise( ( resolve ) => {
+			answer = resolve;
+		} ) );
+		await renamePast();
+		await saved( { title: 'Book Club', gatherpress_kept_title: null } );
+		await act( async () => answer( { title: 'Book Club' } ) );
+
+		expect( notice() ).toBeUndefined();
+	} );
+
 	it.each( [
 		[ 'the reason', { message: 'No.' }, 'No.' ],
 		[ 'that it failed', undefined, 'The past occurrences couldn\'t be renamed. Try again.' ],
 	] )( 'says %s when it fails, and can try again', async ( label, error, message ) => {
 		show( { id: 7, title: 'Book Club' } );
-		await saved( { title: 'Mystery Readers', gatherpress_kept_title: 'Book Club' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Book Club' ) } );
 		apiFetch.mockRejectedValue( error );
 		await renamePast();
 
@@ -192,7 +227,7 @@ describe( 'KeptTitle', () => {
 
 	it( 'takes its notice away with it, wherever the focus is', async () => {
 		show( { id: 7, title: 'Book Club' } );
-		await saved( { title: 'Mystery Readers', gatherpress_kept_title: 'Book Club' } );
+		await saved( { title: 'Mystery Readers', gatherpress_kept_title: kept( 'Book Club' ) } );
 		document.body.innerHTML = '<button>Rename them too</button>';
 		button = document.querySelector( 'button' );
 		apiFetch.mockRejectedValue( undefined );

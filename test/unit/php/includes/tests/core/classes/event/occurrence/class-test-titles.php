@@ -317,10 +317,20 @@ class Test_Titles extends Base {
 	public function test_at(): void {
 		$post_id = $this->series();
 
-		$this->keep( $post_id, 'Book Club', '2020-01-06 20:00:00' );
-		// What an import could bring.
+		// What an import could bring, before the title so that it would be found first.
+		add_post_meta( $post_id, Titles::META_KEY, array( 'until' => '2099-01-01 00:00:00' ) );
+		add_post_meta(
+			$post_id,
+			Titles::META_KEY,
+			array(
+				'title' => 42,
+				'until' => '2099-01-01 00:00:00',
+			)
+		);
 		add_post_meta( $post_id, Titles::META_KEY, 'Nonsense' );
 		add_post_meta( $post_id, Titles::META_KEY, array( 'title' => 'No moment' ) );
+
+		$this->keep( $post_id, 'Book Club', '2020-01-06 20:00:00' );
 
 		$this->assertSame( 'Book Club', Titles::at( $post_id, '2020-01-06 19:59:59' ) );
 		$this->assertSame( '', Titles::at( $post_id, '2020-01-06 20:00:00' ) );
@@ -341,18 +351,18 @@ class Test_Titles extends Base {
 	public function test_renames_in_a_row(): void {
 		$post_id = $this->series();
 
-		$this->assertSame( '', Titles::kept( $post_id ) );
+		$this->assertNull( Titles::kept( $post_id ) );
 		$this->rename( $post_id, 'Mystery Raeders' );
 		$this->rename( $post_id, 'Mystery Readers' );
 		$this->assertSame( array( 'Book Club' ), $this->titles( $post_id ), 'No occurrence had the typo.' );
-		$this->assertSame( 'Book Club', Titles::kept( $post_id ) );
+		$this->assertSame( 'Book Club', Titles::kept( $post_id )['title'] );
 
 		$this->rename( $post_id, 'Book Club' );
 		$this->assertSame( array(), $this->titles( $post_id ) );
-		$this->assertSame( '', Titles::kept( $post_id ) );
+		$this->assertNull( Titles::kept( $post_id ) );
 
 		$this->keep( $post_id, 'Reading Circle', '2020-02-01 00:00:00' );
-		$this->assertSame( '', Titles::kept( $post_id ), 'Occurrences have ended since that rename.' );
+		$this->assertNull( Titles::kept( $post_id ), 'Occurrences have ended since that rename.' );
 	}
 
 	/**
@@ -626,15 +636,18 @@ class Test_Titles extends Base {
 			rest_do_request( new WP_REST_Request( 'GET', $path ) )->get_data()
 		);
 		$this->rename( $post_id, 'Mystery Readers' );
-		$this->assertSame( '', Titles::get_instance()->get_value( array( 'id' => $post_id ) ) );
-		$this->assertSame( '', Titles::get_instance()->get_value( array() ) );
+		$this->assertNull( Titles::get_instance()->get_value( array( 'id' => $post_id ) ) );
+		$this->assertNull( Titles::get_instance()->get_value( array() ) );
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		$request = new WP_REST_Request( 'POST', $path );
 
 		$request->set_param( 'title', 'Crime Club' );
-		$this->assertSame( 'Book Club', rest_do_request( $request )->get_data()[ Titles::REST_FIELD ] );
+		$this->assertSame(
+			get_post_meta( $post_id, Titles::META_KEY, true ),
+			rest_do_request( $request )->get_data()[ Titles::REST_FIELD ]
+		);
 	}
 
 	/**
@@ -650,18 +663,26 @@ class Test_Titles extends Base {
 	 */
 	public function test_rename_past(): void {
 		$post_id = $this->series();
-		$send    = static function ( string $title ) use ( $post_id ): WP_REST_Response {
+		$send    = static function ( string $title, string $until ) use ( $post_id ): WP_REST_Response {
 			$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rename-past-occurrences' );
 
 			$request->set_param( 'post_id', $post_id );
 			$request->set_param( 'title', $title );
+			$request->set_param( 'until', $until );
 
 			return rest_do_request( $request );
 		};
 
 		$this->keep( $post_id, 'Reading Circle', '2020-01-10 00:00:00' );
 		$this->rename( $post_id, 'Mystery Readers' );
-		$this->assertSame( 401, $send( 'Book Club' )->get_status(), 'Only for someone who can edit the event.' );
+
+		$until = Titles::kept( $post_id )['until'];
+
+		$this->assertSame(
+			401,
+			$send( 'Book Club', $until )->get_status(),
+			'Only for someone who can edit the event.'
+		);
 
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 
@@ -674,18 +695,27 @@ class Test_Titles extends Base {
 		$refuse = static fn( mixed $check, int $id, string $key ): mixed => Titles::META_KEY === $key ? false : $check;
 
 		add_filter( 'delete_post_metadata', $refuse, 10, 3 );
-		$this->assertSame( 500, $send( 'Book Club' )->get_status(), 'The database refused.' );
+		$this->assertSame( 500, $send( 'Book Club', $until )->get_status(), 'The database refused.' );
 		remove_filter( 'delete_post_metadata', $refuse );
 
-		$this->assertSame( 200, $send( 'Book Club' )->get_status() );
+		$this->assertSame(
+			409,
+			$send( 'Book Club', '2020-01-10 00:00:00' )->get_status(),
+			'An earlier time the event had this title.'
+		);
+
+		$sent = $send( 'Book Club', $until );
+
+		$this->assertSame( 200, $sent->get_status() );
+		$this->assertSame( array( 'title' => 'Mystery Readers' ), $sent->get_data() );
 		$this->assertSame( 'Reading Circle', $this->title_of( $post_id, self::PAST ) );
 		$this->assertSame( 'Mystery Readers', $this->title_of( $post_id, '20200113T190000' ) );
 		$this->assertGreaterThan( '2020-01-01 00:00:00', get_post( $post_id )->post_modified_gmt );
 
-		$this->assertSame( 409, $send( 'Book Club' )->get_status(), 'The same request again.' );
+		$this->assertSame( 409, $send( 'Book Club', $until )->get_status(), 'The same request again.' );
 		$this->assertSame( 'Reading Circle', $this->title_of( $post_id, self::PAST ) );
 
 		delete_post_meta( $post_id, Titles::META_KEY );
-		$this->assertSame( 409, $send( 'Book Club' )->get_status(), 'An event that keeps no title.' );
+		$this->assertSame( 409, $send( 'Book Club', $until )->get_status(), 'An event that keeps no title.' );
 	}
 }

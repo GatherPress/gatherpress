@@ -59,7 +59,7 @@ final class Titles {
 	const META_KEY = 'gatherpress_earlier_title';
 
 	/**
-	 * REST field on an event with the title its last rename left on past occurrences.
+	 * REST field on an event with the title its last rename left on past occurrences, and when.
 	 *
 	 * @since TBD
 	 * @var string
@@ -189,14 +189,15 @@ final class Titles {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return string The title, or an empty string when an occurrence has ended since, or no rename left one.
+	 * @return array<string, string>|null The title, or null when an occurrence has ended since, or no rename left one.
+	 * @phpstan-return Earlier_Title|null
 	 */
-	public static function kept( int $post_id ): string {
+	public static function kept( int $post_id ): ?array {
 		$latest = self::latest( $post_id );
 
 		return $latest && ! self::has_ended_since( $post_id, $latest['until'], new DateTimeImmutable( '@' . time() ) )
-			? $latest['title']
-			: '';
+			? $latest
+			: null;
 	}
 
 	/**
@@ -218,9 +219,13 @@ final class Titles {
 							'The title the last rename of a repeating event left on its past occurrences.',
 							'gatherpress'
 						),
-						'type'        => 'string',
+						'type'        => array( 'object', 'null' ),
 						'context'     => array( 'edit' ),
 						'readonly'    => true,
+						'properties'  => array(
+							'title' => array( 'type' => 'string' ),
+							'until' => array( 'type' => 'string' ),
+						),
 					),
 				)
 			);
@@ -234,12 +239,13 @@ final class Titles {
 	 *
 	 * @param array<string, mixed> $data The post's REST data.
 	 *
-	 * @return string The title, or an empty string without one.
+	 * @return array<string, string>|null The title and when it was replaced, or null without one.
+	 * @phpstan-return Earlier_Title|null
 	 */
-	public function get_value( array $data ): string {
+	public function get_value( array $data ): ?array {
 		$post_id = (int) ( $data['id'] ?? 0 );
 
-		return current_user_can( Event::edit_capability(), $post_id ) ? self::kept( $post_id ) : '';
+		return current_user_can( Event::edit_capability(), $post_id ) ? self::kept( $post_id ) : null;
 	}
 
 	/**
@@ -269,6 +275,11 @@ final class Titles {
 						'required'    => true,
 						'type'        => 'string',
 					),
+					'until'   => array(
+						'description' => __( 'When that title was replaced, in GMT.', 'gatherpress' ),
+						'required'    => true,
+						'type'        => 'string',
+					),
 				),
 			),
 		);
@@ -278,21 +289,27 @@ final class Titles {
 	 * Give the occurrences the last rename left with the old title the event's title.
 	 *
 	 * Titles from earlier renames stay, since those occurrences had another
-	 * name. The request names the title to replace, so one sent twice, or after
-	 * someone else renamed the event, doesn't remove another.
+	 * name. The request names the title to replace and when that was replaced,
+	 * since an event can have had the same title twice, so one sent twice, or
+	 * from an editor left open, doesn't remove another. The response has the
+	 * title they have now, which someone else can have changed meanwhile.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_REST_Request $request The request, with the event's `post_id` and the `title` to replace.
+	 * @param WP_REST_Request $request The request, with the event's `post_id`, and the `title` and `until` to replace.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return WP_REST_Response|WP_Error A success response, or why nothing was renamed.
+	 * @return WP_REST_Response|WP_Error The event's `title`, or why nothing was renamed.
 	 */
 	public function rename_past( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$post_id = (int) $request['post_id'];
 		$latest  = self::latest( $post_id );
 
-		if ( ! $latest || $latest['title'] !== $request['title'] ) {
+		if (
+			! $latest
+			|| $latest['title'] !== $request['title']
+			|| $latest['until'] !== $request['until']
+		) {
 			return new WP_Error(
 				'gatherpress_title_changed',
 				__( 'The title of the past occurrences has changed since. Reload the page to see it.', 'gatherpress' ),
@@ -311,7 +328,7 @@ final class Titles {
 		// Calendar apps ignore an entry that changed unless its sequence, read from this, goes up.
 		Move_Observer::mark_modified( $post_id );
 
-		return new WP_REST_Response( array( 'success' => true ) );
+		return new WP_REST_Response( array( 'title' => get_post( $post_id )->post_title ?? '' ) );
 	}
 
 	/**

@@ -56,11 +56,11 @@ RSVPs from people who aren't attending, and those waiting for approval, stay wit
 
 Change the event's title and save. Upcoming occurrences get the new title, and so does one that's under way. Occurrences that have ended keep the title they had, on their pages, in lists and in the calendar.
 
-When some do, a notice at the top of the editor says so, such as: Past occurrences keep the title "Book Club". To give them the new title too, for example after fixing a typo, click **Rename them too**. Occurrences from before an earlier rename keep the title they had then. If you closed the notice or left the editor, change the title back and save, then rename the event again.
+When some do, a notice at the top of the editor says so, such as: Past occurrences keep the title "Book Club". To give them the new title too, for example after fixing a typo, click **Rename them too**. Occurrences from before an earlier rename keep the title they had then. If you closed the notice or left the editor, change the title back and save, then rename the event again. This works until another occurrence ends.
 
 An occurrence with [its own title](#edit-one-occurrence) keeps it either way, and links don't change. Everything else you change on the event, such as its description, image or venue, shows on past occurrences too.
 
-A rename in Quick Edit or another tool works the same way, without the notice. Once every occurrence has ended, or while the event is a draft, a rename gives past occurrences the new title too, without asking.
+A rename in Quick Edit or another tool works the same way, without the notice. Once every occurrence has ended, or while the event is a draft, a rename gives past occurrences the new title too, without asking, except for those that kept a title from an earlier rename.
 
 ## Where each occurrence shows
 
