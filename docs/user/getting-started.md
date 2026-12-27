@@ -77,6 +77,7 @@ What “anonymous” means here:
 
 * The attendee is listed without a name or photo on the front end.  
 * Other visitors can see that someone RSVP’d, but not who they are.
+* An attendee who is logged in sees their own name in the list, with a tooltip saying that others see “Anonymous”.
 
 What “anonymous” does not mean:
 

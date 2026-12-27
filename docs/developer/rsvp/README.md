@@ -642,7 +642,8 @@ field then shows the same length in the longest unit that fits it.
 Who can see what about a responder comes down to one capability,
 `Rsvp::CAPABILITY` (`moderate_comments`). Being able to edit the event does
 not grant it, and there is no separate rule for site admins: anyone with the
-capability sees everything, anyone without it sees the masked version.
+capability sees everything, anyone without it sees the masked version. The one
+exception is someone's own anonymous RSVP, below.
 
 Without the capability, a viewer gets:
 
@@ -657,6 +658,12 @@ Without the capability, a viewer gets:
   RSVP rather than showing it, such as sending the attendee an email, reads the
   real values with `Rsvp\Comment_Access::get_stored_comment()`. Never show
   anyone what that returns.
+  Someone logged in sees their own name and avatar on their own anonymous RSVP
+  (`Rsvp\Comment_Access::is_hidden_from_viewer()`). A tooltip on the name in the
+  attendee list says that others don't, from
+  `Blocks\Rsvp_Template::add_anonymous_tooltip()`. The response record stays
+  masked for them too, because `Rsvp::responses()` keeps one cached copy for
+  everyone without the capability.
 - **Response identified only by email**: name "Attendee" and no identifier, so
   the address is not published.
 - **The core comment route**: `/wp/v2/comments/<id>` answers an RSVP with the
@@ -674,17 +681,15 @@ Without the capability, a viewer gets:
 Avatars for RSVPs are resolved by core, because GatherPress adds
 `gatherpress_rsvp` to the `get_avatar_comment_types` filter. An avatar another
 plugin supplies through `pre_get_avatar_data` is kept. The only override is
-for an anonymous response shown to a viewer without the capability, which
+for an anonymous response shown to someone else without the capability, which
 always gets the default avatar.
 
-Anonymity also needs the event to allow it. `Rsvp::process()` runs every
-intent through `constrain_rsvp_intent()`, and when the event's
-`gatherpress_enable_anonymous_rsvp` meta is off, a request to stay anonymous
-is saved as a **public** response rather than rejected. The save happens
-before `process()` returns, so the returned state can only tell you it
-already happened. A companion plugin that should not publish a name the
-responder wanted hidden must check that meta and reject the request before
-calling `process()`.
+Anonymity also needs the event to allow it. When the event's
+`gatherpress_enable_anonymous_rsvp` meta is off, `Rsvp::process()` refuses a
+request to be anonymous: it saves nothing and returns `null`, since saving it
+would publish a name the responder wanted hidden. Removing an RSVP is never
+refused, and an occurrence with its own setting uses that. Someone who is anonymous
+already stays anonymous when they change their RSVP (`Rsvp\Anonymity`).
 
 ## Custom fields and the form schema
 

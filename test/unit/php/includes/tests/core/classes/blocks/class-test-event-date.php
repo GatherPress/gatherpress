@@ -8,7 +8,6 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
-use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Event_Date;
 use GatherPress\Core\Blocks\Event_Date\Html_Renderer;
 use GatherPress\Core\Event;
@@ -1267,7 +1266,6 @@ class Test_Event_Date extends Base {
 	public function tear_down(): void {
 		wp_dequeue_style( 'gatherpress-utility-style' );
 		wp_dequeue_script( 'gatherpress-tooltip-view' );
-		Utility::set_and_get_hidden_property( Assets::get_instance(), 'tooltip_assets_enqueued', false );
 		Settings::get_instance()->set( 'show_viewer_timezone', false );
 		parent::tear_down();
 	}

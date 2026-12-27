@@ -32,6 +32,6 @@ You will then see the default inner content that you can modify. Be careful!
 - Grid
     - RSVP Template (group)
         - Avatar (If listed as Anonymous, the default "Mystery person" will be displayed instead)
-        - Display Name (If listed as Anonymous, the name will be be replaced by Anonymous)
+        - Display Name (If listed as Anonymous, the name will be replaced by Anonymous. An attendee who is logged in sees their own name and avatar, with a tooltip on the name saying that others don't.)
         - RSVP Guest Count Display (Note: if the event is set not to accept guests, this field is grayed out in the editor and will not display on front end).
 - Empty RSVP

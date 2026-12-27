@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+Show people who RSVP anonymously their own name in the attendee list, with a tooltip saying that others see "Anonymous".

@@ -665,6 +665,27 @@ class Test_Rsvp_Response extends Base {
 	}
 
 	/**
+	 * Tests that an anonymous responder sees their own avatar, and another member doesn't.
+	 *
+	 * @since TBD
+	 * @covers ::modify_avatar_for_gatherpress_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_modify_avatar_for_gatherpress_rsvp_own_anonymous(): void {
+		list( $user_id, $comment_id ) = $this->create_rsvp_comment( true );
+
+		wp_set_current_user( $user_id );
+		$this->assertSame( get_avatar_url( $user_id ), get_avatar_url( get_comment( $comment_id ) ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame(
+			get_avatar_url( '', array( 'force_default' => true ) ),
+			get_avatar_url( get_comment( $comment_id ) )
+		);
+	}
+
+	/**
 	 * Tests that a viewer who can manage RSVPs sees an anonymous responder's avatar.
 	 *
 	 * @since 0.33.0
