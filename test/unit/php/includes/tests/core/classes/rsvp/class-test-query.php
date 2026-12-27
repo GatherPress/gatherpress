@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -56,6 +57,95 @@ class Test_Query extends Base {
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Counts approved and pending RSVPs of several events together, by the occurrence each is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::count_by_event
+	 *
+	 * @return void
+	 */
+	public function test_count_by_event(): void {
+		global $wpdb;
+
+		$instance = Query::get_instance();
+		$link     = Occurrence_Link::get_instance();
+
+		$link->maybe_install();
+
+		list( $first, $second, $none ) = $this->factory()->post->create_many(
+			3,
+			array( 'post_type' => Event::POST_TYPE )
+		);
+
+		$add = fn( int $post_id, string $approved, string $type = Rsvp::COMMENT_TYPE ): int =>
+			(int) $this->factory()->comment->create(
+				array(
+					'comment_post_ID'  => $post_id,
+					'comment_type'     => $type,
+					'comment_approved' => $approved,
+				)
+			);
+
+		$add( $first, '1' );
+		$add( $first, '0' );
+		$add( $first, 'spam' );
+		$add( $first, '1', 'comment' );
+		$link->link( $add( $first, '1' ), $first, '20990112' );
+		$link->link( $add( $first, '1' ), $first, '20990112' );
+		$add( $second, '0' );
+
+		$before = $wpdb->num_queries;
+		$counts = $instance->count_by_event( array( $first, $second, $none ) );
+
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+		$this->assertEquals(
+			array(
+				$first  => array(
+					''         => array(
+						'approved' => 1,
+						'pending'  => 1,
+					),
+					'20990112' => array(
+						'approved' => 2,
+						'pending'  => 0,
+					),
+				),
+				$second => array(
+					'' => array(
+						'approved' => 0,
+						'pending'  => 1,
+					),
+				),
+				$none   => array(),
+			),
+			$counts
+		);
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+		$without_table = $instance->count_by_event( array( $first ) );
+		update_option( Occurrence_Link::SCHEMA_OPTION, Occurrence_Link::SCHEMA_VERSION );
+
+		$this->assertEquals(
+			array(
+				$first => array(
+					'' => array(
+						'approved' => 3,
+						'pending'  => 1,
+					),
+				),
+			),
+			$without_table,
+			'Every RSVP, before occurrences are recorded.'
+		);
+
+		$before = $wpdb->num_queries;
+
+		$this->assertSame( array(), $instance->count_by_event( array() ) );
+		$this->assertSame( $before, $wpdb->num_queries, 'No events, no query.' );
 	}
 
 	/**

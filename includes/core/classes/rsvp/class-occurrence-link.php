@@ -536,6 +536,43 @@ final class Occurrence_Link {
 	}
 
 	/**
+	 * The occurrences RSVPs are for, read together.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $comments The RSVP comments.
+	 *
+	 * @return array<int, string|null> The recurrence IDs, by comment ID, with null for an RSVP whose event isn't kept
+	 *                                 per occurrence.
+	 */
+	public function occurrences_of( array $comments ): array {
+		$found = array();
+		$dated = array();
+
+		foreach ( $comments as $comment ) {
+			if ( ! $comment instanceof WP_Comment ) {
+				continue;
+			}
+
+			$comment_id           = (int) $comment->comment_ID;
+			$post_id              = (int) $comment->comment_post_ID;
+			$found[ $comment_id ] = null;
+
+			if ( $this->applies_to( $post_id ) ) {
+				$dated[ $comment_id ] = $post_id;
+			}
+		}
+
+		$linked = $dated ? $this->linked_occurrences( array_keys( $dated ) ) : array();
+
+		foreach ( $dated as $comment_id => $post_id ) {
+			$found[ $comment_id ] = $linked[ $comment_id ] ?? $this->first_occurrence( $post_id );
+		}
+
+		return $found;
+	}
+
+	/**
 	 * The occurrence a comment on a repeating event is linked to, or the event's first occurrence without a row.
 	 *
 	 * @since TBD
