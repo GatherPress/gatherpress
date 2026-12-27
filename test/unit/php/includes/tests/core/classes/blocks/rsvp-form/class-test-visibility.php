@@ -248,6 +248,34 @@ class Test_Visibility extends Base {
 	}
 
 	/**
+	 * A hidden block keeps its styles, and the browser can read them all.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide
+	 *
+	 * @return void
+	 */
+	public function test_hide(): void {
+		$expected = array(
+			'<p>'                              => 'display: none;',
+			'<p style>'                        => 'display: none;',
+			'<p style="">'                     => 'display: none;',
+			'<p style="margin-bottom:1rem">'   => 'margin-bottom:1rem; display: none;',
+			'<p style="margin-bottom:1rem; ">' => 'margin-bottom:1rem; display: none;',
+		);
+
+		foreach ( $expected as $html => $style ) {
+			$tag = new WP_HTML_Tag_Processor( $html );
+			$tag->next_tag();
+			Visibility::hide( $tag );
+
+			$this->assertSame( $style, $tag->get_attribute( 'style' ), $html );
+			$this->assertSame( 'true', $tag->get_attribute( 'aria-hidden' ), $html );
+		}
+	}
+
+	/**
 	 * Only hiding added for the current post is taken away, and other styles stay.
 	 *
 	 * @since TBD

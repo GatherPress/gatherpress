@@ -149,6 +149,27 @@ final class Visibility {
 	}
 
 	/**
+	 * Hides a block, keeping its other styles.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_HTML_Tag_Processor $tag The block's tag.
+	 *
+	 * @return void
+	 */
+	public static function hide( WP_HTML_Tag_Processor $tag ): void {
+		$styles = $tag->get_attribute( 'style' );
+
+		// A valueless attribute reads back as true. Blocks save their styles without a semicolon at the end, and
+		// the browser drops a declaration that follows one without it.
+		$styles = is_string( $styles ) ? rtrim( $styles, "; \n\r\t" ) : '';
+		$styles = '' === $styles ? '' : $styles . '; ';
+
+		$tag->set_attribute( 'style', $styles . 'display: none;' );
+		$tag->set_attribute( 'aria-hidden', 'true' );
+	}
+
+	/**
 	 * Takes away the hiding a block got for the current post's event.
 	 *
 	 * Blocks render before their form, which can be set to another event and
