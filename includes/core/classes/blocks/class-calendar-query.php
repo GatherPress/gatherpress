@@ -25,6 +25,7 @@ use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WeakMap;
@@ -376,10 +377,7 @@ final class Calendar_Query {
 		if ( $is_event ) {
 			unset( $args[ Query::EVENT_QUERY_PARAM ] );
 
-			$query = new WP_Query();
-			$vars  = $query->fill_query_vars( $args );
-			$query->parse_tax_query( $vars );
-			$this->venue_filters[ $request ] = new Venue_Filter( $query );
+			$this->venue_filters[ $request ] = $this->venue_filter( $args, $request );
 		}
 
 		$date_clause = $this->build_rest_date_clause( $parameters, $is_event );
@@ -391,6 +389,44 @@ final class Calendar_Query {
 		}
 
 		return $args;
+	}
+
+	/**
+	 * The venues an editor's calendar request is filtered by.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args    The request's WP_Query arguments.
+	 * @param WP_REST_Request      $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return Venue_Filter The filter.
+	 */
+	protected function venue_filter( array $args, WP_REST_Request $request ): Venue_Filter {
+		$query  = new WP_Query();
+		$source = null;
+
+		if ( $request->get_param( 'shadow_filter' ) ) {
+			foreach ( array( 'gatherpress_shadow_source_post_id', 'gatherpress_shadow_source_post_type' ) as $key ) {
+				$query->set( $key, $request->get_param( $key ) );
+			}
+
+			$source = Shadow_Source::get_instance()->resolve_post_from_query_context( $query );
+		}
+
+		// `Event\Query` adds this clause only as the query runs.
+		if ( $source ) {
+			$clauses   = (array) ( $args['tax_query'] ?? array() );
+			$clauses[] = Shadow_Source::get_instance()->build_tax_query_clause( $source );
+
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- Only parsed here, not run.
+			$args['tax_query'] = $clauses;
+		}
+
+		$vars = $query->fill_query_vars( $args );
+		$query->parse_tax_query( $vars );
+
+		return new Venue_Filter( $query );
 	}
 
 	/**

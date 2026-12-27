@@ -288,6 +288,11 @@ class Test_Meta extends Base {
 			has_filter( sprintf( 'rest_prepare_%s', $test_pt ), array( $instance, 'hide_password_protected_meta' ) ),
 			'The password-protected meta filter should wire after the geo refresh on event-date-supporting post types.'
 		);
+		$this->assertSame(
+			10,
+			has_filter( sprintf( 'rest_prepare_%s', $test_pt ), array( $instance, 'hide_rule_venues' ) ),
+			'The filter for the venues of repeat rules should wire on event-date-supporting post types.'
+		);
 		$this->assertTrue(
 			post_type_supports( $test_pt, 'custom-fields' ),
 			'custom-fields support should be auto-added so the REST controller exposes the meta field.'
@@ -1235,7 +1240,7 @@ class Test_Meta extends Base {
 		// Raw rows, so one can carry a key the write methods would drop.
 		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
 		add_post_meta( $post_id, Rules::META_KEY, $row );
-		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'venue' => 9 ) ) );
+		add_post_meta( $post_id, Rules::META_KEY, array_merge( $row, array( 'later' => 9 ) ) );
 		add_post_meta(
 			$post_id,
 			Rules::META_KEY,
@@ -1254,9 +1259,65 @@ class Test_Meta extends Base {
 
 		$this->assertCount( 3, $rules );
 		$this->assertSame( 'FREQ=MONTHLY;BYDAY=2FR', $rules[0]['rrule'] );
-		$this->assertSame( 9, $rules[1]['venue'] ?? null, 'A row with a key the schema does not list still reads.' );
+		$this->assertSame( 9, $rules[1]['later'] ?? null, 'A row with a key the schema does not list still reads.' );
 		$this->assertSame( '', $rules[2]['change_id'] ?? null, 'A row the rule accepts reads in canonical form.' );
 		$this->assertSame( 90, $rules[2]['duration'] ?? null );
+	}
+
+	/**
+	 * The venues of an event's repeat rules, which can be drafts, are only for whoever can edit the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::hide_rule_venues
+	 *
+	 * @return void
+	 */
+	public function test_rest_hides_the_venues_of_rules(): void {
+		// Another test can leave the key unregistered, and registrations persist between tests.
+		unregister_post_meta( Event::POST_TYPE, Rules::META_KEY );
+		Meta::get_instance()->register( Event::POST_TYPE );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+			)
+		);
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2099-01-05',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+				'venue'     => '_secret-place',
+			)
+		);
+
+		$rule = static fn(): array => rest_do_request(
+			new WP_REST_Request( 'GET', rest_get_route_for_post( $post_id ) )
+		)->get_data()['meta'][ Rules::META_KEY ][0];
+
+		wp_set_current_user( 0 );
+		$this->assertArrayNotHasKey( 'venue', $rule() );
+		$this->assertSame( 'FREQ=WEEKLY;BYDAY=MO', $rule()['rrule'], 'The rest of the rule stays.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( '_secret-place', $rule()['venue'] );
+
+		wp_set_current_user( 0 );
+
+		$bare = new WP_REST_Response( array( 'id' => $post_id ) );
+		$this->assertSame(
+			array( 'id' => $post_id ),
+			Meta::get_instance()->hide_rule_venues( $bare, get_post( $post_id ) )->get_data(),
+			'A response without the meta is left alone.'
+		);
 	}
 
 	/**

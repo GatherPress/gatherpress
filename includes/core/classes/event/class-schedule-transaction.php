@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Repeat\Venues;
 use WP_Error;
 
 /**
@@ -209,6 +210,7 @@ final class Schedule_Transaction {
 	 */
 	protected function forget_undone(): void {
 		clean_post_cache( $this->post_id );
+		Venues::get_instance()->forget_undone( $this->post_id );
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 

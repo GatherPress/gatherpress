@@ -81,6 +81,14 @@ final class Venues {
 	protected array $slugs = array();
 
 	/**
+	 * The venue terms this request gave each event or took off it, by post ID.
+	 *
+	 * @since TBD
+	 * @var array<int, int[]>
+	 */
+	protected array $changed = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -294,6 +302,28 @@ final class Venues {
 		}
 
 		return $ids;
+	}
+
+	/**
+	 * Drop the cached terms and counts of a schedule change that was undone.
+	 *
+	 * They were read back before the change was undone, so a persistent object
+	 * cache would keep saying the event has them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return void
+	 */
+	public function forget_undone( int $post_id ): void {
+		$term_ids = $this->changed[ $post_id ] ?? array();
+
+		unset( $this->changed[ $post_id ] );
+
+		if ( $term_ids ) {
+			clean_term_cache( $term_ids, self::taxonomy_of( $post_id ) );
+		}
 	}
 
 	/**
@@ -511,7 +541,8 @@ final class Venues {
 			return;
 		}
 
-		// The meta outlives the term, so it still says which events were there.
+		// By the rules themselves, since an event whose own venue it was too has no meta for it. The rows are
+		// serialized, and this is how one holds its venue.
 		$post_ids = get_posts(
 			array(
 				'post_type'        => get_post_types_by_support( Event::SUPPORT ),
@@ -519,9 +550,10 @@ final class Venues {
 				'fields'           => 'ids',
 				'posts_per_page'   => -1,
 				'suppress_filters' => true,
-				// phpcs:disable WordPress.DB.SlowDBQuery -- Few events have the meta.
-				'meta_key'         => self::META_KEY,
-				'meta_value'       => $term->slug,
+				// phpcs:disable WordPress.DB.SlowDBQuery -- Few events have the meta, and venues are seldom created.
+				'meta_key'         => Rules::META_KEY,
+				'meta_value'       => trim( maybe_serialize( array( 'venue' => $term->slug ) ), 'a:1{}' ),
+				'meta_compare'     => 'LIKE',
 				// phpcs:enable WordPress.DB.SlowDBQuery
 			)
 		);
@@ -529,6 +561,8 @@ final class Venues {
 		foreach ( $post_ids as $post_id ) {
 			if ( self::taxonomy_of( $post_id ) === $taxonomy ) {
 				$this->carry( $post_id, $this->own( $post_id ) );
+				// Without its rows the event is indexed in full, so past occurrences are at the venue again too.
+				Index::get_instance()->delete( $post_id );
 				Index::get_instance()->rebuild( $post_id );
 			}
 		}
@@ -703,6 +737,8 @@ final class Venues {
 				$removed[] = $term->term_id;
 			}
 		}
+
+		$this->changed[ $post_id ] = array_merge( $this->changed[ $post_id ] ?? array(), $ids, $removed );
 
 		$gone          = array_diff( $before, $venues );
 		$is_written    = true;

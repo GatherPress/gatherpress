@@ -235,7 +235,8 @@ final class Meta {
 				'schema'           => array(
 					'type'                 => 'object',
 					// WordPress defaults meta objects to no extra keys, which would turn
-					// a row with a key added later, such as a venue, into null.
+					// a row with a key added later into null. The venue isn't listed, since
+					// `hide_rule_venues()` keeps it from anyone who can't edit the event.
 					'additionalProperties' => true,
 					'properties'           => array(
 						'change_id'  => array( 'type' => 'string' ),
@@ -274,6 +275,7 @@ final class Meta {
 			20,
 			3
 		);
+		add_filter( sprintf( 'rest_prepare_%s', $post_type ), array( $this, 'hide_rule_venues' ), 10, 2 );
 	}
 
 	/**
@@ -558,6 +560,34 @@ final class Meta {
 				// The rule key holds a list of rows, so it hides as an empty list.
 				$response->data['meta'][ $key ] = Rules::META_KEY === $key ? array() : '';
 			}
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Leaves the venues of an event's repeat rules out of a REST response for anyone who can't edit the event.
+	 *
+	 * A venue can be a draft or have a password, and its slug says its name.
+	 * The `gatherpress_repeat` field leaves them out the same way.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Response $response The response for the event.
+	 * @param WP_Post          $post     The event the response was prepared for.
+	 *
+	 * @return WP_REST_Response The response, whose rules have no venues for a viewer who can't edit the event.
+	 */
+	public function hide_rule_venues( WP_REST_Response $response, WP_Post $post ): WP_REST_Response {
+		$rules = $response->data['meta'][ Rules::META_KEY ] ?? null;
+
+		if ( is_array( $rules ) && ! current_user_can( 'edit_post', $post->ID ) ) {
+			$response->data['meta'][ Rules::META_KEY ] = array_map(
+				static fn( mixed $row ): mixed => is_array( $row )
+					? array_diff_key( $row, array( 'venue' => '' ) )
+					: $row,
+				$rules
+			);
 		}
 
 		return $response;

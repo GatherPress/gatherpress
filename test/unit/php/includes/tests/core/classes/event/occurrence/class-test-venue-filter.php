@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_Post;
 use WP_Query;
 use WP_REST_Request;
@@ -353,6 +354,7 @@ class Test_Venue_Filter extends Base {
 	 *
 	 * @covers \GatherPress\Core\Blocks\Calendar_Query::add_rest_occurrences
 	 * @covers \GatherPress\Core\Blocks\Calendar_Query::rest_post_type_query
+	 * @covers \GatherPress\Core\Blocks\Calendar_Query::venue_filter
 	 *
 	 * @return void
 	 */
@@ -384,6 +386,22 @@ class Test_Venue_Filter extends Base {
 
 		$this->assertSame( array( $this->day( 15 ), $this->day( 22 ) ), $dates( 'park' ) );
 		$this->assertSame( array( $this->day( 1 ), $this->day( 8 ) ), $dates( 'hall' ) );
+
+		// The venue a calendar on its page is filtered by.
+		$page_filter = static fn(): Venue_Filter => Utility::invoke_hidden_method(
+			$calendar,
+			'venue_filter',
+			array( array( 'post_type' => Event::POST_TYPE ), $request )
+		);
+		$request->set_param( 'gatherpress_shadow_source_post_type', Venue::POST_TYPE );
+		$request->set_param(
+			'gatherpress_shadow_source_post_id',
+			get_page_by_path( 'park', OBJECT, Venue::POST_TYPE )->ID
+		);
+		$this->assertSame( array( true, true ), $this->allowed( $page_filter() ), 'Not asked for.' );
+
+		$request->set_param( 'shadow_filter', 1 );
+		$this->assertSame( array( false, true ), $this->allowed( $page_filter() ) );
 	}
 
 	/**

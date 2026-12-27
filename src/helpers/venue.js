@@ -257,11 +257,11 @@ export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = nu
 				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
 					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
 
-			// An occurrence with its own venue terms has its own venue, or none
-			// when its only term is the online one.
+			// An occurrence with its own venue terms has its own venue, or none when
+			// its only term is the online one, or its schedule's venue was deleted.
 			const ownTermIds = ownTerms?.[ venueTax ];
 
-			if ( ownTermIds?.length ) {
+			if ( ownTermIds ) {
 				return {
 					termId:
 						ownTermIds.find(

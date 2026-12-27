@@ -495,7 +495,8 @@ const RepeatSchedule = () => {
 					update( {
 						// Back to how the series repeats, or a new pattern on the event's own date's day.
 						...( frequency === current?.frequency ? current : defaultPattern( frequency, dateTimeStart ) ),
-						...( kept ? { times: kept.times, duration: kept.duration, venue: kept.venue } : {} ),
+						...( kept ? { times: kept.times, duration: kept.duration } : {} ),
+						venue: ( pattern ?? kept )?.venue,
 					} );
 				} }
 				__next40pxDefaultSize

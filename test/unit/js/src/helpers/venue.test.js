@@ -752,7 +752,10 @@ describe( 'GetVenuePostFromEventId', () => {
 		expect( eventTerms ).not.toHaveBeenCalled();
 	} );
 
-	it( 'gives no venue for an occurrence whose only own venue term is the online one', () => {
+	it.each( [
+		[ 'whose only own venue term is the online one', [ 3 ] ],
+		[ "whose schedule's venue was deleted", [] ],
+	] )( 'gives no venue for an occurrence %s', ( name, terms ) => {
 		useSelect.mockImplementation( ( callback ) =>
 			callback(
 				jest.fn( ( store ) =>
@@ -773,7 +776,7 @@ describe( 'GetVenuePostFromEventId', () => {
 		);
 
 		const { result } = renderHook( () =>
-			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: [ 3 ] } ),
+			GetVenuePostFromEventId( 100, 'gatherpress_event', { _gatherpress_venue: terms } ),
 		);
 
 		expect( result.current ).toBeUndefined();

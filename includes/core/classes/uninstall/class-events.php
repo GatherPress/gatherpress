@@ -21,6 +21,7 @@ use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Occurrence\Titles;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Repeat\Venues as Rule_Venues;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Rsvp;
@@ -102,6 +103,7 @@ final class Events extends Post_Type {
 			Rsvp::OPENS_BEFORE_META,
 			Rsvp::CLOSES_BEFORE_META,
 			Rules::META_KEY,
+			Rule_Venues::META_KEY,
 			Permalink::META_KEY,
 			Aliases::META_KEY,
 			Titles::META_KEY,

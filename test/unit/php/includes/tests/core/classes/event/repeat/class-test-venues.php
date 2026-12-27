@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Repeat\Field;
 use GatherPress\Core\Event\Repeat\Venues;
 use GatherPress\Core\Event\Status;
+use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
@@ -522,10 +523,18 @@ class Test_Venues extends Base {
 		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$row     = $this->rows( '_park' )[1];
 
-		$row['starts_on'] = gmdate( 'Y-m-d', strtotime( '+2 days' ) );
+		// Under way, so past occurrences are indexed too.
+		$row['starts_on'] = gmdate( 'Y-m-d', strtotime( '-20 days' ) );
 
 		wp_set_object_terms( $post_id, '_hall', self::TAXONOMY );
-		( new Event( $post_id ) )->rules()->replace( array( $row ) );
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array( $row ), true ) );
+
+		// The event's own venue is its rule's too.
+		$same = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_set_object_terms( $same, '_park', self::TAXONOMY );
+		$this->assertTrue( ( new Event( $same ) )->rules()->replace( array( $row ), true ) );
+		$this->assertSame( array(), $this->carried( $same ) );
 		wp_delete_post( get_page_by_path( 'park', OBJECT, Venue::POST_TYPE )->ID, true );
 		wp_delete_term( $park->term_id, self::TAXONOMY );
 		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
@@ -533,13 +542,24 @@ class Test_Venues extends Base {
 		$again = $this->venue( 'park' );
 		$this->assertNotSame( $park->term_id, $again->term_id );
 		$this->assertSame( array( '_hall', '_park' ), $this->stored( $post_id ) );
-		$this->assertSame(
-			array( (string) $again->term_id ),
+		$this->assertSame( array( '_park' ), $this->stored( $same ) );
+
+		foreach ( array( $post_id, $same ) as $id ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$wpdb->get_col(
-				$wpdb->prepare( 'SELECT DISTINCT venue_term_id FROM %i WHERE post_id = %d', Index::table(), $post_id )
-			)
-		);
+			$rows = $wpdb->get_row(
+				$wpdb->prepare(
+					'SELECT MIN( venue_term_id ) AS lowest, MAX( venue_term_id ) AS highest,
+						MIN( datetime_start ) AS first
+					FROM %i WHERE post_id = %d',
+					Index::table(),
+					$id
+				)
+			);
+
+			$this->assertSame( (string) $again->term_id, $rows->lowest, 'Past occurrences too.' );
+			$this->assertSame( (string) $again->term_id, $rows->highest );
+			$this->assertLessThan( gmdate( 'Y-m-d' ), $rows->first );
+		}
 
 		Venues::get_instance()->follow_created( $this->factory()->category->create(), 0, 'category' );
 		$this->assertSame( array( '_hall', '_park' ), $this->stored( $post_id ), 'Another taxonomy.' );
@@ -571,6 +591,84 @@ class Test_Venues extends Base {
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
 		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
 		$this->assertSame( 'as given', Venues::get_instance()->follow_rules( 'as given', $post_id ) );
+	}
+
+	/**
+	 * A schedule change undone after its venue was written leaves nothing of it in the cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 * @covers ::forget_undone
+	 * @covers \GatherPress\Core\Event\Schedule_Transaction::forget_undone
+	 *
+	 * @return void
+	 */
+	public function test_undone_change_is_forgotten(): void {
+		$this->venue( 'hall' );
+
+		$park    = $this->venue( 'park' );
+		$post_id = $this->series( '' );
+		$counts  = array();
+		$refuse  = function () use ( $park, $post_id, &$counts ): bool {
+			// Read as another listener would, which caches them.
+			$counts = array( get_term( $park->term_id )->count, $this->stored( $post_id ) );
+
+			return false;
+		};
+
+		add_filter( 'gatherpress_event_rules_written', $refuse, 99 );
+		$undone = ( new Event( $post_id ) )->rules()->replace( $this->rows( '_park' ) );
+		$this->assertInstanceOf( WP_Error::class, $undone );
+		remove_filter( 'gatherpress_event_rules_written', $refuse, 99 );
+
+		$this->assertSame( array( 1, array( '_hall', '_park' ) ), $counts, 'Written before it was undone.' );
+		$this->assertSame( 0, get_term( $park->term_id )->count );
+		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
+	}
+
+	/**
+	 * The location copied onto an event is its own venue's, whatever its rules' venues are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Geo_Sync::maybe_refresh
+	 * @covers \GatherPress\Core\Geo_Sync::clear_event_copies
+	 *
+	 * @return void
+	 */
+	public function test_event_location_is_its_own_venues(): void {
+		$this->venue( 'hall' );
+		$this->venue( 'park' );
+
+		$post_id = $this->series();
+		$places  = array();
+
+		foreach ( array( 'hall', 'park' ) as $name ) {
+			$places[ $name ] = get_page_by_path( $name, OBJECT, Venue::POST_TYPE );
+
+			update_post_meta( $places[ $name ]->ID, 'gatherpress_address', "The {$name}" );
+		}
+
+		Current::get_instance()->with(
+			$post_id,
+			( new Event( $post_id ) )->occurrences()->find( self::SECOND ),
+			function () use ( $post_id ): void {
+				Geo_Sync::get_instance()->maybe_refresh( $post_id );
+				$this->assertSame(
+					'_park',
+					get_the_terms( $post_id, self::TAXONOMY )[0]->slug,
+					'The occurrence is still the one shown.'
+				);
+			}
+		);
+		$this->assertSame( 'The hall', get_post_meta( $post_id, 'geo_address', true ) );
+
+		Utility::invoke_hidden_method( Geo_Sync::get_instance(), 'clear_event_copies', array( $places['park'] ) );
+		$this->assertSame( 'The hall', get_post_meta( $post_id, 'geo_address', true ), "Only a rule's venue." );
+
+		Utility::invoke_hidden_method( Geo_Sync::get_instance(), 'clear_event_copies', array( $places['hall'] ) );
+		$this->assertSame( '', get_post_meta( $post_id, 'geo_address', true ) );
 	}
 
 	/**

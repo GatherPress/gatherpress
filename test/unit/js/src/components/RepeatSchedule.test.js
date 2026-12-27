@@ -726,6 +726,13 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( 'Its venue was deleted, so its dates have none.' ) ).toBeInTheDocument();
 	} );
 
+	it( 'keeps the venue of a series that has not started through a new frequency', () => {
+		mockEditor( { saved: { pattern: { ...weekly, venue: '_park' }, showable: true }, status: 'publish', json: future } );
+		render( <RepeatSchedule /> );
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: '_park' } );
+	} );
+
 	it( 'offers no venue of its own before the series has started', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true }, status: 'draft', json: future } );
 		render( <RepeatSchedule /> );
