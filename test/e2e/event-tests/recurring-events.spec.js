@@ -445,6 +445,14 @@ test.describe( 'Recurring events', () => {
 			await expectListed( 0, 8, 14 );
 		} );
 
+		await test.step( 'be refused the time of another occurrence', async () => {
+			await moveOccurrence( page, scheduleDay( 14 ).label );
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+			await expect( page.getByText( /This event already has an occurrence on/ ).first() ).toBeVisible();
+			await visitor.goto( occurrenceUrl( 8 ) );
+			await expect( eventDate( visitor ) ).toContainText( label( 8 ) );
+		} );
+
 		await test.step( 'put it back', async () => {
 			await page.getByRole( 'button', { name: 'Use the scheduled date' } ).click();
 			await save( page );

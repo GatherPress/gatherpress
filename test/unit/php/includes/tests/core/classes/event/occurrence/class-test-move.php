@@ -18,6 +18,7 @@ use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Error;
 use WP_REST_Request;
 
 /**
@@ -348,6 +349,12 @@ class Test_Move extends Base {
 					'priority' => 10,
 					'callback' => array( $instance, 'register' ),
 				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'rest_pre_insert_' . Overrides::POST_TYPE,
+					'priority' => 11,
+					'callback' => array( $instance, 'refuse_taken' ),
+				),
 			),
 			$instance
 		);
@@ -542,5 +549,113 @@ class Test_Move extends Base {
 		$this->assertTrue( $dropped );
 		$this->assertFalse( $stored );
 		$this->assertNull( Move::own( get_post( $override->ID ) ) );
+	}
+
+	/**
+	 * An occurrence can't start when another of its event does, wherever that one is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set
+	 * @covers ::taken_by
+	 *
+	 * @return void
+	 */
+	public function test_taken_start(): void {
+		$post_id  = $this->mondays();
+		$third    = '20990119T190000';
+		$override = $this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
+		$taken_by = static fn( ?string $day, string $time = '19:00:00' ): ?string => Move::taken_by(
+			$override,
+			null === $day ? null : array(
+				'start' => "{$day} {$time}",
+				'end'   => "{$day} 22:00:00",
+			)
+		)?->recurrence_id;
+
+		$this->assertSame( $third, $taken_by( '2099-01-19' ), 'Where the schedule has another.' );
+		$this->assertNull( $taken_by( '2099-01-19', '19:30:00' ), 'Another time that day.' );
+		$this->assertNull( $taken_by( '2099-01-13' ), 'Its own start, with another end.' );
+		$this->assertNull( $taken_by( 'soon' ) );
+		$this->assertFalse(
+			Move::set(
+				$override,
+				array(
+					'start' => '2099-01-19 19:00:00',
+					'end'   => '2099-01-19 20:00:00',
+				)
+			)
+		);
+
+		// Where the third moved to, but not the date it left.
+		$this->move( $post_id, $third, '2099-01-12 19:00:00', '2099-01-12 20:00:00' );
+
+		$this->assertSame( $third, $taken_by( '2099-01-12' ) );
+		$this->assertSame( $third, $taken_by( null ), 'It cannot go back there either.' );
+		$this->assertNull( $taken_by( '2099-01-19' ) );
+		$this->assertFalse( Move::set( $override, null ) );
+
+		// Two an import put at one time can still be saved where they are.
+		$override = $this->import_dates( $post_id, self::SECOND, '2099-01-26 19:00:00', '2099-01-26 20:00:00' );
+
+		$this->assertNull( $taken_by( '2099-01-26' ) );
+	}
+
+	/**
+	 * A save that would put an occurrence at another's start stores nothing, and says why.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::refuse_taken
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::sent
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::taken
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::update
+	 *
+	 * @return void
+	 */
+	public function test_rest_refuses_a_taken_start(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$post_id = $this->mondays();
+		$draft   = Overrides::get_instance()->save( $post_id, self::SECOND, Overrides::DRAFT );
+		$save    = static function ( array $params ) use ( $draft ) {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/' . Overrides::POST_TYPE . '/' . $draft );
+
+			$request->set_body_params( $params );
+
+			return rest_do_request( $request );
+		};
+		$on      = static fn( string $day ): array => array(
+			'start' => "{$day} 19:00:00",
+			'end'   => "{$day} 20:00:00",
+		);
+		$refused = $save(
+			array(
+				'title'             => 'Moved',
+				'gatherpress_dates' => $on( '2099-01-19' ),
+			)
+		);
+
+		$this->assertSame( 400, $refused->get_status() );
+		$this->assertSame( 'gatherpress_dates_taken', $refused->as_error()->get_error_code() );
+		$this->assertStringContainsString( 'January 19, 2099', $refused->as_error()->get_error_message() );
+		$this->assertSame( '', get_post( $draft )->post_title, 'Nothing was saved.' );
+
+		// A draft whose date another occurrence took meanwhile can be saved, but not published.
+		$this->assertSame( 200, $save( array( 'gatherpress_dates' => $on( '2099-01-20' ) ) )->get_status() );
+		$this->move( $post_id, '20990119T190000', '2099-01-20 19:00:00', '2099-01-20 20:00:00' );
+		$this->assertSame( 200, $save( array( 'title' => 'Moved' ) )->get_status() );
+		$this->assertSame( 400, $save( array( 'status' => 'publish' ) )->get_status() );
+		$this->assertSame( Overrides::DRAFT, get_post_status( $draft ) );
+
+		// Taken between the check and the save.
+		$this->assertSame(
+			'gatherpress_dates_taken',
+			Move_Field::get_instance()->update( $on( '2099-01-26' ), get_post( $draft ) )->get_error_code()
+		);
+
+		$error = new WP_Error( 'earlier' );
+
+		$this->assertSame( $error, Move_Field::get_instance()->refuse_taken( $error, new WP_REST_Request() ) );
 	}
 }

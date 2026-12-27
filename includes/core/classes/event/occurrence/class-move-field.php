@@ -12,8 +12,10 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Traits\Singleton;
+use stdClass;
 use WP_Error;
 use WP_Post;
+use WP_REST_Request;
 
 /**
  * Class Move_Field.
@@ -54,6 +56,8 @@ final class Move_Field {
 	 */
 	protected function setup_hooks(): void {
 		add_action( 'rest_api_init', array( $this, 'register' ) );
+		// After Editor::keep_changes() at 10, which gives the status that is stored.
+		add_filter( sprintf( 'rest_pre_insert_%s', Overrides::POST_TYPE ), array( $this, 'refuse_taken' ), 11, 2 );
 	}
 
 	/**
@@ -126,13 +130,17 @@ final class Move_Field {
 	 * @return bool|WP_Error True, or why the dates weren't saved.
 	 */
 	public function update( array $value, WP_Post $override ): bool|WP_Error {
-		$dates = array(
-			'start' => $value['start'] ?? '',
-			'end'   => $value['end'] ?? '',
-		);
+		$dates = self::sent( $value );
 
-		return Move::set( $override, array_filter( $dates ) ? $dates : null )
-			? true
+		if ( Move::set( $override, $dates ) ) {
+			return true;
+		}
+
+		// Another occurrence can have moved there since `refuse_taken()` looked.
+		$other = Move::taken_by( $override, $dates );
+
+		return $other
+			? self::taken( $other )
 			: new WP_Error(
 				'gatherpress_dates_not_saved',
 				__(
@@ -144,5 +152,79 @@ final class Move_Field {
 				),
 				array( 'status' => 400 )
 			);
+	}
+
+	/**
+	 * Refuse a save that would put an occurrence at another one's start, before any of it is stored.
+	 *
+	 * Hooked to `rest_pre_insert_gatherpress_override`. The REST API saves the
+	 * title and content first, and `update()` runs only after that. A draft is checked
+	 * again once it is published, since another occurrence can have moved there meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @param stdClass|WP_Error $prepared_post The override as the request would save it, or an earlier filter's error.
+	 * @param WP_REST_Request   $request       The request.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
+	 */
+	public function refuse_taken(
+		stdClass|WP_Error $prepared_post,
+		WP_REST_Request $request
+	): stdClass|WP_Error {
+		$override = is_wp_error( $prepared_post ) ? null : get_post( (int) ( $prepared_post->ID ?? 0 ) );
+		$value    = $request->get_param( self::FIELD );
+		$publish  = Overrides::STATUS === ( $prepared_post->post_status ?? '' );
+
+		if ( ! $override || ( ! is_array( $value ) && ! $publish ) ) {
+			return $prepared_post;
+		}
+
+		$other = Move::taken_by( $override, is_array( $value ) ? self::sent( $value ) : Move::own( $override ) );
+
+		return $other ? self::taken( $other ) : $prepared_post;
+	}
+
+	/**
+	 * The dates a request sent.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $value The field's value.
+	 * @phpstan-param array{start?: string, end?: string} $value
+	 *
+	 * @return array<string, string>|null The local `start` and `end`, or null for the schedule's.
+	 * @phpstan-return array{start: string, end: string}|null
+	 */
+	private static function sent( array $value ): ?array {
+		$dates = array(
+			'start' => $value['start'] ?? '',
+			'end'   => $value['end'] ?? '',
+		);
+
+		return array_filter( $dates ) ? $dates : null;
+	}
+
+	/**
+	 * The error for a start another occurrence has.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $other The other occurrence.
+	 *
+	 * @return WP_Error The error.
+	 */
+	private static function taken( Occurrence $other ): WP_Error {
+		return new WP_Error(
+			'gatherpress_dates_taken',
+			sprintf(
+				/* translators: %s: The date and time of an occurrence of the event. */
+				__( 'This event already has an occurrence on %s. Choose another date or time.', 'gatherpress' ),
+				Editor::label( $other )
+			),
+			array( 'status' => 400 )
+		);
 	}
 }

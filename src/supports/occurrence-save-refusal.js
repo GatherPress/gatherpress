@@ -23,7 +23,12 @@ const SAVE_ERROR_NOTICE_ID = 'editor-save';
  * @since TBD
  * @type {string[]}
  */
-export const OCCURRENCE_SAVE_REFUSAL_CODES = [ 'gatherpress_occurrence_status', 'gatherpress_occurrence_password' ];
+export const OCCURRENCE_SAVE_REFUSAL_CODES = [
+	'gatherpress_occurrence_status',
+	'gatherpress_occurrence_password',
+	'gatherpress_dates_taken',
+	'gatherpress_dates_not_saved',
+];
 
 /**
  * Show the reason an occurrence's save was refused in place of the generic save error.

@@ -13,7 +13,6 @@ use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Comments;
 use GatherPress\Core\Event\Occurrence\Current;
-use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -118,14 +117,14 @@ class Test_Permalink extends Base {
 		$post_id = $this->mondays();
 		$third   = '20990119T190000';
 
-		$this->move( $post_id, self::SECOND, '2099-01-19 19:00:00', '2099-01-19 20:00:00' );
+		$this->import_dates( $post_id, self::SECOND, '2099-01-19 19:00:00', '2099-01-19 20:00:00' );
 
 		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
 		$this->assertSame( $third, $this->named( $post_id, $third ) );
 		$this->assertSame( '', get_post_meta( $post_id, Permalink::META_KEY, true ), 'Not its key to keep.' );
 
 		$this->move( $post_id, self::SECOND, '2099-01-21 19:00:00', '2099-01-21 20:00:00' );
-		$this->move( $post_id, $third, '2099-01-21 19:00:00', '2099-01-21 21:00:00' );
+		$this->import_dates( $post_id, $third, '2099-01-21 19:00:00', '2099-01-21 21:00:00' );
 
 		$this->assertSame( '20990121T190000', Permalink::key( $post_id, self::SECOND ), 'The first to move there.' );
 		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
@@ -193,18 +192,11 @@ class Test_Permalink extends Base {
 	 * @return void
 	 */
 	public function test_key_of_a_skipped_hour(): void {
-		$post_id  = $this->mondays( array( 'timezone' => 'America/New_York' ) );
-		$override = $this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
+		$post_id = $this->mondays( array( 'timezone' => 'America/New_York' ) );
+		$this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
 
 		// As an import can write it. On March 8, 2099 the clocks go from 2:00 to 3:00.
-		update_post_meta(
-			$override->ID,
-			Move::META_KEY,
-			array(
-				'start' => '2099-03-08 02:30:00',
-				'end'   => '2099-03-08 04:30:00',
-			)
-		);
+		$this->import_dates( $post_id, self::SECOND, '2099-03-08 02:30:00', '2099-03-08 04:30:00' );
 
 		$this->assertSame( '20990308T033000', Permalink::key( $post_id, self::SECOND ) );
 		$this->assertSame( self::SECOND, $this->named( $post_id, '20990308T033000' ) );

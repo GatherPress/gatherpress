@@ -153,8 +153,8 @@ final class Move {
 	 *                                             schedule's.
 	 * @phpstan-param Dates|null $dates
 	 *
-	 * @return bool True if the dates were stored, or false for dates it can't have, an occurrence that isn't on the
-	 *              schedule, or while another save of the event holds its lock.
+	 * @return bool True if the dates were stored, or false for dates it can't have, a start another occurrence has, an
+	 *              occurrence that isn't on the schedule, or while another save of the event holds its lock.
 	 */
 	public static function set( WP_Post $override, ?array $dates ): bool {
 		$write = static function () use ( $override, $dates ): bool {
@@ -166,11 +166,52 @@ final class Move {
 			$scheduled = $fresh ? self::scheduled( $fresh ) : null;
 			$moved     = $scheduled && $dates ? self::validate( $scheduled, $dates ) : null;
 
-			return $fresh && $scheduled && ( $moved || ! $dates ) && self::store( $fresh, $scheduled, $moved );
+			return $fresh
+				&& $scheduled
+				&& ( $moved || ! $dates )
+				&& ! self::taken_by( $fresh, $dates )
+				&& self::store( $fresh, $scheduled, $moved );
 		};
 
 		// The email about an earlier move is queued under this lock too, so it can't drop what this one records.
 		return (bool) ( new Lock( $override->post_parent, 'rules' ) )->run( $write );
+	}
+
+	/**
+	 * The occurrence that already has the start another one would move to.
+	 *
+	 * An event can't take place twice at one time. An import or a schedule change can still
+	 * put two occurrences at one, and those can be saved as long as neither moves.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post                    $override The override of the occurrence that moves.
+	 * @param array<string, string>|null $dates    The local `start` and `end` it moves to, or null for the schedule's.
+	 * @phpstan-param Dates|null $dates
+	 *
+	 * @return Occurrence|null The other occurrence, or null when the start is free, or is the one it has.
+	 */
+	public static function taken_by( WP_Post $override, ?array $dates ): ?Occurrence {
+		$scheduled = self::scheduled( $override );
+		$moved     = $scheduled && $dates ? self::validate( $scheduled, $dates ) : $scheduled;
+
+		$now = Occurrences::of_override( $override );
+
+		if ( ! $moved || $now?->start->getTimestamp() === $moved->start->getTimestamp() ) {
+			return null;
+		}
+
+		$others = array_filter(
+			( new Event( $moved->series_post_id ) )->occurrences()->starting_in(
+				$moved->start,
+				$moved->start->modify( '+1 second' )
+			),
+			// An all-day occurrence isn't at midnight, where it starts.
+			static fn( Occurrence $other ): bool => $other->recurrence_id !== $moved->recurrence_id
+				&& $other->is_all_day === $moved->is_all_day
+		);
+
+		return array_values( $others )[0] ?? null;
 	}
 
 	/**

@@ -87,6 +87,33 @@ trait Move_Fixture {
 	}
 
 	/**
+	 * Give an occurrence dates without the checks of a move, as an import can.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param string $start         The local start.
+	 * @param string $end           The local end.
+	 *
+	 * @return WP_Post Its override.
+	 */
+	protected function import_dates( int $post_id, string $recurrence_id, string $start, string $end ): WP_Post {
+		$override = get_post( Overrides::get_instance()->save( $post_id, $recurrence_id ) );
+
+		update_post_meta(
+			$override->ID,
+			Move::META_KEY,
+			array(
+				'start' => $start,
+				'end'   => $end,
+			)
+		);
+
+		return $override;
+	}
+
+	/**
 	 * Each occurrence's recurrence ID and local start, in the order given.
 	 *
 	 * @since TBD
