@@ -283,10 +283,12 @@ final class Schedule_Change_Email {
 			/* translators: %s: The date of an occurrence that was removed. */
 			: __( '%s is no longer on the schedule.', 'gatherpress' );
 
+		// Once the later change is carried out, the email about it says what became of the RSVP.
 		if ( null === $current ) {
-			// The email about the later change says what became of it.
-			$message = __( 'Your RSVP is still being updated.', 'gatherpress' );
-		} elseif ( $held ) {
+			return sprintf( $removed, $old_label ) . ' ' . __( 'Your RSVP is still being updated.', 'gatherpress' );
+		}
+
+		if ( $held ) {
 			/* translators: %s: The date of the occurrence an RSVP moved to. */
 			$message = __( 'Your RSVP for %s is still waiting to be confirmed.', 'gatherpress' );
 		} elseif ( Status::WAITING_LIST === $status ) {
@@ -298,6 +300,6 @@ final class Schedule_Change_Email {
 		}
 
 		return sprintf( $removed, $old_label ) . ' '
-			. sprintf( $message, null === $current ? '' : $link->occurrence_label( $post_id, $current ) );
+			. sprintf( $message, $link->occurrence_label( $post_id, $current ) );
 	}
 }
