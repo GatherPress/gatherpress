@@ -67,6 +67,7 @@ final class Embed {
 		// Last, so the occurrence is still shown to every callback that adds to the response.
 		add_filter( 'oembed_response_data', array( $this, 'restore' ), PHP_INT_MAX, 2 );
 		add_filter( 'embed_html', array( $this, 'name_date' ), 10, 2 );
+		add_filter( 'embed_oembed_html', array( $this, 'refresh_title' ), 10, 2 );
 	}
 
 	/**
@@ -176,16 +177,18 @@ final class Embed {
 		$key        = is_string( $url ) ? Pages::key_in( $url, $post ) : '';
 		$event      = new Event( $post->ID );
 		$occurrence = '' === $key ? null : Pages::get_instance()->leads_to( $event, $key );
+		$date       = $occurrence ? $this->date_of( $event, $occurrence ) : '';
 
-		if ( ! $occurrence ) {
+		if ( '' === $date ) {
 			return $html;
 		}
 
 		$title = sprintf(
 			/* translators: 1: Event title, 2: The occurrence's date, 3: Site name. */
 			__( '&#8220;%1$s, %2$s&#8221; &#8212; %3$s', 'gatherpress' ),
-			get_the_title( $post ),
-			$this->date_of( $event, $occurrence ),
+			// The occurrence's own title, which isn't shown yet when the embed comes from the cache.
+			Current::get_instance()->with( $post->ID, $occurrence, static fn(): string => get_the_title( $post ) ),
+			$date,
 			get_bloginfo( 'name' )
 		);
 
@@ -193,6 +196,29 @@ final class Embed {
 		$tags->set_attribute( 'title', html_entity_decode( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 
 		return $tags->get_updated_html();
+	}
+
+	/**
+	 * Name the date an occurrence has now in the title of an embed's frame that WordPress kept.
+	 *
+	 * Hooked to `embed_oembed_html`. WordPress reuses the embeds in a post until the
+	 * post is saved, while an occurrence can move, or another can move to its day.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $html The embed's HTML.
+	 * @param mixed $url  The embedded URL.
+	 *
+	 * @return mixed The HTML, with the title brought up to date for an occurrence of an event on this site.
+	 */
+	public function refresh_title( mixed $html, mixed $url ): mixed {
+		// Finding the post takes a query, so only for a URL that can name an occurrence.
+		$post_id = is_string( $url ) && 1 === preg_match( '/' . Pages::KEY_PATTERN . '/i', $url )
+			? url_to_postid( $url )
+			: 0;
+		$post    = $post_id ? get_post( $post_id ) : null;
+
+		return $post && is_post_publicly_viewable( $post ) ? $this->name_date( $html, $post ) : $html;
 	}
 
 	/**
@@ -206,7 +232,7 @@ final class Embed {
 	 * @param Event      $event      The event.
 	 * @param Occurrence $occurrence The occurrence.
 	 *
-	 * @return string The date, such as "January 8, 2027" or "January 8, 2027 7:00 pm".
+	 * @return string The date, such as "January 8, 2027" or "January 8, 2027 7:00 pm", or empty when the format is.
 	 */
 	protected function date_of( Event $event, Occurrence $occurrence ): string {
 		$settings = Settings::get_instance();
@@ -222,7 +248,9 @@ final class Embed {
 			$format .= ' ' . (string) apply_filters( 'gatherpress_time_format', $settings->get( 'time_format' ) );
 		}
 
-		return (string) wp_date( $format, $occurrence->start->getTimestamp(), $occurrence->start->getTimezone() );
+		$start = $occurrence->start;
+
+		return trim( (string) wp_date( $format, $start->getTimestamp(), $start->getTimezone() ) );
 	}
 
 	/**

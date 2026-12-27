@@ -11,6 +11,8 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
+use GatherPress\Core\Event\Occurrence\Move;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -72,16 +74,21 @@ class Test_Embed extends Base {
 	}
 
 	/**
-	 * A published event repeating every Monday at 19:00 UTC from January 5, 2099, until February 9.
+	 * A published event repeating every Monday at 19:00 from January 5, 2099, until February 9.
 	 *
 	 * @since TBD
 	 *
 	 * @param string   $slug  The event's slug.
 	 * @param string[] $times The times of day it repeats at, or none for all day.
+	 * @param string   $zone  The event's timezone.
 	 *
 	 * @return int The post ID.
 	 */
-	protected function series( string $slug = 'embed-dates', array $times = array( '19:00' ) ): int {
+	protected function series(
+		string $slug = 'embed-dates',
+		array $times = array( '19:00' ),
+		string $zone = 'UTC'
+	): int {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'   => Event::POST_TYPE,
@@ -98,7 +105,7 @@ class Test_Embed extends Base {
 					'rrule'      => 'FREQ=WEEKLY;BYDAY=MO',
 					'times'      => $times,
 					'is_all_day' => ! $times,
-					'timezone'   => 'UTC',
+					'timezone'   => $zone,
 					'duration'   => $times ? 60 : 1440,
 				),
 			)
@@ -202,6 +209,12 @@ class Test_Embed extends Base {
 					'name'     => 'embed_html',
 					'priority' => 10,
 					'callback' => array( $instance, 'name_date' ),
+				),
+				array(
+					'type'     => 'filter',
+					'name'     => 'embed_oembed_html',
+					'priority' => 10,
+					'callback' => array( $instance, 'refresh_title' ),
 				),
 			),
 			$instance
@@ -356,20 +369,22 @@ class Test_Embed extends Base {
 	public function test_frame_title_date(): void {
 		$instance = Occurrence_Embed::get_instance();
 		$cases    = array(
-			array( 'once', array( '19:00' ), '20990119T190000', 'January 19, 2099' ),
-			array( 'twice', array( '10:00', '19:00' ), '20990119T100000', 'January 19, 2099 10:00 am' ),
-			array( 'twice-later', array( '10:00', '19:00' ), '20990119T190000', 'January 19, 2099 7:00 pm' ),
-			array( 'all-day', array(), '20990119', 'January 19, 2099' ),
+			array( 'once', array( '19:00' ), 'UTC', '20990119T190000', 'January 19, 2099' ),
+			array( 'twice', array( '10:00', '19:00' ), 'UTC', '20990119T100000', 'January 19, 2099 10:00 am' ),
+			array( 'all-day', array(), 'UTC', '20990119', 'January 19, 2099' ),
+			// These are on another day in UTC, or on two.
+			array( 'west', array( '19:00' ), 'America/Los_Angeles', '20990119T190000', 'January 19, 2099' ),
+			array( 'east', array( '08:00', '20:00' ), 'Asia/Tokyo', '20990119T080000', 'January 19, 2099 8:00 am' ),
 		);
-		$user_id  = $this->factory()->user->create();
+		$user_id = $this->factory()->user->create();
 
 		// What this viewer chose isn't in a title that is kept for everyone.
 		update_user_meta( $user_id, 'gatherpress_timezone', 'Asia/Tokyo' );
 		update_user_meta( $user_id, 'gatherpress_time_format', '24-hour' );
 		wp_set_current_user( $user_id );
 
-		foreach ( $cases as list( $slug, $times, $key, $expected ) ) {
-			$event = new Event( $this->series( $slug, $times ) );
+		foreach ( $cases as list( $slug, $times, $zone, $key, $expected ) ) {
+			$event = new Event( $this->series( $slug, $times, $zone ) );
 
 			$this->assertSame(
 				$expected,
@@ -381,6 +396,81 @@ class Test_Embed extends Base {
 				$slug
 			);
 		}
+	}
+
+	/**
+	 * An embed WordPress kept names the date its occurrence moved to, and its own title.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::refresh_title
+	 * @covers ::name_date
+	 *
+	 * @return void
+	 */
+	public function test_refresh_title(): void {
+		$instance = Occurrence_Embed::get_instance();
+		$series   = $this->series();
+		$url      = get_permalink( $series ) . '20990119T190000/';
+
+		// WordPress keeps the embed in the meta of the post it's in.
+		$this->go_to( get_permalink( $this->factory()->post->create() ) );
+		the_post();
+		$kept = $GLOBALS['wp_embed']->autoembed( $url );
+
+		$this->assertStringContainsString( ', January 19, 2099”', $this->frame_title( $kept ) );
+
+		$override = Occurrence_Overrides::get_instance()->save( $series, '20990119T190000' );
+
+		wp_update_post(
+			array(
+				'ID'          => $override,
+				'post_status' => 'publish',
+				'post_title'  => 'Author night',
+			)
+		);
+		$this->assertTrue(
+			Move::set(
+				get_post( $override ),
+				array(
+					'start' => '2099-01-21 19:00:00',
+					'end'   => '2099-01-21 20:00:00',
+				)
+			)
+		);
+		$this->assertStringContainsString(
+			'“Author night, January 21, 2099”',
+			$this->frame_title( $GLOBALS['wp_embed']->autoembed( $url ) )
+		);
+		$this->assertNull( Current_Occurrence::get_instance()->get( $series ), 'Put back.' );
+
+		$this->assertSame( $kept, $instance->refresh_title( $kept, null ) );
+		$this->assertSame( $kept, $instance->refresh_title( $kept, get_permalink( $series ) ), 'The plain URL.' );
+		$this->assertSame( $kept, $instance->refresh_title( $kept, 'https://example.com/20990119T190000/' ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertSame( $kept, $instance->refresh_title( $kept, $url ), 'Not public anymore.' );
+	}
+
+	/**
+	 * Without a date format, the title stays as it is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_date
+	 *
+	 * @return void
+	 */
+	public function test_frame_title_without_a_date_format(): void {
+		$url = get_permalink( $this->series() ) . '20990119T190000/';
+
+		add_filter( 'gatherpress_date_format', '__return_empty_string' );
+		$this->assertStringNotContainsString( ', ”', $this->frame_title( wp_oembed_get( $url ) ) );
 	}
 
 	/**

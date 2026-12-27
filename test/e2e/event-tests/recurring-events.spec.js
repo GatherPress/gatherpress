@@ -736,11 +736,16 @@ test.describe( 'Recurring events', () => {
 			}
 		} );
 
-		await test.step( 'on another site, which asks for the embed', async () => {
-			for ( const [ index, url ] of urls.entries() ) {
-				const response = await visitor.request.get( '/', {
-					params: { rest_route: '/oembed/1.0/embed', url },
-				} );
+		await test.step( 'on another site, which finds the embed in the page', async () => {
+			// The plain URL's page goes to the next occurrence, so another site embeds that one.
+			for ( const [ url, name ] of [ [ urls[ 0 ], names[ 0 ] ], [ urls[ 1 ], names[ 1 ] ], [ urls[ 2 ], names[ 0 ] ] ] ) {
+				await visitor.goto( url );
+
+				const endpoint = await visitor
+					.locator( 'link[type="application/json+oembed"]' )
+					.first()
+					.getAttribute( 'href' );
+				const response = await visitor.request.get( endpoint );
 				const { html } = await response.json();
 				const title = await visitor.evaluate(
 					( markup ) =>
@@ -748,7 +753,7 @@ test.describe( 'Recurring events', () => {
 					html,
 				);
 
-				expect( title ).toMatch( new RegExp( `^${ names[ index ] } — ` ) );
+				expect( title ).toMatch( new RegExp( `^${ name } — ` ) );
 			}
 		} );
 	} );
