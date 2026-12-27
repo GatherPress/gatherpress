@@ -130,6 +130,35 @@ final class Storage {
 	}
 
 	/**
+	 * Get a single RSVP response as saved now, past what this request cached.
+	 *
+	 * A request can read an RSVP before it waits for the lock, and another
+	 * request can add or change it meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @param Identity $identity The identity of the RSVP response.
+	 * @param Provider $provider The provider that issued the RSVP response.
+	 *
+	 * @return State|null The hydrated RSVP state, or null when none matches.
+	 */
+	public function get_fresh( Identity $identity, Provider $provider ): ?State {
+		// Without it, the lookup could answer from this request's cache that there is no RSVP.
+		wp_cache_set_last_changed( 'comment' );
+
+		$state = $this->get( $identity, $provider );
+
+		if ( null === $state ) {
+			return null;
+		}
+
+		// The anonymity and the guests are meta.
+		wp_cache_delete( (int) $state->comment->comment_ID, 'comment_meta' );
+
+		return self::hydrate( $state->comment, $identity, $provider );
+	}
+
+	/**
 	 * Save or update a single RSVP response.
 	 *
 	 * A `no_status` intent deletes the stored comment instead of saving it.

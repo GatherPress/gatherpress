@@ -109,6 +109,46 @@ class Test_Event_Cli extends Base {
 	}
 
 	/**
+	 * A change without `--anonymous` keeps the choice an attendee makes just before it is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rsvp
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_keeps_a_choice_made_meanwhile(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$run     = static fn(): string => Utility::buffer_and_return(
+			array( new Event_Cli(), 'rsvp' ),
+			array(
+				array(),
+				array(
+					'event_id' => $post_id,
+					'user_id'  => $user_id,
+				),
+			)
+		);
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+		wp_set_current_user( 0 );
+
+		$rsvp->save( $user_id, 'waiting_list' );
+		$this->assertFalse( $rsvp->get( $user_id )['anonymous'] );
+		$this->choose_anonymity_before_lock( $post_id, $user_id, true );
+		$this->assertStringStartsWith( 'Success:', $run() );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'], 'They hid their name meanwhile.' );
+
+		// Also once the event stops allowing it, which would refuse a request to be anonymous.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->choose_anonymity_before_lock( $post_id, $user_id, false );
+		$this->assertStringStartsWith( 'Success:', $run() );
+		$this->assertFalse( $rsvp->get( $user_id )['anonymous'], 'They showed their name meanwhile.' );
+	}
+
+	/**
 	 * Coverage for rsvp against a post type without RSVP support.
 	 *
 	 * @since 0.36.0

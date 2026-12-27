@@ -194,6 +194,36 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A save that says nothing about anonymity keeps what is saved, and lists someone new by name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers \GatherPress\Core\Rsvp\Response\Intent
+	 *
+	 * @return void
+	 */
+	public function test_save_without_anonymity_keeps_what_is_saved(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$rsvp    = new Rsvp( $post_id );
+
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+
+		$this->assertFalse( (bool) $rsvp->save( $user_id, 'attending', null )['anonymous'], 'Someone new.' );
+		$this->assertFalse( (bool) $rsvp->save( $user_id, 'attending', null )['anonymous'], 'Listed by name.' );
+
+		$rsvp->save( $user_id, 'attending', 1 );
+
+		$saved = $rsvp->save( $user_id, 'attending', null, 2 );
+
+		$this->assertTrue( (bool) $saved['anonymous'] );
+		$this->assertSame( 2, $saved['guests'], 'The rest of the change is saved.' );
+	}
+
+	/**
 	 * Someone anonymous stays so when they change their RSVP after the event stops allowing it.
 	 *
 	 * @since TBD

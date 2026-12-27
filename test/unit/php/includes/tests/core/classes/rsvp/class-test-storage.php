@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Rsvp;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp\Comment_Access;
+use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
@@ -102,6 +103,39 @@ class Test_Storage extends Base {
 		Storage::hydrate_many( $comments );
 
 		return $wpdb->num_queries - $before;
+	}
+
+	/**
+	 * A fresh read finds what another request saved after this one cached the RSVP, or that there was none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_fresh
+	 *
+	 * @return void
+	 */
+	public function test_get_fresh_reads_past_the_cache(): void {
+		list( $event_id, $storage ) = $this->make_storage();
+
+		$user_id  = $this->factory->user->create();
+		$identity = new Identity( Identity_Type::WP_USER_ID, $user_id );
+		$provider = new User();
+		$lock     = new Lock( $event_id );
+
+		$this->assertNull( $storage->get_fresh( $identity, $provider ) );
+		$this->assertNull( $storage->get( $identity, $provider ) );
+
+		$this->choose_anonymity_before_lock( $event_id, $user_id, false );
+		$lock->run( '__return_true' );
+
+		$this->assertNull( $storage->get( $identity, $provider ), 'Cached as having no RSVP.' );
+		$this->assertFalse( $storage->get_fresh( $identity, $provider )->data->anonymous );
+
+		$this->choose_anonymity_before_lock( $event_id, $user_id, true );
+		$lock->run( '__return_true' );
+
+		$this->assertFalse( $storage->get( $identity, $provider )->data->anonymous, 'Cached as listed by name.' );
+		$this->assertTrue( $storage->get_fresh( $identity, $provider )->data->anonymous );
 	}
 
 	/**

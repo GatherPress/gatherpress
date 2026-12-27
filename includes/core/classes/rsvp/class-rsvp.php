@@ -386,12 +386,14 @@ final class Rsvp {
 	 * This method updates the database accordingly to reflect the new RSVP status.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes null for the anonymity, to keep what is saved.
 	 *
 	 * @param int|string $identifier      Identifier of the person whose RSVP status is being updated.
 	 * @param string     $status          The new RSVP status for the user. Acceptable values are 'attending',
 	 *                                    'not_attending', or 'waiting_list'.
-	 * @param int        $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
-	 *                                    Accepts 1 for true (anonymous) and 0 for false (not anonymous). Default 0.
+	 * @param int|null   $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
+	 *                                    Accepts 1 for true (anonymous), 0 for false (not anonymous), and null to
+	 *                                    keep what the person chose, as saved once the lock is held. Default 0.
 	 * @param int        $guests          Optional. The number of guests the user plans to bring along. Default 0.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault Associative array containing the event ID ('post_id'),
@@ -407,7 +409,7 @@ final class Rsvp {
 	public function save(
 		mixed $identifier,
 		string $status,
-		int $anonymous = 0,
+		?int $anonymous = 0,
 		int $guests = 0,
 	): array {
 		$identity = $this->resolve_identity( $identifier );
@@ -425,7 +427,7 @@ final class Rsvp {
 
 		$status = Status::try_from( $status );
 		$data   = new Data( $identity, $status, $guests, (bool) $anonymous );
-		$intent = new Intent( $data, $provider );
+		$intent = new Intent( $data, $provider, null === $anonymous );
 		$state  = $this->process( $intent );
 		$post   = $this->post;
 
@@ -533,6 +535,7 @@ final class Rsvp {
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
 	 * @since TBD    Moves the waiting list up after a removal too, when `Waiting_List::can_fill()` allows it.
 	 * @since TBD    Refuses an anonymous response the event does not allow.
+	 * @since TBD    Reads the current response past this request's cache, and keeps its anonymity when asked to.
 	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
@@ -545,8 +548,9 @@ final class Rsvp {
 		// The capacity as saved now, not as read before waiting for the lock.
 		$this->capacity = $this->fresh_capacity();
 
-		// Get current/prior RSVP response.
-		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
+		// The current/prior response, also as saved now, so a name its owner hid meanwhile stays hidden.
+		$current_response = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
+		$intent           = $intent->settle_anonymity( $current_response );
 
 		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
 		$window_state = $this->holding_state();
