@@ -3478,7 +3478,7 @@ class Test_Rest_Api extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::update_rsvp
-	 * @covers \GatherPress\Core\Rsvp\Anonymity::requested_by_organizer
+	 * @covers \GatherPress\Core\Rsvp\Anonymity::chosen_by
 	 *
 	 * @return void
 	 */
@@ -3525,6 +3525,55 @@ class Test_Rest_Api extends Base {
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
 		$this->assertSame( 1, $update( $change ), 'The event no longer allows it.' );
 		$this->assertSame( 'attending', $rsvp->get( $member )['status'] );
+	}
+
+	/**
+	 * What the person chooses while an organizer's change waits is kept (#3160).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp::save
+	 * @covers \GatherPress\Core\Rsvp\Anonymity::chosen_by
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_by_an_organizer_keeps_a_choice_made_meanwhile(): void {
+		$post_id = $this->make_event_owned_by( 'administrator', 'publish' );
+		$member  = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+
+		$request->set_body_params(
+			array(
+				'post_id' => $post_id,
+				'user_id' => $member,
+				'status'  => 'attending',
+			)
+		);
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$comment_id = (int) $rsvp->save( $member, 'waiting_list' )['comment_id'];
+
+		$this->choose_before_the_lock( $comment_id, true );
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertTrue( $data['success'] );
+		$this->assertSame( 1, $data['anonymous'], 'They hid their name meanwhile.' );
+		$this->assertTrue( $rsvp->get( $member )['anonymous'] );
+
+		// Once the event stops allowing it, an organizer who asked for nothing isn't told it's refused.
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->choose_before_the_lock( $comment_id, false );
+		$request->set_param( 'status', 'not_attending' );
+
+		$data = Rest_Api::get_instance()->update_rsvp( $request )->get_data();
+
+		$this->assertTrue( $data['success'], 'The change is saved.' );
+		$this->assertArrayNotHasKey( 'code', $data );
+		$this->assertSame( 0, $data['anonymous'], 'They showed their name meanwhile.' );
+		$this->assertSame( 'not_attending', $rsvp->get( $member )['status'] );
 	}
 
 	/**

@@ -385,13 +385,19 @@ final class Rsvp {
 	 * the number of guests they plan to bring along and whether their RSVP should be considered anonymous.
 	 * This method updates the database accordingly to reflect the new RSVP status.
 	 *
+	 * An organizer can change an RSVP without a word on anonymity. Passing null for it keeps
+	 * what the person chose, so their name doesn't show. Their choice is read while
+	 * holding the locks the save takes, so one they make meanwhile is kept too.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Takes null for `$anonymous`, to keep what the person chose.
 	 *
 	 * @param int|string $identifier      Identifier of the person whose RSVP status is being updated.
 	 * @param string     $status          The new RSVP status for the user. Acceptable values are 'attending',
 	 *                                    'not_attending', or 'waiting_list'.
-	 * @param int        $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
-	 *                                    Accepts 1 for true (anonymous) and 0 for false (not anonymous). Default 0.
+	 * @param int|null   $anonymous       Optional. Whether the RSVP is to be marked as anonymous.
+	 *                                    Accepts 1 for true (anonymous), 0 for false (not anonymous) and null to keep
+	 *                                    what the person chose. Default 0.
 	 * @param int        $guests          Optional. The number of guests the user plans to bring along. Default 0.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault Associative array containing the event ID ('post_id'),
@@ -407,27 +413,31 @@ final class Rsvp {
 	public function save(
 		mixed $identifier,
 		string $status,
-		int $anonymous = 0,
+		?int $anonymous = 0,
 		int $guests = 0,
 	): array {
+		if ( null === $anonymous ) {
+			// A lock not granted is a save that failed.
+			return $this->locked(
+				static fn( self $rsvp ): array => $rsvp->save(
+					$identifier,
+					$status,
+					(int) ( new Anonymity( $rsvp ) )->chosen_by( $identifier ),
+					$guests
+				)
+			) ?? self::DEFAULT_SAVE_RESPONSE;
+		}
+
 		$identity = $this->resolve_identity( $identifier );
+		$provider = $identity ? $this->resolve_provider( $identity ) : null;
+		$state    = null;
+		$post     = $this->post;
 
-		if ( null === $identity ) {
-			return self::DEFAULT_SAVE_RESPONSE;
+		// Without a provider that handles this identity type, there is no response to record.
+		if ( $identity && $provider ) {
+			$data  = new Data( $identity, Status::try_from( $status ), $guests, (bool) $anonymous );
+			$state = $this->process( new Intent( $data, $provider ) );
 		}
-
-		$provider = $this->resolve_provider( $identity );
-
-		// No provider handles this identity type, so there is no response to record.
-		if ( null === $provider ) {
-			return self::DEFAULT_SAVE_RESPONSE;
-		}
-
-		$status = Status::try_from( $status );
-		$data   = new Data( $identity, $status, $guests, (bool) $anonymous );
-		$intent = new Intent( $data, $provider );
-		$state  = $this->process( $intent );
-		$post   = $this->post;
 
 		if ( null === $state || null === $post ) {
 			return self::DEFAULT_SAVE_RESPONSE;

@@ -106,6 +106,10 @@ class Test_Event_Cli extends Base {
 
 		$run( array( 'anonymous' => '0' ) );
 		$this->assertFalse( $rsvp->get( $user_id )['anonymous'], 'Asked for by name.' );
+
+		$this->choose_before_the_lock( (int) $rsvp->get( $user_id )['comment_id'], true );
+		$this->assertStringStartsWith( 'Success:', $run( array() ) );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'], 'They hid their name meanwhile (#3160).' );
 	}
 
 	/**

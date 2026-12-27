@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: GatherPress E2E RSVP Lock
- * Description: Switches an event to a draft while another request waits for its RSVPs. For tests only.
+ * Description: Changes an event or an RSVP while another request waits for the event's RSVPs. For tests only.
  *
  * `.wp-env.test.json` maps it into the test site, where it stays inactive until
  * a spec activates it.
@@ -15,6 +15,7 @@ namespace GatherPress\Tests\E2E\Rsvp_Lock;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit;
 
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Lock;
 use WP_Error;
 use WP_REST_Request;
@@ -38,21 +39,27 @@ function is_held( WP_REST_Request $request ): bool {
 }
 
 /**
- * Hold an event's RSVP lock until another request waits for it, then switch the event to a draft.
+ * Hold an event's RSVP lock until another request waits for it, then make a change before letting go.
+ *
+ * With a user ID in `hide`, that member's RSVP becomes anonymous. Otherwise the
+ * event becomes a draft.
  *
  * @since TBD
  *
  * @param WP_REST_Request $request The request, with the event's post ID in `id`.
  *
- * @return bool|WP_Error True once the event is a draft, or an error when no request came to wait.
+ * @return bool|WP_Error True once the change is made, or an error when no request came to wait.
  */
-function draft_while_waiting( WP_REST_Request $request ): bool|WP_Error {
+function change_while_waiting( WP_REST_Request $request ): bool|WP_Error {
 	$post_id = (int) $request['id'];
-	$drafted = ( new Lock( $post_id ) )->run(
-		static function () use ( $post_id ): bool {
+	$user_id = (int) $request['hide'];
+	$changed = ( new Lock( $post_id ) )->run(
+		static function () use ( $post_id, $user_id ): bool {
 			$is_waited_for = wait_for_waiter( $post_id );
 
-			if ( $is_waited_for ) {
+			if ( $is_waited_for && $user_id ) {
+				( new Rsvp( $post_id ) )->save( $user_id, 'attending', 1 );
+			} elseif ( $is_waited_for ) {
 				wp_update_post(
 					array(
 						'ID'          => $post_id,
@@ -65,7 +72,7 @@ function draft_while_waiting( WP_REST_Request $request ): bool|WP_Error {
 		}
 	);
 
-	return $drafted ? true : new WP_Error(
+	return $changed ? true : new WP_Error(
 		'gatherpress_e2e_no_waiter',
 		'No request waited for the RSVP lock.',
 		array( 'status' => 500 )
@@ -123,7 +130,7 @@ add_action(
 				),
 				array(
 					'methods'             => 'POST',
-					'callback'            => __NAMESPACE__ . '\draft_while_waiting',
+					'callback'            => __NAMESPACE__ . '\change_while_waiting',
 					'permission_callback' => $can_manage,
 				),
 			)

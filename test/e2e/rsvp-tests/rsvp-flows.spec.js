@@ -4,7 +4,7 @@ const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { expectNoJoinLink, joinLink, makeOnline, newJoinLink } = require( '../helpers/online-event' );
 const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
-const { draftDuring } = require( '../helpers/rsvp-lock' );
+const { draftDuring, hideNameDuring } = require( '../helpers/rsvp-lock' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const { save } = require( '../helpers/schedule-editor' );
 
@@ -500,6 +500,32 @@ test.describe( 'RSVP flows', () => {
 
 		await openRsvpsScreen( page, eventId );
 		await expect( page.locator( 'tr.gatherpress-rsvp' ) ).toContainText( 'Quinn' );
+	} );
+
+	test( 'a member who becomes anonymous just as an organizer changes their RSVP is not listed by name', async ( {
+		browser,
+	} ) => {
+		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
+
+		await seedRsvps( eventId, [ 'Quinn' ] );
+
+		const visitor = await openAs( browser, eventId );
+
+		await expect( attendees( visitor ) ).toContainText( 'Quinn' );
+
+		// What the attendee manager sends, which says nothing about anonymity.
+		await hideNameDuring( requestUtils, eventId, userIds[ 0 ], () =>
+			requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: userIds[ 0 ], status: 'attending' },
+			} ),
+		);
+
+		await visitor.reload();
+		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
+		await expect( attendees( visitor ) ).toContainText( 'Anonymous' );
+		await expect( attendees( visitor ) ).not.toContainText( 'Quinn' );
 	} );
 
 	test( 'a member who asks to be anonymous is not listed by name once the event stops allowing it', async ( { browser } ) => {

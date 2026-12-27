@@ -648,7 +648,8 @@ final class Rest_Api {
 		if ( $is_organizer ) {
 			$rsvp->as_organizer();
 
-			$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $asked_hidden );
+			// Without a word on anonymity, the save keeps what the person chose.
+			$anonymous = null === $asked_hidden ? null : $anonymous;
 		}
 
 		$user_identifier = $user_id;
@@ -661,7 +662,7 @@ final class Rest_Api {
 			$user_identifier = $rsvp_token->get_email();
 		}
 
-		$asks_anonymous = 0 !== $anonymous;
+		$asks_anonymous = (bool) $anonymous;
 		$is_refused     = $asks_anonymous
 			&& ( new Anonymity( $rsvp ) )->is_refused_for( $user_identifier, $status );
 		$refusal        = array();
@@ -720,7 +721,7 @@ final class Rest_Api {
 			'success'     => $success,
 			'status'      => $status,
 			'guests'      => $guests,
-			'anonymous'   => $anonymous,
+			'anonymous'   => (int) $anonymous,
 			'responses'   => $responses,
 			'online_link' => $event->maybe_get_online_event_link( $token_email ),
 		) + $refusal;
@@ -1208,7 +1209,7 @@ final class Rest_Api {
 	 * @param string|int           $identifier The user ID or email address.
 	 * @param array<string, mixed> $params     The request parameters.
 	 * @param string               $status     The RSVP status.
-	 * @param int                  $anonymous  Whether the RSVP is anonymous.
+	 * @param int|null             $anonymous  Whether the RSVP is anonymous, or null to keep what the person chose.
 	 * @param int                  $guests     The number of guests.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
@@ -1218,7 +1219,7 @@ final class Rest_Api {
 		string|int $identifier,
 		array $params,
 		string $status,
-		int $anonymous,
+		?int $anonymous,
 		int $guests
 	): array {
 		$page  = sanitize_text_field( (string) ( $params['save_page'] ?? '' ) );
@@ -1259,7 +1260,7 @@ final class Rest_Api {
 	 * @param string     $page       The page the save comes from.
 	 * @param int        $order      The save's order on that page.
 	 * @param string     $status     The RSVP status.
-	 * @param int        $anonymous  Whether the RSVP is anonymous.
+	 * @param int|null   $anonymous  Whether the RSVP is anonymous, or null to keep what the person chose.
 	 * @param int        $guests     The number of guests.
 	 *
 	 * @return RsvpRecord|RsvpSaveDefault The saved RSVP, or the stored one when this save is older.
@@ -1270,7 +1271,7 @@ final class Rest_Api {
 		string $page,
 		int $order,
 		string $status,
-		int $anonymous,
+		?int $anonymous,
 		int $guests
 	): array {
 		$state = $rsvp->find( $identifier );

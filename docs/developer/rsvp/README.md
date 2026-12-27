@@ -694,9 +694,9 @@ already stays anonymous when they change their RSVP (`Rsvp\Anonymity`).
 
 An organizer's change keeps what the person chose unless it says otherwise: a
 request to `/event/rsvp` with a `user_id` and no `anonymous`, or the WP-CLI
-command without `--anonymous`. `Rsvp::save()` doesn't do this by itself, so code
-that changes someone's RSVP passes it what
-`Rsvp\Anonymity::requested_by_organizer()` returns.
+command without `--anonymous`. `Rsvp::save()` only does this when asked to, so code
+that changes someone's RSVP passes `null` for `$anonymous`. The save then reads the
+person's choice while it holds the event's lock, so one they make meanwhile is kept.
 
 ## Custom fields and the form schema
 

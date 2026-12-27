@@ -137,8 +137,10 @@ final class Event_Cli extends WP_CLI {
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$rsvp      = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer();
-		$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $assoc_args['anonymous'] ?? null );
+		$rsvp = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer();
+
+		// Without the option, the save keeps what the person chose.
+		$anonymous = isset( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : null;
 		$response  = $rsvp->save(
 			$user_id,
 			$status,

@@ -1628,6 +1628,38 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A save that doesn't say whether to hide the name keeps what the person chose.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers \GatherPress\Core\Rsvp\Anonymity::chosen_by
+	 *
+	 * @return void
+	 */
+	public function test_save_without_anonymity_keeps_the_choice(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		$this->assertFalse( $rsvp->save( $user_id, 'attending', null )['anonymous'], 'Someone new is listed by name.' );
+
+		$rsvp->save( $user_id, 'attending', 1 );
+		$this->assertTrue( $rsvp->save( $user_id, 'not_attending', null )['anonymous'] );
+
+		$refuse = static fn( string $query ): string => str_contains( $query, 'GET_LOCK(' ) ? 'SELECT 0' : $query;
+
+		add_filter( 'query', $refuse );
+		$saved = $rsvp->save( $user_id, 'attending', null );
+		remove_filter( 'query', $refuse );
+
+		$this->assertSame( Rsvp::DEFAULT_SAVE_RESPONSE, $saved, 'A lock not granted is a failed save.' );
+		$this->assertSame( 'not_attending', $rsvp->get( $user_id )['status'] );
+	}
+
+	/**
 	 * Test that save() runs wp_filter_comment so WordPress-native
 	 * privacy filters like pre_comment_user_ip and pre_comment_user_agent
 	 * are honored on inserted RSVPs.
