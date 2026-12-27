@@ -331,7 +331,7 @@ One occurrence of a repeating event can have its own title, content, excerpt, te
     - A field without `show_in_rest` isn't in the editor, but code can still set it on the override with `update_post_meta()`.
     - A meta query compares the event's own value, not an occurrence's.
     - A field with several rows (`'single' => false`) can't be emptied for one occurrence, since no rows means it follows the event.
-- **Export and import.** Overrides are in a WordPress export of **All content**, as children of their event. An export of only events leaves them out. The importer matches posts by title and date, which overrides often share, so `Event\Occurrence\Import` imports overrides after their events and matches each by its event and occurrence instead.
+- **Export and import.** Overrides are in a WordPress export of **All content**, as children of their event. An export of only events leaves them out. The importer matches posts by title and date, which overrides often share, so `Event\Occurrence\Import` imports overrides after their events and matches each by its event and occurrence instead. When a file has an override without its event, the override goes to the event with that ID, if the file is from this site (the override's `guid` has the host of the site or of that event) and the event has the occurrence. An occurrence that already has an override takes the file's only if both were created at the same moment. Otherwise it is skipped, and the importer's output says so.
 
 Moving one occurrence is still to come.
 
