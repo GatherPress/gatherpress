@@ -12,11 +12,15 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Changes as Repeat_Changes;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
@@ -1002,6 +1006,96 @@ class Test_Changes extends Base {
 		$this->assertTrue( $notifies( $later ) );
 		$this->assertTrue( $notifies( $eastern ), 'The same date and time, in another timezone.' );
 		$this->assertFalse( $notifies( $this->meta() ), 'Nothing changes.' );
+	}
+
+	/**
+	 * A change that brings a date back says that people are emailed only when someone was told that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::returning
+	 *
+	 * @return void
+	 */
+	public function test_notifies_of_a_returning_date(): void {
+		$post_id  = $this->series();
+		$rules    = ( new Event( $post_id ) )->rules();
+		$notifies = fn(): bool
+			=> $this->preview_data( $post_id, array( 'pattern' => $this->weekly() ), $this->meta() )['notifies'];
+
+		$this->rsvp( $post_id, '20990126T190000' );
+
+		$row = array_merge( $rules->all()[0]->to_meta(), array( 'ends_on' => '2099-01-19' ) );
+
+		$this->assertTrue( $rules->replace( array( $row ) ) );
+		$this->assertFalse( $notifies(), 'Nobody was told yet.' );
+
+		$ids = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id' => $post_id,
+				'fields'  => 'ids',
+			)
+		);
+
+		$this->assertCount( 1, $ids );
+		update_comment_meta( $ids[0], Schedule_Notifier::REMOVED_META_KEY, array( 'start' => 1 ) );
+		$this->assertTrue( $notifies() );
+
+		$returning = fn( array $held ): array => array_values(
+			Utility::invoke_hidden_method(
+				$this->changes( $post_id ),
+				'returning',
+				array( $held, $this->next_weekly() )
+			)
+		);
+
+		$this->assertSame(
+			array( '20990126T190000', '21050105T190000' ),
+			$returning( array( '20990119T190000', '20990126T190000', '20990127T190000', '21050105T190000' ) ),
+			'Not one that was there all along, or that stays gone, but also one years ahead.'
+		);
+	}
+
+	/**
+	 * The rule of a weekly series on Mondays, without an end.
+	 *
+	 * @since TBD
+	 *
+	 * @return Rule[] The rule.
+	 */
+	private function next_weekly(): array {
+		return ( new Event( $this->series() ) )->rules()->all();
+	}
+
+	/**
+	 * An occurrence canceled on its own is left out of those attendees are told about.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::not_canceled
+	 *
+	 * @return void
+	 */
+	public function test_not_canceled(): void {
+		$post_id = $this->series();
+		$ids     = array( '20990112T190000', '20990119T190000' );
+
+		Occurrence_Status::set(
+			get_post( Overrides::get_instance()->save( $post_id, $ids[0] ) ),
+			Status::STATUS_CANCELED
+		);
+
+		$this->assertSame(
+			array( $ids[1] ),
+			array_values(
+				Utility::invoke_hidden_method(
+					$this->changes( $post_id ),
+					'not_canceled',
+					array( array_flip( $ids ) )
+				)
+			)
+		);
 	}
 
 	/**

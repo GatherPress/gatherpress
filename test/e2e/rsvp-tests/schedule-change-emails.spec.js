@@ -4,10 +4,10 @@ const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { openSchedule, repeatEveryFourWeeks, save, toggleWeekdays } = require( '../helpers/schedule-editor' );
 
-const NOTE = /people attending or on the waiting list get an email if their date is moved or removed/;
+const NOTE = /people attending or on the waiting list get an email if their date is moved, removed or brought back/;
 
 /**
- * Emails about a date a schedule change moves or removes (#3023).
+ * Emails about a date a schedule change moves, removes or brings back (#3023, #3087).
  *
  * Every event repeats weekly on Mondays and Wednesdays, and days are counted
  * from its first Monday. So days 9 and 16 are Wednesdays, which move to days 10
@@ -42,7 +42,7 @@ test.describe( 'Schedule change emails', () => {
 	const setEmails = async ( page, enabled ) => {
 		await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event&page=gatherpress_rsvp_settings' );
 		await page
-			.getByRole( 'checkbox', { name: 'Email attendees when a schedule change moves or removes their date.' } )
+			.getByRole( 'checkbox', { name: 'Email attendees when a schedule change moves, removes or brings back their date.' } )
 			.setChecked( enabled );
 		await page.getByRole( 'button', { name: 'Save Settings' } ).click();
 		await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
@@ -155,6 +155,51 @@ test.describe( 'Schedule change emails', () => {
 		} );
 
 		await test.step( 'check the emails', () => expectEmails( requestUtils, event.title, [] ) );
+	} );
+
+	// Wednesdays are removed, and come back once Hal was told (#3087).
+	test( 'should tell people when their removed date comes back', async ( { page } ) => {
+		const removed = () => [
+			event.people.Hal.email,
+			`Your date for ${ event.title } was removed`,
+			[ `${ label( 9 ) } is no longer on the schedule.` ],
+		];
+
+		await test.step( 'seed the event', () =>
+			seed( [
+				[ 'Hal', 9 ],
+				[ 'Ida', 7 ],
+			] ),
+		);
+
+		await test.step( 'remove Wednesdays', async () => {
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Wednesday' ] );
+			await save( page );
+		} );
+
+		await test.step( 'check the email about the removed date', () =>
+			expectEmails( requestUtils, event.title, [ removed() ] ),
+		);
+
+		await test.step( 'bring Wednesdays back', async () => {
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Wednesday' ] );
+			await expect( note( page ) ).toBeVisible();
+			await save( page );
+		} );
+
+		// Ida's Monday stayed all along, so there is nothing to tell them.
+		await test.step( 'check the email about the date that is back', () =>
+			expectEmails( requestUtils, event.title, [
+				removed(),
+				[
+					event.people.Hal.email,
+					`Your date for ${ event.title } is back on`,
+					[ `${ label( 9 ) } is back on the schedule.`, 'your RSVP still stands' ],
+				],
+			] ),
+		);
 	} );
 
 	test( 'should email nobody when the setting is off', async ( { page } ) => {

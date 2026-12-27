@@ -77,7 +77,7 @@ const keepsEveryOccurrence = ( through ) =>
  */
 export const emailNote = ( { notifies } ) => notifies
 	? __(
-		'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.',
+		'A few minutes after you save, people attending or on the waiting list get an email if their date is moved, removed or brought back.',
 		'gatherpress',
 	)
 	: '';
