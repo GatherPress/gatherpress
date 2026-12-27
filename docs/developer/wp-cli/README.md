@@ -30,7 +30,7 @@ wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--
 | `--status` | `attending` | One of `attending`, `not_attending`, `waiting_list` |
 | `--guests` | `0` | How many people they are bringing |
 | `--occurrence` | the first occurrence | For a repeating event, the occurrence to RSVP to, as its recurrence ID, such as `20261207T190000` |
-| `--anonymous` | what they chose, or `0` for a new RSVP | `1` hides them from the public response list, `0` lists them by name |
+| `--anonymous` | what they chose, or `0` for a new RSVP | `1` hides them from the public response list, `0` lists them by name, unless they are anonymous already and the event no longer allows it |
 
 ```bash
 # RSVP as attending.

@@ -91,10 +91,17 @@ class Test_Event_Cli extends Base {
 
 		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 		$rsvp->save( $user_id, 'waiting_list', 1 );
+
+		// WP-CLI runs as nobody.
 		wp_set_current_user( 0 );
 
 		$this->assertStringStartsWith( 'Success:', $run( array() ) );
 		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->assertStringStartsWith( 'Success:', $run( array() ), 'Also once the event stops allowing it.' );
+		$this->assertTrue( $rsvp->get( $user_id )['anonymous'] );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
 
 		$run( array( 'anonymous' => '0' ) );
 		$this->assertFalse( $rsvp->get( $user_id )['anonymous'], 'Asked for by name.' );

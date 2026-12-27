@@ -3515,7 +3515,16 @@ class Test_Rest_Api extends Base {
 		wp_set_current_user( $member );
 		$this->assertSame( 0, $update( array( 'status' => 'attending' ) ), 'The person unticked the box.' );
 
+		// An organizer's own RSVP from the block names no one, so a missing field is an unticked box there too.
+		$rsvp->save( $organizer, 'attending', 1 );
 		wp_set_current_user( $organizer );
+		$this->assertSame( 0, $update( array( 'status' => 'attending' ) ), 'The organizer unticked their own box.' );
+
+		// Keeping someone anonymous isn't refused once the event stops allowing it.
+		$rsvp->save( $member, 'waiting_list', 1 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 0 );
+		$this->assertSame( 1, $update( $change ), 'The event no longer allows it.' );
+		$this->assertSame( 'attending', $rsvp->get( $member )['status'] );
 	}
 
 	/**
