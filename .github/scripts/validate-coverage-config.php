@@ -8,6 +8,9 @@
  * - phpunit.xml.dist (PHP unit tests)
  * - sonar-project.properties (SonarCloud analysis)
  *
+ * It fails when the PR check would skip a JavaScript file that SonarCloud counts, since such
+ * a file could lower the coverage on develop without failing a pull request.
+ *
  * @package GatherPress
  *
  * phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.NamingConventions.PrefixAllGlobals, WordPress.WP.AlternativeFunctions, WordPress.PHP.YodaConditions, Universal.NamingConventions.NoReservedKeywordParameterNames
@@ -98,6 +101,71 @@ function get_sonar_excludes(): array {
 	}
 
 	return $excludes;
+}
+
+/**
+ * Extract the files SonarCloud leaves out of the coverage, or out of the analysis.
+ *
+ * @return array List of glob patterns.
+ */
+function get_sonar_ignored(): array {
+	$content = (string) file_get_contents( __DIR__ . '/../../sonar-project.properties' );
+
+	preg_match_all( '/^sonar\.(?:coverage\.)?exclusions\s*=\s*(.+)$/m', $content, $matches );
+
+	return array_map( 'trim', explode( ',', implode( ',', $matches[1] ) ) );
+}
+
+/**
+ * Whether a file matches any of the glob patterns, where `**` matches any number of directories.
+ *
+ * @param string $file     File path to check.
+ * @param array  $patterns List of glob patterns.
+ * @return bool True if the file matches.
+ */
+function matches_any( string $file, array $patterns ): bool {
+	foreach ( $patterns as $pattern ) {
+		$regex = strtr(
+			preg_quote( trim( $pattern, '/' ), '#' ),
+			array(
+				'\*\*/' => '(?:.*/)?',
+				'/\*\*' => '(?:/.*)?',
+				'\*\*'  => '.*',
+				'\*'    => '[^/]*',
+				'\?'    => '[^/]',
+			)
+		);
+
+		if ( preg_match( '#^' . $regex . '$#', $file ) ) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Get the JavaScript files that SonarCloud counts and the PR check skips.
+ *
+ * @param array $config_patterns The PR check's exclude patterns.
+ * @return array List of file paths.
+ */
+function get_unchecked_js_files( array $config_patterns ): array {
+	exec( 'git -C ' . escapeshellarg( dirname( __DIR__, 2 ) ) . ' ls-files src', $files, $return_code );
+
+	if ( $return_code !== 0 ) {
+		echo "❌ Error: Failed to list the files in src\n";
+		exit( 1 );
+	}
+
+	$sonar_ignored = get_sonar_ignored();
+
+	return array_filter(
+		$files,
+		fn( $file ) => preg_match( '/\.[jt]sx?$/', $file )
+			&& matches_any( $file, $config_patterns )
+			&& ! matches_any( $file, $sonar_ignored )
+	);
 }
 
 /**
@@ -207,7 +275,10 @@ function main(): void {
 		}
 	}
 
-	// SonarCloud counts more files than the PR check, to show what still needs tests, but never fewer.
+	foreach ( get_unchecked_js_files( $config_patterns ) as $file ) {
+		$errors[] = "The pull request check skips '{$file}', but SonarCloud counts it";
+	}
+
 	if ( ! empty( $sonar_excludes ) ) {
 		echo "\nChecking SonarCloud configuration...\n";
 		foreach ( $sonar_excludes as $pattern ) {

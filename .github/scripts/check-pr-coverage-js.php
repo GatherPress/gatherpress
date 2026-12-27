@@ -6,7 +6,7 @@
  * This script:
  * 1. Reads centralized coverage configuration from .github/coverage-config.json
  * 2. Gets list of changed JavaScript files in the PR (from git diff)
- * 3. Parses coverage/clover.xml to check coverage for those files
+ * 3. Parses coverage/clover.xml to check the statements and branches of those files
  * 4. Shows uncovered line numbers for files that don't meet minimum coverage
  * 5. Exits with error code if any changed files don't meet minimum coverage
  *
@@ -141,7 +141,8 @@ function get_changed_js_files( string $base_ref ): array {
  *
  * @param SimpleXMLElement $coverage_xml Coverage XML data.
  * @param string           $file_path    File path to get coverage for.
- * @return array|null Coverage data with 'covered', 'total', 'percentage', 'uncovered_lines'.
+ * @return array|null Coverage data with 'covered', 'total', 'percentage', 'uncovered_lines', or null for a file that
+ *                    isn't in the report. Statements and branches both count, as they do in SonarCloud.
  */
 function get_file_coverage( SimpleXMLElement $coverage_xml, string $file_path ): ?array {
 	// Normalize file path for comparison.
@@ -160,24 +161,18 @@ function get_file_coverage( SimpleXMLElement $coverage_xml, string $file_path ):
 				continue;
 			}
 
-			$total   = (int) $metrics['statements'];
-			$covered = (int) $metrics['coveredstatements'];
+			$total   = (int) $metrics['statements'] + (int) $metrics['conditionals'];
+			$covered = (int) $metrics['coveredstatements'] + (int) $metrics['coveredconditionals'];
 
-			if ( $total === 0 ) {
-				return null;
-			}
-
-			$percentage = ( $covered / $total ) * 100;
+			// A file with nothing to run, such as one that only re-exports, has nothing to cover.
+			$percentage = $total === 0 ? 100 : ( $covered / $total ) * 100;
 
 			// Extract uncovered line numbers.
 			$uncovered_lines = array();
 			foreach ( $file->line as $line ) {
-				$line_num = (int) $line['num'];
-				$count    = (int) $line['count'];
-
-				// Line is uncovered if count is 0 and type is stmt (statement).
-				if ( $count === 0 && (string) $line['type'] === 'stmt' ) {
-					$uncovered_lines[] = $line_num;
+				// A branch line gives how many of its branches no test takes as `falsecount`.
+				if ( (int) $line['count'] === 0 || (int) $line['falsecount'] > 0 ) {
+					$uncovered_lines[] = (int) $line['num'];
 				}
 			}
 
@@ -335,13 +330,14 @@ function main(): void {
 
 			$line_ranges = format_line_ranges( $coverage['uncovered_lines'] );
 
-			echo "❌ {$file} - {$percentage}% coverage ({$covered}/{$total} statements)\n";
-			if ( ! empty( $line_ranges ) ) {
-				echo "   Uncovered lines: {$line_ranges}\n";
-			}
+			echo "❌ {$file} - {$percentage}% coverage ({$covered}/{$total} statements and branches)\n";
+			// The report has no line for some branches, such as a parameter's default value that no test uses.
+			echo empty( $line_ranges )
+				? "   A branch isn't covered. Run `npm run test:unit:js`, and see its Uncovered Line #s column.\n"
+				: "   Lines not fully covered: {$line_ranges}\n";
 		} else {
 			$passed_files[] = $file;
-			echo "✅ {$file} - {$percentage}% coverage ({$covered}/{$total} statements)\n";
+			echo "✅ {$file} - {$percentage}% coverage ({$covered}/{$total} statements and branches)\n";
 		}
 	}
 
@@ -364,12 +360,12 @@ function main(): void {
 
 			foreach ( $failed_files as $failed ) {
 				echo "File: {$failed['file']}\n";
-				echo "  Coverage: {$failed['percentage']}% ({$failed['covered']}/{$failed['total']} statements)\n";
+				echo "  Coverage: {$failed['percentage']}% ({$failed['covered']}/{$failed['total']} statements and branches)\n";
 				echo "  Required: {$min_coverage}%\n";
 
 				if ( ! empty( $failed['uncovered_lines'] ) ) {
 					$line_ranges = format_line_ranges( $failed['uncovered_lines'] );
-					echo "  Uncovered lines: {$line_ranges}\n";
+					echo "  Lines not fully covered: {$line_ranges}\n";
 					echo '  Total uncovered: ' . count( $failed['uncovered_lines'] ) . " lines\n";
 				}
 

@@ -18,7 +18,7 @@ The PR coverage check system ensures that new code changes meet minimum test cov
 ### `coverage-config.json`
 
 Centralized configuration file that defines:
-- `minCoverage`: Minimum required coverage percentage (default: 80%)
+- `minCoverage`: Minimum required coverage percentage (100%)
 - `excludePatterns`: Files/directories to exclude from coverage checks
 - `allowLowCoverage`: Files allowed to have coverage below the minimum
 - `allowLowCoverageReason`: Explanation for why certain files are exempt
@@ -32,12 +32,18 @@ Main script that:
 4. Shows coverage percentage and uncovered line numbers for each file
 5. Exits with error code if any files don't meet minimum coverage
 
+### `check-pr-coverage-js.php`
+
+Does the same for the JavaScript files in `src/`, from Jest's `coverage/clover.xml`. It counts branches as well as statements, as SonarCloud does, so one side of an `if` or a default value that no test uses fails the check too.
+
 ### `validate-coverage-config.php`
 
 Validation script that ensures coverage exclusions are consistent across:
 - `.github/coverage-config.json` (centralized config)
 - `phpunit.xml.dist` (PHPUnit configuration)
-- `sonar-project.properties` (SonarCloud configuration), which may count more files than the PR check, but never fewer
+- `sonar-project.properties` (SonarCloud configuration)
+
+It fails when the PR check would skip a JavaScript file that SonarCloud counts. Every file in `src/` needs tests, so don't add one to `excludePatterns` to get a PR through.
 
 ## Usage
 
@@ -100,7 +106,7 @@ To exclude a file or directory from coverage checks, add it to `.github/coverage
 }
 ```
 
-An exclusion here applies only to the PR check. That check asks for 100% of every changed file, so it leaves out JavaScript that still needs tests, mostly in the block editor. SonarCloud counts all of our JavaScript, so its number shows how much is missing. Don't add an exclusion to `sonar-project.properties` to raise that number. When a file reaches 100%, remove it from `excludePatterns` where the patterns allow, so it stays there.
+An exclusion here applies only to the PR check. Only leave out what can't have unit tests, such as a template, and leave it out of `sonar-project.properties` too: the validation fails when the PR check would skip a JavaScript file that SonarCloud counts. Don't add an exclusion to raise the number.
 
 ### Allowing Low Coverage Exceptions
 
