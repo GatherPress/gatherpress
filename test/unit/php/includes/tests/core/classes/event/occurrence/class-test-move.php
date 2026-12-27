@@ -46,6 +46,7 @@ class Test_Move extends Base {
 	 * @covers ::of_occurrences
 	 * @covers ::apply
 	 * @covers ::set
+	 * @covers ::store
 	 * @covers ::scheduled
 	 * @covers ::is_same
 	 * @covers ::validate
@@ -85,6 +86,7 @@ class Test_Move extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::set
+	 * @covers ::store
 	 * @covers ::validate
 	 * @covers ::is_datetime
 	 * @covers ::scheduled
@@ -122,6 +124,7 @@ class Test_Move extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::set
+	 * @covers ::store
 	 *
 	 * @return void
 	 */
@@ -176,6 +179,7 @@ class Test_Move extends Base {
 	 *
 	 * @covers ::apply
 	 * @covers ::set
+	 * @covers ::store
 	 *
 	 * @return void
 	 */
@@ -489,5 +493,54 @@ class Test_Move extends Base {
 		Index::get_instance()->rebuild( $series );
 		$this->assertNull( ( new Event( $series ) )->occurrences()->find( $key ) );
 		$this->assertSame( 0, $rows() );
+	}
+
+	/**
+	 * A move isn't stored when the schedule dropped the occurrence while the save waited for the event's lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set
+	 * @covers ::store
+	 *
+	 * @return void
+	 */
+	public function test_set_after_the_schedule_dropped_it(): void {
+		$post_id  = $this->mondays();
+		$override = get_post( Overrides::get_instance()->save( $post_id, '20990119T190000' ) );
+		$dropped  = false;
+		$drop     = static function ( string $query ) use ( $post_id, &$dropped ): string {
+			if ( ! $dropped && str_contains( $query, 'GET_LOCK' ) ) {
+				$dropped = true;
+				( new Event( $post_id ) )->rules()->replace(
+					array(
+						array(
+							'starts_on' => '2099-01-05',
+							'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+							'times'     => array( '19:00' ),
+							'timezone'  => 'UTC',
+							'duration'  => 60,
+							'ends_on'   => '2099-01-12',
+						),
+					)
+				);
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $drop );
+		$stored = Move::set(
+			$override,
+			array(
+				'start' => '2099-01-20 19:00:00',
+				'end'   => '2099-01-20 20:00:00',
+			)
+		);
+		remove_filter( 'query', $drop );
+
+		$this->assertTrue( $dropped );
+		$this->assertFalse( $stored );
+		$this->assertNull( Move::own( get_post( $override->ID ) ) );
 	}
 }

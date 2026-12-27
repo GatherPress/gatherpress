@@ -212,7 +212,8 @@ final class Changes {
 			),
 			self::moved( $before, $after, $map )
 		);
-		$pairs   = $next ? $pairs : $this->put_back( $before, $moves );
+		// Not one that is removed, since the event keeps another date than its first occurrence's.
+		$pairs = $next ? $pairs : $this->put_back( array_diff_key( $before, $removed ), $moves );
 		// One that moved on its own keeps its date when the change carries it along.
 		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
 		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );

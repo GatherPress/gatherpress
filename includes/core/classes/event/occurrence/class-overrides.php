@@ -937,6 +937,8 @@ final class Overrides {
 			$this->carrying = $was_carrying;
 		}
 
+		Permalink::carry( $post_id, $map );
+
 		return true;
 	}
 

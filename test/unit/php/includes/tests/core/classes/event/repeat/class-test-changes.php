@@ -1273,5 +1273,12 @@ class Test_Changes extends Base {
 		$this->assertSame( 1, $preview['moved']['total'] );
 		$this->assertStringContainsString( 'January 7, 2099', $preview['moved']['occurrences'][0]['from']['label'] );
 		$this->assertStringContainsString( 'January 5, 2099', $preview['moved']['occurrences'][0]['to']['label'] );
+
+		// On another date than its first occurrence's, the event isn't left with that one, so it is removed.
+		$meta    = $this->meta( '2099-01-08 18:00:00', '2099-01-08 19:00:00' );
+		$preview = $this->preview_data( $post_id, $stop, $meta );
+
+		$this->assertSame( 0, $preview['moved']['total'] );
+		$this->assertStringContainsString( 'January 7, 2099', $preview['removed']['occurrences'][0]['label'] );
 	}
 }

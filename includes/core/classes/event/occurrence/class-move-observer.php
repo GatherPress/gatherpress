@@ -164,11 +164,10 @@ final class Move_Observer {
 			return;
 		}
 
-		// The one it leaves too, in case it wasn't kept when the occurrence got it.
-		Permalink::remember( $before );
-		Permalink::remember( $now );
-
-		$record = static fn() => Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
+		$record = static function () use ( $post_id, $before, $now ): void {
+			Permalink::remember( $now );
+			Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
+		};
 
 		// Waits for an email being queued, which would drop what this records. Recorded anyway if that takes long.
 		( new Lock( $now->series_post_id, 'rules' ) )->run( $record, $record );

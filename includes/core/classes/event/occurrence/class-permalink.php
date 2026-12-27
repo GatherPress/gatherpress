@@ -23,9 +23,9 @@ use GatherPress\Core\Event;
  * changes are kept by, stays the date its schedule gives it. The two differ only
  * for an occurrence that moved on its own.
  *
- * One that moved to another occurrence's date and time keeps its recurrence ID
- * in its URL, since that date's URL is the other one's. The keys an occurrence
- * had are kept, so links with them still lead to it.
+ * A date's key belongs to the first occurrence that had it, for good, so a link
+ * with it never leads to another occurrence, even once the first one moved on. One
+ * that moves to a date whose key is another's keeps its recurrence ID in its URL.
  *
  * @since TBD
  */
@@ -48,28 +48,23 @@ final class Permalink {
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return string The key: the date the occurrence moved to, or its recurrence ID.
+	 * @return string The key: the date the occurrence moved to, if that is its own, or its recurrence ID.
 	 */
 	public static function key( int $post_id, string $recurrence_id ): string {
-		$id    = strtolower( $recurrence_id );
-		$moves = Move::of_occurrences( $post_id );
+		$id = strtolower( $recurrence_id );
 
 		// Read for every row of a list, so one that didn't move costs no more than this.
-		if ( ! isset( $moves[ $id ] ) ) {
+		if ( ! isset( Move::of_occurrences( $post_id )[ $id ] ) ) {
 			return $recurrence_id;
 		}
 
-		$is_all_day  = Current::is_all_day_key( $recurrence_id );
-		$keys        = array_map( static fn( array $dates ): string => self::key_for( $dates, $is_all_day ), $moves );
-		$key         = $keys[ $id ];
 		$occurrences = ( new Event( $post_id ) )->occurrences();
-		// Moves of occurrences the schedule no longer has are kept, but have no URL.
-		$sharing = array_filter(
-			array_keys( $keys, $key, true ),
-			static fn( int|string $other ): bool => null !== $occurrences->scheduled( strtoupper( (string) $other ) )
-		);
+		$moved       = $occurrences->moved()[ $id ] ?? null;
+		$key         = $moved ? self::key_for( $moved ) : $recurrence_id;
+		$owner       = self::remembered( $post_id )[ $key ] ?? null;
 
-		return 1 === count( $sharing ) && ! $occurrences->scheduled( $key ) ? $key : $recurrence_id;
+		// As `find()` reads it, so a page never redirects to a key that leads elsewhere.
+		return $owner === $recurrence_id && ! $occurrences->find( $key ) ? $key : $recurrence_id;
 	}
 
 	/**
@@ -98,30 +93,9 @@ final class Permalink {
 	 */
 	public static function find( Event $event, string $key ): ?Occurrence {
 		$occurrences = $event->occurrences();
-		$found       = $occurrences->find( $key );
+		$owner       = self::remembered( (int) ( $event->post->ID ?? 0 ) )[ $key ] ?? null;
 
-		if ( $found ) {
-			return $found;
-		}
-
-		$post_id = (int) ( $event->post->ID ?? 0 );
-
-		$there = array_filter(
-			$occurrences->moved(),
-			static fn( Occurrence $moved ): bool =>
-				Occurrences::recurrence_id( $moved->start, $moved->is_all_day ) === $key
-		);
-
-		// Two that moved to one date and time each keep their own key, as in `key()`.
-		if ( 1 === count( $there ) ) {
-			return reset( $there );
-		}
-
-		$id = self::remembered( $post_id )[ $key ] ?? $key;
-
-		// A schedule change since can have given the occurrence a new recurrence ID.
-		return $occurrences->find( $id )
-			?? $occurrences->find( Aliases::get_instance()->follow( $post_id, $id ) ?? $id );
+		return $occurrences->find( $key ) ?? ( null === $owner ? null : $occurrences->find( $owner ) );
 	}
 
 	/**
@@ -163,7 +137,7 @@ final class Permalink {
 	}
 
 	/**
-	 * Keep the date an occurrence moved to, so links with it still lead to the occurrence if it moves again.
+	 * Give an occurrence the key of the date it moved to, so links with it lead to the occurrence from now on.
 	 *
 	 * @since TBD
 	 *
@@ -172,15 +146,42 @@ final class Permalink {
 	 * @return void
 	 */
 	public static function remember( Occurrence $occurrence ): void {
-		$post_id  = $occurrence->series_post_id;
-		$key      = Occurrences::recurrence_id( $occurrence->start, $occurrence->is_all_day );
-		$url_keys = self::remembered( $post_id );
+		$post_id = $occurrence->series_post_id;
+		$key     = self::key_for( $occurrence );
 
-		// Another occurrence's own date never led to this one.
-		if ( ! ( new Event( $post_id ) )->occurrences()->scheduled( $key ) ) {
-			$url_keys[ $key ] = $occurrence->recurrence_id;
+		// Another request can have kept one since this one read them.
+		wp_cache_delete( $post_id, 'post_meta' );
 
-			update_post_meta( $post_id, self::META_KEY, $url_keys );
+		// Not a key that leads to an occurrence already, by its recurrence ID or as the first to move there.
+		if ( ! self::find( new Event( $post_id ), $key ) ) {
+			$keys         = self::remembered( $post_id );
+			$keys[ $key ] = $occurrence->recurrence_id;
+
+			update_post_meta( $post_id, self::META_KEY, $keys );
+		}
+	}
+
+	/**
+	 * Keep each key with its occurrence after a schedule change gave occurrences new recurrence IDs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                   $post_id The event post ID.
+	 * @param array<string, string> $map     Each carried occurrence's old ID to its new one.
+	 *
+	 * @return void
+	 */
+	public static function carry( int $post_id, array $map ): void {
+		$keys    = self::remembered( $post_id );
+		$carried = array_map( static fn( string $id ): string => $map[ $id ] ?? $id, $keys );
+
+		if ( $carried !== $keys ) {
+			update_post_meta( $post_id, self::META_KEY, $carried );
+		}
+
+		// A change of timezone, or to all day, gives a moved occurrence another key.
+		foreach ( ( new Event( $post_id ) )->occurrences()->moved() as $occurrence ) {
+			self::remember( $occurrence );
 		}
 	}
 
@@ -201,20 +202,15 @@ final class Permalink {
 	}
 
 	/**
-	 * The key of the date an occurrence moved to.
+	 * The key of the date an occurrence has.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, string> $dates      The local `start` and `end`, as `Move::own()` gives them.
-	 * @param bool                  $is_all_day Whether the occurrence is all day.
-	 * @phpstan-param array{start: string, end: string} $dates
+	 * @param Occurrence $occurrence The occurrence.
 	 *
 	 * @return string The key, `Ymd` for an all-day occurrence or `Ymd\THis`.
 	 */
-	private static function key_for( array $dates, bool $is_all_day ): string {
-		return Occurrences::recurrence_id(
-			new DateTimeImmutable( $dates['start'], new DateTimeZone( 'UTC' ) ),
-			$is_all_day
-		);
+	private static function key_for( Occurrence $occurrence ): string {
+		return Occurrences::recurrence_id( $occurrence->start, $occurrence->is_all_day );
 	}
 }

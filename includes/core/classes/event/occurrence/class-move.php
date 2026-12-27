@@ -157,13 +157,34 @@ final class Move {
 	 *              schedule, or while another save of the event holds its lock.
 	 */
 	public static function set( WP_Post $override, ?array $dates ): bool {
-		$scheduled = self::scheduled( $override );
-		$moved     = $scheduled && $dates ? self::validate( $scheduled, $dates ) : null;
+		$write = static function () use ( $override, $dates ): bool {
+			// A schedule change can have finished while this waited for the lock.
+			clean_post_cache( $override->ID );
+			clean_post_cache( $override->post_parent );
 
-		if ( ! $scheduled || ( $dates && ! $moved ) ) {
-			return false;
-		}
+			$fresh     = get_post( $override->ID );
+			$scheduled = $fresh ? self::scheduled( $fresh ) : null;
+			$moved     = $scheduled && $dates ? self::validate( $scheduled, $dates ) : null;
 
+			return $fresh && $scheduled && ( $moved || ! $dates ) && self::store( $fresh, $scheduled, $moved );
+		};
+
+		// The email about an earlier move is queued under this lock too, so it can't drop what this one records.
+		return (bool) ( new Lock( $override->post_parent, 'rules' ) )->run( $write );
+	}
+
+	/**
+	 * Store the dates an override's occurrence moves to, or remove them when they are the schedule's.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post         $override  The override.
+	 * @param Occurrence      $scheduled The occurrence, at the date the schedule gives it.
+	 * @param Occurrence|null $moved     The occurrence at its new dates, or null for the schedule's.
+	 *
+	 * @return bool True if the override has the dates now.
+	 */
+	private static function store( WP_Post $override, Occurrence $scheduled, ?Occurrence $moved ): bool {
 		$own = $moved && ! self::is_same( $moved, $scheduled )
 			? array(
 				'start' => $moved->start->format( Event::DATETIME_FORMAT ),
@@ -175,22 +196,17 @@ final class Move {
 			return true;
 		}
 
-		$write = static function () use ( $override, $own ): bool {
-			// Meta doesn't change when the override was modified, which a calendar entry's sequence is read from.
-			// First, so a move that is stored never lacks it.
-			Move_Observer::mark_modified( $override->ID );
+		// Meta doesn't change when the override was modified, which a calendar entry's sequence is read from.
+		// First, so a move that is stored never lacks it.
+		Move_Observer::mark_modified( $override->ID );
 
-			if ( $own ) {
-				update_post_meta( $override->ID, self::META_KEY, $own );
-			} else {
-				delete_post_meta( $override->ID, self::META_KEY );
-			}
+		if ( $own ) {
+			update_post_meta( $override->ID, self::META_KEY, $own );
+		} else {
+			delete_post_meta( $override->ID, self::META_KEY );
+		}
 
-			return self::own( $override ) === $own;
-		};
-
-		// The email about an earlier move is queued under this lock too, so it can't drop what this one records.
-		return (bool) ( new Lock( $scheduled->series_post_id, 'rules' ) )->run( $write );
+		return self::own( $override ) === $own;
 	}
 
 	/**

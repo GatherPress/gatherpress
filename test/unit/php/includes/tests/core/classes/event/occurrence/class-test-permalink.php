@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Occurrence\Aliases;
 use GatherPress\Core\Event\Occurrence\Comments;
 use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Pages;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -83,8 +84,7 @@ class Test_Permalink extends Base {
 			)
 		);
 
-		// Again, without the first kept, and then back.
-		delete_post_meta( $post_id, Permalink::META_KEY );
+		// Again, and then back.
 		$this->move( $post_id, self::SECOND, '2099-01-14 18:30:00', '2099-01-14 20:00:00' );
 		$this->assertSame( '20990114T183000', Permalink::key( $post_id, self::SECOND ) );
 
@@ -104,7 +104,7 @@ class Test_Permalink extends Base {
 	}
 
 	/**
-	 * An occurrence moved onto another's date keeps its own key, as do two moved to one date.
+	 * A date's key is the first occurrence's that had it, by its schedule or by moving there.
 	 *
 	 * @since TBD
 	 *
@@ -127,9 +127,87 @@ class Test_Permalink extends Base {
 		$this->move( $post_id, self::SECOND, '2099-01-21 19:00:00', '2099-01-21 20:00:00' );
 		$this->move( $post_id, $third, '2099-01-21 19:00:00', '2099-01-21 21:00:00' );
 
-		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990121T190000', Permalink::key( $post_id, self::SECOND ), 'The first to move there.' );
 		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
-		$this->assertSame( $third, $this->named( $post_id, '20990121T190000' ), 'The last to move there.' );
+
+		$this->move( $post_id, self::SECOND, '2099-01-22 19:00:00', '2099-01-22 20:00:00' );
+
+		$this->assertSame( self::SECOND, $this->named( $post_id, '20990121T190000' ), 'Its old link stays its own.' );
+		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
+	}
+
+	/**
+	 * An all-day occurrence and one with a time that moved to the same day each have a key of their own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::key
+	 * @covers ::key_for
+	 *
+	 * @return void
+	 */
+	public function test_keys_of_mixed_rules(): void {
+		$post_id = $this->mondays();
+		$rule    = array(
+			'starts_on' => '2099-01-05',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			'timezone'  => 'UTC',
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array_merge(
+					$rule,
+					array(
+						'times'    => array( '19:00' ),
+						'duration' => 60,
+					)
+				),
+				array_merge(
+					$rule,
+					array(
+						'rrule'      => 'FREQ=WEEKLY;BYDAY=WE',
+						'times'      => array(),
+						'is_all_day' => true,
+						'duration'   => 1440,
+					)
+				),
+			)
+		);
+
+		$this->move( $post_id, self::SECOND, '2099-01-15 19:00:00', '2099-01-15 20:00:00' );
+		$this->move( $post_id, '20990114', '2099-01-15 00:00:00', '2099-01-15 23:59:59' );
+
+		$this->assertSame( '20990115T190000', Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990115', Permalink::key( $post_id, '20990114' ) );
+	}
+
+	/**
+	 * A start the clocks skip gives a key that leads to the occurrence, so its page never redirects without end.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::key
+	 * @covers ::find
+	 *
+	 * @return void
+	 */
+	public function test_key_of_a_skipped_hour(): void {
+		$post_id  = $this->mondays( array( 'timezone' => 'America/New_York' ) );
+		$override = $this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
+
+		// As an import can write it. On March 8, 2099 the clocks go from 2:00 to 3:00.
+		update_post_meta(
+			$override->ID,
+			Move::META_KEY,
+			array(
+				'start' => '2099-03-08 02:30:00',
+				'end'   => '2099-03-08 04:30:00',
+			)
+		);
+
+		$this->assertSame( '20990308T033000', Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( self::SECOND, $this->named( $post_id, '20990308T033000' ) );
 	}
 
 	/**
@@ -167,6 +245,8 @@ class Test_Permalink extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::find
+	 * @covers ::carry
+	 * @covers \GatherPress\Core\Event\Occurrence\Overrides::carry
 	 *
 	 * @return void
 	 */
@@ -175,6 +255,7 @@ class Test_Permalink extends Base {
 
 		$this->move( $post_id, self::SECOND, '2099-01-14 19:00:00', '2099-01-14 20:00:00' );
 		$this->move( $post_id, self::SECOND, null );
+		$this->move( $post_id, '20990119T190000', '2099-01-21 19:00:00', '2099-01-21 20:00:00' );
 		( new Event( $post_id ) )->rules()->replace(
 			array(
 				array(
@@ -189,6 +270,24 @@ class Test_Permalink extends Base {
 
 		$this->assertSame( '20990112T200000', Aliases::get_instance()->follow( $post_id, self::SECOND ) );
 		$this->assertSame( '20990112T200000', $this->named( $post_id, '20990114T190000' ) );
+		$this->assertSame( '20990121T190000', Permalink::key( $post_id, '20990119T200000' ), 'It stays there.' );
+
+		// All day, the moved one's key is a day. The old key still leads to it.
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on'  => '2099-01-05',
+					'rrule'      => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'      => array(),
+					'timezone'   => 'UTC',
+					'is_all_day' => true,
+					'duration'   => 1440,
+				),
+			)
+		);
+
+		$this->assertSame( '20990121', Permalink::key( $post_id, '20990119' ) );
+		$this->assertSame( '20990119', $this->named( $post_id, '20990121T190000' ) );
 	}
 
 	/**
