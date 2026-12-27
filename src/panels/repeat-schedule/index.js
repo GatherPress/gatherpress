@@ -15,6 +15,7 @@ import {
 import { usePostTypeSupports } from '../../helpers/event';
 import RepeatSchedule from '../../components/RepeatSchedule';
 import OccurrenceSearch from '../../components/RepeatSchedule/OccurrenceSearch';
+import UnfinishedRsvps from '../../components/RepeatSchedule/UnfinishedRsvps';
 
 /**
  * The Repeat schedule panel.
@@ -22,6 +23,8 @@ import OccurrenceSearch from '../../components/RepeatSchedule/OccurrenceSearch';
  * A collapsible sidebar panel of its own for how an event repeats, beside
  * Event settings, which keeps the first occurrence's fields, and below it a
  * search of the occurrences to come that opens one of them in the editor.
+ * Outside the panel, so it shows with the panel closed, a notice says when
+ * RSVPs to removed occurrences couldn't be changed.
  *
  * @since TBD
  *
@@ -32,16 +35,19 @@ export const RepeatSchedulePanel = () => {
 
 	return (
 		isEvent && (
-			<PluginDocumentSettingPanel
-				name="gatherpress-repeat-schedule"
-				title={ __( 'Repeat schedule', 'gatherpress' ) }
-				className="gatherpress-repeat-schedule-panel"
-			>
-				<VStack spacing={ 6 }>
-					<RepeatSchedule />
-					<OccurrenceSearch />
-				</VStack>
-			</PluginDocumentSettingPanel>
+			<>
+				<UnfinishedRsvps />
+				<PluginDocumentSettingPanel
+					name="gatherpress-repeat-schedule"
+					title={ __( 'Repeat schedule', 'gatherpress' ) }
+					className="gatherpress-repeat-schedule-panel"
+				>
+					<VStack spacing={ 6 }>
+						<RepeatSchedule />
+						<OccurrenceSearch />
+					</VStack>
+				</PluginDocumentSettingPanel>
+			</>
 		)
 	);
 };

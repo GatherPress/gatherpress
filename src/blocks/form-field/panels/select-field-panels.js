@@ -22,7 +22,7 @@ import {
 /**
  * Internal dependencies
  */
-import { getOptionUpdates } from '../helpers';
+import { getLabelHtml, getLabelText, getOptionUpdates } from '../helpers';
 
 /**
  * Renders styling and configuration panels for select form fields.
@@ -93,9 +93,9 @@ export default function SelectFieldPanels( { attributes, setAttributes } ) {
 								<TextControl
 									__next40pxDefaultSize
 									label={ `${ __( 'Option', 'gatherpress' ) } ${ index + 1 }` }
-									value={ option.label }
+									value={ getLabelText( option.label ) }
 									onChange={ ( value ) =>
-										updateSelectOption( index, 'label', value )
+										updateSelectOption( index, 'label', getLabelHtml( value ) )
 									}
 									help={ __(
 										'Label and value for this option.',

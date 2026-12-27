@@ -6,7 +6,7 @@
  * @since TBD
  */
 
-namespace GatherPress\Core\Event\Repeat;
+namespace GatherPress\Core\Rsvp;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
@@ -18,11 +18,12 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Settings;
 use WP_Post;
 
 /**
- * Class Rsvp_Targets.
+ * Class Schedule_Change_Targets.
  *
  * Works from a list of rules, so the editor's preview, whose rules aren't
  * saved, and the save itself find the same occurrences. Only an upcoming
@@ -31,7 +32,7 @@ use WP_Post;
  *
  * @since TBD
  */
-final class Rsvp_Targets {
+final class Schedule_Change_Targets {
 
 	/**
 	 * The event's published overrides, by the recurrence ID in lowercase each has after the change.
@@ -104,15 +105,15 @@ final class Rsvp_Targets {
 	 *
 	 * @since TBD
 	 *
-	 * @param Rsvp_Choice $choice  The choice.
-	 * @param Occurrence  $removed The removed occurrence.
+	 * @param Schedule_Change_Choice $choice  The choice.
+	 * @param Occurrence             $removed The removed occurrence.
 	 *
 	 * @return Occurrence|null The occurrence, or null when the choice moves nothing or the schedule has none.
 	 */
-	public function find( Rsvp_Choice $choice, Occurrence $removed ): ?Occurrence {
+	public function find( Schedule_Change_Choice $choice, Occurrence $removed ): ?Occurrence {
 		return match ( $choice ) {
-			Rsvp_Choice::NEXT       => $this->next( $removed ),
-			Rsvp_Choice::SAME_MONTH => $this->same_month( $removed ),
+			Schedule_Change_Choice::NEXT       => $this->next( $removed ),
+			Schedule_Change_Choice::SAME_MONTH => $this->same_month( $removed ),
 			default                 => null,
 		};
 	}

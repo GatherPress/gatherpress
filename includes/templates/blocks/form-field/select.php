@@ -63,7 +63,7 @@ if ( ! isset(
 				$gatherpress_value;
 			?>
 			<option value="<?php echo esc_attr( $gatherpress_value ); ?>"<?php selected( $attributes['field_value'], $gatherpress_value ); ?>>
-				<?php echo esc_html( $gatherpress_option['label'] ); ?>
+				<?php echo esc_html( wp_strip_all_tags( $gatherpress_option['label'] ) ); ?>
 			</option>
 			<?php
 		}

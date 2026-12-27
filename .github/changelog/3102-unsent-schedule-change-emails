@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: Say when attendees couldn't be emailed about an RSVP a schedule change moved or canceled, and email them on the next try. Try again now shows that it's working and keeps keyboard focus in the editor.

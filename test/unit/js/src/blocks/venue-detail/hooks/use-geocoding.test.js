@@ -698,3 +698,31 @@ test( 'clears an earlier address\'s lone coordinate when the changed address can
 	expect( venueStore.updateVenueLatitude ).toHaveBeenCalledWith( null );
 	expect( venueStore.updateVenueLongitude ).toHaveBeenCalledWith( null );
 } );
+
+test( 'removes the coordinates of the earlier address once the address is too short to look up', async () => {
+	const { rerender } = await renderGeocoding( { value: '1 Main St', coordinates: true, loaded: true } );
+
+	geocodeAddress.mockResolvedValue( { latitude: '', longitude: '', error: null } );
+	await act( async () => rerender( { value: '1', coordinates: true, loaded: true } ) );
+
+	expect( venueStore.updateVenueLatitude ).toHaveBeenLastCalledWith( null );
+	expect( venueStore.updateVenueLongitude ).toHaveBeenLastCalledWith( null );
+	expect( updateVenueField ).toHaveBeenLastCalledWith( { gatherpress_latitude: '', gatherpress_longitude: '' } );
+	expect( notices.createErrorNotice ).not.toHaveBeenCalled();
+} );
+
+test( 'looks up nothing for a field that is not the address', async () => {
+	await act( async () => {
+		renderHook( () =>
+			useGeocoding( 'phone', '555 1234', updateVenueField, true, false, {
+				venueId: 1,
+				isLoaded: true,
+				hasAnyCoordinate: false,
+				coordinates: ',',
+			} ),
+		);
+	} );
+
+	expect( geocodeAddress ).not.toHaveBeenCalled();
+	expect( updateVenueField ).not.toHaveBeenCalled();
+} );

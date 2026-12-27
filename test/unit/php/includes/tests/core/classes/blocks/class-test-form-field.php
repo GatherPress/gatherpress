@@ -2331,4 +2331,41 @@ class Test_Form_Field extends Base {
 		$this->assertStringNotContainsString( 'aria-invalid', $html );
 		$this->assertStringNotContainsString( 'autofocus', $html );
 	}
+
+	/**
+	 * Shows an option label's tooltip in a radio group, and only its text in a select.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_html
+	 *
+	 * @return void
+	 */
+	public function test_option_labels_show_no_html(): void {
+		$tooltip    = '<span class="gatherpress-tooltip" data-gatherpress-tooltip="No meat">menu</span>';
+		$attributes = array(
+			'fieldName'    => 'food',
+			'label'        => 'Food',
+			'radioOptions' => array(
+				array(
+					'label' => 'Vegan ' . $tooltip . '<script>alert( 1 );</script>',
+					'value' => 'vegan',
+				),
+				array(
+					'label' => 'Fish &amp; chips',
+					'value' => 'fish',
+				),
+			),
+		);
+
+		$radio  = ( new Form_Field( array_merge( $attributes, array( 'fieldType' => 'radio' ) ) ) )->get_html();
+		$select = ( new Form_Field( array_merge( $attributes, array( 'fieldType' => 'select' ) ) ) )->get_html();
+
+		$this->assertStringContainsString( 'Vegan ' . $tooltip, $radio );
+		$this->assertStringNotContainsString( '<script', $radio );
+		$this->assertStringContainsString( 'Fish &amp; chips', $radio );
+
+		$this->assertMatchesRegularExpression( '/<option value="vegan">\s*Vegan menu\s*<\/option>/', $select );
+		$this->assertStringContainsString( 'Fish &amp; chips', $select );
+	}
 }

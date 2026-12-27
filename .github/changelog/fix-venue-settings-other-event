@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A Venue block showing another post's event, such as in an Occurrence Selector on a page, no longer offers venue settings that would not change that event.

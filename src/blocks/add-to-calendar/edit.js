@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { useBlockProps, InnerBlocks } from '@wordpress/block-editor';
+import { BlockContextProvider, InnerBlocks, useBlockProps } from '@wordpress/block-editor';
 import { useSelect } from '@wordpress/data';
 
 /**
@@ -50,9 +50,13 @@ const Edit = ( { attributes, context } ) => {
 		},
 	} );
 
+	const innerBlocks = <InnerBlocks template={ TEMPLATE } />;
+
 	return (
 		<div { ...blockProps }>
-			<InnerBlocks template={ TEMPLATE } />
+			{ hasExplicitOverride ? (
+				<BlockContextProvider value={ { postId } }>{ innerBlocks }</BlockContextProvider>
+			) : innerBlocks }
 		</div>
 	);
 };

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An event that is both online and in person now shows its venue as the chosen one in the list of popular venues in its settings.

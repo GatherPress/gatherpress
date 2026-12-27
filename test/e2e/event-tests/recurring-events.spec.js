@@ -64,6 +64,22 @@ test.describe( 'Recurring events', () => {
 		return page;
 	};
 
+	const paragraph = ( text ) => `<!-- wp:paragraph -->\n<p>${ text }</p>\n<!-- /wp:paragraph -->\n\n`;
+
+	/**
+	 * Start the event's content with a paragraph, as another organizer would meanwhile.
+	 *
+	 * @param {string} text The paragraph's text.
+	 *
+	 * @return {Promise<Object>} The event.
+	 */
+	const setEventText = ( text ) =>
+		requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { content: `${ paragraph( text ) }${ content }` },
+		} );
+
 	const createPage = async ( blocks ) => {
 		const { id } = await requestUtils.rest( {
 			path: '/wp/v2/pages',
@@ -216,6 +232,103 @@ test.describe( 'Recurring events', () => {
 			await visitor.reload();
 			await expect( heading ).toHaveText( event.title );
 		} );
+	} );
+
+	test( 'an occurrence autosaved while its event changes keeps following the event', async ( { page, browser } ) => {
+		await seed();
+
+		const guest = `Guest author ${ Date.now() }`;
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+
+		const title = canvas.getByRole( 'textbox', { name: 'Add title' } );
+		// What the editor does by itself a minute after a change.
+		const autosave = () => page.evaluate( () => window.wp.data.dispatch( 'core/editor' ).autosave() );
+
+		await openOccurrence( page, event.eventId, label( 7 ) );
+
+		await test.step( 'autosave a title, which leaves the content in the editor', async () => {
+			await title.fill( 'Guest author' );
+			await autosave();
+			await expect( canvas.getByRole( 'document', { name: 'Block: RSVP', exact: true } ) ).toBeVisible();
+		} );
+
+		await test.step( 'autosave another once the event changed, which brings in the change', async () => {
+			await setEventText( 'Bring a pen.' );
+			await title.fill( guest );
+			await autosave();
+			await expect( canvas.getByText( 'Bring a pen.' ) ).toBeVisible();
+		} );
+
+		await test.step( 'publish, and see the title of the occurrence with the content of the event', async () => {
+			await publish( page );
+
+			const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+			await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
+			await expect( visitor.getByText( 'Bring a pen.' ) ).toBeVisible();
+			await setEventText( 'Bring a book.' );
+			await visitor.reload();
+			await expect( visitor.getByText( 'Bring a book.' ) ).toBeVisible();
+		} );
+	} );
+
+	test( 'an occurrence whose content change is undone keeps following the event', async ( { page, browser } ) => {
+		await seed( [], { content: `${ paragraph( 'Bring a pen.' ) }${ content }` } );
+
+		const guest = `Guest author ${ Date.now() }`;
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+
+		await openOccurrence( page, event.eventId, label( 7 ) );
+		await canvas.getByText( 'Bring a pen.' ).click();
+		await page.keyboard.press( 'End' );
+		await page.keyboard.type( ' Or two.' );
+		await expect( canvas.getByText( 'Bring a pen. Or two.' ) ).toBeVisible();
+		await page.getByRole( 'button', { name: 'Undo', exact: true } ).click();
+		await expect( canvas.getByText( 'Bring a pen.', { exact: true } ) ).toBeVisible();
+
+		await setEventText( 'Bring a book.' );
+		await canvas.getByRole( 'textbox', { name: 'Add title' } ).fill( guest );
+		await publish( page );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
+		await expect( visitor.getByText( 'Bring a book.' ) ).toBeVisible();
+		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
+	} );
+
+	test( 'a click below the content of an occurrence keeps it following the event', async ( { page, browser } ) => {
+		await seed( [], { content: `${ content }\n\n${ paragraph( 'Bring a pen.' ).trimEnd() }` } );
+
+		const guest = `Guest author ${ Date.now() }`;
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+		const blocks = () => page.evaluate( () => window.wp.data.select( 'core/block-editor' ).getBlockCount() );
+
+		await openOccurrence( page, event.eventId, label( 7 ) );
+		await expect( canvas.getByText( 'Bring a pen.' ) ).toBeVisible();
+
+		const before = await blocks();
+
+		await test.step( 'click below the last block, which adds an empty paragraph', async () => {
+			const last = canvas.getByText( 'Bring a pen.' );
+
+			await last.scrollIntoViewIfNeeded();
+
+			const { x, y, height } = await last.boundingBox();
+
+			await page.mouse.click( x + 20, y + height + 60 );
+			await expect.poll( blocks ).toBe( before + 1 );
+		} );
+
+		await canvas.getByRole( 'textbox', { name: 'Add title' } ).fill( guest );
+		await publish( page );
+		await setEventText( 'Bring a book.' );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( guest );
+		await expect( visitor.getByText( 'Bring a book.' ) ).toBeVisible();
+		await expect( visitor.getByText( 'Bring a pen.' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'an organizer cancels one occurrence, and the others still take RSVPs', async ( { page, browser } ) => {

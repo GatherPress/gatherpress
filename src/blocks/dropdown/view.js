@@ -147,18 +147,16 @@ const { actions } = store( 'gatherpress', {
 			} );
 
 			// Update the dropdown trigger text.
-			if ( dropdownTrigger && clickedAnchor ) {
+			if ( clickedAnchor ) {
 				dropdownTrigger.textContent =
 					clickedAnchor.textContent.trim();
 			}
 
 			// Close the dropdown menu.
-			if ( dropdownMenu ) {
-				dropdownMenu.classList.remove( 'gatherpress--is-visible' );
-				dropdownTrigger.setAttribute( 'aria-expanded', 'false' );
-				dismissHover( dropdownParent );
-				dropdownTrigger.focus();
-			}
+			dropdownMenu.classList.remove( 'gatherpress--is-visible' );
+			dropdownTrigger.setAttribute( 'aria-expanded', 'false' );
+			dismissHover( dropdownParent );
+			dropdownTrigger.focus();
 		},
 		/**
 		 * Opens or closes the dropdown panel.

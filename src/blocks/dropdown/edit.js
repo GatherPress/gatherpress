@@ -37,9 +37,11 @@ import { applyFilters } from '@wordpress/hooks';
  * Internal dependencies
  */
 import {
+	getBorderThickness,
 	getColor,
 	getDropdownId,
 	getDropdownStyles,
+	getPlainText,
 	getSelectedItemReset,
 	needsNewDropdownId,
 	useIsBlockOrDescendantSelected,
@@ -125,7 +127,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 
 	// Update `metadata.name` with the label value for the List View.
 	useEffect( () => {
-		const currentLabel = label || __( 'Dropdown', 'gatherpress' );
+		const currentLabel = getPlainText( label ) || __( 'Dropdown', 'gatherpress' );
 		const currentMetadata =
 			select( 'core/block-editor' ).getBlockAttributes( clientId )
 				?.metadata || {};
@@ -153,57 +155,17 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ actAsSelect, innerBlocks, selectedIndex, setAttributes ] );
 
+	// In select mode the label is the selected item's text. An index without an
+	// item is reset above.
 	useEffect( () => {
-		// Ensure this effect only runs when `actAsSelect` is enabled.
-		if ( ! actAsSelect ) {
+		const item = actAsSelect ? innerBlocks[ selectedIndex ] : null;
+
+		if ( ! item ) {
 			return;
 		}
-
-		// Validate innerBlocks exists and has items
-		if ( ! Array.isArray( innerBlocks ) || ! innerBlocks.length ) {
-			return;
-		}
-
-		// Validate selectedIndex is within bounds
-		if ( 0 > selectedIndex || selectedIndex >= innerBlocks.length ) {
-			return;
-		}
-
-		const selectedBlock = innerBlocks[ selectedIndex ];
-		const selectedBlockText = selectedBlock?.attributes?.text || '';
-
-		// Parse and extract plain text to remove any markup.
-		const plainTextLabel = new DOMParser()
-			.parseFromString( selectedBlockText, 'text/html' )
-			.body.textContent.trim();
-
-		// Update the label if it differs from the current one.
-		if ( plainTextLabel && plainTextLabel !== label ) {
-			setAttributes( { label: plainTextLabel } );
-		}
-	}, [ actAsSelect, selectedIndex, innerBlocks, label, setAttributes ] );
-
-	useEffect( () => {
-		// Only run if actAsSelect is enabled and there are inner blocks
-		if ( ! actAsSelect || ! innerBlocks.length ) {
-			return;
-		}
-
-		// Check if selectedIndex is valid
-		if ( 0 > selectedIndex || selectedIndex >= innerBlocks.length ) {
-			return;
-		}
-
-		const selectedBlockText =
-			innerBlocks[ selectedIndex ]?.attributes?.text || '';
-
-		// Parse the selected block's text to remove any HTML markup.
-		const plainTextLabel = new DOMParser()
-			.parseFromString( selectedBlockText, 'text/html' )
-			.body.textContent.trim();
 
 		const newLabel =
-			plainTextLabel ||
+			getPlainText( item.attributes.text ) ||
 			__( 'Item', 'gatherpress' ) + ` ${ selectedIndex + 1 }`;
 
 		// Only update if the label has changed
@@ -278,7 +240,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<RangeControl
 						__next40pxDefaultSize
 						label={ __( 'Dropdown Border Thickness', 'gatherpress' ) }
-						value={ dropdownBorderThickness || 1 }
+						value={ getBorderThickness( dropdownBorderThickness ) }
 						onChange={ ( value ) =>
 							setAttributes( { dropdownBorderThickness: value } )
 						}
@@ -419,12 +381,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								value={ selectedIndex }
 								options={ innerBlocks.map( ( block, index ) => {
 									// Parse and extract plain text to remove markup.
-									const plainTextLabel = new DOMParser()
-										.parseFromString(
-											block.attributes.text || '',
-											'text/html',
-										)
-										.body.textContent.trim();
+									const plainTextLabel = getPlainText( block.attributes.text );
 
 									/* translators: %d is the index of the item. */
 									const labelTemplate = __(
@@ -508,7 +465,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 				style={ {
 					display: isExpanded ? 'block' : 'none',
 					backgroundColor: getColor( itemBgColor, undefined ),
-					border: `${ dropdownBorderThickness || 1 }px solid ${ getColor( dropdownBorderColor, '#000000' ) }`,
+					border: `${ getBorderThickness( dropdownBorderThickness ) }px solid ${ getColor( dropdownBorderColor, '#000000' ) }`,
 					borderRadius: `${ dropdownBorderRadius || 0 }px`,
 					width: dropdownWidth,
 				} }

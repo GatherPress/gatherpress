@@ -18,7 +18,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
-use WP_Taxonomy;
 use WP_Term;
 
 /**
@@ -133,34 +132,12 @@ final class Feed_Request {
 				&& Setup::get_instance()->is_tax_like_type_for_event_supporting_types( $queried->post_type );
 		}
 
-		if ( is_tax() || is_post_type_archive() ) {
+		if ( is_tax() || is_category() || is_tag() || is_post_type_archive() ) {
 			return is_post_type_archive( get_post_types_by_support( Event::SUPPORT ) )
-				|| ( $queried instanceof WP_Term && $this->has_term_feed( $queried->taxonomy ) );
+				|| ( $queried instanceof WP_Term && Setup::get_instance()->has_term_feed( $queried->taxonomy ) );
 		}
 
 		// A link to a post the viewer can't see, such as a draft venue, is a 404 and not the whole site.
 		return ! is_404() && ! is_archive() && ! is_search();
-	}
-
-	/**
-	 * Checks if the terms of a taxonomy have a feed endpoint.
-	 *
-	 * `Setup` registers one for a public, viewable taxonomy with rewrites on an
-	 * event post type.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $taxonomy The taxonomy's name.
-	 *
-	 * @return bool True if the taxonomy's terms have a feed.
-	 */
-	private function has_term_feed( string $taxonomy ): bool {
-		$taxonomy_object = get_taxonomy( $taxonomy );
-
-		return $taxonomy_object instanceof WP_Taxonomy
-			&& $taxonomy_object->public
-			&& is_taxonomy_viewable( $taxonomy_object )
-			&& false !== $taxonomy_object->rewrite
-			&& Setup::get_instance()->has_post_type_for_taxonomy( $taxonomy );
 	}
 }

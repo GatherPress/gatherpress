@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A static map's link to OpenStreetMap or Google Maps now goes to the venue on the map. In a Query Loop or a template, or after a venue moved, it could go to another place or be missing.

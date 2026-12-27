@@ -6,20 +6,20 @@
  * @since TBD
  */
 
-namespace GatherPress\Core\Event\Repeat;
+namespace GatherPress\Core\Rsvp;
 
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 /**
- * Enum Rsvp_Choice.
+ * Enum Schedule_Change_Choice.
  *
  * The organizer picks one for the whole change, and can pick another for a
  * single occurrence.
  *
  * @since TBD
  */
-enum Rsvp_Choice: string {
+enum Schedule_Change_Choice: string {
 
 	/**
 	 * The choices, as a save sends them.

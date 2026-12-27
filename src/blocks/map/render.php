@@ -281,7 +281,11 @@ printf(
 if ( '' !== $gatherpress_static_map_url ) {
 	/* translators: %s: full address of the venue. */
 	$gatherpress_alt    = sprintf( __( 'Map of %s', 'gatherpress' ), $gatherpress_address );
-	$gatherpress_href   = (string) ( $attributes['href'] ?? '' );
+	$gatherpress_href   = Map_Block::get_link(
+		$attributes,
+		(string) ( $gatherpress_venue_meta['latitude'] ?? '' ),
+		(string) ( $gatherpress_venue_meta['longitude'] ?? '' )
+	);
 	$gatherpress_target = (string) ( $attributes['linkTarget'] ?? '' );
 	$gatherpress_rel    = (string) ( $attributes['rel'] ?? '' );
 

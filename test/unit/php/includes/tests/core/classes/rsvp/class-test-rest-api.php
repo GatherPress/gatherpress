@@ -133,7 +133,7 @@ class Test_Rest_Api extends Base {
 			'namespaces'
 		)[ sprintf( '%s/event', GATHERPRESS_REST_NAMESPACE ) ];
 
-		foreach ( array( 'rsvp', 'rsvp-form', 'rsvp-status-html', 'rsvp-responses' ) as $route ) {
+		foreach ( array( 'rsvp', 'rsvp-form', 'rsvp-status-html', 'rsvp-responses', 'repeat-rsvps-retry' ) as $route ) {
 			$this->assertEquals(
 				1,
 				$namespace[ sprintf( '/%s/event/%s', GATHERPRESS_REST_NAMESPACE, $route ) ] ?? 0,
@@ -152,6 +152,7 @@ class Test_Rest_Api extends Base {
 	 * @covers ::rsvp_form_route
 	 * @covers ::rsvp_status_html_route
 	 * @covers ::rsvp_responses_route
+	 * @covers ::repeat_rsvps_retry_route
 	 *
 	 * @return void
 	 */
@@ -165,10 +166,11 @@ class Test_Rest_Api extends Base {
 
 		$this->assertSame(
 			array(
-				'rsvp'             => WP_REST_Server::EDITABLE,
-				'rsvp-form'        => WP_REST_Server::EDITABLE,
-				'rsvp-status-html' => WP_REST_Server::EDITABLE,
-				'rsvp-responses'   => WP_REST_Server::READABLE,
+				'rsvp'               => WP_REST_Server::EDITABLE,
+				'rsvp-form'          => WP_REST_Server::EDITABLE,
+				'rsvp-status-html'   => WP_REST_Server::EDITABLE,
+				'rsvp-responses'     => WP_REST_Server::READABLE,
+				'repeat-rsvps-retry' => WP_REST_Server::CREATABLE,
 			),
 			$methods,
 			'Failed to assert the RSVP routes and their methods.'
@@ -3184,6 +3186,7 @@ class Test_Rest_Api extends Base {
 	 * Tests rsvp_responses_route protected method.
 	 *
 	 * @covers ::rsvp_responses_route
+	 * @covers ::repeat_rsvps_retry_route
 	 */
 	public function test_rsvp_responses_route(): void {
 		$instance = Rest_Api::get_instance();

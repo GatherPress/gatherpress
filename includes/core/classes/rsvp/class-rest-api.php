@@ -27,6 +27,7 @@ use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
 use WeakMap;
+use WP_Error;
 use WP_HTTP_Response;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -178,6 +179,7 @@ final class Rest_Api {
 			$this->rsvp_form_route(),
 			$this->rsvp_status_html_route(),
 			$this->rsvp_responses_route(),
+			$this->repeat_rsvps_retry_route(),
 		);
 	}
 
@@ -361,6 +363,36 @@ final class Rest_Api {
 						'validate_callback' => array( Validate::class, 'event_post_id' ),
 					),
 					'recurrence_id' => self::recurrence_id_arg(),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Define the REST route that finishes moving and canceling the RSVPs of removed occurrences.
+	 *
+	 * A schedule change is saved even when some of these RSVPs can't be. The
+	 * editor says how many are left, and asks this route to try them again.
+	 *
+	 * @since TBD
+	 *
+	 * @return RouteDefinition The REST route configuration.
+	 */
+	protected function repeat_rsvps_retry_route(): array {
+		return array(
+			'route' => 'repeat-rsvps-retry',
+			'args'  => array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'retry_repeat_rsvps' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
+					Event::edit_capability(),
+					(int) $request->get_param( 'post_id' )
+				),
+				'args'                => array(
+					'post_id' => array(
+						'required'          => true,
+						'validate_callback' => array( Validate::class, 'event_post_id' ),
+					),
 				),
 			),
 		);
@@ -1286,5 +1318,41 @@ final class Rest_Api {
 		}
 
 		return is_user_member_of_blog( $identifier );
+	}
+
+	/**
+	 * Move and cancel the RSVPs still to be changed, and queue the emails still to be sent.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return WP_REST_Response|WP_Error How many are left, as `unfinished_rsvps` and `unsent_rsvp_emails`, or an
+	 *                                   error while another save of the schedule is in progress.
+	 */
+	public function retry_repeat_rsvps( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post_id = (int) $request->get_param( 'post_id' );
+		$change  = new Schedule_Change( $post_id );
+		$done    = ( new Event( $post_id ) )->rules()->locked(
+			static function () use ( $change ): bool {
+				$change->finish();
+
+				return true;
+			}
+		);
+
+		if ( is_wp_error( $done ) ) {
+			$done->add_data( array( 'status' => 409 ) );
+
+			return $done;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'unfinished_rsvps'   => $change->unfinished(),
+				'unsent_rsvp_emails' => $change->unsent(),
+			)
+		);
 	}
 }

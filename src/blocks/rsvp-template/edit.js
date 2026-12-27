@@ -128,13 +128,13 @@ const List = ( {
 	postId,
 } ) => (
 	<>
-		{ responses?.map( ( { commentId, ...response }, index ) => {
+		{ responses.map( ( { commentId, ...response } ) => {
 			// Force commentId to be an integer
 			const forcedCommentId = parseInt( commentId, 10 );
 
 			return (
 				<BlockContextProvider
-					key={ forcedCommentId || index }
+					key={ forcedCommentId }
 					value={ {
 						commentId:
 								0 > forcedCommentId ? null : forcedCommentId,
@@ -168,9 +168,9 @@ const Edit = ( { clientId, context } ) => {
 	const rsvpLimit = context?.[ 'gatherpress/rsvpLimit' ] ?? 8;
 	const postId = context?.postId;
 
-	// Initialize active RSVP ID.
+	// Without RSVPs this is NaN, and the example is the active one.
 	const [ activeRsvpId, setActiveRsvpId ] = useState(
-		parseInt( rsvpResponses?.attending?.records?.[ 0 ]?.commentId, 10 ) ?? null,
+		parseInt( rsvpResponses?.attending?.records?.[ 0 ]?.commentId, 10 ),
 	);
 
 	// The RSVP whose preview the user activated, until its template takes focus.
@@ -211,7 +211,7 @@ const Edit = ( { clientId, context } ) => {
 			activeRsvpId={ activeRsvpId }
 			activateRsvp={ activateRsvp }
 			activatedRsvpId={ activatedRsvpId }
-			firstRsvpId={ rsvps[ 0 ]?.commentId }
+			firstRsvpId={ rsvps[ 0 ].commentId }
 			postId={ postId }
 		/>
 	);
