@@ -676,6 +676,69 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
+	 * Nobody is told their RSVP was canceled while a later change still has to move it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_pending
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::line
+	 *
+	 * @return void
+	 */
+	public function test_email_while_a_later_change_is_unfinished(): void {
+		$post_id = $this->series();
+		$change  = new Schedule_Change( $post_id );
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '12', 'bob@example.test' );
+		$held = $this->respond( $post_id, '12', 'cat@example.test' );
+		$this->change( $post_id, array( 'default' => 'next' ) );
+		// The later change leaves one that waits for approval on its removed occurrence.
+		wp_set_comment_status( $this->moved_to( $held ), 'hold' );
+
+		// February 2 is removed too, and its RSVPs can't be moved yet.
+		$rules = ( new Event( $post_id ) )->rules();
+		$rows  = array(
+			array_merge( $rules->all()[0]->to_meta(), array( 'rrule' => 'FREQ=WEEKLY;INTERVAL=8;BYDAY=MO' ) ),
+		);
+
+		$this->refusing(
+			array( 'UPDATE', Schedule_Change::MOVED ),
+			static fn() => $change->follow( static fn() => $rules->replace( $rows ), array( 'default' => 'next' ) )
+		);
+		$this->assertTrue( $change->is_pending( '20990202T190000' ) );
+		$this->assertFalse( $change->is_pending( '20990302T190000' ) );
+
+		// The job has moved only the first by the time the email goes out.
+		$this->assertCount( 1, $change->finish( 0 ) );
+		$this->assertTrue( $change->carries_on() );
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertCount( 3, $this->sent );
+		$this->assertStringContainsString( 'Your RSVP is now for March 2, 2099', $messages['ann@example.test'] );
+		$this->assertStringContainsString(
+			'January 12, 2099 7:00 pm is no longer on the schedule. Your RSVP is still being updated.',
+			$messages['bob@example.test']
+		);
+		$this->assertStringNotContainsString( 'canceled', $messages['bob@example.test'] );
+		$this->assertStringContainsString( 'your RSVP for it was canceled', $messages['cat@example.test'] );
+
+		// The email about the later change has the date it moved to.
+		$this->sent = array();
+		Schedule_Change_Job::get_instance()->run( $post_id );
+		$this->run_mail_jobs();
+		$this->assertFalse( $change->is_pending( '20990202T190000' ) );
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertEqualsCanonicalizing( array( 'ann@example.test', 'bob@example.test' ), array_keys( $messages ) );
+		$this->assertStringContainsString( 'Your RSVP is now for March 2, 2099', $messages['bob@example.test'] );
+	}
+
+	/**
 	 * An anonymous RSVP keeps its stored name hidden, and is canceled where it can't stay anonymous.
 	 *
 	 * @since TBD
@@ -904,11 +967,12 @@ class Test_Schedule_Change extends Base {
 			string $old,
 			?string $current,
 			Status $status,
-			bool $held = false
+			bool $held = false,
+			bool $waits = false
 		): string => Utility::invoke_hidden_method(
 			$email,
 			'line',
-			array( $post_id, $old, $current, $status, $held )
+			array( $post_id, $old, $current, $status, $held, $waits )
 		);
 
 		$this->assertStringContainsString(
@@ -920,6 +984,10 @@ class Test_Schedule_Change extends Base {
 			$line( '20990112T190000', '20990202T190000', Status::ATTENDING, true )
 		);
 		$this->assertStringContainsString( 'canceled', $line( 'gone', null, Status::NO_STATUS ) );
+		$this->assertStringContainsString(
+			'still being updated',
+			$line( '20990112T190000', null, Status::ATTENDING, false, true )
+		);
 		$this->assertFalse( $email->queue( $post_id, array( 999999 => '20990112T190000' ) ) );
 		$this->assertNull( Utility::invoke_hidden_method( $email, 'recipient', array( 0 ) ) );
 		$this->assertSame( array(), Utility::invoke_hidden_method( $email, 'recipients', array( array() ) ) );
