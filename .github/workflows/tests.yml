@@ -26,6 +26,8 @@ on:
     paths:
       - '.github/workflows/tests.yml'
       - '.github/coverage-config.json'
+      - '.github/scripts/*coverage*'
+      - 'sonar-project.properties'
       - 'includes/**'
       - 'test/unit/php**'
       - 'test/unit/js**'

@@ -22,12 +22,12 @@ const { state: gatherPressState } = store( 'gatherpress' );
  *
  * @since 0.34.0
  *
- * @param {*}           [error=null]   Optional error to log for debugging.
+ * @param {*}           error          The error to log for debugging, or null when the server answered.
  * @param {string|null} [message=null] Why the server refused the RSVP, already translated.
  *
  * @return {void}
  */
-function notifyRsvpFailure( error = null, message = null ) {
+function notifyRsvpFailure( error, message = null ) {
 	// eslint-disable-next-line no-console
 	console.warn( 'RSVP API request failed:', error );
 	// eslint-disable-next-line no-alert

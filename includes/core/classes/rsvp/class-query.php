@@ -119,6 +119,7 @@ final class Query {
 	 * based on the 'count' parameter.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Loads the accounts together.
 	 *
 	 * @param array<string, mixed> $args Arguments for retrieving RSVPs.
 	 *
@@ -137,6 +138,12 @@ final class Query {
 
 		remove_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
 
+		// The query prepares each comment for the viewer, which reads its account. So the accounts are loaded before
+		// that, from the IDs alone. WordPress keeps those for the query that follows, which doesn't look them up again.
+		if ( empty( $args['count'] ) && 'ids' !== ( $args['fields'] ?? '' ) ) {
+			$this->prime( (array) get_comments( array( 'fields' => 'ids' ) + $args ) );
+		}
+
 		$rsvps = get_comments( $args );
 
 		add_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
@@ -146,6 +153,33 @@ final class Query {
 		}
 
 		return (array) $rsvps;
+	}
+
+	/**
+	 * Load many RSVPs together, with their meta and accounts, before each is read on its own.
+	 *
+	 * So the number of queries doesn't grow with the number of RSVPs. What is loaded already isn't loaded again.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $comment_ids The RSVP comment IDs. Anything else, which a plugin can return for a
+	 *                                              query, is skipped.
+	 *
+	 * @return void
+	 */
+	public function prime( array $comment_ids ): void {
+		$comment_ids = array_map( 'intval', array_filter( $comment_ids, 'is_numeric' ) );
+
+		// The meta is loaded together too, once any of it is read.
+		_prime_comment_caches( $comment_ids );
+
+		// As stored, since reading them for the viewer is what needs the accounts.
+		$user_ids = array_map(
+			static fn( int $comment_id ): int => (int) Comment_Access::get_stored_comment( $comment_id )?->user_id,
+			$comment_ids
+		);
+
+		cache_users( array_unique( array_filter( $user_ids ) ) );
 	}
 
 	/**
