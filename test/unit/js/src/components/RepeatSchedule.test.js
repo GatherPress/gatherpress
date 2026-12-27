@@ -66,13 +66,17 @@ jest.mock( '@wordpress/components', () => {
 			label,
 			onClick,
 			isPressed,
+			id,
 			'aria-label': ariaLabel,
+			'aria-labelledby': labelledBy,
 			'aria-describedby': describedBy,
 		}, ref ) => (
 			<button
 				ref={ ref }
+				id={ id }
 				type="button"
 				aria-label={ label ?? ariaLabel }
+				aria-labelledby={ labelledBy }
 				aria-describedby={ describedBy }
 				aria-pressed={ isPressed }
 				onClick={ onClick }
@@ -92,6 +96,17 @@ jest.mock( '@wordpress/components', () => {
 				onChange={ ( e ) => onChange( `${ e.target.value }T00:00:00` ) }
 			/>
 		),
+		DateTimePicker: ( { currentDate, isInvalidDate, onChange } ) => (
+			<input
+				aria-label="Pick a date and time"
+				ref={ ( el ) => el && Object.assign( el, { isInvalidDate } ) }
+				value={ currentDate }
+				onChange={ ( e ) => onChange( e.target.value ) }
+			/>
+		),
+		Flex: ( { children } ) => <div>{ children }</div>,
+		FlexItem: ( { children } ) => <div>{ children }</div>,
+		PanelRow: ( { children } ) => <div>{ children }</div>,
 		Dropdown: ( { renderToggle, renderContent } ) => (
 			<div>
 				{ renderToggle( { isOpen: false, onToggle: () => {} } ) }
@@ -123,9 +138,6 @@ jest.mock( '@wordpress/components', () => {
 				) ) }
 			</select>
 		) ),
-		TextControl: ( { label, value, type, onChange } ) => (
-			<input aria-label={ label } type={ type } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
-		),
 		__experimentalHStack: ( { children, role, 'aria-label': label } ) => (
 			<div role={ role } aria-label={ label }>
 				{ children }
@@ -134,9 +146,9 @@ jest.mock( '@wordpress/components', () => {
 		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 		__experimentalText: ( { children, id } ) => <p id={ id }>{ children }</p>,
 		__experimentalInputControlSuffixWrapper: ( { children } ) => <span>{ children }</span>,
-		__experimentalNumberControl: ( { label, 'aria-label': ariaLabel, value, suffix, onChange } ) => (
+		__experimentalNumberControl: ( { label, value, suffix, onChange } ) => (
 			<span>
-				<input aria-label={ ariaLabel ?? label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+				<input aria-label={ label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 				{ suffix }
 			</span>
 		),
@@ -509,41 +521,39 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 		openControls();
 
-		const applyFrom = within( screen.getByRole( 'group', { name: 'New schedule from' } ) );
+		const start = screen.getByLabelText( 'Pick a date and time' );
 
-		expect( applyFrom.getByRole( 'button' ) ).toHaveAttribute(
+		expect( screen.getByRole( 'button', { name: /^Date & time start/ } ) ).toHaveAttribute(
 			'aria-describedby',
 			screen.getByText( 'Occurrences before this date stay as they were.' ).id,
 		);
-		expect( applyFrom.getByLabelText( 'Pick an occurrence' ) ).toHaveValue( tomorrow );
+
+		expect( start ).toHaveValue( `${ tomorrow } 19:00:00` );
 
 		// Tomorrow and later stay selectable.
-		const fromInvalid = applyFrom.getByLabelText( 'Pick an occurrence' ).isInvalidDate;
 		const dayAfter = moment.utc( tomorrow ).add( 1, 'day' ).format( 'YYYY-MM-DD' );
 
-		expect( fromInvalid( new Date( `${ tomorrow }T12:00:00` ) ) ).toBe( false );
-		expect( fromInvalid( new Date( `${ dayAfter }T12:00:00` ) ) ).toBe( false );
+		expect( start.isInvalidDate( new Date( '2000-01-01T12:00:00' ) ) ).toBe( true );
+		expect( start.isInvalidDate( new Date( `${ tomorrow }T12:00:00` ) ) ).toBe( false );
+		expect( start.isInvalidDate( new Date( `${ dayAfter }T12:00:00` ) ) ).toBe( false );
 
-		fireEvent.change( screen.getByLabelText( 'Time' ), { target: { value: '20:00' } } );
-		expect( lastSaved() ).toEqual( { pattern: expect.objectContaining( { times: [ '20:00' ] } ), from: tomorrow } );
+		fireEvent.change( start, { target: { value: '2099-06-01T20:00:00' } } );
+		expect( lastSaved() ).toEqual( {
+			pattern: expect.objectContaining( { times: [ '20:00' ], duration: 90 } ),
+			from: '2099-06-01',
+		} );
 
-		fireEvent.change( screen.getByLabelText( 'Time' ), { target: { value: '' } } );
-		expect( lastSaved().pattern.times ).toEqual( [ '19:00' ] );
-
-		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '60' } } );
-		expect( lastSaved().pattern.duration ).toBe( 60 );
-
-		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '' } } );
-		expect( lastSaved().pattern.duration ).toBe( 0 );
-
-		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '600000' } } );
-		expect( lastSaved().pattern.duration ).toBe( 527040 );
-
-		fireEvent.change( applyFrom.getByLabelText( 'Pick an occurrence' ), { target: { value: '2099-06-01' } } );
-		expect( lastSaved().from ).toBe( '2099-06-01' );
-
-		fireEvent.change( applyFrom.getByLabelText( 'Pick an occurrence' ), { target: { value: '2000-01-01' } } );
+		// Typed, which can be before tomorrow.
+		fireEvent.change( start, { target: { value: '2000-01-01T20:00:00' } } );
 		expect( lastSaved().from ).toBe( tomorrow );
+
+		// The event's own dropdown, with its presets.
+		expect( screen.getByLabelText( 'Duration' ) ).toHaveValue( '1.5' );
+		fireEvent.change( screen.getByLabelText( 'Duration' ), { target: { value: '1' } } );
+		expect( lastSaved() ).toEqual( {
+			pattern: expect.objectContaining( { times: [ '19:00' ], duration: 60 } ),
+			from: tomorrow,
+		} );
 	} );
 
 	it( 'shows a started series\' current schedule, and its controls only to change it', () => {
@@ -552,15 +562,15 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByText( 'Current schedule' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
-		expect( screen.getByText( '7:00 pm, 90 minutes' ) ).toBeInTheDocument();
+		expect( screen.getByText( '7:00 pm, 1.5 hours' ) ).toBeInTheDocument();
 		expect( screen.queryByLabelText( 'Repeats' ) ).not.toBeInTheDocument();
-		expect( screen.queryByRole( 'group', { name: 'New schedule from' } ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'button', { name: /^Date & time start/ } ) ).not.toBeInTheDocument();
 
 		openControls();
 
 		// The button is gone, so focus moves to the group that took its place.
 		expect( screen.getByRole( 'group', { name: 'New schedule' } ) ).toHaveFocus();
-		expect( screen.getByRole( 'group', { name: 'New schedule from' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: /^Date & time start/ } ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'button', { name: 'Change the schedule' } ) ).not.toBeInTheDocument();
 		// Only the current schedule, as nothing has changed yet.
 		expect( screen.getAllByText( /Every week on Monday/ ) ).toHaveLength( 1 );
@@ -590,8 +600,8 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'From June 1, 2099: Every 2 weeks on Monday.' ) ).toBeInTheDocument();
-		expect( screen.getByText( '7:00 pm, 90 minutes' ) ).toBeInTheDocument();
-		expect( screen.getByText( '8:00 pm, 90 minutes' ) ).toBeInTheDocument();
+		expect( screen.getByText( '7:00 pm, 1.5 hours' ) ).toBeInTheDocument();
+		expect( screen.getByText( '8:00 pm, 1.5 hours' ) ).toBeInTheDocument();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Keep the current schedule' } ) );
 		// The very value that was saved, so the editor has nothing left to save.
@@ -637,10 +647,10 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.getByText( 'From December 7, 2026: Does not repeat.' ) ).toBeInTheDocument();
 
-		fireEvent.change(
-			within( screen.getByRole( 'group', { name: 'New schedule from' } ) ).getByLabelText( 'Pick an occurrence' ),
-			{ target: { value: '2099-06-01' } },
-		);
+		// A stop has a date, but no time or length.
+		expect( screen.getByRole( 'button', { name: /^Date start/ } ) ).toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Duration' ) ).not.toBeInTheDocument();
+		fireEvent.change( screen.getByLabelText( 'Pick an occurrence' ), { target: { value: '2099-06-01' } } );
 		expect( lastSaved() ).toEqual( { pattern: null, from: '2099-06-01' } );
 	} );
 
@@ -651,11 +661,11 @@ describe( 'RepeatSchedule component', () => {
 		const { rerender } = render( <RepeatSchedule /> );
 
 		expect( screen.queryByText( 'Current schedule' ) ).not.toBeInTheDocument();
-		expect( screen.queryByRole( 'group', { name: 'New schedule from' } ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'button', { name: /^Date & time start/ } ) ).not.toBeInTheDocument();
 
 		mockEditor( { ...started, edited: { pattern: weekly, from: tomorrow } } );
 		rerender( <RepeatSchedule /> );
-		expect( screen.getByRole( 'group', { name: 'New schedule from' } ) ).toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: /^Date & time start/ } ) ).toBeInTheDocument();
 	} );
 
 	it( 'saves a choice for removed RSVPs with the change, without asking the preview about it', () => {
@@ -720,9 +730,7 @@ describe( 'RepeatSchedule component', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
 		render( <RepeatSchedule /> );
 
-		expect(
-			within( screen.getByRole( 'group', { name: 'New schedule from' } ) ).getByLabelText( 'Pick an occurrence' ),
-		).toHaveValue( tomorrow );
+		expect( screen.getByLabelText( 'Pick a date and time' ) ).toHaveValue( `${ tomorrow } 19:00:00` );
 		expect( lastSaved().from ).toBe( tomorrow );
 	} );
 
@@ -739,14 +747,12 @@ describe( 'RepeatSchedule component', () => {
 		} );
 		render( <RepeatSchedule /> );
 
-		expect(
-			within( screen.getByRole( 'group', { name: 'New schedule from' } ) ).getByLabelText( 'Pick an occurrence' ),
-		).toHaveValue( '2099-06-01' );
-		expect( screen.queryByLabelText( 'Time' ) ).not.toBeInTheDocument();
+		expect( screen.getByRole( 'button', { name: /^Date start/ } ) ).toBeInTheDocument();
+		expect( screen.queryByLabelText( 'Duration' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'From June 1, 2099: Every week on Monday.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'reads an edit without a pattern as not repeating, and blank time and length fields', () => {
+	it( 'reads an edit without a pattern as not repeating, and one without a time or length as having the event\'s', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited: {} } );
 		const { unmount } = render( <RepeatSchedule /> );
 
@@ -758,9 +764,8 @@ describe( 'RepeatSchedule component', () => {
 		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
 		render( <RepeatSchedule /> );
 
-		expect( screen.getByLabelText( 'Time' ) ).toHaveValue( '' );
-		expect( screen.getByLabelText( 'Length in minutes' ) ).toHaveValue( null );
-		expect( screen.getByText( 'minutes' ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Pick a date and time' ) ).toHaveValue( `${ tomorrow } 19:00:00` );
+		expect( screen.getByLabelText( 'Duration' ) ).toHaveValue( '1.5' );
 	} );
 
 	it( 'says when a series ended', () => {
@@ -772,7 +777,7 @@ describe( 'RepeatSchedule component', () => {
 		render( <RepeatSchedule /> );
 
 		expect( screen.getByText( /This series ended on/ ) ).toBeInTheDocument();
-		expect( screen.queryByText( '7:00 pm, 90 minutes' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( '7:00 pm, 1.5 hours' ) ).not.toBeInTheDocument();
 		expect( screen.queryByLabelText( 'Repeats' ) ).not.toBeInTheDocument();
 
 		openControls();
@@ -989,9 +994,9 @@ describe( 'RepeatSchedule component', () => {
 		const { rerender } = render( <RepeatSchedule /> );
 
 		openControls();
-		fireEvent.change( screen.getByLabelText( 'Time' ), { target: { value: '20:00' } } );
+		fireEvent.change( screen.getByLabelText( 'Pick a date and time' ), { target: { value: `${ tomorrow }T20:00:00` } } );
 		rerender( <RepeatSchedule /> );
-		fireEvent.change( screen.getByLabelText( 'Length in minutes' ), { target: { value: '60' } } );
+		fireEvent.change( screen.getByLabelText( 'Duration' ), { target: { value: '1' } } );
 		rerender( <RepeatSchedule /> );
 		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
 

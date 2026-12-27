@@ -8,7 +8,6 @@ import {
 	Notice,
 	RadioControl,
 	SelectControl,
-	TextControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHStack as HStack,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -28,6 +27,11 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
+
+/**
+ * External dependencies
+ */
+import moment from 'moment';
 
 /**
  * Internal dependencies
@@ -51,7 +55,9 @@ import {
 	tomorrowIn,
 	weekdayName,
 } from '../../helpers/repeat';
+import DateTimeField from '../DateTimeField';
 import DateField from './DateField';
+import Length from './Length';
 import Preview from './Preview';
 
 /**
@@ -183,11 +189,12 @@ const RepeatSchedule = () => {
 			editedJson: editor.getEditedPostAttribute( 'meta' )?.gatherpress_datetime,
 			savedAllDay: Boolean( editor.getCurrentPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 			dateTimeStart: datetime.getDateTimeStart(),
+			dateTimeEnd: datetime.getDateTimeEnd(),
 			timezone: datetime.getTimezone(),
 			isAllDay: Boolean( editor.getEditedPostAttribute( 'meta' )?.gatherpress_is_all_day ),
 		};
 	}, [] );
-	const { saved, edited, status, savedJson, editedJson, savedAllDay, dateTimeStart, timezone, isAllDay } = state;
+	const { saved, edited, status, savedJson, editedJson, savedAllDay, dateTimeStart, dateTimeEnd, timezone, isAllDay } = state;
 	const started = hasStarted( status, savedJson );
 	const isEdited = edited !== saved;
 	// A save that moves an unstarted series' occurrences, or turns all day on or off, replans it from its saved
@@ -347,6 +354,9 @@ const RepeatSchedule = () => {
 	 */
 	const change = ( changes ) => update( { ...pattern, ...changes } );
 	const choices = monthlyChoices( dateTimeStart );
+	// Without a time or length of its own, a pattern has the event's, as the server gives it.
+	const time = pattern?.times?.[ 0 ] ?? dateTimeStart.slice( 11, 16 );
+	const eventLength = moment.utc( dateTimeEnd ).diff( moment.utc( dateTimeStart ), 'minutes' );
 	const selectedChoice = pattern ? matchingChoice( choices, pattern ) : null;
 	// A started series' pattern can pick a day the change date doesn't offer; it stays a choice.
 	const monthlyOptions = [
@@ -366,19 +376,43 @@ const RepeatSchedule = () => {
 		newTime = isEdited && pattern && ! isAllDay ? timeAndLength( pattern ) : '';
 	}
 
-	const fromField = (
-		<VStack spacing={ 1 }>
-			<DateField
-				label={ __( 'New schedule from', 'gatherpress' ) }
-				value={ from }
-				min={ tomorrow }
-				describedBy={ fromHelpId }
-				onChange={ ( value ) => update( pattern, { from: value >= tomorrow ? value : tomorrow } ) }
-			/>
-			<Text id={ fromHelpId } variant="muted">
-				{ __( 'Occurrences before this date stay as they were.', 'gatherpress' ) }
-			</Text>
-		</VStack>
+	// A stop has no time, only the date it applies from.
+	const isDateOnly = isAllDay || ! pattern;
+	// The same fields as the event's own date and time, in Event settings.
+	const dateFields = (
+		<>
+			<VStack spacing={ 1 }>
+				<DateTimeField
+					id="gatherpress-repeat-schedule-start"
+					label={ isDateOnly ? __( 'Date start', 'gatherpress' ) : __( 'Date & time start', 'gatherpress' ) }
+					value={ `${ from } ${ time }:00` }
+					timezone={ timezone }
+					isDateOnly={ isDateOnly }
+					isInvalidDate={ ( date ) => moment( date ).format( 'YYYY-MM-DD' ) < tomorrow }
+					describedBy={ fromHelpId }
+					onChange={ ( picked ) => {
+						const date = picked.slice( 0, 10 );
+
+						update(
+							isDateOnly ? pattern : { ...pattern, times: [ picked.slice( 11, 16 ) ] },
+							// The picker's typed fields take an earlier date too.
+							{ from: date >= tomorrow ? date : tomorrow },
+						);
+					} }
+				/>
+				<Text id={ fromHelpId } variant="muted">
+					{ __( 'Occurrences before this date stay as they were.', 'gatherpress' ) }
+				</Text>
+			</VStack>
+			{ ! isDateOnly && (
+				<Length
+					start={ `${ from } ${ time }` }
+					length={ pattern.duration ?? eventLength }
+					timezone={ timezone }
+					onChange={ ( duration ) => change( { duration } ) }
+				/>
+			) }
+		</>
 	);
 
 	const scheduledChange = showScheduled && (
@@ -547,47 +581,7 @@ const RepeatSchedule = () => {
 							{ endError }
 						</Text>
 					) }
-					{ started && ! isRunning && fromField }
-					{ started && ! isAllDay && (
-						<HStack spacing={ 2 } alignment="top">
-							<div style={ { flex: '1 1 0', minWidth: 0 } }>
-								<TextControl
-									type="time"
-									label={ __( 'Time', 'gatherpress' ) }
-									value={ pattern.times?.[ 0 ] ?? '' }
-									onChange={ ( value ) => change( value ? { times: [ value ] } : {} ) }
-									__next40pxDefaultSize
-								/>
-							</div>
-							<div style={ { flex: '1 1 0', minWidth: 0 } }>
-								<NumberControl
-									label={ __( 'Length', 'gatherpress' ) }
-									// The unit shows beside the number, which assistive technology doesn't read with the label.
-									aria-label={ __( 'Length in minutes', 'gatherpress' ) }
-									min={ 0 }
-									max={ 527040 }
-									value={ pattern.duration ?? '' }
-									suffix={
-										<InputControlSuffixWrapper>
-											{ _nx(
-												'minute',
-												'minutes',
-												pattern.duration ?? 0,
-												'unit after a length',
-												'gatherpress',
-											) }
-										</InputControlSuffixWrapper>
-									}
-									onChange={ ( value ) =>
-										change( {
-											duration: Math.min( 527040, Math.max( 0, parseInt( value, 10 ) || 0 ) ),
-										} )
-									}
-									__next40pxDefaultSize
-								/>
-							</div>
-						</HStack>
-					) }
+					{ started && ! isRunning && dateFields }
 				</>
 			) }
 			<Text weight={ 500 } aria-live="polite">
@@ -631,7 +625,6 @@ const RepeatSchedule = () => {
 				<fieldset
 					ref={ newScheduleRef }
 					tabIndex={ -1 }
-					aria-label={ __( 'New schedule', 'gatherpress' ) }
 					style={ {
 						border: 0,
 						borderTop: '1px solid #ddd',
@@ -642,8 +635,11 @@ const RepeatSchedule = () => {
 						padding: '16px 0 0',
 					} }
 				>
-					<VStack spacing={ 4 }>
-						{ isRunning && fromField }
+					<BaseControl.VisualLabel as="legend" style={ { float: 'left' } }>
+						{ __( 'New schedule', 'gatherpress' ) }
+					</BaseControl.VisualLabel>
+					<VStack spacing={ 4 } style={ { clear: 'both' } }>
+						{ isRunning && dateFields }
 						{ controls }
 						<Button
 							variant="link"

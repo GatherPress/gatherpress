@@ -468,30 +468,39 @@ test.describe( 'Recurring events', () => {
 		const panel = page.getByRole( 'tabpanel', { name: 'Event' } );
 		const newSchedule = panel.getByRole( 'group', { name: 'New schedule', exact: true } );
 		const change = panel.getByRole( 'button', { name: 'Change the schedule' } );
-		const time = newSchedule.getByLabel( 'Time', { exact: true } );
+		const start = newSchedule.getByRole( 'button', { name: /^Date & time start/ } );
+		const pickHour = async ( hour ) => {
+			await start.click();
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).fill( hour );
+			await page.getByRole( 'spinbutton', { name: 'Hours' } ).press( 'Enter' );
+			await expect( start ).toContainText( `${ hour }:00 pm` );
+			// Closes the picker, which covers the fields below.
+			await page.keyboard.press( 'Escape' );
+		};
 
 		await test.step( 'the event opens with its current schedule, and no change', async () => {
-			await expect( panel.getByText( '7:00 pm, 60 minutes' ) ).toBeVisible();
+			await expect( panel.getByText( '7:00 pm, 1 hour' ) ).toBeVisible();
 			await expect( panel.getByText( 'This is the first date of the series.' ) ).toBeVisible();
 			await expect( newSchedule ).toHaveCount( 0 );
 		} );
 
 		await test.step( 'keep the current schedule after all', async () => {
 			await change.click();
-			await time.fill( '21:00' );
+			await pickHour( '9' );
 			await expect( panel.getByText( 'Saving this change will:' ) ).toBeVisible();
 			await newSchedule.getByRole( 'button', { name: 'Keep the current schedule' } ).click();
 			await expect( newSchedule ).toHaveCount( 0 );
 			await expect( panel.getByText( 'Saving this change will:' ) ).toHaveCount( 0 );
 		} );
 
-		await test.step( 'start an hour later from tomorrow', async () => {
+		await test.step( 'start an hour later from tomorrow, for longer', async () => {
 			await change.click();
-			await expect( time ).toHaveValue( '19:00' );
-			await time.fill( '20:00' );
+			await expect( start ).toContainText( '7:00 pm' );
+			await pickHour( '8' );
+			await newSchedule.getByRole( 'combobox', { name: 'Duration' } ).selectOption( '2 hours' );
 			await save( page );
 			await expect( newSchedule ).toHaveCount( 0 );
-			await expect( panel.getByText( '8:00 pm, 60 minutes' ) ).toBeVisible();
+			await expect( panel.getByText( '8:00 pm, 2 hours' ) ).toBeVisible();
 		} );
 
 		const visitor = await view( browser, occurrenceUrl( -42 ) );

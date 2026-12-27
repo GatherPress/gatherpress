@@ -13,7 +13,7 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { createMomentWithTimezone, isManualOffset } from './datetime';
+import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
 
 /**
  * The REST field the schedule is read and saved through.
@@ -568,13 +568,46 @@ export function summarize( pattern ) {
 }
 
 /**
- * A pattern's time of day and length, such as "7:00 pm, 90 minutes".
+ * The longest an occurrence can last, in minutes, as the server allows.
+ *
+ * @since TBD
+ *
+ * @type {number}
+ */
+export const MAX_LENGTH = 527040;
+
+/**
+ * The Duration dropdown's preset for a length.
+ *
+ * @since TBD
+ *
+ * @param {number} length The length, in minutes.
+ *
+ * @return {Object|undefined} The option, or undefined when the length is none of them.
+ */
+export function presetFor( length ) {
+	return durationOptions().find( ( { value } ) => value && Math.round( value * 60 ) === length );
+}
+
+/**
+ * A time of day in the site's time format.
+ *
+ * @since TBD
+ *
+ * @param {moment.Moment} time The time, in UTC.
+ *
+ * @return {string} Such as "7:00 pm".
+ */
+const formatTime = ( time ) => dateI18n( getSettings().formats.time, time.toISOString(), true );
+
+/**
+ * A pattern's time of day and length, such as "7:00 pm, 1 hour" or "7:00 pm to 8:45 pm".
  *
  * @since TBD
  *
  * @param {Object} pattern The pattern, as the field describes a rule.
  *
- * @return {string} The time, in the site's format, with the length if there is one, or empty without a time.
+ * @return {string} The start, with the length's name in the Duration dropdown or else the end, or empty without a time.
  */
 export function timeAndLength( pattern ) {
 	const time = pattern.times?.[ 0 ];
@@ -584,17 +617,34 @@ export function timeAndLength( pattern ) {
 	}
 
 	// A time of day alone: read and formatted in UTC, so no timezone moves it.
-	const start = dateI18n( getSettings().formats.time, `2001-01-01T${ time }:00Z`, true );
+	const start = moment.utc( `2001-01-01T${ time }` );
+	const length = pattern.duration ?? 0;
 
-	if ( ! pattern.duration ) {
-		return start;
+	if ( ! length ) {
+		return formatTime( start );
+	}
+
+	const preset = presetFor( length );
+
+	if ( preset ) {
+		/* translators: 1: A time of day. 2: A length, such as "1.5 hours". */
+		return sprintf( __( '%1$s, %2$s', 'gatherpress' ), formatTime( start ), preset.label );
+	}
+
+	const end = start.clone().add( length, 'minutes' );
+	/* translators: 1: The time of day something starts. 2: The time of day it ends. */
+	const range = sprintf( __( '%1$s to %2$s', 'gatherpress' ), formatTime( start ), formatTime( end ) );
+	const days = end.clone().startOf( 'day' ).diff( start.clone().startOf( 'day' ), 'days' );
+
+	if ( ! days ) {
+		return range;
 	}
 
 	return sprintf(
-		/* translators: 1: A time of day. 2: A length in minutes. */
-		_n( '%1$s, %2$d minute', '%1$s, %2$d minutes', pattern.duration, 'gatherpress' ),
-		start,
-		pattern.duration,
+		/* translators: 1: A start and end time, such as "7:00 pm to 1:00 am". 2: A number of days. */
+		_n( '%1$s, %2$d day later', '%1$s, %2$d days later', days, 'gatherpress' ),
+		range,
+		days,
 	);
 }
 
