@@ -69,6 +69,18 @@ final class Schedule_Change {
 	const PENDING_META = '_gatherpress_pending_rsvp_choices';
 
 	/**
+	 * Post meta key holding the changes whose attendees are still to be emailed.
+	 *
+	 * The removed occurrence's recurrence ID, by the comment ID of the RSVP that
+	 * was moved or canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const UNSENT_META = '_gatherpress_unsent_rsvp_changes';
+
+	/**
 	 * How a removed occurrence's start is saved, with its timezone, since its rule may be gone.
 	 *
 	 * @since TBD
@@ -166,7 +178,8 @@ final class Schedule_Change {
 	 *
 	 * Call it holding the schedule's lock. An RSVP that can't be saved stays on
 	 * its removed occurrence, and its choice stays to be carried out by the next
-	 * call, on the schedule as it is by then.
+	 * call, on the schedule as it is by then. So does an email that can't be
+	 * queued.
 	 *
 	 * @since TBD
 	 *
@@ -174,15 +187,10 @@ final class Schedule_Change {
 	 */
 	public function finish(): array {
 		$pending = Occurrence_Link::get_instance()->applies_to( $this->post_id ) ? $this->pending() : array();
-
-		if ( ! $pending ) {
-			return array();
-		}
-
 		$changed = array();
 
 		try {
-			foreach ( $this->moves( $pending ) as list( $state, $target, $recurrence_id ) ) {
+			foreach ( $pending ? $this->moves( $pending ) : array() as list( $state, $target, $recurrence_id ) ) {
 				$comment_id = (int) $state->comment->comment_ID;
 				$moved_to   = $this->apply( $state, $target );
 
@@ -197,10 +205,13 @@ final class Schedule_Change {
 			// Even when a callback throws partway, the people already moved or canceled are told.
 			if ( $changed ) {
 				wp_update_comment_count( $this->post_id );
-				Schedule_Change_Email::get_instance()->queue( $this->post_id, $changed );
 			}
 
-			$this->forget_finished( $pending );
+			$this->tell( $changed );
+
+			if ( $pending ) {
+				$this->forget_finished( $pending );
+			}
 		}
 
 		return array_keys( $changed );
@@ -219,6 +230,17 @@ final class Schedule_Change {
 
 		// When they can't be counted, there is at least one for each occurrence.
 		return null === $left ? count( $pending ) : array_sum( $left );
+	}
+
+	/**
+	 * How many RSVPs were moved or canceled without their attendees being emailed.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The number of RSVPs.
+	 */
+	public function unsent(): int {
+		return count( $this->untold() );
 	}
 
 	/**
@@ -257,6 +279,91 @@ final class Schedule_Change {
 		}
 
 		return (int) array_key_last( $seen );
+	}
+
+	/**
+	 * Queue the email about RSVPs that were moved or canceled, with those an earlier try couldn't queue.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, string> $changed The removed occurrence each RSVP was for, by the RSVP's comment ID.
+	 *
+	 * @return void
+	 */
+	protected function tell( array $changed ): void {
+		$email  = Schedule_Change_Email::get_instance();
+		$untold = array_filter( $changed, array( $email, 'reaches' ), ARRAY_FILTER_USE_KEY ) + $this->untold();
+		$told   = ! $untold;
+		$note   = static function ( string $type ) use ( &$told ): void {
+			$told = $told || Schedule_Change_Email::TYPE === $type;
+		};
+
+		// First, so the email counts as queued even when another callback throws, and isn't queued again.
+		add_action( 'gatherpress_email_queued', $note, PHP_INT_MIN );
+
+		try {
+			if ( $untold ) {
+				$email->queue( $this->post_id, $untold );
+			}
+		} finally {
+			remove_action( 'gatherpress_email_queued', $note, PHP_INT_MIN );
+
+			// Kept when a callback throws before that, since the RSVPs aren't changed again.
+			if ( $told ) {
+				delete_post_meta( $this->post_id, self::UNSENT_META );
+			} else {
+				update_post_meta( $this->post_id, self::UNSENT_META, $untold );
+			}
+		}
+	}
+
+	/**
+	 * The changes whose attendees are still to be emailed, without those there is nothing left to say about.
+	 *
+	 * Those are RSVPs that are gone or were restored, that have nobody to
+	 * email, or whose removed occurrence and the one they moved to have
+	 * both started.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int, string> The removed occurrence each RSVP was for, by the RSVP's comment ID.
+	 */
+	protected function untold(): array {
+		$stored = get_post_meta( $this->post_id, self::UNSENT_META, true );
+
+		return array_filter(
+			is_array( $stored ) ? $stored : array(),
+			fn( mixed $recurrence_id, int|string $comment_id ): bool => is_string( $recurrence_id )
+				&& '' !== self::label( (int) $comment_id )
+				&& Schedule_Change_Email::get_instance()->reaches( (int) $comment_id )
+				&& $this->is_news( (int) $comment_id, $recurrence_id ),
+			ARRAY_FILTER_USE_BOTH
+		);
+	}
+
+	/**
+	 * Whether a change to an RSVP still matters to its attendee.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id    The RSVP's comment ID.
+	 * @param string $recurrence_id The removed occurrence it was for.
+	 *
+	 * @return bool True until that occurrence, and the one the RSVP moved to, have started.
+	 */
+	protected function is_news( int $comment_id, string $recurrence_id ): bool {
+		$link     = Occurrence_Link::get_instance();
+		$moved_to = self::replacement( $comment_id );
+		$ids      = array( $recurrence_id );
+		$now      = new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+
+		if ( $moved_to ) {
+			$ids[] = $link->linked_occurrence( $moved_to, $this->post_id );
+		}
+
+		$starts = array_map( fn( string $id ) => $link->occurrence_for( $this->post_id, $id )?->start, $ids );
+
+		return max( $starts ) > $now;
 	}
 
 	/**

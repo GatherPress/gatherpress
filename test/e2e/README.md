@@ -81,6 +81,8 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 
 `plugins/rsvp-failure/` makes the database refuse to move or cancel the RSVPs of removed occurrences while it's active. `setRsvpFailure()` from `helpers/rsvp-failure.js` turns it on and off.
 
+`plugins/mail-failure/` keeps GatherPress emails from being queued, and `setMailFailure()` from the same file turns that on and off.
+
 ## Post types with their own query var
 
 `plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off, and an event type with child events. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.

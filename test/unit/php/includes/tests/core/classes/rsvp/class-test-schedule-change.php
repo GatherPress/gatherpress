@@ -44,6 +44,18 @@ use WP_REST_Response;
 class Test_Schedule_Change extends Base {
 
 	/**
+	 * What the retry route answers once everything is done.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, int>
+	 */
+	const NOTHING_LEFT = array(
+		'unfinished_rsvps'   => 0,
+		'unsent_rsvp_emails' => 0,
+	);
+
+	/**
 	 * The series the tests need.
 	 */
 	use Repeat_Preview_Fixture;
@@ -1043,18 +1055,40 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
+	 * Run something while emails can't be queued.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback What to run.
+	 *
+	 * @return mixed What it returns.
+	 */
+	private function without_queue( callable $callback ): mixed {
+		$refuse = static fn( mixed $pre, object $event ): mixed => Mailer::JOB_HOOK === $event->hook ? false : $pre;
+
+		add_filter( 'pre_schedule_event', $refuse, 10, 2 );
+
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'pre_schedule_event', $refuse );
+		}
+	}
+
+	/**
 	 * How many RSVPs the editor says are left.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int    $post_id The event post ID.
+	 * @param string $what    What is left: `unfinished_rsvps` or `unsent_rsvp_emails`.
 	 *
 	 * @return int The number.
 	 */
-	private function reported( int $post_id ): int {
+	private function reported( int $post_id, string $what = 'unfinished_rsvps' ): int {
 		$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/gatherpress_events/{$post_id}" ) );
 
-		return $response->get_data()['gatherpress_repeat']['unfinished_rsvps'];
+		return $response->get_data()['gatherpress_repeat'][ $what ];
 	}
 
 	/**
@@ -1130,7 +1164,7 @@ class Test_Schedule_Change extends Base {
 		$response = $this->retry( $post_id );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( array( 'unfinished_rsvps' => 0 ), $response->get_data() );
+		$this->assertSame( self::NOTHING_LEFT, $response->get_data() );
 		$this->assertSame( 0, $this->reported( $post_id ) );
 		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::PENDING_META ) );
 		$this->assertSame( Schedule_Change::MOVED, get_comment( $ann )->comment_approved );
@@ -1140,7 +1174,7 @@ class Test_Schedule_Change extends Base {
 		);
 
 		// Again, with nothing left to do.
-		$this->assertSame( array( 'unfinished_rsvps' => 0 ), $this->retry( $post_id )->get_data() );
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
 		$this->run_mail_jobs();
 		$this->assertSame( array( 'bob@example.test', 'ann@example.test' ), array_column( $this->sent, 'to' ) );
 		$this->assertCount( 2, ( new Storage( $post_id, '20990202T190000' ) )->all() );
@@ -1706,5 +1740,247 @@ class Test_Schedule_Change extends Base {
 
 		$this->assertSame( 1, $counts['first']['20990112T190000']['matching'] );
 		$this->assertSame( $counts['first'], $counts['again'] );
+	}
+
+	/**
+	 * Attendees whose email can't be queued are reported to organizers, and a retry emails each once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::tell
+	 * @covers ::unsent
+	 * @covers ::untold
+	 * @covers ::is_news
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::reaches
+	 * @covers \GatherPress\Core\Event\Repeat\Field::get_value
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::retry_repeat_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_unsent_emails(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12', 'ann@example.test' );
+		$bob     = $this->respond( $post_id, '19', 'bob@example.test' );
+		$changed = $this->without_queue( fn(): array => $this->change( $post_id, array( 'default' => 'next' ) ) );
+
+		$this->assertSame( array( $ann, $bob ), $changed, 'The RSVPs are moved.' );
+		$this->assertSame( 0, $this->reported( $post_id ) );
+		$this->assertSame( 2, $this->reported( $post_id, 'unsent_rsvp_emails' ) );
+		$this->assertSame(
+			array(
+				'unfinished_rsvps'   => 0,
+				'unsent_rsvp_emails' => 2,
+			),
+			$this->without_queue( fn(): array => $this->retry( $post_id )->get_data() )
+		);
+
+		// Only someone who can edit the event is told.
+		$organizer = get_current_user_id();
+
+		wp_set_current_user( $this->factory()->user->create() );
+		$this->assertSame( 0, $this->reported( $post_id, 'unsent_rsvp_emails' ) );
+		wp_set_current_user( $organizer );
+
+		$this->run_mail_jobs();
+		$this->assertSame( array(), $this->sent );
+
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::UNSENT_META ) );
+		$this->run_mail_jobs();
+
+		// Again, with nobody left to tell.
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->run_mail_jobs();
+		$this->assertSame( array( 'ann@example.test', 'bob@example.test' ), array_column( $this->sent, 'to' ) );
+		$this->assertStringContainsString( 'Your RSVP is now for', $this->sent[0]['message'] );
+	}
+
+	/**
+	 * The next schedule change sends what an earlier one couldn't, even once the event no longer repeats.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::tell
+	 *
+	 * @return void
+	 */
+	public function test_unsent_emails_go_with_the_next_change(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->without_queue( fn(): array => $this->change( $post_id, array( 'default' => 'cancel' ) ) );
+		( new Schedule_Change( $post_id ) )->follow(
+			static fn() => ( new Event( $post_id ) )->rules()->replace( array() ),
+			array()
+		);
+		$this->run_mail_jobs();
+
+		$this->assertSame( array( 'ann@example.test' ), array_column( $this->sent, 'to' ) );
+		$this->assertSame( 0, ( new Schedule_Change( $post_id ) )->unsent() );
+	}
+
+	/**
+	 * Changes are kept when a callback throws while their email is queued.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::tell
+	 *
+	 * @return void
+	 */
+	public function test_queue_throws(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12', 'ann@example.test' );
+		$throw   = static function (): never {
+			throw new RuntimeException( 'No queue.' );
+		};
+
+		add_filter( 'gatherpress_email_pre_enqueue_job', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The exception goes on.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'No queue.', $exception->getMessage() );
+		}
+
+		remove_filter( 'gatherpress_email_pre_enqueue_job', $throw );
+		$this->assertSame(
+			array( $ann => '20990112T190000' ),
+			get_post_meta( $post_id, Schedule_Change::UNSENT_META, true )
+		);
+	}
+
+	/**
+	 * Changes there is nothing left to say about, or nobody to tell, aren't reported or emailed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::tell
+	 * @covers ::untold
+	 * @covers ::is_news
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::reaches
+	 *
+	 * @return void
+	 */
+	public function test_nothing_left_to_say(): void {
+		$post_id  = $this->series();
+		$user_id  = $this->factory()->user->create();
+		$canceled = $this->respond( $post_id, '12', 'ann@example.test' );
+		$moved    = $this->respond( $post_id, '19', 'bob@example.test' );
+		$nobody   = $this->respond( $post_id, '12', $user_id );
+		$kept     = $this->respond( $post_id, '05', 'eve@example.test' );
+		$change   = new Schedule_Change( $post_id );
+
+		$this->change(
+			$post_id,
+			array(
+				'default'     => 'cancel',
+				'occurrences' => array( '20990119T190000' => 'next' ),
+			)
+		);
+		wp_delete_user( $user_id );
+
+		$cases = array(
+			'Not a list.'                         => array( 'x', 0 ),
+			'Not an occurrence.'                  => array( array( $canceled => 5 ), 0 ),
+			'The RSVP is gone.'                   => array( array( 999999 => '20990112T190000' ), 0 ),
+			'The RSVP is as it was.'              => array( array( $kept => '20990105T190000' ), 0 ),
+			'Nobody to email.'                    => array( array( $nobody => '20990112T190000' ), 0 ),
+			'The occurrence has started.'         => array( array( $canceled => '20200106T190000' ), 0 ),
+			'The date can\'t be read.'            => array( array( $canceled => 'gone' ), 0 ),
+			'The one it moved to is still ahead.' => array( array( $moved => '20200106T190000' ), 1 ),
+			'Still ahead.'                        => array( array( $canceled => '20990112T190000' ), 1 ),
+		);
+
+		foreach ( $cases as $case => list( $stored, $unsent ) ) {
+			update_post_meta( $post_id, Schedule_Change::UNSENT_META, $stored );
+			$this->assertSame( $unsent, $change->unsent(), $case );
+		}
+
+		// Nor is a change with nobody to email kept when emails can't be queued.
+		delete_post_meta( $post_id, Schedule_Change::UNSENT_META );
+		$changed = array( $nobody => '20990112T190000' );
+
+		$this->without_queue( static fn() => Utility::invoke_hidden_method( $change, 'tell', array( $changed ) ) );
+		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::UNSENT_META ) );
+	}
+
+	/**
+	 * An email that was queued isn't queued again when a callback throws after that.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::tell
+	 *
+	 * @return void
+	 */
+	public function test_throws_once_queued(): void {
+		$post_id = $this->series();
+		$throw   = static function (): never {
+			throw new RuntimeException( 'After.' );
+		};
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		add_action( 'gatherpress_email_queued', $throw );
+
+		try {
+			$this->change( $post_id, array( 'default' => 'cancel' ) );
+			$this->fail( 'The exception goes on.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'After.', $exception->getMessage() );
+		}
+
+		remove_action( 'gatherpress_email_queued', $throw );
+		$this->run_mail_jobs();
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+		$this->run_mail_jobs();
+		$this->assertCount( 1, $this->sent );
+	}
+
+	/**
+	 * An email sent once the removed dates are back doesn't say that they are gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::line
+	 *
+	 * @return void
+	 */
+	public function test_unsent_emails_once_the_dates_are_back(): void {
+		$post_id = $this->series();
+		$weekly  = ( new Event( $post_id ) )->rules()->all()[0]->to_meta();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->respond( $post_id, '19', 'bob@example.test' );
+		$this->without_queue(
+			fn(): array => $this->change(
+				$post_id,
+				array(
+					'default'     => 'cancel',
+					'occurrences' => array( '20990119T190000' => 'next' ),
+				)
+			)
+		);
+		( new Schedule_Change( $post_id ) )->follow(
+			static fn() => ( new Event( $post_id ) )->rules()->replace( array( $weekly ) ),
+			array()
+		);
+		$this->run_mail_jobs();
+
+		$messages = array_column( $this->sent, 'message', 'to' );
+
+		$this->assertCount( 2, $messages );
+		$this->assertStringContainsString(
+			'put back, but your RSVP for it was canceled.',
+			$messages['ann@example.test']
+		);
+		$this->assertStringContainsString(
+			'was taken off the schedule and then put back. Your RSVP is now for February 2, 2099',
+			$messages['bob@example.test']
+		);
+		$this->assertStringNotContainsString( 'no longer on the schedule', implode( '', $messages ) );
 	}
 }
