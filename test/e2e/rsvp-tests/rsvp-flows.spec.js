@@ -444,7 +444,7 @@ test.describe( 'RSVP flows', () => {
 		await expect( status( member, 'Attending' ) ).toBeVisible();
 	} );
 
-	test( 'an anonymous attendee is hidden from visitors, but not from organizers', async ( { browser, page } ) => {
+	test( 'an anonymous attendee sees their own name, and only organizers see it too', async ( { browser, page } ) => {
 		const eventId = await seedEvent( { gatherpress_enable_anonymous_rsvp: true } );
 		const member = await openAs( browser, eventId, 'Quinn' );
 
@@ -452,6 +452,21 @@ test.describe( 'RSVP flows', () => {
 		await member.getByRole( 'dialog' ).getByRole( 'checkbox', { name: 'List me as anonymous' } ).check();
 		await member.getByRole( 'dialog' ).getByRole( 'button', { name: 'Attend', exact: true } ).click();
 		await expect( member.getByRole( 'dialog', { name: 'You’re Attending' } ) ).toBeVisible();
+
+		// The list loads again as they RSVP. After a reload, it comes with the page.
+		for ( const reload of [ false, true ] ) {
+			if ( reload ) {
+				await member.reload();
+			}
+
+			await expect( attendees( member ) ).toContainText( 'Quinn' );
+			await expect( attendees( member ) ).toContainText( 'Shown to others as Anonymous' );
+		}
+
+		const other = await openAs( browser, eventId, 'Rory' );
+
+		await expect( attendees( other ) ).toContainText( 'Anonymous' );
+		await expect( attendees( other ) ).not.toContainText( /Quinn|Shown to others/ );
 
 		const visitor = await openAs( browser, eventId );
 

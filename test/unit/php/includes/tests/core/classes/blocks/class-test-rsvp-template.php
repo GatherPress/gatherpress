@@ -16,6 +16,7 @@ use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PasswordHash;
+use PMC\Unit_Test\Utility;
 use ReflectionClass;
 use WP_Block;
 use WP_Block_Type_Registry;
@@ -627,6 +628,75 @@ class Test_Rsvp_Template extends Base {
 			'data-id="' . Rsvp_Template::get_row_id( (int) $comment_id ) . '"',
 			$result,
 			'Failed to assert anonymous RSVP includes data-id.'
+		);
+	}
+
+	/**
+	 * Someone anonymous sees their name on their own row, and that others don't. Nobody else gets either.
+	 *
+	 * The sender looks first, so their name would show to the others if it were kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_block_content
+	 * @covers ::get_anonymous_note
+	 *
+	 * @return void
+	 */
+	public function test_own_anonymous_row(): void {
+		$member  = $this->factory->user->create(
+			array(
+				'role'         => 'subscriber',
+				'display_name' => 'Real Name',
+			)
+		);
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$note    = 'Shown to others as Anonymous';
+		$rows    = static function () use ( $post_id ): string {
+			$records = ( new Rsvp( $post_id ) )->responses()['all']['records'];
+			$block   = parse_blocks( '<!-- wp:comment-author-name /-->' )[0];
+
+			return implode(
+				'',
+				array_map(
+					static fn( array $record ): string => Rsvp_Template::get_instance()->get_block_content(
+						$block,
+						$record['comment_id']
+					),
+					$records
+				)
+			) . wp_json_encode( $records );
+		};
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		foreach ( array( 'attending', 'waiting_list' ) as $status ) {
+			( new Rsvp( $post_id ) )->save( $member, $status, 1 );
+
+			wp_set_current_user( $member );
+			$own = $rows();
+
+			$this->assertStringContainsString( 'Real Name', $own, $status );
+			$this->assertStringContainsString( $note, $own, $status );
+
+			foreach ( array( $this->factory->user->create( array( 'role' => 'subscriber' ) ), 0 ) as $viewer ) {
+				wp_set_current_user( $viewer );
+				$others = $rows();
+
+				$this->assertStringContainsString( 'Anonymous', $others, $status );
+				$this->assertStringNotContainsString( 'Real Name', $others, $status );
+				$this->assertStringNotContainsString( $note, $others, $status );
+			}
+		}
+
+		wp_set_current_user( $member );
+		( new Rsvp( $post_id ) )->save( $member, 'attending', 0 );
+		$this->assertStringNotContainsString( $note, $rows(), 'A public RSVP has no note.' );
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( Rsvp_Template::get_instance(), 'get_anonymous_note', array( 0 ) ),
+			'No RSVP, no note.'
 		);
 	}
 

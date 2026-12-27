@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Comment_Access;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Block;
@@ -235,6 +236,7 @@ final class Rsvp_Template {
 	 *
 	 * @since 0.33.0
 	 * @since TBD    The `data-id` no longer carries the comment ID.
+	 * @since TBD    Tells someone who is anonymous that others don't see their name.
 	 *
 	 * @param array<string, mixed>                                  $parsed_block The parsed block data, typically from
 	 *                                                                            a block's JSON structure.
@@ -281,7 +283,31 @@ final class Rsvp_Template {
 			'<div class="%1$s" data-id="%2$s">%3$s</div>',
 			$class_name,
 			esc_attr( self::get_row_id( $response_id ) ),
-			$block_content
+			$block_content . $this->get_anonymous_note( $response_id )
+		);
+	}
+
+	/**
+	 * Gets the note on someone's own row that others don't see their name.
+	 *
+	 * They see their name there themselves, so without it the anonymous option would seem not to have worked.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $response_id The RSVP's comment ID.
+	 *
+	 * @return string The note, or empty on any other row.
+	 */
+	private function get_anonymous_note( int $response_id ): string {
+		$comment = Comment_Access::get_stored_comment( $response_id );
+
+		if ( null === $comment || ! Comment_Access::is_own_anonymous( $comment ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'<p class="gatherpress-rsvp-template__anonymous-note">%s</p>',
+			esc_html__( 'Shown to others as Anonymous', 'gatherpress' )
 		);
 	}
 

@@ -83,6 +83,51 @@ final class Comment_Access {
 	}
 
 	/**
+	 * Whether an RSVP hides who sent it from others.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The RSVP comment.
+	 *
+	 * @return bool True for an anonymous RSVP.
+	 */
+	private static function is_anonymous( WP_Comment $comment ): bool {
+		return (bool) get_comment_meta( (int) $comment->comment_ID, Rsvp::ANONYMOUS_META_KEY, true );
+	}
+
+	/**
+	 * Whether an RSVP is the viewer's own, and they asked to hide their name from others.
+	 *
+	 * Only a logged-in viewer has an RSVP of their own here: one made by email has no account to compare with.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The RSVP comment.
+	 *
+	 * @return bool True for the viewer's own anonymous RSVP.
+	 */
+	public static function is_own_anonymous( WP_Comment $comment ): bool {
+		$user_id = get_current_user_id();
+
+		return 0 !== $user_id && (int) $comment->user_id === $user_id && self::is_anonymous( $comment );
+	}
+
+	/**
+	 * Whether the viewer must not see who sent an RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $comment The RSVP comment.
+	 *
+	 * @return bool True for someone else's anonymous RSVP, unless the viewer manages RSVPs.
+	 */
+	public static function is_hidden_from_viewer( WP_Comment $comment ): bool {
+		return self::is_anonymous( $comment )
+			&& ! current_user_can( Rsvp::CAPABILITY )
+			&& ! self::is_own_anonymous( $comment );
+	}
+
+	/**
 	 * Prepare an RSVP comment for whoever is reading it.
 	 *
 	 * Every reader of a comment goes through `get_comment()`, including the
@@ -95,6 +140,7 @@ final class Comment_Access {
 	 *
 	 * @since 0.35.1
 	 * @since 0.37.3 Moved from `Rsvp\Query`.
+	 * @since TBD    Shows someone their own identity on their anonymous RSVP.
 	 *
 	 * @param WP_Comment|mixed $comment The comment being read.
 	 *
@@ -108,8 +154,7 @@ final class Comment_Access {
 		}
 
 		$manages_rsvps = current_user_can( Rsvp::CAPABILITY );
-		$withhold      = get_comment_meta( (int) $comment->comment_ID, Rsvp::ANONYMOUS_META_KEY, true )
-			&& ! $manages_rsvps;
+		$withhold      = self::is_hidden_from_viewer( $comment );
 
 		// Responses saved before the store stopped writing an address into the
 		// display-name column still carry one, and every reader takes the name
@@ -167,6 +212,7 @@ final class Comment_Access {
 	 *
 	 * @since 0.35.1
 	 * @since 0.37.3 Moved from `Rsvp\Query`.
+	 * @since TBD    Leaves the user ID in for the responder themselves.
 	 *
 	 * @param WP_REST_Response $response The response object.
 	 * @param WP_Comment       $comment  The comment being returned.
@@ -181,8 +227,7 @@ final class Comment_Access {
 		if (
 			isset( $data['author'] )
 			&& Rsvp::is_comment_type( $comment )
-			&& ! current_user_can( Rsvp::CAPABILITY )
-			&& get_comment_meta( (int) $comment->comment_ID, Rsvp::ANONYMOUS_META_KEY, true )
+			&& self::is_hidden_from_viewer( $comment )
 		) {
 			$data['author'] = 0;
 			$response->set_data( $data );
