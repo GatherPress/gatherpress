@@ -27,7 +27,7 @@ import { usePopularVenues } from '../helpers/venue';
  * @return {JSX.Element|null} Popular venues list or null if no venues.
  */
 export default function PopularVenues( { onSelect, currentId, venuePostType } ) {
-	const popularVenues = usePopularVenues( 3, venuePostType );
+	const popularVenues = usePopularVenues( undefined, venuePostType );
 
 	// Read the plural label so the panel title reflects what the post type
 	// is actually called — a custom venue post type with

@@ -56,6 +56,7 @@ import {
 	GetVenuePostFromEventId,
 	useVenueOptions,
 	usePopularVenues,
+	useRefreshPopularVenues,
 	useVenueTaxonomyIds,
 	findVenuePostById,
 } from '@src/helpers/venue';
@@ -1173,8 +1174,6 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1203,8 +1202,6 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1234,8 +1231,6 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1270,8 +1265,6 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1295,8 +1288,6 @@ describe( 'usePopularVenues', () => {
 			const wpSelect = jest.fn( ( store ) => {
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: { config: { onlineEventTermIds: {} } },
 						} ),
@@ -1332,8 +1323,6 @@ describe( 'usePopularVenues', () => {
 				}
 				if ( 'core/editor' === store ) {
 					return {
-						isAutosavingPost: () => false,
-						isSavingPost: () => false,
 						getEditorSettings: () => ( {
 							gatherpress: {
 								config: { onlineEventTermIds: { gatherpress_venue: 7 } },
@@ -1350,7 +1339,12 @@ describe( 'usePopularVenues', () => {
 
 		expect( result.current.map( ( venue ) => venue.id ) ).toEqual( [ 1, 2 ] );
 	} );
+} );
 
+/**
+ * Coverage for useRefreshPopularVenues.
+ */
+describe( 'useRefreshPopularVenues', () => {
 	it.each( [
 		[ 'after a save', false, 1 ],
 		[ 'but not after an autosave', true, 0 ],
@@ -1361,14 +1355,12 @@ describe( 'usePopularVenues', () => {
 		useDispatch.mockReturnValue( { invalidateResolution } );
 		useSelect.mockImplementation( ( callback ) =>
 			callback( () => ( {
-				getEditorSettings: () => ( {} ),
-				getEntityRecords: () => [],
 				isAutosavingPost: () => isAutosave && isSaving,
 				isSavingPost: () => isSaving,
 			} ) ),
 		);
 
-		const { rerender } = renderHook( () => usePopularVenues( 3, 'gatherpress_place' ) );
+		const { rerender } = renderHook( () => useRefreshPopularVenues( 'gatherpress_place' ) );
 
 		isSaving = true;
 		rerender();

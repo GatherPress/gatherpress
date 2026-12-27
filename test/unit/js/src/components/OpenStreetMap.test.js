@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 /**
@@ -222,6 +222,18 @@ describe( 'OpenStreetMap in its container', () => {
 		resize();
 		expect( instance().invalidateSize ).toHaveBeenCalledTimes( 1 );
 		expect( instance().setView ).toHaveBeenCalledWith( [ '52.5', '13.4' ], 10 );
+	} );
+
+	it( 'leaves a map alone that is taken away before it is laid out', async () => {
+		await renderMap( map() );
+
+		const { invalidateSize } = instance();
+
+		cleanup();
+		invalidateSize.mockClear();
+		await act( async () => new Promise( ( resolve ) => requestAnimationFrame( resolve ) ) );
+
+		expect( invalidateSize ).not.toHaveBeenCalled();
 	} );
 
 	it( 'takes the old map away when the place changes or is removed', async () => {

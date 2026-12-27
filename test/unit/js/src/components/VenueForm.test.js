@@ -81,6 +81,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { useNavigator } from '@wordpress/components';
 import CreateVenueForm from '@src/components/VenueForm';
 import { getEventPostType } from '@src/helpers/event';
+import { geocodeAddress } from '@src/helpers/geocoding';
 import { getOnlineEventTermId, useVenueTaxonomyIds } from '@src/helpers/venue';
 
 beforeEach( () => {
@@ -257,6 +258,26 @@ describe( "Assigning a new venue to an occurrence's event as a term", () => {
 
 		expect( editPost ).toHaveBeenCalledWith( { _gatherpress_venue: [ 31, 99 ] } );
 		expect( goTo ).toHaveBeenCalledWith( '/', { isBack: true } );
+	} );
+
+	test( 'creates the venue with its name, address and place on the map', async () => {
+		apiFetch.mockResolvedValueOnce( { id: 9, slug: 'hall' } ).mockResolvedValueOnce( [ { id: 31 } ] );
+
+		const { container, getByLabelText } = render( <CreateVenueForm search="Hall" /> );
+
+		fireEvent.change( getByLabelText( 'Address' ), { target: { value: '1 Main St' } } );
+		await save( container );
+
+		expect( geocodeAddress ).toHaveBeenCalledWith( '1 Main St' );
+		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
+			path: '/wp/v2/venues',
+			method: 'POST',
+			data: {
+				title: 'Hall',
+				status: 'publish',
+				meta: { gatherpress_address: '1 Main St', gatherpress_latitude: '1', gatherpress_longitude: '2' },
+			},
+		} );
 	} );
 
 	test( "stays open with an error when the venue can't be created", async () => {

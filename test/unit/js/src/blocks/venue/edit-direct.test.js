@@ -47,6 +47,7 @@ jest.mock( '@wordpress/components', () => ( {
 jest.mock( '@src/helpers/event', () => ( {
 	DISABLED_FIELD_OPACITY: 0.5,
 	findEventPostById: ( select, id ) => ( 'gatherpress_event' === mockPosts[ id ] ? { id, type: mockPosts[ id ] } : null ),
+	isEditedEvent: ( id, inQueryLoop, select ) => ! inQueryLoop && id === select( 'core/editor' ).getCurrentPostId(),
 	usePostTypeSupports: ( support, postType ) =>
 		( { 'gatherpress-venue': 'gatherpress_event', 'gatherpress-venue-information': 'gatherpress_venue' } )[ support ] === postType,
 } ) );
@@ -155,6 +156,13 @@ describe( 'Venue block outside a list', () => {
 		renderVenue( {}, { postId: 30, postType: 'gatherpress_venue' } );
 
 		expect( shown() ).toBe( 'gatherpress_venue:30' );
+		expect( screen.queryByText( 'Venue picker' ) ).toBeNull();
+	} );
+
+	it( "has no picker for another post's event, such as an Occurrence Selector's on a page", () => {
+		renderVenue( {}, { postId: 20, postType: 'gatherpress_event' } );
+
+		expect( shown() ).toBe( 'gatherpress_venue:80' );
 		expect( screen.queryByText( 'Venue picker' ) ).toBeNull();
 	} );
 

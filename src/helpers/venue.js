@@ -444,31 +444,41 @@ export function useVenueTaxonomyIds( venueTaxonomy, postId, skip = false ) {
 }
 
 /**
- * Hook to fetch the most popular venues (based on usage count).
+ * How many popular venues an event's settings offer.
  *
- * Retrieves venue taxonomy terms ordered by count (number of events using that venue)
- * in descending order, limited to the specified number.
+ * @since TBD
  *
- * @since 0.27.0
- * @since TBD Counts again after the post is saved, since that can change which venues are used.
- *
- * @param {number} limit         Maximum number of popular venues to fetch (default: 3).
- * @param {string} venuePostType Venue post type slug used to derive the taxonomy (default: 'gatherpress_venue').
- *
- * @return {Array} Array of popular venue terms with id, name, and count properties.
+ * @type {number}
  */
-export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_TYPE ) {
-	const venueTaxonomy = getVenueTaxonomy( venuePostType );
-	const query = useMemo(
-		() => ( {
-			context: 'view',
-			per_page: limit + 1, // Fetch extra to account for filtering out online-event.
-			orderby: 'count',
-			order: 'desc',
-			hide_empty: true, // Only show venues that are actually used.
-		} ),
-		[ limit ],
-	);
+const POPULAR_VENUES_LIMIT = 3;
+
+/**
+ * The query for the most popular venues.
+ *
+ * @since TBD
+ *
+ * @param {number} limit Maximum number of popular venues.
+ *
+ * @return {Object} The query.
+ */
+const getPopularVenuesQuery = ( limit ) => ( {
+	context: 'view',
+	per_page: limit + 1, // One extra, as the online-event term is filtered out.
+	orderby: 'count',
+	order: 'desc',
+	hide_empty: true, // Only show venues that are actually used.
+} );
+
+/**
+ * Counts the popular venues again after the post is saved, since that can change which venues are used.
+ *
+ * For a component that stays while the list is closed, so the list is right when it's opened again.
+ *
+ * @since TBD
+ *
+ * @param {string} venuePostType Venue post type slug used to derive the taxonomy.
+ */
+export function useRefreshPopularVenues( venuePostType ) {
 	const { invalidateResolution } = useDispatch( coreStore );
 	const wasSaving = useRef( false );
 	const isSaving = useSelect( ( wpSelect ) => {
@@ -477,18 +487,41 @@ export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_
 		return isSavingPost() && ! isAutosavingPost();
 	}, [] );
 
-	// Which venues are used can change with the save.
 	useEffect( () => {
 		if ( wasSaving.current && ! isSaving ) {
-			invalidateResolution( 'getEntityRecords', [ 'taxonomy', venueTaxonomy, query ] );
+			invalidateResolution( 'getEntityRecords', [
+				'taxonomy',
+				getVenueTaxonomy( venuePostType ),
+				getPopularVenuesQuery( POPULAR_VENUES_LIMIT ),
+			] );
 		}
 
 		wasSaving.current = isSaving;
-	}, [ invalidateResolution, isSaving, query, venueTaxonomy ] );
+	}, [ invalidateResolution, isSaving, venuePostType ] );
+}
 
+/**
+ * Hook to fetch the most popular venues (based on usage count).
+ *
+ * Retrieves venue taxonomy terms ordered by count (number of events using that venue)
+ * in descending order, limited to the specified number.
+ *
+ * @since 0.27.0
+ *
+ * @param {number} limit         Maximum number of popular venues to fetch (default: 3).
+ * @param {string} venuePostType Venue post type slug used to derive the taxonomy (default: 'gatherpress_venue').
+ *
+ * @return {Array} Array of popular venue terms with id, name, and count properties.
+ */
+export function usePopularVenues( limit = POPULAR_VENUES_LIMIT, venuePostType = DEFAULT_VENUE_POST_TYPE ) {
+	const venueTaxonomy = getVenueTaxonomy( venuePostType );
 	const popularVenues = useSelect(
 		( wpSelect ) => {
-			const venues = wpSelect( coreStore ).getEntityRecords( 'taxonomy', venueTaxonomy, query );
+			const venues = wpSelect( coreStore ).getEntityRecords(
+				'taxonomy',
+				venueTaxonomy,
+				getPopularVenuesQuery( limit ),
+			);
 
 			// Filter out the online-event term since it's controlled by a separate toggle.
 			// Use the pre-resolved sentinel ID from editor settings so we don't
@@ -504,7 +537,7 @@ export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_
 				)
 				.slice( 0, limit );
 		},
-		[ limit, query, venuePostType, venueTaxonomy ],
+		[ limit, venuePostType, venueTaxonomy ],
 	);
 
 	return popularVenues ?? [];
