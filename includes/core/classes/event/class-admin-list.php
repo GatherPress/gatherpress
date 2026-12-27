@@ -46,6 +46,17 @@ final class Admin_List {
 	use Singleton;
 
 	/**
+	 * The most events to count the RSVPs of in one query.
+	 *
+	 * More than the 999 rows Screen Options allows on a page, so a page takes one query.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const RSVP_COUNT_BATCH_SIZE = 1000;
+
+	/**
 	 * Cached event counts keyed by post type for the current request.
 	 *
 	 * @since 0.34.0
@@ -1051,7 +1062,7 @@ final class Admin_List {
 	}
 
 	/**
-	 * An event's RSVP counts by occurrence, read together with those of every other event the list shows.
+	 * An event's RSVP counts by occurrence, read together with those of the other events listed.
 	 *
 	 * @since TBD
 	 *
@@ -1073,8 +1084,15 @@ final class Admin_List {
 		if ( ! isset( $this->rsvp_counts[ $post_id ] ) ) {
 			$listed = array_map( 'intval', array_column( (array) ( $wp_query->posts ?? array() ), 'ID' ) );
 
-			// A row rendered on its own, such as after Quick Edit, isn't in the main query.
-			$post_ids = in_array( $post_id, $listed, true ) ? $listed : array( $post_id );
+			$at = array_search( $post_id, $listed, true );
+
+			// A row rendered on its own, such as after Quick Edit, isn't in the main query. A hierarchical post type's
+			// query holds every event rather than a page of them, so only the batch around the row is read.
+			$post_ids = false === $at ? array( $post_id ) : array_slice(
+				$listed,
+				$at - $at % self::RSVP_COUNT_BATCH_SIZE,
+				self::RSVP_COUNT_BATCH_SIZE
+			);
 
 			$this->rsvp_counts = Rsvp_Query::get_instance()->count_by_event( $post_ids ) + $this->rsvp_counts;
 		}

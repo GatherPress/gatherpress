@@ -2708,10 +2708,60 @@ class Test_Admin_List extends Base {
 		$this->assertSame( array( 0, 0 ), $count( '20990119T190000' ), 'One without RSVPs.' );
 		$this->assertSame( array( 1, 1 ), $count( null ), 'Not kept per occurrence.' );
 		$this->assertSame( array( 1, 1 ), $count( '' ), 'Without a saved date.' );
-		$this->assertSame(
+		$this->assertEqualsCanonicalizing(
 			array( '', '20990112T190000' ),
 			array_keys( Utility::invoke_hidden_method( $instance, 'load_rsvp_counts', array( $post_id ) ) ),
 			'An event outside the main query is read on its own.'
+		);
+
+		// An all-day occurrence's ID is only digits, which PHP makes an integer key.
+		$this->dated_rsvp( $post_id, 1, '20990126' );
+		$this->assertSame( array( 1, 0 ), $count( '20990126' ), 'All day.' );
+	}
+
+	/**
+	 * A hierarchical post type's list holds every event as an ID and parent, so its counts are read in batches.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::load_rsvp_counts
+	 *
+	 * @return void
+	 */
+	public function test_load_rsvp_counts_in_batches(): void {
+		global $wp_query;
+
+		$instance = Admin_List::get_instance();
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$size     = Admin_List::RSVP_COUNT_BATCH_SIZE;
+		$ids      = range( $post_id + 1, $post_id + 2 * $size );
+		$ids[]    = $post_id;
+
+		$this->dated_rsvp( $post_id, 1 );
+
+		// The shape `fields => id=>parent` gives, which WordPress restores after each test.
+		$wp_query->posts = array_map(
+			static fn( int $id ): stdClass => (object) array(
+				'ID'          => $id,
+				'post_parent' => 0,
+			),
+			$ids
+		);
+
+		Utility::invoke_hidden_method( $instance, 'load_rsvp_counts', array( $ids[ $size ] ) );
+
+		$this->assertSame(
+			array_slice( $ids, $size, $size ),
+			array_keys( Utility::get_hidden_property( $instance, 'rsvp_counts' ) ),
+			'Only the batch the event is in.'
+		);
+		$this->assertSame(
+			array( 1 ),
+			array_column(
+				Utility::invoke_hidden_method( $instance, 'load_rsvp_counts', array( $post_id ) ),
+				'approved'
+			),
+			'The last batch.'
 		);
 	}
 

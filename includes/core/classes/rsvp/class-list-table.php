@@ -699,7 +699,7 @@ final class List_Table extends WP_List_Table {
 				$item_array                  = (array) $item;
 				$item_array['event_title']   = get_the_title( (int) $item->comment_post_ID );
 				$item_array['state']         = $states[ (int) $item->comment_ID ] ?? null;
-				$item_array['recurrence_id'] = $occurrences[ (int) $item->comment_ID ] ?? null;
+				$item_array['recurrence_id'] = $occurrences[ (int) $item->comment_ID ];
 
 				return $item_array;
 			},
