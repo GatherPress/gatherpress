@@ -598,6 +598,30 @@ test.describe( 'RSVP flows', () => {
 		expect( searchParams.get( 'redirect_to' ) ).toBe( eventUrl );
 	} );
 
+	test( 'without JavaScript, the RSVP Form shows only the message that applies', async ( { browser } ) => {
+		const eventId = await seedEvent();
+		const context = await browser.newContext( {
+			baseURL: test.info().project.use.baseURL,
+			javaScriptEnabled: false,
+			storageState: { cookies: [], origins: [] },
+		} );
+
+		contexts.push( context );
+
+		const page = await context.newPage();
+		const messages = page.getByText( /^(Thank you for your RSVP|This event has|RSVPs (open|closed) on)/ );
+		const shown = messages.filter( { visible: true } );
+
+		await page.goto( `/?p=${ eventId }` );
+		await expect( rsvpForm( page ).getByRole( 'textbox', { name: 'Email' } ) ).toBeVisible();
+		await expect( messages ).not.toHaveCount( 0 );
+		await expect( shown ).toHaveCount( 0 );
+
+		await page.goto( `/?p=${ eventId }&gatherpress_rsvp_success=true` );
+		await expect( shown ).toHaveText( [ 'Thank you for your RSVP!' ] );
+		await expect( rsvpForm( page ).getByRole( 'textbox', { name: 'Email' } ) ).toBeHidden();
+	} );
+
 	test( 'a visitor RSVPs by email, and is attending only after confirming', async ( { browser } ) => {
 		const eventId = await seedEvent();
 		const page = await openAs( browser, eventId );

@@ -533,11 +533,7 @@ final class Rsvp_Form {
 
 			// Apply server-side visibility to prevent FOUC (Flash of Unstyled Content).
 			if ( false === $should_show ) {
-				// Hide the element with display: none and aria-hidden.
-				$existing_styles = $tag->get_attribute( 'style' ) ?? '';
-				$updated_styles  = trim( $existing_styles . ' display: none;' );
-				$tag->set_attribute( 'style', $updated_styles );
-				$tag->set_attribute( 'aria-hidden', 'true' );
+				Visibility::hide( $tag );
 			} elseif ( true === $should_show ) {
 				// Show the element explicitly.
 				$tag->set_attribute( 'aria-hidden', 'false' );
@@ -644,11 +640,7 @@ final class Rsvp_Form {
 
 		// Apply visibility if determined.
 		if ( false === $should_show ) {
-			// Hide the element with display: none.
-			$existing_styles = $tag->get_attribute( 'style' ) ?? '';
-			$updated_styles  = trim( $existing_styles . ' display: none;' );
-			$tag->set_attribute( 'style', $updated_styles );
-			$tag->set_attribute( 'aria-hidden', 'true' );
+			Visibility::hide( $tag );
 		} elseif ( true === $should_show ) {
 			// Show the element explicitly.
 			$tag->set_attribute( 'aria-hidden', 'false' );
