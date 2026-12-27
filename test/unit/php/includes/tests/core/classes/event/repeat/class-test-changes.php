@@ -17,6 +17,7 @@ use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
@@ -1002,6 +1003,41 @@ class Test_Changes extends Base {
 		$this->assertTrue( $notifies( $later ) );
 		$this->assertTrue( $notifies( $eastern ), 'The same date and time, in another timezone.' );
 		$this->assertFalse( $notifies( $this->meta() ), 'Nothing changes.' );
+	}
+
+	/**
+	 * A change that brings a date back says that people are emailed only when someone was told that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::not_canceled
+	 *
+	 * @return void
+	 */
+	public function test_notifies_of_a_returning_date(): void {
+		$post_id  = $this->series();
+		$rules    = ( new Event( $post_id ) )->rules();
+		$notifies = fn(): bool
+			=> $this->preview_data( $post_id, array( 'pattern' => $this->weekly() ), $this->meta() )['notifies'];
+
+		$this->rsvp( $post_id, '20990126T190000' );
+
+		$row = array_merge( $rules->all()[0]->to_meta(), array( 'ends_on' => '2099-01-19' ) );
+
+		$this->assertTrue( $rules->replace( array( $row ) ) );
+		$this->assertFalse( $notifies(), 'Nobody was told yet.' );
+
+		$ids = Rsvp_Query::get_instance()->get_rsvps(
+			array(
+				'post_id' => $post_id,
+				'fields'  => 'ids',
+			)
+		);
+
+		$this->assertCount( 1, $ids );
+		update_comment_meta( $ids[0], Schedule_Notifier::REMOVED_META_KEY, array( 'start' => 1 ) );
+		$this->assertTrue( $notifies() );
 	}
 
 	/**

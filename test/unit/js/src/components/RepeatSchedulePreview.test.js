@@ -75,7 +75,7 @@ const settle = async () => {
 };
 
 describe( 'emailNote', () => {
-	const sentence = 'A few minutes after you save, people attending or on the waiting list get an email if their date is moved or removed.';
+	const sentence = 'A few minutes after you save, people attending or on the waiting list get an email if their date is moved, removed or brought back.';
 	const withRsvps = { id: 'a', label: 'A', rsvps: 2 };
 
 	it( 'says who is emailed only when somebody is', () => {

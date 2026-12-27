@@ -226,7 +226,8 @@ final class Changes {
 			'notifies' => Schedule_Notifier::get_instance()->would_email(
 				$this->post_id,
 				$previous,
-				$this->to_tell( $before, $after, $removed, $map )
+				$this->to_tell( $before, $after, $removed, $map ),
+				$this->not_canceled( $this->added( $before, $after, $map, null ) )
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
@@ -277,15 +278,29 @@ final class Changes {
 	 */
 	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
 		// A change of timezone keeps an occurrence's ID, but not its moment.
-		$retimed  = array_filter(
+		$retimed = array_filter(
 			array_intersect_key( $before, $after ),
 			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
 				!== $after[ $was->recurrence_id ]->start->getTimestamp()
 		);
+
+		return $this->not_canceled( $removed + $map + $retimed );
+	}
+
+	/**
+	 * The IDs of occurrences that aren't canceled on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $occurrences Anything, by the occurrences' IDs.
+	 *
+	 * @return string[] The IDs.
+	 */
+	protected function not_canceled( array $occurrences ): array {
 		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
 
 		return array_filter(
-			array_map( 'strval', array_keys( $removed + $map + $retimed ) ),
+			array_map( 'strval', array_keys( $occurrences ) ),
 			static fn( string $id ): bool => Status::STATUS_CANCELED !== ( $statuses[ strtolower( $id ) ] ?? '' )
 		);
 	}

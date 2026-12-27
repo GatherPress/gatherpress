@@ -508,6 +508,15 @@ class Test_Schedule_Notifier extends Base {
 		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
 		$this->assertNull( $compare(), 'Back where that email started, so there is nothing to tell.' );
 		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::MOVED_META_KEY ) );
+
+		// Told that it's gone, so they hear that it's back, but not that it's still gone.
+		$same = array( 'start' => $now->start->getTimestamp() );
+
+		update_comment_meta( $comment_id, Schedule_Notifier::REMOVED_META_KEY, $same + $heard );
+		$this->assertSame( $same['start'], $compare( $same )['to']['start'] );
+		$this->assertNull(
+			Utility::invoke_hidden_method( Schedule_Notifier::get_instance(), 'compare', array( $comment_id, null ) )
+		);
 	}
 
 	/**
@@ -862,6 +871,395 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
+	 * Whether bringing a date back would email anyone, which takes someone who was told that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::would_email
+	 * @covers ::told_gone
+	 *
+	 * @return void
+	 */
+	public function test_would_email_about_a_returning_date(): void {
+		$post_id    = $this->series();
+		$notifier   = Schedule_Notifier::get_instance();
+		$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$would      = static fn( string $id ): bool => $notifier->would_email(
+			$post_id,
+			( new Event( $post_id ) )->rules()->all(),
+			array(),
+			array( $id )
+		);
+
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->assertFalse( $would( '20990126T190000' ), 'Not told yet.' );
+
+		$this->deliver( $post_id );
+		$this->assertTrue( $would( '20990126T190000' ) );
+		$this->assertFalse( $would( '20990202T190000' ), 'Another date.' );
+		$this->assertSame(
+			array( $comment_id => '20990126T190000' ),
+			Utility::invoke_hidden_method( $notifier, 'told_gone', array( $post_id ) )
+		);
+
+		wp_set_comment_status( $comment_id, 'hold' );
+		$this->assertFalse( $would( '20990126T190000' ), 'Not going.' );
+
+		wp_set_comment_status( $comment_id, 'approve' );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertFalse( $would( '20990126T190000' ), 'Nobody hears of a draft.' );
+	}
+
+	/**
+	 * Attendees who were told that their date was removed get one email when it comes back, and nobody else does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record
+	 * @covers ::returned
+	 * @covers ::compare
+	 * @covers ::mark_told
+	 * @covers ::compose
+	 * @covers ::wording
+	 * @covers ::is_back
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_returning_date(): void {
+		$post_id    = $this->series();
+		$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+
+		$this->rsvp( $post_id, '20990119T190000', 'other@example.test' );
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'one@example.test' ), $this->recipients() );
+		$this->assertNotSame( '', get_comment_meta( $comment_id, Schedule_Notifier::REMOVED_META_KEY, true ) );
+
+		// A change that leaves the date gone tells nothing new.
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-20' ) );
+		$this->deliver( $post_id );
+		$this->assertCount( 1, $this->sent );
+
+		$this->replace( $post_id, array() );
+		$this->deliver( $post_id );
+		$this->assertSame( array( 'one@example.test', 'one@example.test' ), $this->recipients() );
+
+		$mail = $this->sent[1];
+
+		$this->assertStringContainsString( 'Your date for Weekly meetup is back on', $mail['subject'] );
+		$this->assertStringContainsString( 'January 26, 2099 7:00 pm is back on the schedule.', $mail['message'] );
+		$this->assertStringContainsString( 'your RSVP still stands', $mail['message'] );
+		$this->assertStringContainsString( 'Date: ', $mail['message'] );
+		$this->assertStringContainsString( 'View or change your RSVP', $mail['message'] );
+		$this->assertFalse( metadata_exists( 'comment', $comment_id, Schedule_Notifier::REMOVED_META_KEY ) );
+
+		// Told once. A date removed again is told again.
+		$this->replace( $post_id, array( 'ends_on' => '2099-02-16' ) );
+		$this->deliver( $post_id );
+		$this->assertCount( 2, $this->sent );
+
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->assertStringContainsString( 'is no longer on the schedule.', $this->sent[2]['message'] );
+	}
+
+	/**
+	 * A date that comes back while the email about its removal is queued sends nothing, whichever job runs first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::returned
+	 * @covers ::people
+	 * @covers ::forget_sent
+	 * @covers ::compare
+	 *
+	 * @return void
+	 */
+	public function test_date_back_before_the_email_goes_out(): void {
+		$notifier = Schedule_Notifier::get_instance();
+
+		foreach ( array( true, false ) as $mail_first ) {
+			$post_id    = $this->series();
+			$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+
+			$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+			$notifier->notify( $post_id );
+			$this->assertTrue( metadata_exists( 'comment', $comment_id, Schedule_Notifier::MOVED_META_KEY ) );
+			$this->replace( $post_id, array() );
+
+			if ( $mail_first ) {
+				$this->send_mail();
+			}
+
+			$this->deliver( $post_id );
+			$this->assertSame( array(), $this->sent );
+
+			foreach (
+				array(
+					Schedule_Notifier::HEARD_META_KEY,
+					Schedule_Notifier::MOVED_META_KEY,
+					Schedule_Notifier::REMOVED_META_KEY,
+				) as $meta_key
+			) {
+				$this->assertFalse( metadata_exists( 'comment', $comment_id, $meta_key ), $meta_key );
+			}
+		}
+	}
+
+	/**
+	 * A date that comes back and is gone again before anyone is told sends nothing, whichever job runs first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::people
+	 * @covers ::forget_sent
+	 * @covers ::compare
+	 *
+	 * @return void
+	 */
+	public function test_date_back_and_gone_again(): void {
+		foreach ( array( true, false ) as $mail_first ) {
+			$post_id    = $this->series();
+			$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+
+			$this->sent = array();
+
+			$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+			$this->deliver( $post_id );
+			$this->replace( $post_id, array() );
+			Schedule_Notifier::get_instance()->notify( $post_id );
+			$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+
+			if ( $mail_first ) {
+				$this->send_mail();
+			}
+
+			$this->deliver( $post_id );
+			$this->assertCount( 1, $this->sent, 'Only that it was removed.' );
+			$this->assertTrue( metadata_exists( 'comment', $comment_id, Schedule_Notifier::REMOVED_META_KEY ) );
+		}
+	}
+
+	/**
+	 * A date that comes back and then moves is told as moved from the one its attendee knew.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compare
+	 * @covers ::returned
+	 * @covers ::wording
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_that_moves(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->replace( $post_id, array() );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$this->deliver( $post_id );
+
+		$this->assertCount( 2, $this->sent );
+		$this->assertStringContainsString( 'New date for your RSVP to', $this->sent[1]['subject'] );
+		$this->assertStringContainsString(
+			'January 26, 2099 7:00 pm moved to January 27, 2099 7:00 pm.',
+			$this->sent[1]['message']
+		);
+
+		// The other way around: moved, then removed, and back before either is told.
+		$post_id    = $this->series();
+		$this->sent = array();
+
+		$this->rsvp( $post_id, '20990126T190000', 'two@example.test' );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$this->replace(
+			$post_id,
+			array(
+				'starts_on' => '2099-01-06',
+				'ends_on'   => '2099-01-20',
+			)
+		);
+		Schedule_Notifier::get_instance()->notify( $post_id );
+		$this->replace( $post_id, array( 'starts_on' => '2099-01-06' ) );
+		$this->deliver( $post_id );
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringContainsString(
+			'January 26, 2099 7:00 pm moved to January 27, 2099 7:00 pm.',
+			$this->sent[0]['message']
+		);
+	}
+
+	/**
+	 * Someone who changed or canceled their RSVP once the date was back isn't told that it's back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::forget_returned
+	 * @covers \GatherPress\Core\Rsvp::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_returning_date_of_a_changed_rsvp(): void {
+		$post_id = $this->series();
+		$changed = $this->rsvp( $post_id, '20990126T190000', 'changed@example.test' );
+
+		$this->rsvp( $post_id, '20990126T190000', 'canceled@example.test' );
+		$this->rsvp( $post_id, '20990126T190000', 'same@example.test' );
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->deliver( $post_id );
+		$this->assertCount( 3, $this->sent );
+
+		$this->sent = array();
+
+		$this->replace( $post_id, array() );
+		$this->assertTrue( metadata_exists( 'comment', $changed, Schedule_Notifier::HEARD_META_KEY ) );
+		$this->assertSame( $changed, $this->rsvp( $post_id, '20990126T190000', 'changed@example.test' ) );
+		$this->assertFalse( metadata_exists( 'comment', $changed, Schedule_Notifier::HEARD_META_KEY ) );
+		$this->rsvp( $post_id, '20990126T190000', 'canceled@example.test', 'not_attending' );
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'same@example.test' ), $this->recipients() );
+	}
+
+	/**
+	 * Changing an RSVP keeps what there is to tell about a date that only moved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::forget_returned
+	 *
+	 * @return void
+	 */
+	public function test_forget_returned_leaves_moved_dates(): void {
+		$comment_id = $this->rsvp( $this->series(), '20990126T190000', 'one@example.test' );
+
+		update_comment_meta( $comment_id, Schedule_Notifier::HEARD_META_KEY, array( 'start' => 1 ) );
+		Schedule_Notifier::get_instance()->forget_returned( $comment_id );
+		$this->assertTrue( metadata_exists( 'comment', $comment_id, Schedule_Notifier::HEARD_META_KEY ) );
+	}
+
+	/**
+	 * Someone whose RSVP provider told them its own way, without the email, counts as told.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::forget_sent
+	 * @covers ::mark_told
+	 *
+	 * @return void
+	 */
+	public function test_told_without_composing(): void {
+		$post_id    = $this->series();
+		$notifier   = Schedule_Notifier::get_instance();
+		$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$gone       = static fn(): bool => metadata_exists(
+			'comment',
+			$comment_id,
+			Schedule_Notifier::REMOVED_META_KEY
+		);
+		$tell       = static function () use ( $post_id, $notifier, $comment_id ): void {
+			$notifier->notify( $post_id );
+
+			$change = get_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, true );
+
+			$notifier->forget_sent(
+				Schedule_Notifier::MAIL_TYPE,
+				array(
+					'post_id' => $post_id,
+					'job'     => $change['job'],
+				)
+			);
+		};
+
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$tell();
+		$this->assertTrue( $gone() );
+
+		$this->replace( $post_id, array() );
+		$tell();
+		$this->assertFalse( $gone() );
+	}
+
+	/**
+	 * What an email says when its changes differ, called directly, since xdebug misses it when `compose()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::wording
+	 * @covers ::is_back
+	 *
+	 * @return void
+	 */
+	public function test_wording(): void {
+		$change  = static fn( ?int $start ): array => array(
+			'from' => array( 'start' => 1 ),
+			'to'   => null === $start ? null : array( 'start' => $start ),
+		);
+		$subject = static fn( array $changes ): string => Utility::invoke_hidden_method(
+			Schedule_Notifier::get_instance(),
+			'wording',
+			array( $changes )
+		)[0];
+
+		$this->assertSame( 'Your date for %s was removed', $subject( array( $change( null ) ) ) );
+		$this->assertSame( 'Your date for %s is back on', $subject( array( $change( 1 ), $change( 1 ) ) ) );
+		$this->assertSame( 'Your RSVP for %s changed', $subject( array( $change( 1 ), $change( null ) ) ) );
+		$this->assertSame( 'New date for your RSVP to %s', $subject( array( $change( 1 ), $change( 2 ) ) ) );
+	}
+
+	/**
+	 * Which RSVPs a change brings back, called directly, since xdebug misses it when `record()` calls it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::returned
+	 *
+	 * @return void
+	 */
+	public function test_returned(): void {
+		$post_id    = $this->series();
+		$rules      = ( new Event( $post_id ) )->rules()->all();
+		$comment_id = $this->rsvp( $post_id, '20990126T190000', 'one@example.test' );
+		$moment     = array( 'start' => 1 );
+		$returned   = static fn( array $previous ): array => Utility::invoke_hidden_method(
+			Schedule_Notifier::get_instance(),
+			'returned',
+			array( $post_id, $previous )
+		);
+
+		$this->assertSame( array(), $returned( array() ), 'Nobody was told that anything is gone.' );
+
+		$unsent = array(
+			'job'  => 'this',
+			'from' => $moment,
+			'to'   => $moment,
+		);
+
+		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, $unsent );
+		$this->assertSame( array(), $returned( array() ), 'An email about to say that it moved.' );
+
+		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, array( 'to' => null ) + $unsent );
+		$this->assertSame( array( $comment_id => $moment ), $returned( array() ), 'About to say that it\'s gone.' );
+
+		delete_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY );
+		update_comment_meta( $comment_id, Schedule_Notifier::REMOVED_META_KEY, $moment );
+		$this->assertSame( array( $comment_id => $moment ), $returned( array() ) );
+		$this->assertSame( array(), $returned( $rules ), 'It was there before the change too.' );
+
+		$this->replace( $post_id, array( 'ends_on' => '2099-01-19' ) );
+		$this->assertSame( array(), $returned( array() ), 'Still gone.' );
+	}
+
+	/**
 	 * A date change is told once when an event starts or stops repeating with another change still untold.
 	 *
 	 * @since TBD
@@ -1034,7 +1432,15 @@ class Test_Schedule_Notifier extends Base {
 		);
 		$kept       = static fn(): bool => metadata_exists( 'comment', $comment_id, Schedule_Notifier::MOVED_META_KEY );
 
-		update_comment_meta( $comment_id, Schedule_Notifier::MOVED_META_KEY, array( 'job' => 'this' ) );
+		update_comment_meta(
+			$comment_id,
+			Schedule_Notifier::MOVED_META_KEY,
+			array(
+				'job'  => 'this',
+				'from' => array(),
+				'to'   => null,
+			)
+		);
 
 		$notifier->forget_sent( 'event', $payload );
 		$this->assertTrue( $kept(), 'Another kind of email.' );
