@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Uninstall;
 
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
+use GatherPress\Core\Rsvp\Counts;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
@@ -509,6 +510,38 @@ class Test_Rsvps extends Base {
 		$this->assertFalse( $external->is_ready() );
 
 		$external->maybe_install();
+	}
+
+	/**
+	 * The RSVP counts go with the RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 * @covers ::remove_counts
+	 *
+	 * @return void
+	 */
+	public function test_drops_the_count_table(): void {
+		$this->arm_uninstall( Preferences::TASK_RSVPS );
+
+		$drop    = 'DROP TABLE IF EXISTS `' . Counts::table() . '`';
+		$dropped = 0;
+		// Before the test harness turns DROP TABLE into DROP TEMPORARY TABLE.
+		$count = static function ( string $query ) use ( &$dropped, $drop ): string {
+			$dropped += (int) ( $query === $drop );
+
+			return $query;
+		};
+
+		$this->assertTrue( Counts::get_instance()->fill() );
+
+		add_filter( 'query', $count, 1 );
+		( new Rsvps() )->run();
+		remove_filter( 'query', $count, 1 );
+
+		$this->assertSame( 1, $dropped );
+		$this->assertFalse( Counts::get_instance()->is_ready() );
 	}
 
 	/**

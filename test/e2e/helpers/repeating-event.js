@@ -149,4 +149,4 @@ async function deleteEvent( requestUtils, event ) {
 	}
 }
 
-module.exports = { deleteEvent, scheduleDay, seedEvent };
+module.exports = { attend, deleteEvent, scheduleDay, seedEvent };

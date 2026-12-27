@@ -206,6 +206,9 @@ final class Occurrence_Link {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Checking the table now exists.
 		if ( self::table() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
 			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION );
+
+			// RSVPs counted without this table have no occurrence.
+			Counts::get_instance()->invalidate();
 		}
 	}
 
@@ -457,6 +460,7 @@ final class Occurrence_Link {
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return $relinked;
@@ -873,6 +877,7 @@ final class Occurrence_Link {
 		);
 
 		clean_comment_cache( $comment_id );
+		Counts::get_instance()->mark( $post_id );
 
 		return false !== $linked;
 	}
@@ -1129,6 +1134,7 @@ final class Occurrence_Link {
 		);
 
 		Cache::delete( $post_id );
+		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
 		return false !== $deleted;
