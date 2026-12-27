@@ -34,12 +34,12 @@ add_action(
 
 ## Parameters
 
-- `int` $post_id The event post ID, or for a change to one occurrence's status, Other variable names: `$post_id`
+- `int` $post_id The event post ID, or for a change to one occurrence's status or dates, Other variable names: `$post_id`
 - *`GatherPress\string[]`* `$keys` What changed since the last message: `datetime_start`,
 
 ## Files
 
-- [includes/core/classes/event/class-change.php:328](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L328)
+- [includes/core/classes/event/class-change.php:330](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-change.php#L330)
 ```php
 do_action( 'gatherpress_event_logistics_changed', $post_id, $keys )
 ```
