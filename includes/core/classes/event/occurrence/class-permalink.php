@@ -23,9 +23,10 @@ use GatherPress\Core\Event;
  * changes are kept by, stays the date its schedule gives it. The two differ only
  * for an occurrence that moved on its own.
  *
- * A date's key belongs to the first occurrence that had it, for good, so a link
- * with it never leads to another occurrence, even once the first one moved on. One
- * that moves to a date whose key is another's keeps its recurrence ID in its URL.
+ * A date's key belongs to the first occurrence that had it, as long as the
+ * schedule has that one. So a link with it doesn't lead to another occurrence,
+ * even once the first one moved on. One that moves to a date whose key is
+ * another's keeps its recurrence ID in its URL.
  *
  * @since TBD
  */

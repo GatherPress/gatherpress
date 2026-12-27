@@ -161,6 +161,7 @@ final class Move {
 			// A schedule change can have finished while this waited for the lock.
 			clean_post_cache( $override->ID );
 			clean_post_cache( $override->post_parent );
+			wp_cache_delete( $override->post_parent, Overrides::CACHE_GROUP );
 
 			$fresh     = get_post( $override->ID );
 			$scheduled = $fresh ? self::scheduled( $fresh ) : null;
@@ -178,6 +179,23 @@ final class Move {
 	}
 
 	/**
+	 * An override's occurrence at dates it could move to.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post                    $override The override.
+	 * @param array<string, string>|null $dates    The local `start` and `end`, or null for the schedule's.
+	 * @phpstan-param Dates|null $dates
+	 *
+	 * @return Occurrence|null The occurrence, or null for dates it can't have or when the schedule no longer has it.
+	 */
+	public static function to( WP_Post $override, ?array $dates ): ?Occurrence {
+		$scheduled = self::scheduled( $override );
+
+		return $scheduled && $dates ? self::validate( $scheduled, $dates ) : $scheduled;
+	}
+
+	/**
 	 * The occurrence that already has the start another one would move to.
 	 *
 	 * An event can't take place twice at one time. An import or a schedule change can still
@@ -192,10 +210,8 @@ final class Move {
 	 * @return Occurrence|null The other occurrence, or null when the start is free, or is the one it has.
 	 */
 	public static function taken_by( WP_Post $override, ?array $dates ): ?Occurrence {
-		$scheduled = self::scheduled( $override );
-		$moved     = $scheduled && $dates ? self::validate( $scheduled, $dates ) : $scheduled;
-
-		$now = Occurrences::of_override( $override );
+		$moved = self::to( $override, $dates );
+		$now   = Occurrences::of_override( $override );
 
 		if ( ! $moved || $now?->start->getTimestamp() === $moved->start->getTimestamp() ) {
 			return null;

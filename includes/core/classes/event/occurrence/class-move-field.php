@@ -57,7 +57,7 @@ final class Move_Field {
 	protected function setup_hooks(): void {
 		add_action( 'rest_api_init', array( $this, 'register' ) );
 		// After Editor::keep_changes() at 10, which gives the status that is stored.
-		add_filter( sprintf( 'rest_pre_insert_%s', Overrides::POST_TYPE ), array( $this, 'refuse_taken' ), 11, 2 );
+		add_filter( sprintf( 'rest_pre_insert_%s', Overrides::POST_TYPE ), array( $this, 'refuse_dates' ), 11, 2 );
 	}
 
 	/**
@@ -136,30 +136,21 @@ final class Move_Field {
 			return true;
 		}
 
-		// Another occurrence can have moved there since `refuse_taken()` looked.
-		$other = Move::taken_by( $override, $dates );
-
-		return $other
-			? self::taken( $other )
-			: new WP_Error(
-				'gatherpress_dates_not_saved',
-				__(
-					'The date of this occurrence could not be saved. It has to end after it starts.',
-					'gatherpress'
-				) . ' ' . __(
-					'An occurrence can last up to a year, and must still be on the schedule.',
-					'gatherpress'
-				),
-				array( 'status' => 400 )
-			);
+		// `refuse_dates()` found nothing wrong, so another save got in between, or still holds the event's lock.
+		return self::problem( $override, $dates ) ?? new WP_Error(
+			'gatherpress_dates_not_saved',
+			__( 'The date of this occurrence could not be saved. Please try again.', 'gatherpress' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	/**
-	 * Refuse a save that would put an occurrence at another one's start, before any of it is stored.
+	 * Refuse a save with dates the occurrence can't have, before any of it is stored.
 	 *
 	 * Hooked to `rest_pre_insert_gatherpress_override`. The REST API saves the
 	 * title and content first, and `update()` runs only after that. A draft is checked
 	 * again once it is published, since another occurrence can have moved there meanwhile.
+	 * An autosave never stores dates, and core takes an error from here for an empty one.
 	 *
 	 * @since TBD
 	 *
@@ -170,21 +161,23 @@ final class Move_Field {
 	 *
 	 * @return stdClass|WP_Error The override to save, or why it can't be saved.
 	 */
-	public function refuse_taken(
+	public function refuse_dates(
 		stdClass|WP_Error $prepared_post,
 		WP_REST_Request $request
 	): stdClass|WP_Error {
-		$override = is_wp_error( $prepared_post ) ? null : get_post( (int) ( $prepared_post->ID ?? 0 ) );
+		$override = is_wp_error( $prepared_post ) || str_ends_with( $request->get_route(), '/autosaves' )
+			? null
+			: get_post( (int) ( $prepared_post->ID ?? 0 ) );
 		$value    = $request->get_param( self::FIELD );
-		$publish  = Overrides::STATUS === ( $prepared_post->post_status ?? '' );
+		$error    = null;
 
-		if ( ! $override || ( ! is_array( $value ) && ! $publish ) ) {
-			return $prepared_post;
+		if ( $override && is_array( $value ) ) {
+			$error = self::problem( $override, self::sent( $value ) );
+		} elseif ( $override && Overrides::STATUS === ( $prepared_post->post_status ?? '' ) ) {
+			$error = self::taken( Move::taken_by( $override, Move::own( $override ) ) );
 		}
 
-		$other = Move::taken_by( $override, is_array( $value ) ? self::sent( $value ) : Move::own( $override ) );
-
-		return $other ? self::taken( $other ) : $prepared_post;
+		return $error ?? $prepared_post;
 	}
 
 	/**
@@ -208,16 +201,43 @@ final class Move_Field {
 	}
 
 	/**
+	 * Why an override's occurrence can't have some dates.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post                    $override The override.
+	 * @param array<string, string>|null $dates    The local `start` and `end`, or null for the schedule's.
+	 * @phpstan-param array{start: string, end: string}|null $dates
+	 *
+	 * @return WP_Error|null The error, or null when it can.
+	 */
+	private static function problem( WP_Post $override, ?array $dates ): ?WP_Error {
+		return Move::to( $override, $dates )
+			? self::taken( Move::taken_by( $override, $dates ) )
+			: new WP_Error(
+				'gatherpress_dates_not_saved',
+				__(
+					'The date of this occurrence could not be saved. It has to end after it starts.',
+					'gatherpress'
+				) . ' ' . __(
+					'An occurrence can last up to a year, and must still be on the schedule.',
+					'gatherpress'
+				),
+				array( 'status' => 400 )
+			);
+	}
+
+	/**
 	 * The error for a start another occurrence has.
 	 *
 	 * @since TBD
 	 *
-	 * @param Occurrence $other The other occurrence.
+	 * @param Occurrence|null $other The other occurrence, if any.
 	 *
-	 * @return WP_Error The error.
+	 * @return WP_Error|null The error, or null without another occurrence.
 	 */
-	private static function taken( Occurrence $other ): WP_Error {
-		return new WP_Error(
+	private static function taken( ?Occurrence $other ): ?WP_Error {
+		return $other ? new WP_Error(
 			'gatherpress_dates_taken',
 			sprintf(
 				/* translators: %s: The date and time of an occurrence of the event. */
@@ -225,6 +245,6 @@ final class Move_Field {
 				Editor::label( $other )
 			),
 			array( 'status' => 400 )
-		);
+		) : null;
 	}
 }

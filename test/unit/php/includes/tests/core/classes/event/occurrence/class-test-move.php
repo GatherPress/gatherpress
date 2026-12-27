@@ -353,7 +353,7 @@ class Test_Move extends Base {
 					'type'     => 'filter',
 					'name'     => 'rest_pre_insert_' . Overrides::POST_TYPE,
 					'priority' => 11,
-					'callback' => array( $instance, 'refuse_taken' ),
+					'callback' => array( $instance, 'refuse_dates' ),
 				),
 			),
 			$instance
@@ -606,9 +606,10 @@ class Test_Move extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::refuse_taken
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::refuse_dates
 	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::sent
 	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::taken
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::problem
 	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::update
 	 *
 	 * @return void
@@ -654,8 +655,91 @@ class Test_Move extends Base {
 			Move_Field::get_instance()->update( $on( '2099-01-26' ), get_post( $draft ) )->get_error_code()
 		);
 
+		// Dates it can't have are refused before the title is stored too.
+		$refused = $save(
+			array(
+				'title'             => 'Backwards',
+				'gatherpress_dates' => array(
+					'start' => '2099-01-21 20:00:00',
+					'end'   => '2099-01-21 19:00:00',
+				),
+			)
+		);
+
+		$this->assertSame( 'gatherpress_dates_not_saved', $refused->as_error()->get_error_code() );
+		$this->assertSame( 'Moved', get_post( $draft )->post_title );
+
+		// Another save of the event holds its lock.
+		$busy = static fn( string $query ): string => str_contains( $query, 'GET_LOCK' ) ? 'SELECT 0' : $query;
+
+		add_filter( 'query', $busy );
+		$error = Move_Field::get_instance()->update( $on( '2099-01-21' ), get_post( $draft ) );
+		remove_filter( 'query', $busy );
+
+		$this->assertSame( array( 'status' => 409 ), $error->get_error_data() );
+
+		// Core's autosave stores no dates, and would take an error for an empty autosave.
+		$autosave = new WP_REST_Request( 'POST', '/wp/v2/' . Overrides::POST_TYPE . "/{$draft}/autosaves" );
+
+		$autosave->set_body_params(
+			array(
+				'title'             => 'Autosaved',
+				'gatherpress_dates' => $on( '2099-01-26' ),
+			)
+		);
+
+		$this->assertSame( 200, rest_do_request( $autosave )->get_status() );
+		$this->assertSame( 'Autosaved', get_post( $draft )->post_title );
+
 		$error = new WP_Error( 'earlier' );
 
-		$this->assertSame( $error, Move_Field::get_instance()->refuse_taken( $error, new WP_REST_Request() ) );
+		$this->assertSame( $error, Move_Field::get_instance()->refuse_dates( $error, new WP_REST_Request() ) );
+	}
+
+	/**
+	 * A canceled occurrence still has its start, and an all-day one its day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::taken_by
+	 * @covers ::to
+	 *
+	 * @return void
+	 */
+	public function test_taken_by_canceled_and_all_day(): void {
+		$post_id  = $this->mondays();
+		$canceled = Overrides::get_instance()->save( $post_id, '20990119T190000' );
+		$override = get_post( Overrides::get_instance()->save( $post_id, self::SECOND ) );
+
+		wp_set_object_terms( $canceled, Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
+
+		$other = Move::taken_by(
+			$override,
+			array(
+				'start' => '2099-01-19 19:00:00',
+				'end'   => '2099-01-19 20:00:00',
+			)
+		);
+
+		$this->assertTrue( $other->is_canceled() );
+
+		$all_day  = $this->mondays(
+			array(
+				'times'      => array(),
+				'is_all_day' => true,
+				'duration'   => 1440,
+			)
+		);
+		$override = get_post( Overrides::get_instance()->save( $all_day, '20990112' ) );
+		$taken_by = static fn( string $day ): ?string => Move::taken_by(
+			$override,
+			array(
+				'start' => "{$day} 09:00:00",
+				'end'   => "{$day} 10:00:00",
+			)
+		)?->recurrence_id;
+
+		$this->assertSame( '20990119', $taken_by( '2099-01-19' ) );
+		$this->assertNull( $taken_by( '2099-01-20' ) );
 	}
 }
