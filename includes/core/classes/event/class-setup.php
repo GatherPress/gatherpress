@@ -31,6 +31,8 @@ use GatherPress\Core\Event\Occurrence\Move_Observer as Occurrence_Move_Observer;
 use GatherPress\Core\Event\Occurrence\Move_Field as Occurrence_Move_Field;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Removals as Occurrence_Removals;
+use GatherPress\Core\Event\Occurrence\Removed_Notice as Occurrence_Removed_Notice;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
@@ -127,6 +129,8 @@ final class Setup {
 		Occurrence_Move_Field::get_instance();
 		Occurrence_Overrides::get_instance();
 		Occurrence_Pages::get_instance();
+		Occurrence_Removals::get_instance();
+		Occurrence_Removed_Notice::get_instance();
 		Occurrence_Settings::get_instance();
 		Repeat_Admin::get_instance();
 		Occurrence_Row::get_instance();

@@ -62,7 +62,7 @@ final class Permalink {
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$moved       = $occurrences->moved()[ $id ] ?? null;
 		$key         = $moved ? self::key_for( $moved ) : $recurrence_id;
-		$owner       = self::remembered( $post_id )[ $key ] ?? null;
+		$owner       = self::owner( $post_id, $key );
 
 		// As `find()` reads it, so a page never redirects to a key that leads elsewhere.
 		return $owner === $recurrence_id && ! $occurrences->find( $key ) ? $key : $recurrence_id;
@@ -94,9 +94,23 @@ final class Permalink {
 	 */
 	public static function find( Event $event, string $key ): ?Occurrence {
 		$occurrences = $event->occurrences();
-		$owner       = self::remembered( (int) ( $event->post->ID ?? 0 ) )[ $key ] ?? null;
+		$owner       = self::owner( (int) ( $event->post->ID ?? 0 ), $key );
 
 		return $occurrences->find( $key ) ?? ( null === $owner ? null : $occurrences->find( $owner ) );
+	}
+
+	/**
+	 * The recurrence ID of the occurrence that moved on its own to the date a key names, now or before.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $key     The key from a URL.
+	 *
+	 * @return string|null The recurrence ID, which the event can have lost since, or null when none moved there.
+	 */
+	public static function owner( int $post_id, string $key ): ?string {
+		return self::remembered( $post_id )[ $key ] ?? null;
 	}
 
 	/**

@@ -30,7 +30,7 @@ The **Repeat schedule** panel shows the **Current schedule**. To change it:
 * A new schedule set for a later date shows under the current one until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last occurrence.
 
-When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
+When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence. A link to an occurrence that a change removed leads to the next one, with a notice that says when the schedule changed.
 
 A date that comes back after an earlier change removed it still has its comments and edits, and any RSVPs that weren't moved or canceled. Attendees who were told that it was removed get an [email](./emails.md) saying that it's back on. When it has any of these, no other occurrence moves to it. For example, an event repeats on Mondays and Thursdays, and you remove Thursdays. If you later change Mondays to Thursdays, a Thursday with RSVPs keeps its own, and that week's Monday is removed rather than moved. The list of what the change does shows this before you save, and you can still move the Monday's RSVPs, as described next.
 

@@ -118,6 +118,7 @@ final class Overrides {
 		Rules::META_KEY,
 		Permalink::META_KEY,
 		Aliases::META_KEY,
+		Removals::META_KEY,
 		Change::META_KEY,
 		Move::META_KEY,
 	);

@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+An old link to an occurrence of a repeating event that a schedule change removed says when the schedule changed. It also works when the series now ends before that occurrence, or no longer repeats, instead of leading to a page that isn't found.

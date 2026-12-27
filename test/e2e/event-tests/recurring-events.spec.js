@@ -36,6 +36,8 @@ test.describe( 'Recurring events', () => {
 	const occurrenceKey = ( offset ) => `${ scheduleDay( offset ).iso.replaceAll( '-', '' ) }T190000`;
 	const occurrenceUrl = ( offset ) =>
 		`/event/${ event.title.toLowerCase().replaceAll( ' ', '-' ) }/${ occurrenceKey( offset ) }/`;
+	// The day of the change is the site's, which can be another one than the test's.
+	const removedNotice = 'was removed when the schedule changed on \\w+ \\d+, \\d{4}\\.';
 	const eventDate = ( page ) => page.locator( '.entry-content > .wp-block-gatherpress-event-date' );
 	const selector = ( page ) => page.locator( '.wp-block-gatherpress-occurrence-selector' );
 
@@ -518,15 +520,33 @@ test.describe( 'Recurring events', () => {
 			await expect( attendees( visitor ).getByRole( 'link', { name: 'Ann', exact: true } ) ).toBeVisible();
 		} );
 
+		const notice = visitor.getByRole( 'status' ).filter( { hasText: 'removed' } );
+
 		await test.step( 'remove the occurrence', async () => {
 			await repeatEveryFourWeeks( page );
 			await save( page );
 			await visitor.reload();
-			await expect( visitor.getByRole( 'status' ).filter( { hasText: 'no longer on the schedule' } ) ).toHaveText(
-				`${ scheduleDay( 8 ).label } is no longer on the schedule. This is the next occurrence.`,
+			await expect( notice ).toHaveText(
+				new RegExp( `^${ scheduleDay( 8 ).label } ${ removedNotice } This is the next occurrence\\.$` ),
 			);
 			await expect( eventDate( visitor ) ).toContainText( label( 29 ) );
 		} );
+	} );
+
+	test( 'a link to an occurrence still works after the event stops repeating', async ( { page, browser } ) => {
+		await seed();
+
+		const visitor = await view( browser, occurrenceUrl( 14 ) );
+
+		await expect( eventDate( visitor ) ).toContainText( label( 14 ) );
+		await openSchedule( page, event.eventId );
+		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Does not repeat' );
+		await save( page );
+		await visitor.reload();
+		await expect( visitor.getByRole( 'status' ).filter( { hasText: 'removed' } ) ).toHaveText(
+			new RegExp( `^${ scheduleDay( 14 ).label } ${ removedNotice }$` ),
+		);
+		await expect( eventDate( visitor ) ).toContainText( label( 0 ) );
 	} );
 
 	test( 'an organizer changes a series under way, and its past occurrences stay as they were', async ( { page, browser } ) => {

@@ -38,16 +38,16 @@ use WP_Query;
  *   `Permalink` has them.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
  *   moved it.
- * - A key the series no longer has, within its occurrences, redirects: to the same
- *   day's date when only the time moved, or to the next occurrence, with a notice
- *   saying the bookmarked occurrence is no longer on the schedule.
+ * - A key the series no longer has redirects: to the same day's date when only the time
+ *   moved, or to the next occurrence, with a notice saying the bookmarked occurrence is
+ *   no longer on the schedule. When a schedule change removed it, the notice says when.
  * - A calendar link goes to a moved occurrence's own download. A removed occurrence's is a 404.
- * - A malformed key, or one outside the series' occurrences, is a 404.
+ * - A malformed key, or one outside the series' occurrences that no schedule change removed, is a 404.
  * - An occurrence that has ended is `noindex`, so search shows the occurrences still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
- * `Aliases` records where a schedule change moved an occurrence. Nothing is stored
- * about a removed one, so the notice can't say when or why it was.
+ * `Aliases` records where a schedule change moved an occurrence, and `Removals` when one removed it.
+ * `Removed_Notice` adds the notice.
  *
  * @since TBD
  */
@@ -83,14 +83,6 @@ final class Pages {
 	const KEY_PATTERN = '\d{8}(?:T\d{6})?';
 
 	/**
-	 * Whether the notice has been added to this page's content.
-	 *
-	 * @since TBD
-	 * @var bool
-	 */
-	protected bool $noticed = false;
-
-	/**
 	 * The repeating event whose plain URL is showing one of its occurrences, as the page's queried post.
 	 *
 	 * @since TBD
@@ -109,7 +101,7 @@ final class Pages {
 	}
 
 	/**
-	 * Register the routing, link and notice hooks.
+	 * Register the routing and link hooks.
 	 *
 	 * @since TBD
 	 *
@@ -125,7 +117,6 @@ final class Pages {
 		add_action( 'pre_get_posts', array( $this, 'find_by_path' ) );
 		add_filter( 'redirect_canonical', array( $this, 'keep_split_url' ), 10, 2 );
 		add_filter( 'post_type_link', array( $this, 'link' ), 10, 2 );
-		add_filter( 'the_content', array( $this, 'add_notice' ) );
 		add_filter( 'wp_robots', array( $this, 'robots' ) );
 		add_filter( 'wp_sitemaps_posts_query_args', array( $this, 'sitemap_query_args' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_entry', array( $this, 'sitemap_entry' ), 10, 2 );
@@ -410,7 +401,7 @@ final class Pages {
 
 		return Permalink::find( $event, $key )
 			?? $this->moved_to( $event, $key )
-			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
+			?? ( $this->was_scheduled( $event, $key, $day ) ? $this->after_removed( $event, $day ) : null );
 	}
 
 	/**
@@ -760,6 +751,8 @@ final class Pages {
 	 * links are a 404, since a download can't say it's for a different
 	 * occurrence. So one with a time only follows a recorded move, not the day.
 	 *
+	 * An event that stopped repeating has one occurrence, shown at its plain link.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post $post  The event's post.
@@ -781,7 +774,7 @@ final class Pages {
 			return;
 		}
 
-		if ( $calendar || ! $day || ! $this->within_dates( $event, $day ) ) {
+		if ( $calendar || ! $day || ! $this->was_scheduled( $event, $key, $day ) ) {
 			$this->not_found();
 
 			return;
@@ -789,7 +782,7 @@ final class Pages {
 
 		$permalink = (string) get_permalink( $post );
 		$next      = $this->after_removed( $event, $day );
-		$target    = $next ? Permalink::url( $permalink, $next ) : $permalink;
+		$target    = $next && $event->rules()->all() ? Permalink::url( $permalink, $next ) : $permalink;
 
 		$this->redirect( add_query_arg( self::REMOVED_ARG, $key, $target ), 302 );
 	}
@@ -857,7 +850,8 @@ final class Pages {
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
 	 * the day. For a day without one, the occurrence that moved from it, on
-	 * its own or with a schedule change.
+	 * its own or with a schedule change. An occurrence that a schedule change
+	 * removed isn't another one of its day.
 	 *
 	 * @since TBD
 	 *
@@ -867,16 +861,48 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day = Permalink::day_of( $key );
+		$day     = Permalink::day_of( $key );
+		$carried = $this->carried_to( $event, $key );
 
-		return $this->carried_to( $event, $key )
-			?? ( $day ? $this->first_on( $event, $day ) : null )
-			?? ( $day ? $event->occurrences()->moved_from( $day ) : null )
+		if ( $carried || ! $day || ( 8 !== strlen( $key ) && Removals::get_instance()->find( $event, $key ) ) ) {
+			return $carried;
+		}
+
+		return $this->left_on( $event, $day )
 			?? ( 8 === strlen( $key ) ? $this->carried_from( $event, $key ) : null );
 	}
 
 	/**
-	 * The occurrence to show for a removed one: the next after it, or else where the event's plain URL goes.
+	 * The occurrence a day still has, or the one that moved from it on its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $day   The day, at midnight UTC.
+	 *
+	 * @return Occurrence|null The occurrence, or null for a day without either.
+	 */
+	public function left_on( Event $event, DateTimeImmutable $day ): ?Occurrence {
+		return $this->first_on( $event, $day ) ?? $event->occurrences()->moved_from( $day );
+	}
+
+	/**
+	 * Whether a key the event doesn't have can be one of its former occurrences'.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param string            $key   The key.
+	 * @param DateTimeImmutable $day   The key's day, at midnight UTC.
+	 *
+	 * @return bool True for a day within the series' occurrences, or an occurrence a schedule change removed.
+	 */
+	protected function was_scheduled( Event $event, string $key, DateTimeImmutable $day ): bool {
+		return $this->within_dates( $event, $day ) || null !== Removals::get_instance()->find( $event, $key );
+	}
+
+	/**
+	 * The occurrence to show for a removed one: another on its day, the next after it, or where the plain URL goes.
 	 *
 	 * @since TBD
 	 *
@@ -886,52 +912,9 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null for an event without any.
 	 */
 	protected function after_removed( Event $event, DateTimeImmutable $day ): ?Occurrence {
-		return $this->next_after( $event, $day ) ?? $event->occurrences()->primary();
-	}
-
-	/**
-	 * Say, above the content, that a bookmarked occurrence is no longer on the schedule.
-	 *
-	 * Hooked to `the_content`. Only on the event a redirect landed on, once.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $content The content.
-	 *
-	 * @return string The content, with the notice first when one is due.
-	 */
-	public function add_notice( string $content ): string {
-		$removed = Utility::get_http_input( INPUT_GET, self::REMOVED_ARG );
-		$day     = Permalink::day_of( $removed );
-		$post_id = get_queried_object_id();
-
-		$is_event = post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT );
-
-		// A day that still has an occurrence, or whose occurrence moved, gets no notice, so a crafted link can't
-		// claim it was removed.
-		if (
-			$this->noticed || ! $day || ! $is_event || ! is_singular() || get_the_ID() !== $post_id
-			|| post_password_required( $post_id ) || $this->first_on( new Event( $post_id ), $day )
-			|| ( new Event( $post_id ) )->occurrences()->moved_from( $day )
-		) {
-			return $content;
-		}
-
-		$this->noticed = true;
-		$format        = (string) get_option( 'date_format' );
-		$date          = wp_date( $format, $day->getTimestamp(), new DateTimeZone( 'UTC' ) );
-		$shown         = Current::get_instance()->get( $post_id );
-		// Only an occurrence after the removed one is its next. The page can show an earlier one, a series' last.
-		$message = $shown && substr( $shown['datetime_start'], 0, 10 ) > $day->format( 'Y-m-d' )
-			/* translators: %s: The occurrence's date. */
-			? __( '%s is no longer on the schedule. This is the next occurrence.', 'gatherpress' )
-			/* translators: %s: The occurrence's date. */
-			: __( '%s is no longer on the schedule.', 'gatherpress' );
-
-		return sprintf(
-			'<p class="gatherpress-occurrence-notice" role="status">%s</p>',
-			esc_html( sprintf( $message, $date ) )
-		) . $content;
+		return $this->first_on( $event, $day )
+			?? $this->next_after( $event, $day )
+			?? $event->occurrences()->primary();
 	}
 
 	/**
