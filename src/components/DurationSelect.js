@@ -27,17 +27,12 @@ const DurationSelect = ( { value, onChange, locked } ) => (
 	<SelectControl
 		__next40pxDefaultSize
 		label={ __( 'Duration', 'gatherpress' ) }
-		// Not `disabled`, which takes it out of the tab order, so keyboard users still reach the reason.
-		aria-disabled={ Boolean( locked ) || undefined }
+		disabled={ Boolean( locked ) }
 		// SelectControl ties its own help to the field, so the reason goes there.
 		help={ locked }
 		value={ value }
 		options={ durationOptions() }
-		onChange={ ( next ) => {
-			if ( ! locked ) {
-				onChange( 'false' === next ? false : parseFloat( next ) );
-			}
-		} }
+		onChange={ ( next ) => onChange( 'false' === next ? false : parseFloat( next ) ) }
 	/>
 );
 

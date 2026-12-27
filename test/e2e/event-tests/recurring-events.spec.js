@@ -481,6 +481,8 @@ test.describe( 'Recurring events', () => {
 		await test.step( 'the event opens with its current schedule, and no change', async () => {
 			await expect( panel.getByText( '7:00 pm, 1 hour' ) ).toBeVisible();
 			await expect( panel.getByText( 'This is the first date of the series.' ) ).toBeVisible();
+			await expect( panel.getByRole( 'combobox', { name: 'Duration' } ) ).toBeDisabled();
+			await expect( panel.getByRole( 'combobox', { name: 'Time Zone', exact: true } ) ).toBeDisabled();
 			await expect( newSchedule ).toHaveCount( 0 );
 		} );
 
