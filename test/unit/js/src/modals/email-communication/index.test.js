@@ -12,6 +12,7 @@ jest.mock( '@wordpress/dom-ready', () => jest.fn() );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 let mockIsOpen = true;
 let mockChange = null;
+let mockTitle = 'Event';
 const mockCloseModal = jest.fn();
 const mockRemoveNotice = jest.fn();
 // Lets a test close and reopen the same modal, as the store would.
@@ -38,7 +39,7 @@ jest.mock( '@wordpress/data', () => {
 			getChange: () => mockChange,
 		},
 		'core/editor': {
-			getEditedPostAttribute: () => 'Event',
+			getEditedPostAttribute: () => mockTitle,
 			getCurrentPostId: () => 1,
 		},
 	};
@@ -133,6 +134,7 @@ describe( 'EventCommunicationModal', () => {
 		jest.clearAllMocks();
 		mockIsOpen = true;
 		mockChange = null;
+		mockTitle = 'Event';
 		respond();
 	} );
 
@@ -169,6 +171,26 @@ describe( 'EventCommunicationModal', () => {
 		expect(
 			screen.getByText( /RSVP status options include both site users/ ),
 		).toBeInTheDocument();
+	} );
+
+	it( 'does nothing on a page without the modal', () => {
+		document.body.innerHTML = '';
+
+		expect( () => mountModal() ).not.toThrow();
+		expect( document.body ).toBeEmptyDOMElement();
+	} );
+
+	it.each( [
+		[ 'Picnic', '📅 Picnic' ],
+		[ undefined, '📅' ],
+	] )( 'suggests a subject from the title %s', async ( title, expected ) => {
+		mockTitle = title;
+
+		await renderModal();
+
+		const { placeholder } = screen.getByRole( 'textbox', { name: 'Subject' } );
+
+		expect( placeholder.trim() ).toBe( expected );
 	} );
 
 	it( 'focuses Subject, the first field, when it opens', async () => {
