@@ -18,11 +18,16 @@ All day events can recur too.
 
 ## Change a schedule that has started
 
-Once the first occurrence has started, a change applies from a later date, and the occurrences before it stay as they were. A series that ends, or stops repeating, keeps the occurrences it already had.
+Once the first occurrence has started, its date in **Event settings** can't change. A change to the schedule starts a new schedule from a later date, and the occurrences before that date stay as they were. A series that ends, or stops repeating, keeps the occurrences it already had.
 
-* **Changes apply from** is the first date the change affects. It is tomorrow by default.
-* **Time from then on** and **Length in minutes** set the time and length of the occurrences from then on.
-* A change set for a later date shows under the pattern until that date. **Cancel this scheduled change** removes it.
+The **Repeat schedule** panel shows the **Current schedule**. To change it:
+
+1. Click **Change the schedule**.
+2. Under **New schedule**, **Date & time start** is the first date the new schedule applies to, tomorrow by default, and the time its occurrences start. **Duration** is how long they last. Both work as in **Event settings**.
+3. Change how the event repeats. To stop repeating from that date, choose **Does not repeat**.
+4. Check the list of what the change does, and save the event. To leave the schedule as it is, click **Keep the current schedule** instead.
+
+* A new schedule set for a later date shows under the current one until that date. **Cancel this scheduled change** removes it.
 * When the series has ended, the panel says so, with its last occurrence.
 
 When a schedule change moves an occurrence, its RSVPs and comments move with it, and a bookmarked link to it leads to its new occurrence.
