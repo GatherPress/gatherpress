@@ -525,9 +525,7 @@ test.describe( 'Recurring events', () => {
 			await repeatEveryFourWeeks( page );
 			await save( page );
 			await visitor.reload();
-			await expect( visitor.getByRole( 'status' ).filter( { hasText: 'no longer on the schedule' } ) ).toHaveText(
-				`${ scheduleDay( 8 ).label } is no longer on the schedule. This is the next occurrence.`,
-			);
+			await expect( visitor ).toHaveURL( occurrenceUrl( 29 ) );
 			await expect( eventDate( visitor ) ).toContainText( label( 29 ) );
 		} );
 	} );
