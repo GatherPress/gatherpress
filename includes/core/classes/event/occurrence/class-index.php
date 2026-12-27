@@ -372,8 +372,14 @@ final class Index {
 	/**
 	 * Run batches while more remain, until the time is up.
 	 *
-	 * Each batch has scheduled the next by the time it ends, so a run that
-	 * PHP stops, or that has no time left, leaves the rest to cron.
+	 * Each batch has scheduled the next by the time it ends, so a run with no
+	 * time left leaves the rest to cron. So does a daily run that PHP stops. A
+	 * build stopped mid-batch still holds its lock, so it goes on once that
+	 * times out.
+	 *
+	 * What this request has cached goes between batches. WordPress saves every
+	 * scheduled event as one option, so scheduling a batch from an old copy
+	 * would drop the events other requests have scheduled since.
 	 *
 	 * @since TBD
 	 *
@@ -383,9 +389,13 @@ final class Index {
 	 * @return void
 	 */
 	protected function run_batches( callable $batch, float $end ): void {
-		do {
+		$more = $batch();
+
+		while ( $more && microtime( true ) < $end ) {
+			wp_cache_flush_runtime();
+
 			$more = $batch();
-		} while ( $more && microtime( true ) < $end );
+		}
 	}
 
 	/**

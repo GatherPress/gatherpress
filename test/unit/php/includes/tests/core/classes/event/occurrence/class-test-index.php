@@ -778,6 +778,57 @@ class Test_Index extends Base {
 	}
 
 	/**
+	 * An event another request schedules during a run is still scheduled after the run's next batch.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::run_batches
+	 *
+	 * @return void
+	 */
+	public function test_cron_run_keeps_other_events(): void {
+		global $wpdb;
+
+		$runs  = 0;
+		$batch = static function () use ( $wpdb, &$runs ): bool {
+			++$runs;
+			wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'gatherpress_test_batch', array( $runs ) );
+
+			if ( 1 === $runs ) {
+				$cron = _get_cron_array();
+
+				$cron[ time() + DAY_IN_SECONDS ]['gatherpress_test_other'] = array(
+					md5( maybe_serialize( array() ) ) => array(
+						'schedule' => false,
+						'args'     => array(),
+					),
+				);
+
+				// Straight to the database, as another request would, so this one's cache doesn't know.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->update(
+					$wpdb->options,
+					array( 'option_value' => maybe_serialize( $cron ) ),
+					array( 'option_name' => 'cron' )
+				);
+			}
+
+			return 2 > $runs;
+		};
+
+		Utility::invoke_hidden_method(
+			Occurrence_Index::get_instance(),
+			'run_batches',
+			array( $batch, microtime( true ) + 60 )
+		);
+		wp_cache_flush_runtime();
+
+		$this->assertSame( 2, $runs );
+		$this->assertIsInt( wp_next_scheduled( 'gatherpress_test_batch', array( 2 ) ), 'The second batch wrote.' );
+		$this->assertIsInt( wp_next_scheduled( 'gatherpress_test_other' ), "The other request's event is kept." );
+	}
+
+	/**
 	 * A run starts no batch once its time is up, and one that is stopped leaves its batch scheduled.
 	 *
 	 * @since TBD
