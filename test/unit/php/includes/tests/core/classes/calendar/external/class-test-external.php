@@ -454,6 +454,7 @@ class Test_External extends Base {
 	 * and includes all expected lines.
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 * @covers ::escape_ical_text
 	 * @covers ::fold_ical_line
 	 *
@@ -486,6 +487,7 @@ class Test_External extends Base {
 	 * @covers ::get_google_destination_url
 	 * @covers ::get_yahoo_destination_url
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -534,6 +536,7 @@ class Test_External extends Base {
 	 *
 	 * @covers ::decode
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -554,6 +557,7 @@ class Test_External extends Base {
 	 * @covers ::get_google_destination_url
 	 * @covers ::get_yahoo_destination_url
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -590,6 +594,7 @@ class Test_External extends Base {
 	 * Unix timestamp, and DTSTAMP and LAST-MODIFIED both report that GMT time.
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 * @covers ::get_sequence
 	 *
 	 * @return void
@@ -632,6 +637,7 @@ class Test_External extends Base {
 	 * by the UTC offset.
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -760,6 +766,7 @@ class Test_External extends Base {
 	 * also empty here).
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -777,6 +784,7 @@ class Test_External extends Base {
 	 *
 	 * @since 0.36.0
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -798,6 +806,7 @@ class Test_External extends Base {
 	 *
 	 * @since 0.36.0
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 *
 	 * @return void
 	 */
@@ -941,6 +950,7 @@ class Test_External extends Base {
 	 * @since 0.37.0
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 * @covers ::fold_ical_line
 	 *
 	 * @return void
@@ -1241,6 +1251,7 @@ class Test_External extends Base {
 	 * @since 0.36.0
 	 * @ticket 2225
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 * @covers ::get_date_lines
 	 *
 	 * @return void
@@ -1295,6 +1306,7 @@ class Test_External extends Base {
 	 * @since 0.37.0
 	 *
 	 * @covers ::get_ical_event_string
+	 * @covers ::get_vevent
 	 * @covers ::get_sequence
 	 *
 	 * @return void
