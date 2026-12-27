@@ -555,6 +555,8 @@ test.describe( 'RSVP flows', () => {
 			};
 			window.setTimeout = ( callback, delay, ...args ) =>
 				held && [ 35, 100 ].includes( delay ) ? 0 : wait( callback, delay, ...args );
+			// A click before the buttons work would submit the form for browsers without JavaScript.
+			window.addEventListener( 'submit', ( event ) => event.preventDefault() );
 			window.finishStarting = () => {
 				const callbacks = held;
 
@@ -564,12 +566,16 @@ test.describe( 'RSVP flows', () => {
 		} );
 		await member.reload();
 
+		const dialog = member.getByRole( 'dialog', { name: 'RSVP to this event' } );
+
 		// Clicked from the page, since Playwright waits for frames before it clicks.
-		await rsvpBlock( member )
-			.getByRole( 'button', { name: 'RSVP', exact: true } )
-			.evaluate( ( button ) => button.click() );
-		await member
-			.getByRole( 'dialog', { name: 'RSVP to this event' } )
+		await expect( async () => {
+			await rsvpBlock( member )
+				.getByRole( 'button', { name: 'RSVP', exact: true } )
+				.evaluate( ( button ) => button.click() );
+			await expect( dialog ).toBeVisible( { timeout: 500 } );
+		} ).toPass( { timeout: 10000 } );
+		await dialog
 			.getByRole( 'button', { name: 'Attend', exact: true } )
 			.evaluate( ( button ) => button.click() );
 		await expect( member.getByText( 'Your RSVP was updated.' ) ).toBeAttached();
