@@ -1,0 +1,4 @@
+Significance: patch
+Type: added
+
+The title of an embedded occurrence's frame now names its date, so people using a screen reader can tell the occurrences of a repeating event apart.
