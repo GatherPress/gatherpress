@@ -150,7 +150,7 @@ A `Notification` carries:
   | `Email::EVENT_TYPE` | `event` | A message an organizer sends to attendees. |
   | `Email::CHANGE_TYPE` | `event_change` | A change to the date, venue or status, to attending and waiting list. |
   | `Email::PROMOTION_TYPE` | `waiting_list_promotion` | A promotion off the waiting list. |
-  | `Schedule_Notifier::MAIL_TYPE` | `event_schedule_change` | A schedule change that moved or removed the attendee's occurrence, to attending and waiting list. |
+  | `Schedule_Notifier::MAIL_TYPE` | `event_schedule_change` | A schedule change that moved, removed or brought back the attendee's occurrence, to attending and waiting list. |
   | `Email::REMINDER_TYPE` | `event_reminder` | A reminder before the event starts. |
 
   When a change to the occurrence also offers to tell people who aren't

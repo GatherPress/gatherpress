@@ -349,6 +349,28 @@ class Test_Move extends Base {
 	}
 
 	/**
+	 * The field is on overrides only, for someone editing one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::register
+	 *
+	 * @return void
+	 */
+	public function test_field_registers(): void {
+		global $wp_rest_additional_fields;
+
+		// Called directly, since an earlier test can have started the REST server already.
+		unset( $wp_rest_additional_fields[ Overrides::POST_TYPE ][ Move_Field::FIELD ] );
+		Move_Field::get_instance()->register();
+
+		$field = $wp_rest_additional_fields[ Overrides::POST_TYPE ][ Move_Field::FIELD ];
+
+		$this->assertSame( array( 'edit' ), $field['schema']['context'] );
+		$this->assertSame( array( 'start', 'end' ), array_keys( $field['schema']['properties'] ) );
+	}
+
+	/**
 	 * The editor reads and saves the dates, and gets an error for ones an occurrence can't have.
 	 *
 	 * @since TBD

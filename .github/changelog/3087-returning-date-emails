@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+When a recurring event's schedule change brings back a date that was removed before, the attendees who were told it was removed get an email that it's back on. If that first email hasn't gone out yet, it is dropped.

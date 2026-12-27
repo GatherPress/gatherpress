@@ -102,7 +102,7 @@ class Test_Stored_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::headline
+	 * @covers ::occurrence_headline
 	 *
 	 * @return void
 	 */
@@ -113,6 +113,19 @@ class Test_Stored_Change extends Base {
 			'The status of May 1 changed to ' . Status::label( '' ) . '.',
 			( new Stored_Change( array( 'status' ), $none, $none ) )->occurrence_headline( 'May 1' )
 		);
+
+		$sentences = array(
+			'The date and status of May 1 changed.'  => array( 'datetime_start', 'status' ),
+			'An occurrence moved to May 1.'          => array( 'datetime_start', 'datetime_end' ),
+			'The end date or time of May 1 changed.' => array( 'datetime_end' ),
+		);
+
+		foreach ( $sentences as $sentence => $keys ) {
+			$this->assertSame(
+				$sentence,
+				( new Stored_Change( $keys, $none, $none ) )->occurrence_headline( 'May 1' )
+			);
+		}
 	}
 
 	/**

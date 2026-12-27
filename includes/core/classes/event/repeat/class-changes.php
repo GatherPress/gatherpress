@@ -242,7 +242,8 @@ final class Changes {
 			'notifies' => Schedule_Notifier::get_instance()->would_email(
 				$this->post_id,
 				$previous,
-				$this->to_tell( $before, $after, $removed, array_fill_keys( $told, '' ) )
+				$this->to_tell( $before, $after, $removed, array_fill_keys( $told, '' ) ),
+				$this->returning( $held, $next )
 			),
 			'blocked'  => array() !== array_intersect_key( $compared['blocked'], $removed ),
 		);
@@ -311,15 +312,52 @@ final class Changes {
 	 */
 	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
 		// A change of timezone keeps an occurrence's ID, but not its moment.
-		$retimed  = array_filter(
+		$retimed = array_filter(
 			array_intersect_key( $before, $after ),
 			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
 				!== $after[ $was->recurrence_id ]->start->getTimestamp()
 		);
+
+		return $this->not_canceled( $removed + $map + $retimed );
+	}
+
+	/**
+	 * The occurrences with RSVPs that the change would bring back, however far ahead.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $held The recurrence IDs of occurrences with RSVPs.
+	 * @param Rule[]   $next The rules the plan would leave.
+	 *
+	 * @return string[] Their recurrence IDs, without those canceled on their own.
+	 */
+	protected function returning( array $held, array $next ): array {
+		$current   = $this->event->occurrences();
+		$returning = array_filter(
+			$held,
+			fn( string $id ): bool => null === $current->find( $id ) && array_filter(
+				$next,
+				fn( Rule $rule ): bool => null !== $rule->find( $id, $this->post_id, Status::STATUS_SCHEDULED )
+			)
+		);
+
+		return $this->not_canceled( array_flip( $returning ) );
+	}
+
+	/**
+	 * The IDs of occurrences that aren't canceled on their own.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $occurrences Anything, by the occurrences' IDs.
+	 *
+	 * @return string[] The IDs.
+	 */
+	protected function not_canceled( array $occurrences ): array {
 		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
 
 		return array_filter(
-			array_map( 'strval', array_keys( $removed + $map + $retimed ) ),
+			array_map( 'strval', array_keys( $occurrences ) ),
 			static fn( string $id ): bool => Status::STATUS_CANCELED !== ( $statuses[ strtolower( $id ) ] ?? '' )
 		);
 	}

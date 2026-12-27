@@ -1,6 +1,6 @@
 <?php
 /**
- * Emails attendees when a schedule change moves or removes the occurrence they RSVP'd to.
+ * Emails attendees when a schedule change moves, removes or brings back the occurrence they RSVP'd to.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -41,6 +41,9 @@ use WP_Post;
  * occurrence its attendee last heard of. A few minutes after the last change,
  * each record is compared with the RSVP's occurrence by then, so several saves
  * give one email, and a change that was put back gives none.
+ *
+ * An RSVP whose attendee was told that its occurrence is gone keeps a note of
+ * that, so they can be told when a later change brings the occurrence back.
  *
  * @since TBD
  *
@@ -110,6 +113,15 @@ final class Schedule_Notifier {
 	 * @var string
 	 */
 	const MOVED_META_KEY = '_gatherpress_schedule_moved';
+
+	/**
+	 * RSVP comment meta holding the occurrence the attendee was told is gone, until they're told it's back or moved.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const REMOVED_META_KEY = '_gatherpress_schedule_removed';
 
 	/**
 	 * What changed for each person in the batch being sent, by job, so it's looked up once and not for each email.
@@ -193,7 +205,7 @@ final class Schedule_Notifier {
 	}
 
 	/**
-	 * Record the occurrence of each RSVP that a schedule change moves or removes.
+	 * Record the occurrence of each RSVP that a schedule change moves, removes or brings back.
 	 *
 	 * Hooked to `gatherpress_event_rules_written`, so it's part of the write and
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
@@ -227,22 +239,22 @@ final class Schedule_Notifier {
 
 		$occurrences = $this->occurrences_of( $post_id, $previous );
 		$changed     = $this->changed( $post_id, $previous, array_unique( $occurrences ) );
-		$recorded    = false;
+		$heard       = $this->returned( $post_id, $previous );
 
 		foreach ( $occurrences as $comment_id => $recurrence_id ) {
-			if ( ! isset( $changed[ $recurrence_id ] ) ) {
-				continue;
+			if ( isset( $changed[ $recurrence_id ] ) ) {
+				$heard[ $comment_id ] = $changed[ $recurrence_id ];
 			}
+		}
 
-			$recorded = true;
-
+		foreach ( $heard as $comment_id => $moment ) {
 			if ( ! get_comment_meta( $comment_id, self::HEARD_META_KEY, true ) ) {
-				add_comment_meta( $comment_id, self::HEARD_META_KEY, $changed[ $recurrence_id ], true );
+				add_comment_meta( $comment_id, self::HEARD_META_KEY, $moment, true );
 			}
 		}
 
 		// An earlier change's records wait for the last change too, even when this one adds none.
-		if ( $recorded || false !== wp_next_scheduled( self::JOB_HOOK, array( $post_id ) ) ) {
+		if ( $heard || false !== wp_next_scheduled( self::JOB_HOOK, array( $post_id ) ) ) {
 			$this->schedule( $post_id );
 		}
 
@@ -342,6 +354,77 @@ final class Schedule_Notifier {
 	}
 
 	/**
+	 * The RSVPs whose occurrence a schedule change brings back, after an email said or is about to say that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id  The event post ID.
+	 * @param Rule[] $previous The rules before the change.
+	 *
+	 * @return array<int, array<string, mixed>> The occurrence that email is about, by RSVP comment ID.
+	 * @phpstan-return array<int, Moment>
+	 */
+	protected function returned( int $post_id, array $previous ): array {
+		$gone = array();
+
+		foreach ( $this->with_meta( $post_id, self::REMOVED_META_KEY ) as $comment_id ) {
+			$gone[ $comment_id ] = get_comment_meta( $comment_id, self::REMOVED_META_KEY, true );
+		}
+
+		foreach ( $this->with_meta( $post_id, self::MOVED_META_KEY ) as $comment_id ) {
+			$unsent = get_comment_meta( $comment_id, self::MOVED_META_KEY, true );
+
+			if ( is_array( $unsent ) && null === $unsent['to'] ) {
+				$gone[ $comment_id ] = $unsent['from'];
+			}
+		}
+
+		$gone = array_filter( $gone );
+
+		if ( ! $gone ) {
+			return array();
+		}
+
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$linked      = Occurrence_Link::get_instance()->linked_occurrences( array_keys( $gone ) );
+		$back        = array_filter(
+			array_unique( $linked ),
+			static function ( string $recurrence_id ) use ( $occurrences, $post_id, $previous ): bool {
+				foreach ( $previous as $rule ) {
+					if ( $rule->find( $recurrence_id, $post_id, Status::STATUS_SCHEDULED ) ) {
+						return false;
+					}
+				}
+
+				return null !== $occurrences->find( $recurrence_id );
+			}
+		);
+
+		return array_intersect_key( $gone, array_intersect( $linked, $back ) );
+	}
+
+	/**
+	 * Drop what there is to tell about an occurrence that came back, once its attendee changes their RSVP to it.
+	 *
+	 * An occurrence takes no changes while it's gone, so they know that it's back.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP's comment ID.
+	 *
+	 * @return void
+	 */
+	public function forget_returned( int $comment_id ): void {
+		if ( ! metadata_exists( 'comment', $comment_id, self::REMOVED_META_KEY ) ) {
+			return;
+		}
+
+		foreach ( array( self::HEARD_META_KEY, self::MOVED_META_KEY, self::REMOVED_META_KEY ) as $meta_key ) {
+			delete_comment_meta( $comment_id, $meta_key );
+		}
+	}
+
+	/**
 	 * Whether any attendee would be emailed about some occurrences, before a change is saved.
 	 *
 	 * @since TBD
@@ -349,14 +432,40 @@ final class Schedule_Notifier {
 	 * @param int      $post_id        The event post ID.
 	 * @param Rule[]   $previous       The event's rules, before the change.
 	 * @param string[] $recurrence_ids The occurrences the change would move or remove.
+	 * @param string[] $returning      Optional. The occurrences the change would add. Default empty.
 	 *
-	 * @return bool True when someone is attending one of them or on its waiting list.
+	 * @return bool True when someone is attending one of them or on its waiting list, and for one the change would
+	 *              add, was told that it's gone.
 	 */
-	public function would_email( int $post_id, array $previous, array $recurrence_ids ): bool {
+	public function would_email(
+		int $post_id,
+		array $previous,
+		array $recurrence_ids,
+		array $returning = array()
+	): bool {
 		return $previous
-			&& $recurrence_ids
+			&& ( $recurrence_ids || $returning )
 			&& $this->notifies( $post_id )
-			&& array_intersect( $this->occurrences_of( $post_id, $previous ), $recurrence_ids );
+			&& (
+				array_intersect( $this->occurrences_of( $post_id, $previous ), $recurrence_ids )
+				|| array_intersect( $this->told_gone( $post_id ), $returning )
+			);
+	}
+
+	/**
+	 * The occurrence of each attending or waiting RSVP whose attendee was told that it's gone.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int, string> The recurrence IDs, by RSVP comment ID.
+	 */
+	protected function told_gone( int $post_id ): array {
+		$told = $this->with_meta( $post_id, self::REMOVED_META_KEY );
+		$ids  = $told ? array_intersect( $told, $this->attending( $post_id ) ) : array();
+
+		return $ids ? Occurrence_Link::get_instance()->linked_occurrences( array_values( $ids ) ) : array();
 	}
 
 	/**
@@ -562,7 +671,8 @@ final class Schedule_Notifier {
 	 * Drop what a finished email said about anyone it didn't go to, such as someone who canceled their RSVP.
 	 *
 	 * An event taken back to draft or canceled before the email went out gets those
-	 * records back, so they're told once it's published or back on.
+	 * records back, so they're told once it's published or back on. So does an RSVP
+	 * the email left out for now, see `held()`.
 	 *
 	 * @since TBD
 	 *
@@ -576,15 +686,91 @@ final class Schedule_Notifier {
 			return;
 		}
 
-		$waits = $this->is_enabled() && ! $this->notifies( (int) ( $payload['post_id'] ?? 0 ) );
+		$post_id = (int) ( $payload['post_id'] ?? 0 );
+		$waits   = $this->is_enabled() && ! $this->notifies( $post_id );
+		$moved   = $this->moved_in( $payload );
+		$held    = $this->held( $post_id, $moved );
 
-		foreach ( $this->moved_in( $payload ) as $comment_id => $change ) {
-			if ( $waits ) {
+		// Still here when an RSVP provider told them its own way, without composing the email. That can't be told
+		// apart from someone who refuses the email, who would refuse a later one too.
+		$told = array();
+
+		foreach ( $this->people( $payload ) as $person ) {
+			$told += $person['changes'];
+		}
+
+		foreach ( $moved as $comment_id => $change ) {
+			if ( isset( $told[ $comment_id ] ) ) {
+				$this->mark_told( $comment_id, $change );
+				continue;
+			}
+
+			if ( $waits || in_array( $comment_id, $held, true ) ) {
 				// Starts from what they last heard, even if a later change left a record too.
 				update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['from'] );
 			}
 
 			delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
+		}
+	}
+
+	/**
+	 * The RSVPs a queued email leaves out for now, since what it says about them may no longer hold.
+	 *
+	 * Those with a record of a newer change, whose own comparison starts from what
+	 * the attendee last heard, and those whose new occurrence was canceled since,
+	 * who are told once it's back on.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                              $post_id The event post ID.
+	 * @param array<int, array<string, mixed>> $moved   What the email says about each RSVP, by comment ID.
+	 * @phpstan-param array<int, Moved> $moved
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	protected function held( int $post_id, array $moved ): array {
+		if ( ! $moved ) {
+			return array();
+		}
+
+		$statuses = Occurrence_Status::of_occurrences( $post_id );
+		$canceled = array_filter(
+			$moved,
+			static fn( array $change ): bool => null !== $change['to']
+				&& Status::STATUS_CANCELED === ( $statuses[ strtolower( $change['to']['id'] ) ] ?? '' )
+		);
+
+		return array_merge( array_keys( $canceled ), $this->with_meta( $post_id, self::HEARD_META_KEY ) );
+	}
+
+	/**
+	 * Use up what an email says about an RSVP, and note whether its attendee now knows its occurrence as gone.
+	 *
+	 * A newer change can have dropped or replaced what it says after the batch was
+	 * looked up. Then this is what they heard last, so it's compared again.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $comment_id The RSVP's comment ID.
+	 * @param array<string, mixed> $change     The RSVP's old and new occurrence.
+	 * @phpstan-param Moved $change
+	 *
+	 * @return void
+	 */
+	protected function mark_told( int $comment_id, array $change ): void {
+		// Only this email's, since a later one can have replaced it.
+		if ( ! delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change ) ) {
+			// What replaced it starts from before this email, so the comparison makes a new one if it's needed.
+			delete_comment_meta( $comment_id, self::MOVED_META_KEY );
+			update_comment_meta( $comment_id, self::HEARD_META_KEY, $change['to'] ?? $change['from'] );
+			$this->schedule( (int) get_comment( $comment_id )?->comment_post_ID );
+		}
+
+		if ( null === $change['to'] ) {
+			update_comment_meta( $comment_id, self::REMOVED_META_KEY, $change['from'] );
+		} else {
+			delete_comment_meta( $comment_id, self::REMOVED_META_KEY );
 		}
 	}
 
@@ -698,13 +884,14 @@ final class Schedule_Notifier {
 		 */
 		$heard = get_comment_meta( $comment_id, self::HEARD_META_KEY, true );
 		$start = $now?->start->getTimestamp();
+		$ends  = min( $heard['end'], $now?->end->getTimestamp() ?? $heard['end'] );
 
-		$ends = min( $heard['end'], $now?->end->getTimestamp() ?? $heard['end'] );
-
-		// Someone whose occurrence ended has nowhere to be.
-		if ( $start === $heard['start'] || $ends <= time() ) {
-			return null;
-		}
+		/**
+		 * The occurrence the attendee was told is gone, if they were.
+		 *
+		 * @var Moment|string $gone
+		 */
+		$gone = get_comment_meta( $comment_id, self::REMOVED_META_KEY, true );
 
 		/**
 		 * What an earlier email says about the RSVP, if it's still being sent.
@@ -714,12 +901,20 @@ final class Schedule_Notifier {
 		$unsent = get_comment_meta( $comment_id, self::MOVED_META_KEY, true );
 
 		// This email replaces that one, so it starts from the same occurrence.
-		$from = is_array( $unsent ) ? $unsent['from'] : $heard;
+		$from  = is_array( $unsent ) ? $unsent['from'] : $heard;
+		$from  = is_array( $gone ) ? $gone : $from;
+		$knows = is_array( $gone ) ? null : $from['start'];
 
 		// Back to what they know, so that email has nothing left to say either.
-		if ( $start === $from['start'] ) {
+		if ( $start === $knows ) {
 			delete_comment_meta( $comment_id, self::MOVED_META_KEY );
 
+			return null;
+		}
+
+		// It ended, so they have nowhere to be. An unsent email that is right again is still queued anew, since
+		// its batches can have left this RSVP out while its record waited.
+		if ( $ends <= time() ) {
 			return null;
 		}
 
@@ -887,6 +1082,7 @@ final class Schedule_Notifier {
 	 * The people a queued email goes to, each with what changed for them.
 	 *
 	 * Nobody, if the event was taken back to draft or canceled, or the setting turned off, since it was queued.
+	 * An RSVP the email shouldn't mention for now is left out, see `held()`.
 	 *
 	 * @since TBD
 	 *
@@ -905,7 +1101,10 @@ final class Schedule_Notifier {
 		}
 
 		$email  = Email::get_instance();
-		$ids    = array_intersect( array_keys( $moved ), $this->attending( $post_id ) );
+		$ids    = array_diff(
+			array_intersect( array_keys( $moved ), $this->attending( $post_id ) ),
+			$this->held( $post_id, $moved )
+		);
 		$rows   = $email->recipients_of( $post_id, $ids );
 		$keys   = array();
 		$people = array();
@@ -942,38 +1141,26 @@ final class Schedule_Notifier {
 		$people  = $this->batch[ $payload['job'] ?? '' ] ?? $this->people( $payload );
 
 		foreach ( $people[ $recipient['comment_id'] ]['changes'] ?? array() as $comment_id => $change ) {
-			// Only this email's, since a later one can have replaced it.
-			delete_comment_meta( $comment_id, self::MOVED_META_KEY, $change );
+			$this->mark_told( $comment_id, $change );
 		}
 
 		// Someone a site adds to the email has no RSVP it's about, so they get every change.
 		$changes = $people[ $recipient['comment_id'] ]['changes']
 			?? array_values( array_unique( array_merge( ...array_column( $people, 'changes' ) ), SORT_REGULAR ) );
-		$moved   = array_filter( array_column( $changes, 'to' ) );
+		$dates   = array_filter( array_column( $changes, 'to' ) );
 		$title   = get_the_title( $post_id );
 
 		usort( $changes, static fn( array $a, array $b ): int => $a['from']['start'] <=> $b['from']['start'] );
 
 		// With one new date, the email shows it and links to its page. Otherwise the event's own would be another date.
-		$single  = 1 === count( $changes ) && $moved ? (string) reset( $moved )['id'] : null;
-		$message = $moved
-			? __(
-				"The schedule changed, and your RSVP moved with it. If a new date doesn't suit you, change your RSVP.",
-				'gatherpress'
-			)
-			: __( 'The schedule changed, and it affects your RSVP.', 'gatherpress' );
+		$single = 1 === count( $changes ) && $dates ? (string) reset( $dates )['id'] : null;
+
+		list( $subject, $message ) = self::wording( $changes );
 
 		return Email::get_instance()->build_event_email(
 			$post_id,
 			$message,
-			sprintf(
-				$moved
-					/* translators: %s: Event title. */
-					? _x( 'New date for your RSVP to %s', 'Schedule change email subject', 'gatherpress' )
-					/* translators: %s: Event title. */
-					: _x( 'Your date for %s was removed', 'Schedule change email subject', 'gatherpress' ),
-				$title
-			),
+			sprintf( $subject, $title ),
 			true,
 			array(
 				'recurrence_id'       => $single,
@@ -988,6 +1175,60 @@ final class Schedule_Notifier {
 					: __( 'View or change your RSVP', 'gatherpress' ),
 			)
 		);
+	}
+
+	/**
+	 * Whether an occurrence is back when it was, which is only told to someone who heard that it was gone.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $change The RSVP's old and new occurrence.
+	 * @phpstan-param Moved $change
+	 *
+	 * @return bool True when it's back.
+	 */
+	protected static function is_back( array $change ): bool {
+		return null !== $change['to'] && $change['to']['start'] === $change['from']['start'];
+	}
+
+	/**
+	 * The subject and message of an email, by what its changes have in common.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, mixed>> $changes Each RSVP's old and new occurrence.
+	 * @phpstan-param array<int, Moved> $changes
+	 *
+	 * @return array{0: string, 1: string} The subject, with a placeholder for the event's title, and the message.
+	 */
+	protected static function wording( array $changes ): array {
+		$back    = count( array_filter( $changes, self::is_back( ... ) ) );
+		$moved   = count( array_filter( array_column( $changes, 'to' ) ) ) - $back;
+		$message = __( 'The schedule changed, and it affects your RSVP.', 'gatherpress' );
+
+		if ( $moved ) {
+			/* translators: %s: Event title. */
+			$subject = _x( 'New date for your RSVP to %s', 'Schedule change email subject', 'gatherpress' );
+			$message = __(
+				"The schedule changed, and your RSVP moved with it. If a new date doesn't suit you, change your RSVP.",
+				'gatherpress'
+			);
+		} elseif ( ! $back ) {
+			/* translators: %s: Event title. */
+			$subject = _x( 'Your date for %s was removed', 'Schedule change email subject', 'gatherpress' );
+		} elseif ( count( $changes ) === $back ) {
+			/* translators: %s: Event title. */
+			$subject = _x( 'Your date for %s is back on', 'Schedule change email subject', 'gatherpress' );
+			$message = __(
+				"The schedule changed again, and your RSVP still stands. If you can't make it, change your RSVP.",
+				'gatherpress'
+			);
+		} else {
+			/* translators: %s: Event title. */
+			$subject = _x( 'Your RSVP for %s changed', 'Schedule change email subject', 'gatherpress' );
+		}
+
+		return array( $subject, $message );
 	}
 
 	/**
@@ -1016,12 +1257,15 @@ final class Schedule_Notifier {
 		}
 
 		return array(
-			'text' => sprintf(
-				/* translators: 1: Old date and time of an occurrence. 2: New date and time. */
-				__( '%1$s moved to %2$s.', 'gatherpress' ),
-				$from,
-				self::label( $post_id, $to, $zoned )
-			),
+			'text' => self::is_back( $change )
+				/* translators: %s: Date and time of an occurrence. */
+				? sprintf( __( '%s is back on the schedule.', 'gatherpress' ), $from )
+				: sprintf(
+					/* translators: 1: Old date and time of an occurrence. 2: New date and time. */
+					__( '%1$s moved to %2$s.', 'gatherpress' ),
+					$from,
+					self::label( $post_id, $to, $zoned )
+				),
 			'url'  => (string) Occurrence_Link::get_instance()->with_occurrence(
 				$post_id,
 				(string) $to['id'],
