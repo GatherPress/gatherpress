@@ -263,7 +263,7 @@ class Test_Series extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_vevents
-	 * @covers ::find_vevent
+	 * @covers ::get_own_vevent
 	 * @covers ::get_occurrence_vevent
 	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
 	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::parts_of
@@ -347,7 +347,7 @@ class Test_Series extends Base {
 	 *
 	 * @covers ::get_vevents
 	 * @covers ::changes
-	 * @covers ::find_vevent
+	 * @covers ::get_own_vevent
 	 * @covers ::shown_date_lines
 	 *
 	 * @return void
@@ -501,8 +501,9 @@ class Test_Series extends Base {
 		Current_Occurrence::get_instance()->set( $series, $shown );
 
 		$this->assertSame(
-			array( array( 'DTSTART:20300103T000000Z', 'DTEND:20300103T013000Z', $uid ) ),
-			$this->dates( $series )
+			array( array( 'DTSTART:20300103T000000Z', 'DTEND:20300103T013000Z', $uid . '_20300103T190000' ) ),
+			$this->dates( $series ),
+			'It does not replace the series in a calendar.'
 		);
 	}
 
@@ -534,7 +535,7 @@ class Test_Series extends Base {
 		$this->assertNull( $entry->instance( '20300224T023000' ), 'Before it starts.' );
 		$this->assertNull( $entry->instance( 'junk' ) );
 
-		// Clocks in Santiago skip the hour from midnight, so the occurrence is on the next date there, or at 1:00 am.
+		// Clocks in Santiago skip the hour from midnight.
 		$santiago = $this->series(
 			array(
 				'starts_on' => '2030-09-01',
@@ -547,6 +548,20 @@ class Test_Series extends Base {
 		$this->assertSame(
 			'20300908T000000',
 			Series_Entry::all( new Event( $santiago ) )[0]->instance( '20300908T010000' )
+		);
+
+		// Samoa skipped all of Friday, December 30, 2011, so that occurrence is on the next date.
+		$apia = $this->series(
+			array(
+				'starts_on' => '2011-12-23',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=FR',
+				'timezone'  => 'Pacific/Apia',
+			)
+		);
+
+		$this->assertSame(
+			'20111230T190000',
+			Series_Entry::all( new Event( $apia ) )[0]->instance( '20111231T190000' )
 		);
 	}
 
@@ -609,7 +624,7 @@ class Test_Series extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::find_vevent
+	 * @covers ::get_own_vevent
 	 * @covers ::exists
 	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
 	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
@@ -619,7 +634,7 @@ class Test_Series extends Base {
 	public function test_missing(): void {
 		$series = new Series( new External( $this->series() ) );
 
-		$this->assertSame( '', Utility::invoke_hidden_method( $series, 'find_vevent', array( '20300108T190000' ) ) );
+		$this->assertSame( '', Utility::invoke_hidden_method( $series, 'get_own_vevent', array( null ) ) );
 		$this->assertFalse( ( new Series( new External( 0 ) ) )->exists() );
 		$this->assertSame( '', ( new External( 0 ) )->get_vevent( array(), 'x' ) );
 		$this->assertSame( '', ( new External( 0 ) )->get_ical_event_string() );

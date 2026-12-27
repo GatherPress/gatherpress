@@ -90,6 +90,11 @@ final class Series {
 		$vevents                  = array();
 		list( $excluded, $owned ) = $this->changes();
 
+		$single = array_filter( $this->entries, static fn( Series_Entry $entry ): bool => ! $entry->repeats );
+		$first  = array_map( static fn( Series_Entry $entry ): string => $entry->first_id(), $single );
+		// All at once, since each look reads every occurrence's changes.
+		$found = $this->calendar->event->occurrences()->find_all( array_merge( $first, ...$owned ) );
+
 		foreach ( $this->entries as $index => $entry ) {
 			$vevents[] = $entry->repeats
 				? $this->calendar->get_vevent(
@@ -97,10 +102,10 @@ final class Series {
 					$entry->uid,
 					$this->rule_venue( $entry->rule )
 				)
-				: $this->find_vevent( $entry->first_id() );
+				: $this->get_own_vevent( $found[ $first[ $index ] ] ?? null );
 
 			foreach ( $owned[ $index ] ?? array() as $recurrence_id ) {
-				$vevents[] = $this->find_vevent( $recurrence_id );
+				$vevents[] = $this->get_own_vevent( $found[ $recurrence_id ] ?? null );
 			}
 		}
 
@@ -185,13 +190,11 @@ final class Series {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param Occurrence|null $occurrence The occurrence, or null when the event doesn't have it.
 	 *
-	 * @return string The block, or an empty string when the event doesn't have the occurrence.
+	 * @return string The block, or an empty string without an occurrence.
 	 */
-	private function find_vevent( string $recurrence_id ): string {
-		$occurrence = $this->calendar->event->occurrences()->find( $recurrence_id );
-
+	private function get_own_vevent( ?Occurrence $occurrence ): string {
 		if ( ! $occurrence ) {
 			return '';
 		}

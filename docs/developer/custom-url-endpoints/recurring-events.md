@@ -332,7 +332,8 @@ add_filter(
   keeps every key, and changes the past occurrences in a subscriber's calendar.
 - **Rules that overlap.** Rules written in code can give the same occurrence twice.
   GatherPress shows it once, and a calendar app shows one for each rule, unless the
-  occurrence has changes of its own.
+  occurrence has changes of its own. The same goes for a rule with times such as 2:30
+  and 3:30 am, on the night a clock change moves the first onto the second.
 - **Venue feeds.** A venue's feed has the whole series, also when some of its rules
   are at another venue. `LOCATION` says where each is.
 

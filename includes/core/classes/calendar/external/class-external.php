@@ -61,6 +61,15 @@ final class External {
 	public readonly Event $event;
 
 	/**
+	 * What `get_modified_gmt()` gives while an event's entries are written, or null to work it out.
+	 *
+	 * @since TBD
+	 *
+	 * @var string|null
+	 */
+	private ?string $modified_gmt = null;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since 0.34.0
@@ -302,16 +311,24 @@ final class External {
 
 		$series = new Series( $this );
 		$shown  = Current_Occurrence::get_instance()->get( $post->ID );
+		$uid    = 'gatherpress_' . $post->ID;
 		$vevent = '';
+
+		// Read once for all of the entries, since it looks at every occurrence's changes.
+		$this->modified_gmt = null;
+		$this->modified_gmt = $this->get_modified_gmt();
 
 		if ( $series->exists() ) {
 			$vevent = $shown ? $series->get_occurrence_vevent( $shown ) : $series->get_vevents();
+			// Only for an occurrence no rule makes, as another plugin can supply. It must not replace the series.
+			$uid .= $shown ? '_' . $shown['recurrence_id'] : '';
 		}
 
-		// An event that doesn't repeat, or an occurrence another plugin supplies, which no rule makes.
-		return '' === $vevent
-			? $this->get_vevent( $this->get_date_lines(), 'gatherpress_' . $post->ID )
-			: $vevent;
+		$vevent = '' === $vevent ? $this->get_vevent( $this->get_date_lines(), $uid ) : $vevent;
+
+		$this->modified_gmt = null;
+
+		return $vevent;
 	}
 
 	/**
@@ -495,8 +512,8 @@ final class External {
 	private function get_modified_gmt(): string {
 		$post = $this->event->post;
 
-		if ( ! $post ) {
-			return '';
+		if ( ! $post || null !== $this->modified_gmt ) {
+			return (string) $this->modified_gmt;
 		}
 
 		$changed = Occurrence_Overrides::get_instance()->latest_change( $post->ID );

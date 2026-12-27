@@ -201,7 +201,7 @@ final class Timezone {
 	 * @return string The block.
 	 */
 	private static function definition( string $tzid, DateTimeZone $zone, int $year ): string {
-		$until = max( $year, (int) gmdate( 'Y' ) ) + self::HORIZON_YEARS;
+		$until = self::known_until( max( $year, (int) gmdate( 'Y' ) ) + self::HORIZON_YEARS );
 		$lines = array( 'BEGIN:VTIMEZONE', 'TZID:' . $tzid );
 
 		foreach ( self::observances( $zone, $year - 1, $until ) as $observance ) {
@@ -211,6 +211,27 @@ final class Timezone {
 		$lines[] = 'END:VTIMEZONE';
 
 		return implode( "\r\n", $lines );
+	}
+
+	/**
+	 * The last year up to a given one that PHP knows clock changes for.
+	 *
+	 * Newer versions know them for later years than `LAST_KNOWN_YEAR`.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $year The year.
+	 *
+	 * @return int The year, or `LAST_KNOWN_YEAR` when PHP doesn't know that far.
+	 */
+	private static function known_until( int $year ): int {
+		// New York changes its clocks every year. The first entry isn't a change.
+		$changes = ( new DateTimeZone( 'America/New_York' ) )->getTransitions(
+			(int) gmmktime( 0, 0, 0, 1, 1, $year ),
+			(int) gmmktime( 23, 59, 59, 12, 31, $year )
+		);
+
+		return 1 < count( (array) $changes ) ? $year : min( $year, self::LAST_KNOWN_YEAR );
 	}
 
 	/**
@@ -367,7 +388,7 @@ final class Timezone {
 			);
 
 			// One that is still followed at the end of what was read has no end.
-			$lines[] = $observance['year'] < min( $until, self::LAST_KNOWN_YEAR )
+			$lines[] = $observance['year'] < $until
 				? $rule . ';UNTIL=' . gmdate( 'Ymd\THis\Z', $observance['last'] )
 				: $rule;
 		}

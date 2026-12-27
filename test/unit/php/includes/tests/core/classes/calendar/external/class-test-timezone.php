@@ -206,6 +206,48 @@ class Test_Timezone extends Base {
 	}
 
 	/**
+	 * A yearly rule that ends within the years read has an end, however far ahead that is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::known_until
+	 * @covers ::observance_lines
+	 *
+	 * @return void
+	 */
+	public function test_known_until(): void {
+		$until = static fn( int $year ): int => Utility::invoke_hidden_method(
+			new Timezone(),
+			'known_until',
+			array( $year )
+		);
+
+		$this->assertSame( 2030, $until( 2030 ) );
+		$this->assertContains( $until( 2040 ), array( 2040, Timezone::LAST_KNOWN_YEAR ), 'It depends on PHP.' );
+
+		$lines = Utility::invoke_hidden_method(
+			new Timezone(),
+			'observance_lines',
+			array(
+				array(
+					'first'    => gmmktime( 3, 0, 0, 4, 3, 2039 ),
+					'last'     => gmmktime( 3, 0, 0, 4, 1, 2040 ),
+					'year'     => 2040,
+					'count'    => 2,
+					'from'     => 0,
+					'to'       => HOUR_IN_SECONDS,
+					'name'     => 'X',
+					'is_dst'   => true,
+					'ordinals' => array( 1 ),
+				),
+				2041,
+			)
+		);
+
+		$this->assertContains( 'RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU;UNTIL=20400401T030000Z', $lines );
+	}
+
+	/**
 	 * Each time zone in the data is defined once, from its earliest date, and one PHP doesn't know is left out.
 	 *
 	 * @since TBD

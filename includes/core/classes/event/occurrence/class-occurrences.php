@@ -302,37 +302,66 @@ final class Occurrences {
 	 * @return Occurrence|null The occurrence, or null if the event has none with that key.
 	 */
 	public function find( string $recurrence_id ): ?Occurrence {
-		if ( $this->rules() ) {
-			$found      = $this->schedule()->find( $recurrence_id );
-			$occurrence = $found ? $this->with_own_statuses( array( $found ) )[0] : null;
-		} else {
-			$single     = $this->single();
-			$occurrence = ( $single && $single->recurrence_id === $recurrence_id ) ? $single : null;
+		return $this->find_all( array( $recurrence_id ) )[ $recurrence_id ] ?? null;
+	}
+
+	/**
+	 * Several of the event's occurrences, by their keys.
+	 *
+	 * Reads what each occurrence changes once, where `find()` reads it for every key.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $recurrence_ids The occurrences' keys.
+	 *
+	 * @return array<int|string, Occurrence> The occurrences by key, without those the event doesn't have.
+	 */
+	public function find_all( array $recurrence_ids ): array {
+		$schedule = $this->rules() ? $this->schedule() : null;
+		$single   = $schedule ? null : $this->single();
+		$found    = array();
+
+		foreach ( $recurrence_ids as $recurrence_id ) {
+			$found[ $recurrence_id ] = $schedule
+				? $schedule->find( $recurrence_id )
+				: ( $single?->recurrence_id === $recurrence_id ? $single : null );
 		}
 
-		/**
-		 * Lets repeat rules supply the occurrence for a key.
-		 *
-		 * Per-occurrence pages and RSVPs look an occurrence up by its key, so a plugin that
-		 * expands repeat rules returns the occurrence that key names.
-		 *
-		 * @since TBD
-		 *
-		 * @param Occurrence|null $occurrence    The occurrence. Without repeat rules, the event's one occurrence
-		 *                                       if its key matches.
-		 * @param int             $post_id       The event post ID.
-		 * @param string          $recurrence_id The occurrence's key.
-		 *
-		 * @return Occurrence|null The occurrence, or null if the event has none with that key.
-		 */
-		$occurrence = apply_filters(
-			'gatherpress_event_occurrence_by_key',
-			$occurrence,
-			$this->post_id(),
-			$recurrence_id
-		);
+		// Without rules, the event's own status is the occurrence's.
+		$known = $schedule ? $this->with_own_statuses( array_filter( $found ) ) : array_filter( $found );
+		$found = array();
 
-		return $occurrence instanceof Occurrence ? $occurrence : null;
+		foreach ( $recurrence_ids as $recurrence_id ) {
+			$occurrence = $known[ $recurrence_id ] ?? null;
+
+			/**
+			 * Lets repeat rules supply the occurrence for a key.
+			 *
+			 * Per-occurrence pages and RSVPs look an occurrence up by its key, so a plugin that
+			 * expands repeat rules returns the occurrence that key names.
+			 *
+			 * @since TBD
+			 *
+			 * @param Occurrence|null $occurrence    The occurrence. Without repeat rules, the event's one
+			 *                                       occurrence if its key matches.
+			 * @param int             $post_id       The event post ID.
+			 * @param string          $recurrence_id The occurrence's key.
+			 *
+			 * @return Occurrence|null The occurrence, or null if the event has none with that key.
+			 */
+			$occurrence = apply_filters(
+				'gatherpress_event_occurrence_by_key',
+				$occurrence,
+				$this->post_id(),
+				$recurrence_id
+			);
+
+			if ( $occurrence instanceof Occurrence ) {
+				$found[ $recurrence_id ] = $occurrence;
+			}
+		}
+
+		return $found;
 	}
 
 	/**
