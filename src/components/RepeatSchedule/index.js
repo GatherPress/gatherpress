@@ -450,7 +450,7 @@ const RepeatSchedule = () => {
 					formatDate( saved.scheduled.starts_on ),
 					summarize( editablePattern( saved.scheduled ) ),
 				) }
-				{ saved.scheduled.venue_name && (
+				{ saved.scheduled.venue && (
 					<span style={ { display: 'block' } }>{ atVenue( saved.scheduled ) }</span>
 				) }
 			</Text>
@@ -640,7 +640,7 @@ const RepeatSchedule = () => {
 							: currentSummary }
 					</Text>
 					{ isRunning && ! isAllDay && <Text>{ timeAndLength( saved.pattern ) }</Text> }
-					{ isRunning && saved.pattern.venue_name && <Text>{ atVenue( saved.pattern ) }</Text> }
+					{ isRunning && saved.pattern.venue && <Text>{ atVenue( saved.pattern ) }</Text> }
 					{ scheduledChange }
 				</VStack>
 			) }

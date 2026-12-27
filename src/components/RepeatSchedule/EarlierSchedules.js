@@ -60,7 +60,7 @@ const EarlierSchedules = ( { schedules } ) => {
 						<li key={ index } style={ { margin: 0 } }>
 							<Text as="p" style={ { margin: 0 } }>{ summarizeEarlier( schedule ) }</Text>
 							<Text as="p" variant="muted" style={ { margin: 0 } }>{ earlierTime( schedule ) }</Text>
-							{ schedule.venue_name && (
+							{ schedule.venue && (
 								<Text as="p" variant="muted" style={ { margin: 0 } }>{ atVenue( schedule ) }</Text>
 							) }
 						</li>

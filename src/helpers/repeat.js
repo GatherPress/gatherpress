@@ -656,9 +656,13 @@ export function timeAndLength( pattern ) {
  *
  * @param {Object} pattern The schedule, as the field describes a rule.
  *
- * @return {string} Such as "At Town Hall".
+ * @return {string} Such as "At Town Hall", or that the venue was deleted, which leaves its dates without one.
  */
 export function atVenue( pattern ) {
+	if ( ! pattern.venue_name ) {
+		return __( 'Its venue was deleted, so its dates have none.', 'gatherpress' );
+	}
+
 	/* translators: %s: A venue's name. */
 	return sprintf( __( 'At %s', 'gatherpress' ), pattern.venue_name );
 }

@@ -404,17 +404,21 @@ export function useVenueOptions(
  * @param {string} slug          The term's slug, or empty for none.
  * @param {string} venuePostType The venue post type.
  *
- * @return {Object|undefined} The term, or undefined while it loads, without a slug, or when there is none.
+ * @return {Object|null|undefined} The term, null when there is none, or undefined without a slug or while it loads.
  */
 export function useVenueTermBySlug( slug, venuePostType ) {
 	return useSelect(
-		( wpSelect ) => slug
-			? wpSelect( coreStore ).getEntityRecords(
-				'taxonomy',
-				getVenueTaxonomy( venuePostType ),
-				{ slug, per_page: 1, context: 'view' },
-			)?.[ 0 ]
-			: undefined,
+		( wpSelect ) => {
+			const terms = slug
+				? wpSelect( coreStore ).getEntityRecords(
+					'taxonomy',
+					getVenueTaxonomy( venuePostType ),
+					{ slug, per_page: 1, context: 'view' },
+				)
+				: null;
+
+			return terms ? terms[ 0 ] ?? null : undefined;
+		},
 		[ slug, venuePostType ],
 	);
 }

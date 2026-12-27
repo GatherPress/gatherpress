@@ -1746,9 +1746,9 @@ describe( 'useVenueTermBySlug', () => {
 		);
 	} );
 
-	it( 'has no term while it loads, or when there is none', () => {
+	it( 'tells a term that is loading from one that does not exist', () => {
 		expect( read( '_park', null ).term ).toBeUndefined();
-		expect( read( '_park', [] ).term ).toBeUndefined();
+		expect( read( '_park', [] ).term ).toBeNull();
 	} );
 
 	it( 'asks for nothing without a slug', () => {

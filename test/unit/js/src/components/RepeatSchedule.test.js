@@ -716,9 +716,14 @@ describe( 'RepeatSchedule component', () => {
 		expect( screen.getByText( 'At Park' ) ).toBeInTheDocument();
 
 		cleanup();
+		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue: '', venue_name: '' }, showable: true } } );
+		render( <RepeatSchedule /> );
+		expect( screen.queryByText( /^At |venue was deleted/ ) ).not.toBeInTheDocument();
+
+		cleanup();
 		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue_name: '' }, showable: true } } );
 		render( <RepeatSchedule /> );
-		expect( screen.queryByText( /^At / ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Its venue was deleted, so its dates have none.' ) ).toBeInTheDocument();
 	} );
 
 	it( 'offers no venue of its own before the series has started', () => {

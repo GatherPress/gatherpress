@@ -687,6 +687,7 @@ final class Venues {
 		$before   = self::carried( $post_id );
 		$venues   = array_values( array_diff( self::rule_venues( $post_id ), $own ) );
 		$ids      = array();
+		$removed  = array();
 
 		foreach ( $venues as $slug ) {
 			$term = $this->term( $post_id, $slug );
@@ -696,8 +697,14 @@ final class Venues {
 			}
 		}
 
+		// By ID, and only those the event has, since the term of a deleted venue is already gone.
+		foreach ( self::stored( $post_id ) as $term ) {
+			if ( in_array( $term->slug, array_diff( $before, $venues, $own ), true ) ) {
+				$removed[] = $term->term_id;
+			}
+		}
+
 		$gone          = array_diff( $before, $venues );
-		$removed       = array_values( array_diff( $gone, $own ) );
 		$is_written    = true;
 		$this->writing = true;
 
@@ -712,9 +719,8 @@ final class Venues {
 				wp_remove_object_terms( $post_id, $removed, $taxonomy );
 
 				// Read back, since core doesn't report a term it couldn't insert or delete.
-				$stored     = self::stored( $post_id );
-				$is_written = ! array_diff( $ids, array_column( $stored, 'term_id' ) )
-					&& ! array_intersect( $removed, array_column( $stored, 'slug' ) );
+				$stored     = array_column( self::stored( $post_id ), 'term_id' );
+				$is_written = ! array_diff( $ids, $stored ) && ! array_intersect( $removed, $stored );
 			}
 
 			// Kept for a term that is still there, which would otherwise be the event's own.

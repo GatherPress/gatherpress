@@ -49,6 +49,13 @@ describe( 'RuleVenue component', () => {
 		} );
 	} );
 
+	it( 'says when the chosen venue was deleted', () => {
+		useVenueTermBySlug.mockReturnValue( null );
+		render( <RuleVenue venue="_hall" onChange={ jest.fn() } /> );
+
+		expect( screen.getByTestId( 'venue' ) ).toHaveTextContent( 'The one chosen before was deleted, so these dates have none.' );
+	} );
+
 	it( "gives the slug of the venue picked, and none for the event's", () => {
 		const onChange = jest.fn();
 

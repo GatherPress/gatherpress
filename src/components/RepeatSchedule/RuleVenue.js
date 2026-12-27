@@ -39,7 +39,9 @@ const RuleVenue = ( { venue, onChange } ) => {
 	return (
 		<VenueCombobox
 			label={ label }
-			help={ __( 'Leave it empty to follow the event\'s own.', 'gatherpress' ) }
+			help={ null === term
+				? __( 'The one chosen before was deleted, so these dates have none. Choose another, or clear this to follow the event\'s own.', 'gatherpress' )
+				: __( 'Leave it empty to follow the event\'s own.', 'gatherpress' ) }
 			venueId={ term?.id }
 			venuePostType={ venuePostType }
 			search={ search }

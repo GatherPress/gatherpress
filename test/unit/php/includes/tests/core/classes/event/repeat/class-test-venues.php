@@ -603,6 +603,35 @@ class Test_Venues extends Base {
 	}
 
 	/**
+	 * A schedule can leave a venue that was deleted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry
+	 *
+	 * @return void
+	 */
+	public function test_leaving_a_deleted_venue(): void {
+		$this->venue( 'hall' );
+
+		$park    = $this->venue( 'park' );
+		$post_id = $this->series();
+
+		wp_delete_term( $park->term_id, self::TAXONOMY );
+
+		$removals = did_action( 'delete_term_relationships' );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( $this->rows( '' ) ) );
+		$this->assertSame(
+			$removals,
+			did_action( 'delete_term_relationships' ),
+			"Core isn't asked to remove a term that no longer exists, which raises a PHP warning."
+		);
+		$this->assertSame( array(), $this->carried( $post_id ) );
+		$this->assertSame( array( '_hall' ), $this->stored( $post_id ) );
+	}
+
+	/**
 	 * A schedule that chooses a venue another request renames meanwhile never keeps the old slug.
 	 *
 	 * @since TBD
