@@ -165,6 +165,27 @@ final class Query {
 	}
 
 	/**
+	 * The event post types a list of events covers.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $requested A post type or a list of them, or null for all of them.
+	 *
+	 * @return string[] The post types that support event dates, of those requested.
+	 */
+	private function get_event_post_types( $requested ): array {
+		$post_types = get_post_types_by_support( Event::SUPPORT );
+
+		if ( null === $requested ) {
+			return $post_types;
+		}
+
+		$requested = array_filter( (array) $requested, 'is_string' );
+
+		return array_values( array_intersect( $post_types, $requested ) );
+	}
+
+	/**
 	 * Retrieve a list of events based on specified criteria.
 	 *
 	 * This method queries and returns a list of events based on the event list type (upcoming or past),
@@ -173,6 +194,7 @@ final class Query {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Takes an args array instead of positional parameters.
+	 * @since TBD    Takes a `post_type` argument.
 	 *
 	 * @param array<string, mixed> $args {
 	 *     Event query arguments.
@@ -188,6 +210,10 @@ final class Query {
 	 *                                     registers. An event must match every clause, and the
 	 *                                     topics and venues too. Members that are not arrays
 	 *                                     are left out.
+	 *     @type string|string[] $post_type Optional. Only events of these post types. Post types
+	 *                                     that do not support event dates are left out, and if
+	 *                                     none is left, no event is returned. Default every post
+	 *                                     type that supports event dates.
 	 * }
 	 *
 	 * @return WP_Query A WordPress query object containing the list of events.
@@ -210,7 +236,7 @@ final class Query {
 		// WordPress's publish-date order, so `$number` would pick the events
 		// published first rather than the soonest.
 		$query_args = array(
-			'post_type'             => get_post_types_by_support( Event::SUPPORT ),
+			'post_type'             => $this->get_event_post_types( $args['post_type'] ?? null ),
 			'fields'                => 'ids',
 			'no_found_rows'         => true,
 			'posts_per_page'        => $number,
@@ -255,6 +281,11 @@ final class Query {
 
 		if ( isset( $args['has_password'] ) && is_bool( $args['has_password'] ) ) {
 			$query_args['has_password'] = $args['has_password'];
+		}
+
+		// `WP_Query` reads an empty post type list as `post`, so match nothing instead.
+		if ( empty( $query_args['post_type'] ) ) {
+			$query_args['post__in'] = array( 0 );
 		}
 
 		return new WP_Query( $query_args );

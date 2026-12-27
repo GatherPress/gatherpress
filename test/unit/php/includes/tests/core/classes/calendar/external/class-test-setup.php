@@ -3390,4 +3390,72 @@ class Test_Setup extends Base {
 			$this->set_permalink_structure( '' );
 		}
 	}
+
+	/**
+	 * The feed of one event post type's archive lists only that post type.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_ical_list
+	 *
+	 * @return void
+	 */
+	public function test_get_ical_list_on_post_type_archive_lists_only_its_post_type(): void {
+		register_post_type(
+			'gp_test_workshop',
+			array(
+				'public'      => true,
+				'has_archive' => true,
+				'supports'    => array( 'title', Event::SUPPORT ),
+			)
+		);
+
+		$params = array(
+			'datetime_start' => '2030-04-04 10:00:00',
+			'datetime_end'   => '2030-04-04 11:00:00',
+			'timezone'       => 'UTC',
+		);
+		$event    = $this->mock->post(
+			array(
+				'post_type'  => Event::POST_TYPE,
+				'post_title' => 'Archive Event',
+			)
+		)->get()->ID;
+		$workshop = $this->mock->post(
+			array(
+				'post_type'  => 'gp_test_workshop',
+				'post_title' => 'Archive Workshop',
+			)
+		)->get()->ID;
+
+		( new Event( $event ) )->save_datetimes( $params );
+		( new Event( $workshop ) )->save_datetimes( $params );
+
+		$list_on = static function ( string $post_type ): string {
+			$wp_query = $GLOBALS['wp_query'];
+			$wp_query->init();
+			$wp_query->is_post_type_archive = true;
+			$wp_query->is_archive           = true;
+			$wp_query->queried_object       = get_post_type_object( $post_type );
+			$wp_query->queried_object_id    = 0;
+
+			return Setup::get_instance()->get_ical_list();
+		};
+
+		$events    = $list_on( Event::POST_TYPE );
+		$workshops = $list_on( 'gp_test_workshop' );
+
+		$this->go_to( home_url( '/' ) );
+		$home = Setup::get_instance()->get_ical_list();
+
+		unregister_post_type( 'gp_test_workshop' );
+
+		$this->assertStringContainsString( 'SUMMARY:Archive Event', $events, 'The events feed should list the event.' );
+		$this->assertStringNotContainsString( 'Archive Workshop', $events, 'The events feed should leave out the workshop.' );
+		$this->assertStringContainsString( 'SUMMARY:Archive Workshop', $workshops, 'The workshops feed should list the workshop.' );
+		$this->assertStringNotContainsString( 'Archive Event', $workshops, 'The workshops feed should leave out the event.' );
+		$this->assertStringContainsString( 'SUMMARY:Archive Event', $home, 'The site feed should list the event.' );
+		$this->assertStringContainsString( 'SUMMARY:Archive Workshop', $home, 'The site feed should list the workshop.' );
+	}
+
 }

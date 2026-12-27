@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The iCal feed of an event post type's archive, such as `/event/feed/ical/`, lists only that post type's events, not those of every post type with event dates.
