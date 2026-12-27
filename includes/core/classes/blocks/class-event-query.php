@@ -330,13 +330,22 @@ final class Event_Query {
 		if ( isset( $attributes['exclude_current'] ) && boolval( $attributes['exclude_current'] ) ) {
 			$exclude_id = (int) $attributes['exclude_current'];
 
-			// Inside a block template `exclude_current` holds the template
-			// identifier (e.g. "twentytwentyfive//single-gatherpress_event"),
-			// not a post id, so it casts to 0. On a singular page the "current"
-			// post is the queried object, so resolve to it at render time. This
-			// makes "exclude current event" work inside a template too (#1753).
-			if ( $exclude_id <= 0 && is_singular() ) {
-				$exclude_id = get_queried_object_id();
+			$current_id = is_singular() ? get_queried_object_id() : 0;
+
+			// The saved ID is only a fallback for "current". Copying the block, or
+			// the event around it, keeps the ID of the event it came from, so an
+			// event's own page always excludes that event. Inside a block template
+			// the saved value is the template identifier (e.g.
+			// "twentytwentyfive//single-gatherpress_event"), which casts to 0, so
+			// any singular page resolves to its own post there (#1753).
+			if (
+				$current_id > 0
+				&& (
+					$exclude_id <= 0
+					|| post_type_supports( (string) get_post_type( $current_id ), 'gatherpress-event-date' )
+				)
+			) {
+				$exclude_id = $current_id;
 			}
 
 			if ( $exclude_id > 0 ) {

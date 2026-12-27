@@ -1453,6 +1453,41 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * An event's page excludes that event, whichever event the block was copied from.
+	 *
+	 * @since TBD
+	 * @covers ::query_loop_block_query_vars
+	 * @covers ::get_exclude_ids
+	 *
+	 * @return void
+	 */
+	public function test_get_exclude_ids_excludes_the_viewed_event_in_a_copied_block(): void {
+		$original_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$copy_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id     = $this->factory->post->create( array( 'post_type' => 'page' ) );
+
+		$block          = $this->createMock( WP_Block::class );
+		$block->context = array(
+			'query' => array(
+				'gatherpress_event_query' => 'upcoming',
+				'exclude_current'         => $original_id,
+			),
+		);
+
+		$this->go_to( get_permalink( $copy_id ) );
+		$result = Event_Query::get_instance()->query_loop_block_query_vars( array(), $block );
+		$this->assertSame( array( $copy_id ), $result['post__not_in'], 'The copy leaves out itself.' );
+
+		$this->go_to( get_permalink( $page_id ) );
+		$result = Event_Query::get_instance()->query_loop_block_query_vars( array(), $block );
+		$this->assertSame(
+			array( $original_id ),
+			$result['post__not_in'],
+			'A page that is not an event keeps the saved event.'
+		);
+	}
+
+	/**
 	 * A baked template identifier in `exclude_current` is dropped (not
 	 * excluded) when there is no singular post to resolve it against — e.g. an
 	 * archive or the REST editor preview. This keeps the editor best-effort

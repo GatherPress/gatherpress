@@ -83,7 +83,8 @@ export const EventCountControls = ( { attributes, setAttributes } ) => {
  * the current event from the query results.
  *
  * Looks up the current post's ID and updates the `exclude_current`
- * query param accordingly.
+ * query param accordingly. A block copied from another event still holds that
+ * event's ID, so the control replaces it with the current one.
  *
  * @param {Object}   props
  * @param {Object}   props.attributes    Block attributes.
@@ -97,6 +98,19 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 	const currentPost = useSelect( ( select ) => {
 		return select( 'core/editor' ).getCurrentPost();
 	}, [] );
+	const currentPostId = currentPost?.id;
+	const isCopied =
+		!! excludeCurrent && !! currentPostId && excludeCurrent !== currentPostId;
+
+	useEffect( () => {
+		if ( ! isCopied ) {
+			return;
+		}
+
+		setAttributes( {
+			query: { ...attributes.query, exclude_current: currentPostId },
+		} );
+	}, [ isCopied, currentPostId, attributes.query, setAttributes ] );
 
 	// Read the singular label so the label reflects what the currently
 	// selected post type is actually called — a custom event-supporting post type with
@@ -107,7 +121,7 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 		__( 'Event', 'gatherpress' ),
 	);
 
-	if ( ! currentPost ) {
+	if ( ! currentPostId ) {
 		return <div>{ __( 'Loading…', 'gatherpress' ) }</div>;
 	}
 
@@ -123,7 +137,7 @@ export const EventExcludeControls = ( { attributes, setAttributes } ) => {
 				setAttributes( {
 					query: {
 						...attributes.query,
-						exclude_current: value ? currentPost.id : 0,
+						exclude_current: value ? currentPostId : 0,
 					},
 				} );
 			} }

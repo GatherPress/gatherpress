@@ -173,6 +173,76 @@ test.describe( 'Event display', () => {
 		}
 	} );
 
+	test( 'leaves the viewed event out of its own list, after the list is copied to another event', async ( { page } ) => {
+		const stamp = Date.now();
+		const list = `<!-- wp:query ${ JSON.stringify( {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 50,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+			},
+		} ) } --><div class="wp-block-query"><!-- wp:post-template --><!-- wp:post-title {"level":3} /--><!-- /wp:post-template --></div><!-- /wp:query -->`;
+		const original = `Original ${ stamp }`;
+		const copy = `Copy ${ stamp }`;
+		const originalId = await createEvent( requestUtils, { title: original, content: list } );
+
+		try {
+			const openList = async ( id ) => {
+				await page.goto( `/wp-admin/post.php?post=${ id }&action=edit` );
+
+				const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+
+				await expect( canvas.locator( '.wp-block-query h3' ).first() ).toBeVisible();
+				await page.evaluate( () => {
+					const { dispatch, select } = window.wp.data;
+
+					dispatch( 'core/block-editor' ).selectBlock(
+						select( 'core/block-editor' ).getBlocks()[ 0 ].clientId,
+					);
+					dispatch( 'core/interface' ).enableComplementaryArea( 'core', 'edit-post/block' );
+				} );
+
+				return canvas.locator( '.wp-block-query' );
+			};
+			const exclude = page.getByRole( 'checkbox', { name: 'Exclude Current Event' } );
+
+			await openList( originalId );
+			await exclude.check();
+			await save( page );
+
+			const { content } = await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ originalId }`,
+				params: { context: 'edit' },
+			} );
+
+			eventId = await createEvent( requestUtils, { title: copy, content: content.raw } );
+			await page.goto( `/?p=${ eventId }` );
+
+			const titles = page.locator( '.wp-block-query h3' );
+
+			await expect( titles.filter( { hasText: original } ) ).toBeVisible();
+			await expect( titles.filter( { hasText: copy } ) ).toHaveCount( 0 );
+
+			const editorList = await openList( eventId );
+
+			await expect( exclude ).toBeChecked();
+			await expect( editorList.getByText( original ) ).toBeVisible();
+			await expect( editorList.getByText( copy ) ).toHaveCount( 0 );
+		} finally {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ originalId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+	} );
+
 	test( "shows each occurrence's date instead of the publish date, on the page and in its editor", async ( {
 		page,
 		browser,
