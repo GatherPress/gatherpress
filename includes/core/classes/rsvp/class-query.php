@@ -149,6 +149,68 @@ final class Query {
 	}
 
 	/**
+	 * Count the approved and pending RSVPs of several events in one query.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $post_ids The event post IDs.
+	 *
+	 * @return array<int, array<int|string, array{approved: int, pending: int}>> Each event's counts by the recurrence
+	 *                                                                           ID its RSVPs are linked to, with `''`
+	 *                                                                           for RSVPs without one. An event without
+	 *                                                                           RSVPs has an empty array.
+	 */
+	public function count_by_event( array $post_ids ): array {
+		global $wpdb;
+
+		$counts = array_fill_keys( $post_ids, array() );
+
+		if ( empty( $counts ) ) {
+			return array();
+		}
+
+		$placeholders = implode( ', ', array_fill( 0, count( $post_ids ), '%d' ) );
+		$occurrence   = "''";
+		$join         = '';
+
+		if ( Occurrence_Link::get_instance()->is_ready() ) {
+			$occurrence = "COALESCE( l.recurrence_id, '' )";
+			$join       = $wpdb->prepare(
+				' LEFT JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = c.comment_post_ID',
+				Occurrence_Link::table()
+			);
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Counted together, so the number of queries doesn't grow with the number of events. Only fixed SQL and placeholders are interpolated.
+		$rows = $wpdb->get_results(
+			"SELECT c.comment_post_ID AS post_id, {$occurrence} AS id, c.comment_approved AS approved,
+				COUNT(*) AS total"
+			. $wpdb->prepare( ' FROM %i AS c', $wpdb->comments ) . $join . $wpdb->prepare(
+				" WHERE c.comment_post_ID IN ( {$placeholders} ) AND c.comment_type = %s
+				AND c.comment_approved IN ( '0', '1' )
+				GROUP BY post_id, id, approved",
+				...array( ...$post_ids, Rsvp::COMMENT_TYPE )
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
+
+		foreach ( (array) $rows as $row ) {
+			$post_id = (int) $row['post_id'];
+			$id      = (string) $row['id'];
+			$status  = '1' === (string) $row['approved'] ? 'approved' : 'pending';
+
+			$counts[ $post_id ][ $id ]          ??= array(
+				'approved' => 0,
+				'pending'  => 0,
+			);
+			$counts[ $post_id ][ $id ][ $status ] = (int) $row['total'];
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * Retrieve a single RSVP comment based on specified arguments.
 	 *
 	 * This method fetches a single RSVP comment by setting the number limit to 1

@@ -3695,6 +3695,83 @@ class Test_List_Table extends Base {
 	}
 
 	/**
+	 * The events and occurrences of a page of RSVPs load together, however many events the RSVPs are for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_rsvps
+	 * @covers ::load_events
+	 * @covers ::column_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_events_and_occurrences_load_together(): void {
+		global $wpdb;
+
+		Occurrence_Link::get_instance()->maybe_install();
+		wp_delete_comment( (int) $this->rsvp['comment_ID'], true );
+
+		foreach ( range( 1, 6 ) as $number ) {
+			$post_id = $this->factory()->post->create(
+				array(
+					'post_type'   => Event::POST_TYPE,
+					'post_status' => 'draft',
+					'post_title'  => "Series {$number}",
+				)
+			);
+
+			( new Event( $post_id ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			);
+			wp_publish_post( $post_id );
+
+			$comment_id = (int) $this->factory()->comment->create(
+				array(
+					'comment_post_ID' => $post_id,
+					'comment_type'    => Rsvp::COMMENT_TYPE,
+				)
+			);
+
+			Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+		}
+
+		$table  = new List_Table();
+		$render = static function ( int $per_page ) use ( $table, $wpdb ): array {
+			wp_cache_flush();
+			wp_load_alloptions();
+
+			$before = $wpdb->num_queries;
+			$cells  = array_map(
+				static fn( array $item ): string => $table->column_default( $item, 'event' )
+					. $table->column_occurrence( $item ),
+				Utility::invoke_hidden_method( $table, 'get_rsvps', array( $per_page ) )
+			);
+
+			return array( $wpdb->num_queries - $before, $cells );
+		};
+
+		list( $few, $cells ) = $render( 2 );
+		list( $many, $all )  = $render( 6 );
+
+		$this->assertCount( 2, $cells );
+		$this->assertCount( 6, $all );
+		$this->assertSame( $few, $many, 'More RSVPs, each for another event, cost no more queries.' );
+
+		foreach ( $all as $cell ) {
+			$this->assertMatchesRegularExpression( '/>Series \d<\/a>/', $cell );
+			$this->assertStringContainsString( '12', $cell, 'The occurrence of the RSVP, not the first.' );
+		}
+	}
+
+	/**
 	 * A repeating event's RSVPs show their occurrence, and the list narrows to one occurrence when asked.
 	 *
 	 * @since TBD

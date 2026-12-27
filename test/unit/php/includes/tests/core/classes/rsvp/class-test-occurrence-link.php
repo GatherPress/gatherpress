@@ -376,6 +376,56 @@ class Test_Occurrence_Link extends Base {
 	}
 
 	/**
+	 * The occurrences of a page of RSVPs come from one query, as `occurrence_of()` gives each.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences_of
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_of(): void {
+		global $wpdb;
+
+		$instance = Occurrence_Link::get_instance();
+		$series   = $this->series();
+		$one_off  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$linked   = $this->rsvp( $series );
+		$legacy   = $this->rsvp( $series );
+		$undated  = $this->rsvp( $one_off );
+
+		$instance->link( $linked, $series, '20990112T190000' );
+
+		$comments = array_map( 'get_comment', array( $linked, $legacy, $undated ) );
+
+		get_post_meta( $series );
+		get_post_meta( $one_off );
+
+		$before = $wpdb->num_queries;
+		$found  = $instance->occurrences_of( array( ...$comments, 'not a comment' ) );
+
+		$this->assertSame( 1, $wpdb->num_queries - $before );
+		$this->assertSame(
+			array(
+				$linked  => '20990112T190000',
+				$legacy  => '20990105T190000',
+				$undated => null,
+			),
+			$found
+		);
+
+		foreach ( $found as $comment_id => $recurrence_id ) {
+			$this->assertSame( $recurrence_id, $instance->occurrence_of( $comment_id ) );
+		}
+
+		$before = $wpdb->num_queries;
+
+		$this->assertSame( array( $undated => null ), $instance->occurrences_of( array( $comments[2] ) ) );
+		$this->assertSame( array(), $instance->occurrences_of( array() ) );
+		$this->assertSame( $before, $wpdb->num_queries, 'Nothing to read without a repeating event.' );
+	}
+
+	/**
 	 * Any comment on a repeating event has an occurrence, whether or not its post type supports RSVPs.
 	 *
 	 * @since TBD

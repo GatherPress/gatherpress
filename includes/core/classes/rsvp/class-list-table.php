@@ -15,6 +15,7 @@ namespace GatherPress\Core\Rsvp;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Utility;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Check_In_Registry;
@@ -429,13 +430,15 @@ final class List_Table extends WP_List_Table {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $item The row.
+	 * @param array<string, mixed> $item The row, with the `recurrence_id` that `get_rsvps()` read for the whole page.
 	 *
 	 * @return string The occurrence, or a dash for an event not kept per occurrence.
 	 */
 	public function column_occurrence( array $item ): string {
 		$link          = Occurrence_Link::get_instance();
-		$recurrence_id = $link->occurrence_of( (int) ( $item['comment_ID'] ?? 0 ) );
+		$recurrence_id = array_key_exists( 'recurrence_id', $item )
+			? $item['recurrence_id']
+			: $link->occurrence_of( (int) ( $item['comment_ID'] ?? 0 ) );
 
 		return null === $recurrence_id ? '-' : esc_html(
 			$link->occurrence_label( (int) ( $item['comment_post_ID'] ?? 0 ), $recurrence_id )
@@ -686,16 +689,40 @@ final class List_Table extends WP_List_Table {
 		$items  = $rsvp_query->get_rsvps( Check_In_Controls::filter_query( $this->add_response_filter( $args ) ) );
 		$states = Storage::hydrate_many( $items );
 
+		// The events, before their titles, links and occurrences are read below.
+		$this->load_events( $items );
+
+		$occurrences = Occurrence_Link::get_instance()->occurrences_of( $items );
+
 		return array_map(
-			static function ( $item ) use ( $states ): array {
-				$item_array                = (array) $item;
-				$item_array['event_title'] = get_the_title( (int) $item->comment_post_ID );
-				$item_array['state']       = $states[ (int) $item->comment_ID ] ?? null;
+			static function ( $item ) use ( $states, $occurrences ): array {
+				$item_array                  = (array) $item;
+				$item_array['event_title']   = get_the_title( (int) $item->comment_post_ID );
+				$item_array['state']         = $states[ (int) $item->comment_ID ] ?? null;
+				$item_array['recurrence_id'] = $occurrences[ (int) $item->comment_ID ] ?? null;
 
 				return $item_array;
 			},
 			$items
 		);
+	}
+
+	/**
+	 * Loads the events of a page of RSVPs, and the overrides of their occurrences, together.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, mixed> $items The RSVP comments.
+	 *
+	 * @return void
+	 */
+	private function load_events( array $items ): void {
+		$post_ids = array_unique( array_map( 'intval', array_column( $items, 'comment_post_ID' ) ) );
+
+		// With their terms and meta, which the Occurrence column reads for each event's status, dates and repeat rules.
+		_prime_post_caches( $post_ids );
+
+		Overrides::get_instance()->prime( array_filter( array_map( 'get_post', $post_ids ) ) );
 	}
 
 	/**
