@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+"Exclude Current Event" in the Event Query block now leaves out the event you are viewing after the block, or the whole event, is copied. Before, the copy listed itself and left out the original.
