@@ -57,27 +57,29 @@ jobs:
 
             // A changed line that is blank or a comment. The release tooling
             // opens pull requests that only resolve `@since` tags, for one.
-            const isComment = line => /^[-+]\s*($|\*|\/\*|\/\/)/.test( line );
+            // Code after a comment, and `* 2;` on a line of its own, are code.
+            const isComment = line => /^.\s*($|\/\/|\/\*(?!.*\*\/\s*\S)|\*($|\/\s*$|\s(?!.*;\s*$)))/.test( line );
 
-            const changesCode = ( { changes, patch } ) => {
+            // Whether a file has a changed line of code that starts with one of the signs.
+            const hasCode = ( { changes, patch }, signs ) => {
               // GitHub leaves the diff out when it is too large.
               if ( ! patch ) {
                 return 0 < changes;
               }
 
-              return patch.split( '\n' ).some( line => /^[-+]/.test( line ) && ! isComment( line ) );
+              return patch.split( '\n' ).some( line => signs.includes( line.charAt( 0 ) ) && ! isComment( line ) );
             };
 
             // Styles don't need a test, and the credits are generated.
-            const isPluginCode = ( { filename } ) => /^(src|includes)\/.+\.(php|jsx?|tsx?|json)$/.test( filename )
+            const isPluginCode = ( { filename } ) => /^((src|includes)\/.+\.(php|jsx?|tsx?|json)|uninstall\.php)$/.test( filename )
               && 'includes/data/credits.php' !== filename;
 
-            // Helpers alone test nothing, and neither does removing a test.
+            // Helpers alone test nothing, and neither does removing a test, or part of one.
             const isSpec = ( { filename, status } ) => /^test\/e2e\/.+\.spec\.js$/.test( filename )
               && 'removed' !== status;
 
-            const code = files.filter( file => isPluginCode( file ) && changesCode( file ) );
-            const specs = files.filter( file => isSpec( file ) && changesCode( file ) );
+            const code = files.filter( file => isPluginCode( file ) && hasCode( file, [ '-', '+' ] ) );
+            const specs = files.filter( file => isSpec( file ) && hasCode( file, [ '+' ] ) );
 
             if ( ! code.length ) {
               core.info( "This PR doesn't change the plugin's code." );
@@ -93,7 +95,7 @@ jobs:
 
             core.setFailed(
               [
-                "This PR changes the plugin's code without adding or changing an E2E test:",
+                "This PR changes the plugin's code without adding to the E2E tests:",
                 ...shown.map( file => `  ${ file.filename }` ),
                 ...( code.length > shown.length ? [ `  and ${ code.length - shown.length } more` ] : [] ),
                 '',

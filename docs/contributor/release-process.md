@@ -7,7 +7,9 @@ This page is the single source of truth for release managers cutting a stable re
 - **`develop`** is the trunk. All feature and fix PRs target it, every PR is
   **squash-merged** (branch protection enforces linear history and signed
   commits), and every PR carries either a `.github/changelog/` entry file or
-  the `Skip Changelog` label.
+  the `Skip Changelog` label. A PR that changes the plugin's code also adds to
+  the end-to-end tests or carries the `Skip E2E` label. One that brings released
+  fixes back to develop usually needs that label.
 - **`main`** reflects the released state. Only release-train PRs target it: the develop→main release merge, patch release branches, changelog parity syncs, and backports of workflow changes. Release merges into main use **merge commits: never squash** a develop→main PR (squashing 1,000+ commits into one guarantees the branches permanently diverge). If main's protection has "Require linear history" enabled, it must be unchecked for the release merge to land.
 - **Fixes are born on `develop`.** Patch releases receive them as
   cherry-picks (see [Patch release flow](#patch-release-flow)); nothing

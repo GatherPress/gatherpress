@@ -14,7 +14,7 @@ Add a test, or extend one, when your change:
 
 You don't need one for a refactor, styling, docs, tooling, or logic that unit tests cover fully. If you're not sure, or can't run the tests, say so in the pull request and a maintainer can help.
 
-The *E2E test* check on a pull request into `develop` fails when it changes code in `src/` or `includes/` without adding or changing a spec in `test/e2e/`. Draft pull requests, and changes to only styles or comments, pass. If your change doesn't need a test, say why in the pull request and add the `Skip E2E` label. If you can't add labels, a maintainer will do it for you.
+The *E2E test* check on a pull request into `develop` fails when it changes code in `src/`, `includes/` or `uninstall.php` without adding to a spec in `test/e2e/`. Draft pull requests, and changes to only styles or comments, pass. If your change doesn't need a test, say why in the pull request and add the `Skip E2E` label. If you can't add labels, a maintainer will do it for you.
 
 ## Automated tests
 
