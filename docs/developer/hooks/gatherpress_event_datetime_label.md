@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-admin-list.php:1180](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-admin-list.php#L1180)
+- [includes/core/classes/event/class-admin-list.php:1149](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-admin-list.php#L1149)
 ```php
 apply_filters(
 				'gatherpress_event_datetime_label',

@@ -12,6 +12,7 @@ namespace GatherPress\Core\Uninstall;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Counts;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
@@ -109,7 +110,7 @@ final class Rsvps extends Base {
 	 * The taxonomies are scoped by taxonomy name, so they can go last.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Also removes the rows linking RSVPs to occurrences, and the external ID table.
+	 * @since TBD    Also removes the rows linking RSVPs to occurrences, and the external ID and count tables.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -149,6 +150,26 @@ final class Rsvps extends Base {
 
 		$this->remove_occurrence_links();
 		$this->remove_external_ids();
+		$this->remove_counts();
+	}
+
+	/**
+	 * Drop the table of RSVP counts.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @return void
+	 */
+	protected function remove_counts(): void {
+		global $wpdb;
+
+		// First, so counts whose table can't be dropped aren't used.
+		delete_option( Counts::STATE_OPTION );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Dropping a plugin-owned table on uninstall.
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', Counts::table() ) );
 	}
 
 	/**

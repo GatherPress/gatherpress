@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
@@ -976,78 +977,6 @@ class Test_Admin_List extends Base {
 	}
 
 	/**
-	 * Coverage for rsvp_sorting_join_paged method.
-	 *
-	 * @covers ::rsvp_sorting_join_paged
-	 *
-	 * @return void
-	 */
-	public function test_rsvp_sorting_join_paged(): void {
-		global $wpdb;
-		$instance = Admin_List::get_instance();
-
-		$original_join = "LEFT JOIN {$wpdb->posts} AS posts ON posts.ID = {$wpdb->posts}.ID";
-		$result        = $instance->rsvp_sorting_join_paged( $original_join );
-
-		// Should contain the original join plus the RSVP join.
-		$this->assertStringContainsString( $original_join, $result );
-		$this->assertStringContainsString( 'LEFT JOIN', $result );
-		$this->assertStringContainsString( $wpdb->comments, $result );
-		$this->assertStringContainsString( 'rsvp_sort_comments', $result );
-		$this->assertStringContainsString( 'comment_type', $result );
-		$this->assertStringContainsString( "comment_approved = '1'", $result );
-	}
-
-	/**
-	 * Coverage for sorting_groupby_post_id method.
-	 *
-	 * @covers ::sorting_groupby_post_id
-	 *
-	 * @return void
-	 */
-	public function test_sorting_groupby_post_id(): void {
-		global $wpdb;
-		$instance = Admin_List::get_instance();
-
-		$result = $instance->sorting_groupby_post_id( '' );
-		$this->assertEquals( "`{$wpdb->posts}`.`ID`", $result );
-
-		// Test with existing groupby - should keep the existing value.
-		$existing_groupby = 'existing_group';
-		$result           = $instance->sorting_groupby_post_id( $existing_groupby );
-		$this->assertEquals( 'existing_group', $result );
-	}
-
-	/**
-	 * Coverage for rsvp_sorting_orderby method.
-	 *
-	 * Note: This method relies on the global $wp_query, so we test the method's structure
-	 * and ensure it returns a proper ORDER BY clause with expected patterns.
-	 *
-	 * @covers ::rsvp_sorting_orderby
-	 *
-	 * @return void
-	 */
-	public function test_rsvp_sorting_orderby(): void {
-		$instance = Admin_List::get_instance();
-
-		$result = $instance->rsvp_sorting_orderby( 'original_orderby' );
-
-		// Should contain the expected COUNT structure.
-		$this->assertStringContainsString( 'COUNT(rsvp_sort_comments.comment_ID)', $result );
-
-		// Should contain either ASC or DESC (defaults to ASC).
-		$this->assertTrue(
-			str_contains( $result, 'ASC' ) || str_contains( $result, 'DESC' ),
-			'ORDER BY clause should contain ASC or DESC'
-		);
-
-		// Verify the method returns a string (basic type check).
-		$this->assertIsString( $result );
-		$this->assertNotEmpty( $result );
-	}
-
-	/**
 	 * Tests handle_rsvp_sorting with RSVP orderby.
 	 *
 	 * Covers: RSVP sorting logic.
@@ -1081,29 +1010,14 @@ class Test_Admin_List extends Base {
 		// Verify that sorting order was set.
 		$this->assertEquals( 'DESC', $query->get( 'rsvp_sort_order' ), 'Should set DESC order' );
 
-		// Verify filters were added.
+		// Verify the filter was added.
 		$this->assertNotFalse(
-			has_filter( 'posts_join_paged', array( $instance, 'rsvp_sorting_join_paged' ) ),
-			'Should add posts_join_paged filter'
-		);
-		$this->assertNotFalse(
-			has_filter( 'posts_groupby', array( $instance, 'sorting_groupby_post_id' ) ),
-			'Should add posts_groupby filter'
-		);
-		$this->assertNotFalse(
-			has_filter( 'posts_orderby', array( $instance, 'rsvp_sorting_orderby' ) ),
-			'Should add posts_orderby filter'
-		);
-		$this->assertNotFalse(
-			has_filter( 'posts_clauses', array( $instance, 'scope_rsvp_sorting' ) ),
+			has_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) ),
 			'Should add posts_clauses filter'
 		);
 
 		// Clean up.
-		remove_filter( 'posts_join_paged', array( $instance, 'rsvp_sorting_join_paged' ) );
-		remove_filter( 'posts_groupby', array( $instance, 'sorting_groupby_post_id' ) );
-		remove_filter( 'posts_orderby', array( $instance, 'rsvp_sorting_orderby' ) );
-		remove_filter( 'posts_clauses', array( $instance, 'scope_rsvp_sorting' ) );
+		remove_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) );
 		set_current_screen( 'front' );
 	}
 
@@ -1142,10 +1056,7 @@ class Test_Admin_List extends Base {
 		$this->assertEquals( 'ASC', $query->get( 'rsvp_sort_order' ), 'Should default to ASC for invalid order' );
 
 		// Clean up.
-		remove_filter( 'posts_join_paged', array( $instance, 'rsvp_sorting_join_paged' ) );
-		remove_filter( 'posts_groupby', array( $instance, 'sorting_groupby_post_id' ) );
-		remove_filter( 'posts_orderby', array( $instance, 'rsvp_sorting_orderby' ) );
-		remove_filter( 'posts_clauses', array( $instance, 'scope_rsvp_sorting' ) );
+		remove_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) );
 		set_current_screen( 'front' );
 	}
 
@@ -1692,7 +1603,7 @@ class Test_Admin_List extends Base {
 
 	/**
 	 * Reproduces gatherpress#1591: `handle_rsvp_sorting` must short-circuit
-	 * before registering join/groupby/orderby filters when the queried post
+	 * before registering its clauses filter when the queried post
 	 * type lacks `gatherpress-rsvp` support, even if a malicious or stale
 	 * `?orderby=rsvps` query var is present.
 	 *
@@ -1715,10 +1626,8 @@ class Test_Admin_List extends Base {
 			)
 		);
 
-		// Make sure no leftover filters are present from a prior test.
-		remove_filter( 'posts_join_paged', array( $instance, 'rsvp_sorting_join_paged' ) );
-		remove_filter( 'posts_groupby', array( $instance, 'sorting_groupby_post_id' ) );
-		remove_filter( 'posts_orderby', array( $instance, 'rsvp_sorting_orderby' ) );
+		// Make sure no leftover filter is present from a prior test.
+		remove_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) );
 
 		// Real WP_Query (not a mock) so `$query->get( 'post_type' )` returns the
 		// string we registered — a createMock() with willReturnMap() silently
@@ -1747,16 +1656,8 @@ class Test_Admin_List extends Base {
 			'rsvp_sort_order must not be set for event-date-only post types.'
 		);
 		$this->assertFalse(
-			has_filter( 'posts_join_paged', array( $instance, 'rsvp_sorting_join_paged' ) ),
-			'No RSVP join filter should be added for event-date-only post types.'
-		);
-		$this->assertFalse(
-			has_filter( 'posts_groupby', array( $instance, 'sorting_groupby_post_id' ) ),
-			'No RSVP groupby filter should be added for event-date-only post types.'
-		);
-		$this->assertFalse(
-			has_filter( 'posts_orderby', array( $instance, 'rsvp_sorting_orderby' ) ),
-			'No RSVP orderby filter should be added for event-date-only post types.'
+			has_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) ),
+			'No RSVP sort filter should be added for event-date-only post types.'
 		);
 	}
 
@@ -2787,68 +2688,17 @@ class Test_Admin_List extends Base {
 	}
 
 	/**
-	 * Sorting by RSVPs counts the occurrence each row shows, once that occurrence is joined.
-	 *
-	 * @since TBD
-	 *
-	 * @covers ::scope_rsvp_sorting
-	 *
-	 * @return void
-	 */
-	public function test_scope_rsvp_sorting(): void {
-		$instance = Admin_List::get_instance();
-		$shown    = ' JOIN x AS `' . Occurrence_Index::SHOWN_ALIAS . '`';
-		$rsvps    = ' LEFT JOIN y AS rsvp_sort_comments';
-		$clauses  = array(
-			'join'    => $rsvps . $shown,
-			'orderby' => 'COUNT(rsvp_sort_comments.comment_ID) DESC',
-		);
-
-		Occurrence_Link::get_instance()->maybe_install();
-		add_filter( 'posts_clauses', array( $instance, 'scope_rsvp_sorting' ) );
-
-		$scoped = $instance->scope_rsvp_sorting( $clauses );
-
-		$this->assertFalse( has_filter( 'posts_clauses', array( $instance, 'scope_rsvp_sorting' ) ), 'Runs once.' );
-		$this->assertStringContainsString(
-			'LEFT JOIN `' . Occurrence_Link::table() . '` AS rsvp_sort_links',
-			$scoped['join']
-		);
-		$this->assertStringStartsWith( 'COUNT(CASE WHEN rsvp_sort_links.recurrence_id = `', $scoped['orderby'] );
-		$this->assertStringEndsWith( 'THEN rsvp_sort_comments.comment_ID END) DESC', $scoped['orderby'] );
-
-		$no_date = array(
-			'join'    => $rsvps,
-			'orderby' => $clauses['orderby'],
-		);
-		$no_sort = array(
-			'join'    => $shown,
-			'orderby' => 'x',
-		);
-
-		$this->assertSame( $no_date, $instance->scope_rsvp_sorting( $no_date ), 'No occurrence joined.' );
-		$this->assertSame( $no_sort, $instance->scope_rsvp_sorting( $no_sort ), 'Not sorting by RSVPs.' );
-
-		delete_option( Occurrence_Link::SCHEMA_OPTION );
-
-		$this->assertSame( $clauses, $instance->scope_rsvp_sorting( $clauses ), 'No RSVP occurrences recorded.' );
-	}
-
-	/**
 	 * Sorting an upcoming list by RSVPs counts each series' next occurrence only.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::scope_rsvp_sorting
+	 * @covers ::sort_by_rsvps
 	 *
 	 * @return void
 	 */
 	public function test_rsvp_sorting_counts_the_shown_occurrence(): void {
-		global $wp_the_query, $wp_query;
-
-		$instance = Admin_List::get_instance();
-		$busy     = $this->rsvp_series();
-		$quiet    = $this->rsvp_series();
+		$busy  = $this->rsvp_series();
+		$quiet = $this->rsvp_series();
 
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		Occurrence_Index::get_instance()->rebuild( $busy );
@@ -2876,30 +2726,323 @@ class Test_Admin_List extends Base {
 			$this->set_comment_status( (int) $record->comment_ID, Schedule_Change::CANCELED );
 		}
 
+		$this->assertSame( array( $quiet, $busy ), $this->sorted( array( $busy, $quiet ) ) );
+	}
+
+	/**
+	 * The events of the admin list sorted by RSVPs, in order.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[]                $post_ids The events to list.
+	 * @param array<string, mixed> $args     Optional. Query args. Defaults to the Upcoming view, most RSVPs first.
+	 *
+	 * @return int[] The post IDs.
+	 */
+	protected function sorted(
+		array $post_ids,
+		array $args = array( Query::EVENT_QUERY_PARAM => 'upcoming' )
+	): array {
+		global $wp_the_query, $wp_query;
+
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );
 
 		$query = new WP_Query();
 
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- The sort reads the main query.
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- The sort applies to the main query.
 		$wp_the_query = $query;
 		$wp_query     = $query;
 		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		add_action( 'pre_get_posts', array( $instance, 'handle_rsvp_sorting' ) );
+		add_action( 'pre_get_posts', array( Admin_List::get_instance(), 'handle_rsvp_sorting' ) );
 
 		$query->query(
-			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $busy, $quiet ),
-				'orderby'                => 'rsvps',
-				'order'                  => 'DESC',
-				Query::EVENT_QUERY_PARAM => 'upcoming',
+			$args + array(
+				'post_type' => Event::POST_TYPE,
+				'post__in'  => $post_ids,
+				'orderby'   => 'rsvps',
+				'order'     => 'DESC',
 			)
 		);
 
 		set_current_screen( 'front' );
 
-		$this->assertSame( array( $quiet, $busy ), wp_list_pluck( $query->posts, 'ID' ) );
+		return array_map( 'intval', wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * Events that don't repeat, each with a number of approved RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $counts How many RSVPs each gets.
+	 *
+	 * @return int[] The post IDs.
+	 */
+	protected function events_with_rsvps( array $counts ): array {
+		return array_map(
+			function ( int $count ): int {
+				$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+				for ( $made = 0; $made < $count; $made++ ) {
+					$this->dated_rsvp( $post_id, 1 );
+				}
+
+				return $post_id;
+			},
+			$counts
+		);
+	}
+
+	/**
+	 * The sort reads the stored counts, follows later RSVPs, and gives the same order while they can't be stored.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_column_sorting
+	 * @covers ::sort_by_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_reads_the_stored_counts(): void {
+		global $wpdb;
+
+		list( $one, $none, $two, $also_none ) = $this->events_with_rsvps( array( 1, 0, 2, 0 ) );
+
+		$listed = array( $one, $none, $two, $also_none );
+
+		$this->dated_rsvp( $none, 0 );
+		$this->assertSame( array( $two, $one, $also_none, $none ), $this->sorted( $listed, array() ) );
+		$this->assertStringContainsString( '`' . Rsvp_Counts::table() . '`', $GLOBALS['wp_query']->request );
+		$this->assertStringNotContainsString( $wpdb->comments, $GLOBALS['wp_query']->request, 'Reads no RSVPs.' );
+		$this->assertSame(
+			array( $none, $also_none, $one, $two ),
+			$this->sorted( $listed, array( 'order' => 'ASC' ) ),
+			'Fewest first. The pending RSVP does not count, and events with the same count are in ID order.'
+		);
+
+		$this->dated_rsvp( $one, 1 );
+		$this->dated_rsvp( $one, 1 );
+		$this->assertSame( array( $one, $two, $also_none, $none ), $this->sorted( $listed, array() ) );
+
+		// Without the table, the order comes from the RSVPs themselves.
+		$fail = static fn( string $query ): string => str_starts_with( $query, 'INSERT INTO `' . Rsvp_Counts::table() )
+			? 'SELECT * FROM gatherpress_missing_table'
+			: $query;
+
+		Rsvp_Counts::get_instance()->invalidate();
+		wp_cache_set_posts_last_changed();
+		add_filter( 'query', $fail );
+
+		$suppressed = $wpdb->suppress_errors( true );
+		$order      = $this->sorted( $listed, array() );
+
+		$wpdb->suppress_errors( $suppressed );
+		remove_filter( 'query', $fail );
+
+		$this->assertSame( array( $one, $two, $also_none, $none ), $order );
+		$this->assertStringContainsString( $wpdb->comments, $GLOBALS['wp_query']->request );
+	}
+
+	/**
+	 * A filter that matches several of an event's topics doesn't count its RSVPs more than once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sort_by_rsvps
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_counts_once_with_several_terms(): void {
+		list( $two, $three ) = $this->events_with_rsvps( array( 2, 3 ) );
+
+		$topics = $this->factory()->term->create_many( 2, array( 'taxonomy' => Topic::TAXONOMY ) );
+
+		wp_set_object_terms( $two, $topics, Topic::TAXONOMY );
+		wp_set_object_terms( $three, $topics[0], Topic::TAXONOMY );
+
+		$this->assertSame(
+			array( $three, $two ),
+			$this->sorted(
+				array( $two, $three ),
+				array(
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- As the topic filter does.
+					'tax_query' => array(
+						array(
+							'taxonomy' => Topic::TAXONOMY,
+							'terms'    => $topics,
+						),
+					),
+				)
+			)
+		);
+	}
+
+	/**
+	 * RSVPs without a recorded occurrence count for the first occurrence, also once it was moved to another time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sort_by_rsvps
+	 * @covers ::shown_rsvps_condition
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_counts_unlinked_rsvps_for_a_moved_first_occurrence(): void {
+		global $wpdb;
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$moved = $this->rsvp_series();
+		$other = $this->rsvp_series();
+
+		Occurrence_Index::get_instance()->rebuild( $moved );
+		Occurrence_Index::get_instance()->rebuild( $other );
+
+		$this->dated_rsvp( $moved, 1 );
+		$this->dated_rsvp( $moved, 1 );
+		$this->dated_rsvp( $other, 1 );
+
+		// As the index stores a moved occurrence: at its new time, with its ID.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row of a plugin-owned table.
+		$updated = $wpdb->update(
+			Occurrence_Index::table(),
+			array(
+				'datetime_start'     => '2099-01-05 20:00:00',
+				'datetime_start_gmt' => '2099-01-05 20:00:00',
+				'datetime_end'       => '2099-01-05 21:00:00',
+				'datetime_end_gmt'   => '2099-01-05 21:00:00',
+			),
+			array(
+				'post_id'       => $moved,
+				'recurrence_id' => '20990105T190000',
+			)
+		);
+
+		$this->assertSame( 1, $updated );
+		$this->assertSame( array( $moved, $other ), $this->sorted( array( $moved, $other ) ) );
+	}
+
+	/**
+	 * RSVPs without a recorded occurrence count for the first day of an all-day series, whose ID has no time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shown_rsvps_condition
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_counts_unlinked_rsvps_of_an_all_day_series(): void {
+		global $wpdb;
+
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$all_day = $this->rsvp_series();
+		$other   = $this->rsvp_series();
+
+		Occurrence_Index::get_instance()->rebuild( $all_day );
+		Occurrence_Index::get_instance()->rebuild( $other );
+
+		$this->dated_rsvp( $all_day, 1 );
+		$this->dated_rsvp( $all_day, 1 );
+		$this->dated_rsvp( $other, 1 );
+
+		// As the index stores an all-day occurrence.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row of a plugin-owned table.
+		$updated = $wpdb->update(
+			Occurrence_Index::table(),
+			array( 'recurrence_id' => '20990105' ),
+			array(
+				'post_id'       => $all_day,
+				'recurrence_id' => '20990105T190000',
+			)
+		);
+
+		$this->assertSame( 1, $updated );
+		$this->assertSame( array( $all_day, $other ), $this->sorted( array( $all_day, $other ) ) );
+	}
+
+	/**
+	 * An event that doesn't repeat counts every RSVP, whatever occurrence is still recorded for it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shown_rsvps_condition
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_sorting_counts_every_rsvp_of_an_event_that_does_not_repeat(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		Occurrence_Link::get_instance()->maybe_install();
+
+		list( $undated, $dated, $one ) = $this->events_with_rsvps( array( 0, 0, 1 ) );
+
+		foreach ( array( $dated, $one ) as $post_id ) {
+			( new Event( $post_id ) )->save_datetimes(
+				array(
+					'datetime_start' => '2099-01-05 19:00:00',
+					'datetime_end'   => '2099-01-05 20:00:00',
+					'timezone'       => 'UTC',
+				)
+			);
+		}
+
+		for ( $made = 0; $made < 3; $made++ ) {
+			$this->dated_rsvp( $dated, 1, '20980106T190000' );
+		}
+
+		$this->dated_rsvp( $undated, 1, '20980106T190000' );
+		$this->dated_rsvp( $undated, 1, '20980106T190000' );
+
+		$this->assertSame( array( $dated, $undated, $one ), $this->sorted( array( $undated, $dated, $one ), array() ) );
+	}
+
+	/**
+	 * Only the list's own query is sorted, and RSVPs aren't told apart without occurrences recorded for them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sort_by_rsvps
+	 * @covers ::shown_rsvps_condition
+	 *
+	 * @return void
+	 */
+	public function test_sort_by_rsvps_leaves_other_queries(): void {
+		$instance = Admin_List::get_instance();
+		$clauses  = array(
+			'join'    => ' JOIN x AS `' . Occurrence_Index::SHOWN_ALIAS . '`',
+			'orderby' => 'post_date DESC',
+		);
+
+		add_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ), 10, 2 );
+
+		$this->assertSame( $clauses, $instance->sort_by_rsvps( $clauses, new WP_Query() ) );
+		$this->assertSame(
+			10,
+			has_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) ),
+			'Still waits for the list.'
+		);
+
+		remove_filter( 'posts_clauses', array( $instance, 'sort_by_rsvps' ) );
+
+		Occurrence_Link::get_instance()->maybe_install();
+
+		$condition = Utility::invoke_hidden_method( $instance, 'shown_rsvps_condition', array( $clauses['join'] ) );
+
+		$this->assertStringContainsString( 'rsvp_sort_counts.recurrence_id = `', $condition );
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( $instance, 'shown_rsvps_condition', array( '' ) ),
+			'No occurrence joined.'
+		);
+
+		delete_option( Occurrence_Link::SCHEMA_OPTION );
+
+		$this->assertSame(
+			'',
+			Utility::invoke_hidden_method( $instance, 'shown_rsvps_condition', array( $clauses['join'] ) ),
+			'No RSVP occurrences recorded.'
+		);
 	}
 }

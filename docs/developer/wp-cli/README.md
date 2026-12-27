@@ -7,6 +7,7 @@ Three command groups ship with the plugin today:
 | Command | What it does |
 |---|---|
 | [`wp gatherpress event rsvp`](#wp-gatherpress-event-rsvp) | Record or change a person's RSVP to an event |
+| [`wp gatherpress event recount-rsvps`](#wp-gatherpress-event-recount-rsvps) | Count every event's RSVPs again, for sorting the events list by RSVPs |
 | [`wp gatherpress settings export`](#wp-gatherpress-settings-export) | Write the plugin's settings out as JSON |
 | [`wp gatherpress settings import`](#wp-gatherpress-settings-import) | Read settings back in, with a dry run by default |
 | [`wp gatherpress venue-map cleanup`](#wp-gatherpress-venue-map-cleanup) | Delete static-map images no venue uses anymore, with a dry run by default |
@@ -60,6 +61,14 @@ Error: Event ID "525" has no occurrence "20261208T190000".
 
 > [!IMPORTANT]
 > **`--guests` and `--anonymous` are subject to the event's own settings**, exactly as they are on the front end. Guests are clamped to the event's `gatherpress_guest_limit`, which is `0` unless somebody raised it, and the command still reports success. `--anonymous=1` fails, and saves nothing, unless the event has `gatherpress_enable_anonymous_rsvp` turned on or the attendee is anonymous already. If a guest count silently comes back as zero, check the event before suspecting the command.
+
+## `wp gatherpress event recount-rsvps`
+
+Counts every event's approved RSVPs again. The admin list of events is sorted by [stored counts](../data-model/README.md#rsvp-counts), which GatherPress keeps current, so this is only needed after RSVPs were changed directly in the database.
+
+```bash
+wp gatherpress event recount-rsvps
+```
 
 ## `wp gatherpress settings export`
 
