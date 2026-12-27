@@ -577,6 +577,20 @@ describe( 'RepeatSchedule component', () => {
 		expect( mockEditPost ).not.toHaveBeenCalled();
 	} );
 
+	it( 'says when a started series\' schedule starts, if it is still to', () => {
+		const started = { status: 'publish', json: past };
+
+		mockEditor( { ...started, saved: { pattern: { ...weekly, starts_on: tomorrow }, showable: true } } );
+		const { rerender } = render( <RepeatSchedule /> );
+
+		expect( screen.getByText( 'From December 7, 2026: Every week on Monday.' ) ).toBeInTheDocument();
+
+		// One that starts today is under way.
+		mockEditor( { ...started, saved: { pattern: { ...weekly, starts_on: '2026-12-06' }, showable: true } } );
+		rerender( <RepeatSchedule /> );
+		expect( screen.getByText( 'Every week on Monday.' ) ).toBeInTheDocument();
+	} );
+
 	it( 'shows a started all-day series\' current schedule without a time', () => {
 		mockEditor( {
 			saved: { pattern: { ...weekly, is_all_day: true }, showable: true },

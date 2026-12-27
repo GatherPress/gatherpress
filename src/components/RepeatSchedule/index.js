@@ -415,6 +415,13 @@ const RepeatSchedule = () => {
 		</>
 	);
 
+	let currentSummary = summarize( editablePattern( saved?.pattern ) );
+
+	// The schedule before it can have no occurrences left while this one is still to start, so it says when it does.
+	if ( isRunning && saved.pattern.starts_on >= tomorrow ) {
+		currentSummary = sprintf( datedSchedule, formatDate( saved.pattern.starts_on ), currentSummary );
+	}
+
 	const scheduledChange = showScheduled && (
 		<VStack spacing={ 1 }>
 			<Text variant="muted">
@@ -603,7 +610,7 @@ const RepeatSchedule = () => {
 								__( 'This series ended on %s.', 'gatherpress' ),
 								formatDate( saved.pattern.ends_on ),
 							)
-							: summarize( editablePattern( saved.pattern ) ) }
+							: currentSummary }
 					</Text>
 					{ isRunning && ! isAllDay && <Text>{ timeAndLength( saved.pattern ) }</Text> }
 					{ scheduledChange }
