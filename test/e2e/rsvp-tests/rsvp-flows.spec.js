@@ -482,6 +482,47 @@ test.describe( 'RSVP flows', () => {
 		} );
 	}
 
+	test( 'a list a visitor expanded stays expanded when it refreshes', async ( { browser } ) => {
+		title = `RSVP flows ${ Date.now() }`;
+
+		const eventId = await createEvent( requestUtils, {
+			title,
+			content: content.replace(
+				'<!-- wp:gatherpress/rsvp-response {',
+				'<!-- wp:gatherpress/rsvp-response {"rsvpLimitEnabled":true,"rsvpLimit":2,',
+			),
+		} );
+
+		eventIds.push( eventId );
+		await seedRsvps( eventId, [ 'Rae', 'Sol', 'Tam' ] );
+
+		const visitor = await openAs( browser, eventId );
+		const shown = attendees( visitor ).locator( '[data-id]' ).filter( { visible: true } );
+		let refresh;
+		const clicked = new Promise( ( resolve ) => {
+			refresh = resolve;
+		} );
+
+		// The page loads the attendees again as it opens. Hold that until the visitor has clicked.
+		await visitor.route( /event\/rsvp-status-html/, async ( route ) => {
+			await clicked;
+			await route.continue();
+		} );
+		await visitor.reload();
+		await attendees( visitor ).getByRole( 'button', { name: 'Show all' } ).click();
+		await expect( shown ).toHaveCount( 3 );
+
+		const first = await shown.first().elementHandle();
+
+		refresh();
+		// The refresh puts new rows in place of the old ones.
+		await expect.poll( () => first.evaluate( ( row ) => row.isConnected ) ).toBe( false );
+		await expect( shown ).toHaveCount( 3 );
+
+		await attendees( visitor ).getByRole( 'button', { name: 'Show fewer' } ).click();
+		await expect( shown ).toHaveCount( 2 );
+	} );
+
 	test( 'a visitor is asked to log in, and comes back to the event', async ( { browser } ) => {
 		const page = await openAs( browser, await seedEvent() );
 		const eventUrl = page.url();

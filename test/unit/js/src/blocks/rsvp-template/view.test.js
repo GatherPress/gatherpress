@@ -256,6 +256,45 @@ describe( 'rsvp-template renderBlocks', () => {
 		} );
 	} );
 
+	it( 'keeps an expanded list expanded when it refreshes, and starts another list with its first people', async () => {
+		document.body.innerHTML = `
+			<div class="wp-block-gatherpress-rsvp-response" data-limit-enabled="1" data-limit="1">
+				<div class="gatherpress--rsvp-responses"><div class="template"></div></div>
+				<div class="wp-block-gatherpress-rsvp-response-toggle">
+					<a role="button" aria-label="Show fewer" data-show-all="Show all" data-show-fewer="Show fewer">Show fewer</a>
+				</div>
+			</div>
+		`;
+		getElement.mockReturnValue( { ref: document.querySelector( '.template' ) } );
+		// The server sends the list with only its first people visible.
+		global.fetch = jest.fn( async () => ( {
+			json: async () => ( {
+				success: true,
+				content: '<div data-id="1"></div><div data-id="2" class="gatherpress--is-hidden"></div>',
+				responses: { attending: { count: 2 } },
+			} ),
+		} ) );
+
+		const link = document.querySelector( 'a' );
+		const refresh = async ( rsvpSelection ) => {
+			store( 'gatherpress' ).state.posts = { 7: { rsvpSelection } };
+			callbacks.renderBlocks();
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+			return document.querySelectorAll( '[data-id]:not(.gatherpress--is-hidden)' ).length;
+		};
+
+		expect( await refresh( 'attending' ) ).toBe( 2 );
+		expect( link.textContent ).toBe( 'Show fewer' );
+
+		expect( await refresh( 'waiting_list' ) ).toBe( 1 );
+		expect( link.textContent ).toBe( 'Show all' );
+
+		// Expanded again, the waiting list stays that way too.
+		link.setAttribute( 'aria-label', 'Show fewer' );
+		expect( await refresh( 'waiting_list' ) ).toBe( 2 );
+	} );
+
 	it( 'keeps the list when the request fails', async () => {
 		global.fetch = jest.fn( () => Promise.reject( new Error( 'Offline' ) ) );
 
