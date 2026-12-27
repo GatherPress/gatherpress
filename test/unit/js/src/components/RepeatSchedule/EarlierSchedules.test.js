@@ -59,6 +59,8 @@ describe( 'EarlierSchedules component', () => {
 
 		expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
 		expect( toggle ).toHaveAttribute( 'aria-controls', screen.getByRole( 'list' ).id );
+		// Safari drops the list's own role with its bullets.
+		expect( screen.getByRole( 'list' ) ).toHaveAttribute( 'role', 'list' );
 		expect( screen.getAllByRole( 'listitem' ).map( ( item ) => item.textContent ) ).toEqual( [
 			'November 3, 2026 to November 24, 2026: Every week on Tuesday.6:00 pm, 2 hours',
 			'October 5, 20267:00 pm, 1 hour',

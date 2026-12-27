@@ -346,6 +346,9 @@ describe( 'repeat helpers', () => {
 
 		expect( earlierTime( timed ) ).toBe( '7:00 pm, 1 hour' );
 		expect( earlierTime( { ...timed, times: [], is_all_day: true } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 1440 } ) ).toBe( 'All day' );
+		expect( earlierTime( { is_all_day: true, duration: 2880 } ) ).toBe( 'All day, 2 days' );
+		expect( earlierTime( { is_all_day: true } ) ).toBe( 'All day' );
 		expect( earlierTime( { ...timed, times: [ '09:00', '19:00' ], showable: false } ) ).toBe(
 			'Its times can\'t be shown here.',
 		);

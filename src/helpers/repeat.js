@@ -692,7 +692,15 @@ export function summarizeEarlier( schedule ) {
  */
 export function earlierTime( schedule ) {
 	if ( schedule.is_all_day ) {
-		return __( 'All day', 'gatherpress' );
+		// An all-day length is whole days.
+		const days = Math.round( ( schedule.duration ?? 0 ) / 1440 );
+
+		if ( 1 >= days ) {
+			return __( 'All day', 'gatherpress' );
+		}
+
+		/* translators: %d: How many days each occurrence of an all-day event lasts. */
+		return sprintf( _n( 'All day, %d day', 'All day, %d days', days, 'gatherpress' ), days );
 	}
 
 	// Several times a day, or a time in another timezone than the event's.

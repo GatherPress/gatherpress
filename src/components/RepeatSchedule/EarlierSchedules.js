@@ -54,7 +54,8 @@ const EarlierSchedules = ( { schedules } ) => {
 				) }
 			</Button>
 			{ isOpen && (
-				<VStack as="ul" id={ listId } spacing={ 3 } style={ { margin: 0 } }>
+				// The role keeps it a list in Safari, which drops that from one without bullets.
+				<VStack as="ul" role="list" id={ listId } spacing={ 3 } style={ { margin: 0 } }>
 					{ schedules.map( ( schedule, index ) => (
 						<li key={ index } style={ { margin: 0 } }>
 							<Text as="p" style={ { margin: 0 } }>{ summarizeEarlier( schedule ) }</Text>

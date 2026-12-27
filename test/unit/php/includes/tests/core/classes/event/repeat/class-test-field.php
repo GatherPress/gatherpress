@@ -3143,6 +3143,7 @@ class Test_Field extends Base {
 	 *
 	 * @covers ::get_value
 	 * @covers ::describe_earlier
+	 * @covers ::earlier_schema
 	 *
 	 * @return void
 	 */
@@ -3167,6 +3168,16 @@ class Test_Field extends Base {
 		$this->assertSame( array( '19:00' ), $value['earlier'][0]['times'] );
 		$this->assertSame( $this->day( -14 ), $value['earlier'][0]['starts_on'] );
 		$this->assertSame( $this->day( 0 ), $value['earlier'][0]['ends_on'] );
+
+		$instance = Repeat_Field::get_instance();
+		$schema   = Utility::invoke_hidden_method( $instance, 'earlier_schema' );
+
+		$this->assertSame( $schema, $instance->schema()['properties']['earlier']['items']['properties'] );
+		$this->assertEqualsCanonicalizing(
+			array_keys( $value['earlier'][0] ),
+			array_keys( $schema ),
+			'The schema names every key a schedule has.'
+		);
 
 		$rules = $this->rules( $post_id );
 		$again = $this->save( $post_id, array( Repeat_Field::FIELD => $value ) );
