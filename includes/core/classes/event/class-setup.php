@@ -928,7 +928,10 @@ final class Setup {
 		$binding = $attributes['metadata']['bindings']['datetime'] ?? array();
 
 		if ( isset( $binding['source'], $binding['args'] ) ) {
-			return 'core/post-data' === $binding['source'] && 'date' === ( $binding['args']['field'] ?? '' );
+			// The Gutenberg plugin first called the field `key`, which WordPress still reads.
+			$field = $binding['args']['field'] ?? $binding['args']['key'] ?? '';
+
+			return 'core/post-data' === $binding['source'] && 'date' === $field;
 		}
 
 		// A block saved before WordPress 6.9 has no date of its own.

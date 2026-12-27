@@ -1199,6 +1199,14 @@ class Test_Setup extends Base {
 			$is_shown( array_merge( $bound, array( 'datetime' => '2025-05-01T12:00:00' ) ) ),
 			'The binding replaces a date saved with it.'
 		);
+
+		$bound['metadata']['bindings']['datetime']['args'] = array( 'key' => 'date' );
+
+		$this->assertTrue( $is_shown( $bound ), 'So does one an older Gutenberg plugin saved.' );
+
+		$bound['metadata']['bindings']['datetime']['args'] = array();
+
+		$this->assertFalse( $is_shown( $bound ), 'A binding without a field shows no publish date.' );
 		$this->assertTrue( $is_shown( array() ), 'A block from before WordPress 6.9 shows the publish date.' );
 		$this->assertTrue( $is_shown( array( 'displayType' => 'date' ) ), 'So does one that says so.' );
 
