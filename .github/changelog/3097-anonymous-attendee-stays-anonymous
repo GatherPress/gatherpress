@@ -1,4 +1,0 @@
-Significance: patch
-Type: fixed
-
-Turning off anonymous RSVPs for an event no longer shows the names of attendees who are already anonymous when they change their RSVP.
