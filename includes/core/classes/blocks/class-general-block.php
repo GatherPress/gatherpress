@@ -319,6 +319,7 @@ final class General_Block {
 	 * form filled in, would otherwise be sent and the RSVP refused.
 	 *
 	 * @since 0.33.0
+	 * @since 0.37.4 Disables the hidden field.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The block data.

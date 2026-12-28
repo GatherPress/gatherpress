@@ -166,7 +166,7 @@ final class Storage {
 	 * confirmed yet is unapproved too, but has no mark. An account and its email
 	 * address count as one person, as on the RSVP form.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -229,7 +229,7 @@ final class Storage {
 	 * Takes it out of the trash or spam the way the comments screens do, then
 	 * approves it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param State    $state    The moderated RSVP.
 	 * @param Provider $provider The provider of the save that brings it back.
@@ -258,10 +258,10 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
+	 * @since 0.37.4 Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
+	 *               without an RSVP.
 	 * @since TBD    Links the RSVP to this occurrence of a repeating event.
 	 * @since TBD    Keeps the stored name of an anonymous RSVP.
-	 * @since TBD    Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
-	 *               without an RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
 	 * @param int|null $comment_id ID of an existing RSVP comment to update.
@@ -907,7 +907,7 @@ final class Storage {
 	/**
 	 * Remove an RSVP, for a `no_status` save.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param int|null $comment_id ID of the RSVP comment, or null when the person has none.
 	 * @param bool     $to_trash   Whether it goes to the trash, which keeps the person from RSVPing again,

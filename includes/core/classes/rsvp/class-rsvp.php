@@ -217,7 +217,7 @@ final class Rsvp {
 	/**
 	 * Whether a removal saved through these RSVPs keeps the person from RSVPing again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @var bool
 	 */
@@ -552,6 +552,8 @@ final class Rsvp {
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.4 Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
@@ -559,8 +561,6 @@ final class Rsvp {
 	 * @since TBD    Refuses an anonymous response the event does not allow.
 	 * @since TBD    Reads the current response past this request's cache, and keeps its anonymity when asked to.
 	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
-	 * @since TBD    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
-	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -1131,8 +1131,8 @@ final class Rsvp {
 	 * waiting list when the event is full, and keeps the anonymity someone
 	 * has when the event does not allow anonymous RSVPs.
 	 *
+	 * @since 0.37.4 Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 * @since TBD Checks the capacity with the guests the guest limit allows.
-	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
@@ -1469,7 +1469,7 @@ final class Rsvp {
 	 * back. Without this, a removal deletes the RSVP and the person can RSVP
 	 * again. The caller checks that the current user may moderate RSVPs.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return self These RSVPs.
 	 */

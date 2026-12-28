@@ -478,7 +478,7 @@ final class Token {
 	 *
 	 * @since 0.37.0
 	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
-	 * @since TBD    Returns nothing for an event the viewer can't see: a draft or trashed one, a private one they
+	 * @since 0.37.4 Returns nothing for an event the viewer can't see: a draft or trashed one, a private one they
 	 *               may not read, or one whose password they haven't entered.
 	 *
 	 * @param int $post_id The event's post ID.
@@ -527,7 +527,7 @@ final class Token {
 	 * logged-in user may read. A draft or trashed event never takes changes
 	 * or shows its online link to a session.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param int $post_id The event's post ID.
 	 *

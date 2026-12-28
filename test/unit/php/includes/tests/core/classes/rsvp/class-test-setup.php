@@ -934,7 +934,7 @@ class Test_Setup extends Base {
 	/**
 	 * A link does nothing for an event set back to draft, even on the button.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::handle_rsvp_token
 	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
 	 *
@@ -960,7 +960,7 @@ class Test_Setup extends Base {
 	/**
 	 * A link for an event with a password says to enter it and open the link again, and confirms nothing.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::handle_rsvp_token
 	 * @covers ::ask_for_password
 	 * @dataProvider data_password_pages
@@ -1013,7 +1013,7 @@ class Test_Setup extends Base {
 	/**
 	 * Pages a link shows for an event with a password.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return array<string, array{0: int, 1: string, 2: string}>
 	 */

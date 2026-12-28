@@ -117,7 +117,7 @@ class Test_Identity extends Base {
 	/**
 	 * An account and its email address name the same person; other identities stand alone.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::same_person
 	 *

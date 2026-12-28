@@ -152,9 +152,9 @@ async function fetchRsvpResponses( postId, recurrenceId ) {
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a
  *                                       pattern is picked.
  * @since 0.33.0
+ * @since 0.37.4 Shows the attendee manager's changes in the preview.
  * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  * @since TBD Shows the RSVPs of a Query Loop row's occurrence, and in one occurrence's editor, that occurrence's.
- * @since TBD Shows the attendee manager's changes in the preview.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
