@@ -1073,7 +1073,8 @@ class Test_Rule extends Base {
 		);
 		$far   = $date( '9999-06-01' )->modify( '+5 years' );
 		$late  = new Rule( $daily->starts_on, $far, $this->pattern( 'DAILY' ), false, array( '20:00' ), $utc, 120 );
-		$last  = static fn( Rule $rule ): string => Utility::invoke_hidden_method( $rule, 'last_date' )->format( 'Y-m-d' );
+		$last  = static fn( Rule $rule ): string =>
+			Utility::invoke_hidden_method( $rule, 'last_date' )->format( 'Y-m-d' );
 
 		$this->assertSame( '9000-12-31', $last( $daily ), 'Without an end date.' );
 		$this->assertSame( '2027-01-31', $last( $ended ), 'With one.' );
