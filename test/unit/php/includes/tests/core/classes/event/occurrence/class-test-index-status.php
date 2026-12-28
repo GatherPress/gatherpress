@@ -49,6 +49,21 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * Unregister a test's post type, which WordPress keeps between tests, even when an assertion failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		if ( post_type_exists( 'unit_test_event' ) ) {
+			unregister_post_type( 'unit_test_event' );
+		}
+
+		parent::tear_down();
+	}
+
+	/**
 	 * A published weekly event that started two weeks ago, indexed a month ahead.
 	 *
 	 * @since TBD
@@ -590,6 +605,144 @@ class Test_Index_Status extends Base {
 			)
 		);
 		$this->assertSame( array( 'tentative' ), array_values( array_unique( $this->statuses( $series ) ) ) );
+	}
+
+	/**
+	 * A build copies each event in with its post type's default status, and rewrites only those with their own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::default_sql
+	 * @covers ::write_all
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::copy_events
+	 *
+	 * @return void
+	 */
+	public function test_build_copies_default_statuses(): void {
+		global $wpdb;
+
+		$index    = Occurrence_Index::get_instance();
+		$statuses = static function ( array $statuses, string $post_type ): array {
+			// The first status offered is the default.
+			return 'unit_test_event' === $post_type
+				? array_merge( array( 'tentative' => $statuses['tentative'] ), $statuses )
+				: $statuses;
+		};
+
+		register_post_type( 'unit_test_event', array( 'supports' => array( 'title', Event::SUPPORT ) ) );
+		add_filter( 'gatherpress_event_statuses', $statuses, 10, 2 );
+
+		$events = array();
+
+		foreach (
+			array(
+				'default'  => Event::POST_TYPE,
+				'canceled' => Event::POST_TYPE,
+				'other'    => 'unit_test_event',
+				'not_one'  => 'post',
+			) as $name => $post_type
+		) {
+			$events[ $name ] = $this->factory()->post->create( array( 'post_type' => $post_type ) );
+
+			// Written directly, as only an event's dates can be saved.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->replace(
+				Event::table(),
+				array(
+					'post_id'            => $events[ $name ],
+					'datetime_start'     => '2099-01-05 10:00:00',
+					'datetime_start_gmt' => '2099-01-05 10:00:00',
+					'datetime_end'       => '2099-01-05 11:00:00',
+					'datetime_end_gmt'   => '2099-01-05 11:00:00',
+					'timezone'           => 'UTC',
+				)
+			);
+		}
+
+		// Without a status of their own, as an event from before statuses has none.
+		wp_set_object_terms( $events['default'], array(), Event::TAXONOMY_STATUS );
+		wp_set_object_terms( $events['other'], array(), Event::TAXONOMY_STATUS );
+		( new Event_Status( $events['canceled'] ) )->set( 'canceled' );
+
+		$shown = fn(): array => array_map(
+			fn( int $post_id ): array => array_values( $this->statuses( $post_id ) ),
+			$events
+		);
+		$copy  = static fn() => Utility::invoke_hidden_method( $index, 'copy_events' );
+
+		// Setting the events up may have indexed them, and the copy leaves rows that exist alone.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertNotFalse( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) ) );
+		$this->assertFalse( $this->while_broken( 'AND post_id IN', $copy ), 'The statuses after the copy failed.' );
+		$this->assertSame(
+			array(
+				'default'  => array( 'scheduled' ),
+				'canceled' => array( 'scheduled' ),
+				'other'    => array( 'tentative' ),
+				'not_one'  => array( '' ),
+			),
+			$shown(),
+			'The copy alone.'
+		);
+
+		$updates = array();
+		$watch   = static function ( string $query ) use ( &$updates ): string {
+			if ( str_starts_with( $query, 'UPDATE' ) && str_contains( $query, Occurrence_Index::table() ) ) {
+				$updates[] = $query;
+			}
+
+			return $query;
+		};
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		add_filter( 'query', $watch );
+		$index->maybe_install();
+		remove_filter( 'query', $watch );
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertSame(
+			array(
+				'default'  => array( 'scheduled' ),
+				'canceled' => array( 'canceled' ),
+				'other'    => array( 'tentative' ),
+				'not_one'  => array( '' ),
+			),
+			$shown(),
+			'The whole build.'
+		);
+		$this->assertNotEmpty( $updates );
+
+		// On purpose for every update of the index, so a build never goes back to writing each row twice.
+		foreach ( $updates as $update ) {
+			$this->assertStringContainsString( $wpdb->term_relationships, $update, 'Only events with a status term.' );
+		}
+	}
+
+	/**
+	 * Without any event post type, every post has an empty status.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::default_sql
+	 *
+	 * @return void
+	 */
+	public function test_default_sql_without_event_post_types(): void {
+		$post_types = get_post_types_by_support( Event::SUPPORT );
+
+		$this->assertStringStartsWith( 'CASE p.post_type WHEN ', Occurrence_Index_Status::default_sql() );
+
+		foreach ( $post_types as $post_type ) {
+			remove_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$sql = Occurrence_Index_Status::default_sql();
+
+		foreach ( $post_types as $post_type ) {
+			add_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$this->assertSame( "''", $sql );
 	}
 
 	/**

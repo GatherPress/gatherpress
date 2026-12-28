@@ -694,8 +694,9 @@ final class Index {
 	 *
 	 * An event without rules is exactly its row in the events table, so one
 	 * statement copies all of them, building each recurrence ID from its local start
-	 * with string functions that MySQL, MariaDB and SQLite share. Their
-	 * statuses follow, since which of several an event shows is known only to PHP.
+	 * with string functions that MySQL, MariaDB and SQLite share. Each row starts
+	 * with its post type's default status. Events with statuses of their own get
+	 * them after, since which of several an event shows is known only to PHP.
 	 *
 	 * @since TBD
 	 *
@@ -704,12 +705,12 @@ final class Index {
 	protected function copy_events(): bool {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Building a plugin-owned cache table.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Building a plugin-owned cache table; every piece is prepared.
 		$copied = $wpdb->query(
 			$wpdb->prepare(
 				'INSERT IGNORE INTO %i
 					(post_id, recurrence_id, datetime_start, datetime_start_gmt,
-					datetime_end, datetime_end_gmt, timezone)
+					datetime_end, datetime_end_gmt, timezone, status)
 				SELECT e.post_id,
 					IF(
 						COALESCE( m.all_day, 0 ),
@@ -717,12 +718,7 @@ final class Index {
 						REPLACE( REPLACE( REPLACE( e.datetime_start, %s, %s ), %s, %s ), %s, %s )
 					),
 					e.datetime_start, e.datetime_start_gmt, e.datetime_end, e.datetime_end_gmt,
-					COALESCE( e.timezone, %s )
-				FROM %i e
-				LEFT JOIN (
-					SELECT post_id, MAX( meta_value NOT IN ( %s, %s ) ) AS all_day
-					FROM %i WHERE meta_key = %s GROUP BY post_id
-				) m ON m.post_id = e.post_id',
+					COALESCE( e.timezone, %s ), ',
 				self::table(),
 				'-',
 				'',
@@ -732,15 +728,23 @@ final class Index {
 				'',
 				' ',
 				'T',
-				'',
+				''
+			) . Index_Status::default_sql() . $wpdb->prepare(
+				' FROM %i e
+				LEFT JOIN %i p ON p.ID = e.post_id
+				LEFT JOIN (
+					SELECT post_id, MAX( meta_value NOT IN ( %s, %s ) ) AS all_day
+					FROM %i WHERE meta_key = %s GROUP BY post_id
+				) m ON m.post_id = e.post_id',
 				Event::table(),
+				$wpdb->posts,
 				'',
 				'0',
 				$wpdb->postmeta,
 				'gatherpress_is_all_day'
 			)
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
 
 		return false !== $copied && Index_Status::write_all();
 	}
