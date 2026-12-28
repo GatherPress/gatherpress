@@ -815,6 +815,8 @@ final class Setup {
 	 *               and does nothing for an RSVP marked as spam or trashed.
 	 * @since 0.37.3    Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
+	 * @since TBD       Does nothing for an event a session may not act on, besides taking the token out of
+	 *                  the address bar.
 	 *
 	 * @return void
 	 */
@@ -832,11 +834,11 @@ final class Setup {
 		}
 
 		// A link does nothing for an RSVP a moderator marked as spam, trashed or
-		// unapproved, besides taking the token out of the address bar.
-		$moderated = $rsvp_token->is_moderated();
+		// unapproved, or for an event the viewer can't see now, besides taking the token out of the address bar.
+		$refused = $rsvp_token->is_moderated() || ! Token::admits_session( $post->ID );
 
 		// An RSVP already confirmed only needs the session.
-		if ( ! $moderated && '0' === $status ) {
+		if ( ! $refused && '0' === $status ) {
 			if ( ! $this->is_confirm_request() ) {
 				$this->show_confirm_page( $post );
 			}
@@ -854,7 +856,7 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		nocache_headers();
 
-		if ( ! $moderated ) {
+		if ( ! $refused ) {
 			setcookie(
 				Token::get_cookie_name( $post->ID ),
 				$rsvp_token->get_token_string(),

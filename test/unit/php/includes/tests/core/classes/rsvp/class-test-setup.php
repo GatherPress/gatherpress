@@ -695,6 +695,32 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A link does nothing for an event set back to draft, even on the button.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_an_unpublished_event(): void {
+		$comment_id = $this->prepare_magic_link();
+
+		wp_update_post(
+			array(
+				'ID'          => (int) get_comment( $comment_id )->comment_post_ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP stays waiting.' );
+	}
+
+	/**
 	 * Statuses a moderator can give an RSVP that a link must not undo.
 	 *
 	 * @since 0.37.2
