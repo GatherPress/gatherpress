@@ -49,6 +49,21 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * Unregister a test's post type, which WordPress keeps between tests, even when an assertion failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		if ( post_type_exists( 'unit_test_event' ) ) {
+			unregister_post_type( 'unit_test_event' );
+		}
+
+		parent::tear_down();
+	}
+
+	/**
 	 * A published weekly event that started two weeks ago, indexed a month ahead.
 	 *
 	 * @since TBD
@@ -655,7 +670,9 @@ class Test_Index_Status extends Base {
 		);
 		$copy  = static fn() => Utility::invoke_hidden_method( $index, 'copy_events' );
 
-		Utility::invoke_hidden_method( $index, 'clear' );
+		// Setting the events up may have indexed them, and the copy leaves rows that exist alone.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertNotFalse( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) ) );
 		$this->assertFalse( $this->while_broken( 'AND post_id IN', $copy ), 'The statuses after the copy failed.' );
 		$this->assertSame(
 			array(
@@ -695,12 +712,10 @@ class Test_Index_Status extends Base {
 		);
 		$this->assertNotEmpty( $updates );
 
+		// On purpose for every update of the index, so a build never goes back to writing each row twice.
 		foreach ( $updates as $update ) {
 			$this->assertStringContainsString( $wpdb->term_relationships, $update, 'Only events with a status term.' );
 		}
-
-		remove_filter( 'gatherpress_event_statuses', $statuses );
-		unregister_post_type( 'unit_test_event' );
 	}
 
 	/**
