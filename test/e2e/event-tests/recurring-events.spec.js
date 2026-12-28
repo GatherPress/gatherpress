@@ -543,7 +543,7 @@ test.describe( 'Recurring events', () => {
 		] );
 
 		// Listed on the same page, so the lists read both events' RSVPs together.
-		other = await seedEvent( requestUtils, 'Film night', [
+		other = await seedEvent( requestUtils, 'I <3 films', [
 			[ 'Cat', 0 ],
 			[ 'Dan', 0 ],
 			[ 'Eve', 0 ],
@@ -556,6 +556,12 @@ test.describe( 'Recurring events', () => {
 			await page.goto( '/wp-admin/edit.php?post_type=gatherpress_event' );
 			await expect( count( event ) ).toHaveText( '1 approved RSVP' );
 			await expect( count( other ) ).toHaveText( '3 approved RSVPs' );
+		} );
+
+		await test.step( 'the button that changes the occurrence names the event', async () => {
+			await expect(
+				row( other ).getByRole( 'button', { name: `(change the occurrence shown for ${ other.title })` } ),
+			).toBeVisible();
 		} );
 
 		await test.step( 'picking another occurrence counts its RSVPs instead', async () => {
@@ -908,6 +914,12 @@ test.describe( 'Recurring events', () => {
 
 	test( 'a visitor finds each occurrence in the Event Calendar', async ( { page, browser } ) => {
 		await seed();
+		// Its address stays the same.
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { title: `<3 ${ event.title }` },
+		} );
 		await page.goto( '/wp-admin/post-new.php?post_type=page' );
 		await page.waitForFunction( () => window.wp?.blocks?.getBlockType( 'gatherpress/calendar' ) );
 
@@ -926,7 +938,7 @@ test.describe( 'Recurring events', () => {
 		pageId = await createPage( calendar );
 
 		const visitor = await view( browser, `/?page_id=${ pageId }` );
-		const entries = visitor.getByRole( 'button', { name: event.title } );
+		const entries = visitor.getByRole( 'button', { name: `<3 ${ event.title }` } );
 		const month = scheduleDay( 0 ).label.replace( / \d+,/, '' );
 		const mondays = [ 0, 7, 14, 21, 28 ].filter(
 			( offset ) => scheduleDay( offset ).iso.slice( 0, 7 ) === scheduleDay( 0 ).iso.slice( 0, 7 ),
@@ -941,7 +953,7 @@ test.describe( 'Recurring events', () => {
 		const dialog = visitor.getByRole( 'dialog' );
 
 		await expect( dialog ).toContainText( label( 7 ) );
-		await dialog.getByRole( 'link', { name: event.title } ).click();
+		await dialog.getByRole( 'link', { name: `<3 ${ event.title }` } ).click();
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 

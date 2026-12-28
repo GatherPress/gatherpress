@@ -300,6 +300,37 @@ class Test_Row extends Base {
 	}
 
 	/**
+	 * The script gets the event's full title as plain text, also when it has a `<`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render
+	 *
+	 * @return void
+	 */
+	public function test_render_gives_the_full_title(): void {
+		$instance = Occurrence_Row::get_instance();
+		$post_id  = $this->series();
+
+		// As an administrator saves it. Others' titles are stored with the `<` encoded.
+		kses_remove_filters();
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'I <3 <em>WordPress</em>',
+			)
+		);
+
+		$html = Current_Occurrence::get_instance()->with(
+			$post_id,
+			( new Event( $post_id ) )->occurrences()->find( '20990112T190000' ),
+			static fn(): string => $instance->render( $post_id )
+		);
+
+		$this->assertStringContainsString( 'data-title="I &lt;3 WordPress"', $html );
+	}
+
+	/**
 	 * Only a user who sees the event in the list can use the routes.
 	 *
 	 * @since TBD

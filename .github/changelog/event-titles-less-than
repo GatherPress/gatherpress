@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An event's full title shows on the page that confirms an RSVP, in the Event Calendar and in the Events list when it has a `<`, such as in "I <3 WordPress".

@@ -1056,7 +1056,8 @@ final class Setup {
 		[ $event_title, $event_url ] = Occurrence_Link::get_instance()->with_occurrence_of(
 			$comment_id,
 			static fn(): array => array(
-				wp_strip_all_tags( get_the_title( $post ) ),
+				// A lone `<`, as in `I <3 WordPress`, is encoded first, or the rest would be stripped as a tag.
+				wp_strip_all_tags( wp_pre_kses_less_than( get_the_title( $post ) ) ),
 				(string) get_permalink( $post ),
 			)
 		);

@@ -1337,6 +1337,32 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * The page names the event by its full title, also when it has a `<`.
+	 *
+	 * @since TBD
+	 * @covers ::show_confirm_page
+	 *
+	 * @return void
+	 */
+	public function test_show_confirm_page_gives_the_full_title(): void {
+		// As an administrator saves it. Others' titles are stored with the `<` encoded.
+		kses_remove_filters();
+
+		$comment_id = $this->prepare_magic_link( 0, 'I <3 <em>WordPress</em>' );
+		$post       = get_post( (int) get_comment( $comment_id )->comment_post_ID );
+
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'show_confirm_page', array( $post, $comment_id ) );
+			$this->fail( 'The page should stop the request.' );
+		} catch ( WPDieException $e ) {
+			$page = $e->getMessage();
+		}
+
+		$this->assertStringContainsString( 'confirm your RSVP for I &lt;3 WordPress.', $page );
+		$this->assertStringContainsString( '>I &lt;3 WordPress</a>', $page );
+	}
+
+	/**
 	 * An event without a title gets named fallback link text that is translatable.
 	 *
 	 * @since TBD
