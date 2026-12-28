@@ -207,14 +207,19 @@ test.describe( 'Recurring events', () => {
 		await expect( page.getByRole( 'tabpanel', { name: 'Event' } ).getByText( message ) ).toBeVisible();
 
 		// A save is refused with the same message, which the editor's notice keeps under its details.
-		const response = page.waitForResponse(
-			( reply ) =>
-				'POST' === reply.request().method() &&
-				decodeURIComponent( reply.url() ).includes( `/wp/v2/gatherpress_events/${ event.eventId }` ),
-		);
+		const saveStatus = async () => {
+			const response = page.waitForResponse(
+				( reply ) =>
+					'POST' === reply.request().method() &&
+					decodeURIComponent( reply.url() ).includes( `/wp/v2/gatherpress_events/${ event.eventId }` ),
+			);
 
-		await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
-		expect( ( await response ).status() ).toBe( 400 );
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+
+			return ( await response ).status();
+		};
+
+		expect( await saveStatus() ).toBe( 400 );
 
 		const notices = page.getByRole( 'region', { name: 'Editor content' } );
 
@@ -227,6 +232,11 @@ test.describe( 'Recurring events', () => {
 		} );
 
 		expect( saved.gatherpress_repeat?.pattern ?? null ).toBeNull();
+
+		// Choosing not to repeat again lets the event save, still dated 9999.
+		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Does not repeat' );
+
+		expect( await saveStatus(), 'An event dated 9999 that doesn\'t repeat saves' ).toBe( 200 );
 	} );
 
 	test( 'a visitor moves between occurrences with the Occurrence Selector', async ( { browser } ) => {

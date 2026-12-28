@@ -163,6 +163,11 @@ class Test_Preview extends Base {
 			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
 			$this->assertSame( $message, $response->get_data()['message'] );
 		}
+
+		// Choosing not to repeat, as the editor sends it after the refusal, is still allowed.
+		$none = $this->preview( $post_id, array( 'pattern' => null ), $far );
+
+		$this->assertSame( 200, $none->get_status(), 'An event dated past the latest year can stop repeating.' );
 	}
 
 	/**

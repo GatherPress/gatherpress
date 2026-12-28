@@ -61,8 +61,11 @@ final class Planner {
 		}
 
 		// A first date, end or change date past the latest year a rule can have is refused before anything
-		// is worked out, so every kind of change gets the same message.
-		if ( Year_Limit::is_past( $dates['start'] ?? null, $pattern['ends_on'] ?? null, $value['from'] ?? null ) ) {
+		// is worked out, so every kind of change gets the same message. The event's own date only counts
+		// when it is to repeat: a one-off event can be dated past it.
+		$start = null === $pattern ? null : ( $dates['start'] ?? null );
+
+		if ( Year_Limit::is_past( $start, $pattern['ends_on'] ?? null, $value['from'] ?? null ) ) {
 			return $this->error( Year_Limit::message() );
 		}
 
