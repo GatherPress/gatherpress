@@ -735,6 +735,8 @@ class Test_Utility extends Base {
 		foreach ( $timezones as $timezone ) {
 			$this->assertContains( $timezone, $list, 'Failed to assert timezone is in list.' );
 		}
+
+		$this->assertSame( $list, Utility::list_timezone_and_utc_offsets(), 'The list is the same when read again.' );
 	}
 
 	/**

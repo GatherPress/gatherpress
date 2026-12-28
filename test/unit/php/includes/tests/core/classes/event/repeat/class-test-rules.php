@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Schedule_Transaction;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -1357,5 +1358,145 @@ class Test_Rules extends Base {
 			$rules->replace( array( $this->row(), $this->row( array( 'starts_on' => '2027-01-08' ) ) ) ),
 			'One timezone.'
 		);
+	}
+
+	/**
+	 * An event's rules are parsed once per request, however many event objects read them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_is_parsed_once_per_request(): void {
+		$post_id = $this->event();
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array( $this->row() ) ) );
+
+		$first  = ( new Event( $post_id ) )->rules()->all();
+		$second = ( new Event( $post_id ) )->rules()->all();
+
+		$this->assertCount( 1, $first );
+		$this->assertSame( $first[0], $second[0], 'The same rule object is shared.' );
+	}
+
+	/**
+	 * A new read has the current rules after each way their rows can change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_reflects_every_write(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): array => array_map(
+			static fn( Rule $rule ): string => $rule->starts_on->format( 'Y-m-d' ),
+			( new Event( $post_id ) )->rules()->all()
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		$this->assertSame( array( '2026-12-11' ), $starts() );
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2027-01-08' ) ) ) );
+		$this->assertSame( array( '2027-01-08' ), $starts(), 'After replace().' );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+
+		$added = $this->row( array( 'starts_on' => '2027-06-11' ) );
+
+		add_post_meta( $post_id, Rules::META_KEY, $added );
+		$this->assertSame( array( '2027-01-08', '2027-06-11' ), $starts(), 'After a direct add.' );
+
+		$updated = $this->row( array( 'starts_on' => '2027-07-09' ) );
+
+		update_post_meta( $post_id, Rules::META_KEY, $updated, $added );
+		$this->assertSame( array( '2027-01-08', '2027-07-09' ), $starts(), 'After a direct update.' );
+
+		delete_post_meta( $post_id, Rules::META_KEY, $updated );
+		$this->assertSame( array( '2027-01-08' ), $starts(), 'After a direct delete.' );
+
+		delete_post_meta_by_key( Rules::META_KEY );
+		$this->assertSame( array(), $starts(), 'After a delete for every post.' );
+	}
+
+	/**
+	 * Rules read inside a write that is undone don't outlive it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_reflects_rollback(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): string => ( new Event( $post_id ) )->rules()->all()[0]->starts_on->format( 'Y-m-d' );
+		$inside  = '';
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+
+		$result = ( new Schedule_Transaction( $post_id ) )->run(
+			function () use ( $post_id, $starts, &$inside ): bool {
+				update_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => '2027-01-08' ) ) );
+
+				$inside = $starts();
+
+				return false;
+			}
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( '2027-01-08', $inside, 'The write is read while it runs.' );
+		$this->assertSame( '2026-12-11', $starts(), 'The old rules are back once it is undone.' );
+	}
+
+	/**
+	 * Parsed rules follow the limit on times of day, and only so many events' rules are kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_parse(): void {
+		$parsed = Utility::get_hidden_static_property( Rules::class, 'parsed' );
+		$rows   = array( $this->row( array( 'times' => array( '18:00', '20:00' ) ) ) );
+		$parse  = static fn( int $post_id ): array => Utility::invoke_hidden_static_method(
+			Rules::class,
+			'parse',
+			array( $post_id, $rows )
+		);
+
+		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', array() );
+
+		$first = $parse( 1 );
+
+		$this->assertCount( 1, $first );
+		$this->assertSame( $first, $parse( 1 ) );
+
+		$one = static fn(): int => 1;
+
+		add_filter( 'gatherpress_event_rule_max_times', $one );
+		$this->assertSame( array(), $parse( 1 ), 'A lower limit makes the rule invalid.' );
+		remove_filter( 'gatherpress_event_rule_max_times', $one );
+		$this->assertCount( 1, $parse( 1 ) );
+
+		foreach ( range( 2, Rules::MAX_PARSED + 1 ) as $post_id ) {
+			$parse( $post_id );
+		}
+
+		$kept = array_keys( Utility::get_hidden_static_property( Rules::class, 'parsed' ) );
+
+		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', $parsed );
+
+		$this->assertSame( range( 2, Rules::MAX_PARSED + 1 ), $kept, 'The oldest is dropped.' );
 	}
 }

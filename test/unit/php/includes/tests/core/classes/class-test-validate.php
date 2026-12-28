@@ -709,6 +709,14 @@ class Test_Validate extends Base {
 			Validate::timezone( 'Asia/Tokyo' ),
 			'Failed to assert Asia/Tokyo is a valid timezone.'
 		);
+		$this->assertTrue(
+			Validate::timezone( 'UTC+5.5' ),
+			'Failed to assert a UTC offset is a valid timezone.'
+		);
+		$this->assertFalse(
+			Validate::timezone( 'UTC+99' ),
+			'Failed to assert an unknown UTC offset is an invalid timezone.'
+		);
 		$this->assertFalse(
 			Validate::timezone( '' ),
 			'Failed to assert empty string is invalid timezone.'

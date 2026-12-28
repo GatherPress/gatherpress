@@ -639,12 +639,19 @@ final class Utility {
 	 * Get a list of all timezones and UTC offsets.
 	 *
 	 * This method returns an array containing all available timezones along with standard UTC offsets.
+	 * The list is built once per request, since every timezone check reads it.
 	 *
 	 * @since 0.29.0
 	 *
 	 * @return string[] An array of timezone identifiers and UTC offsets.
 	 */
 	public static function list_timezone_and_utc_offsets(): array {
+		static $list = null;
+
+		if ( null !== $list ) {
+			return $list;
+		}
+
 		// Get a list of all available timezone identifiers.
 		$identifiers = timezone_identifiers_list();
 
@@ -708,7 +715,9 @@ final class Utility {
 		);
 
 		// Merge the timezone identifiers and UTC offsets into a single array.
-		return array_merge( $identifiers, $offset_range );
+		$list = array_merge( $identifiers, $offset_range );
+
+		return $list;
 	}
 
 	/**
