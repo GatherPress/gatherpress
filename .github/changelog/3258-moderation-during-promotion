@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An RSVP that an organizer unapproves, marks as spam or deletes just as the waiting list moves up is no longer approved again and emailed, and the next person in line gets the spot.

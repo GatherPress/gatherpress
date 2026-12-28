@@ -277,6 +277,39 @@ final class Storage {
 	}
 
 	/**
+	 * Move an RSVP from the waiting list to attending.
+	 *
+	 * Moderating an RSVP doesn't take the event's lock, so one read as the
+	 * promotion started can be unapproved, marked as spam or deleted by now.
+	 * This reads it again, and changes only its status: saving the whole
+	 * comment would approve it again.
+	 *
+	 * @since TBD
+	 *
+	 * @param State $state The RSVP as read from the waiting list.
+	 *
+	 * @return State|null The promoted RSVP, or null when it is no longer waiting or can't be changed.
+	 */
+	public function promote( State $state ): ?State {
+		$comment_id = (int) $state->comment->comment_ID;
+
+		$this->forget_rsvps( array( $comment_id ) );
+
+		$comment = get_comment( $comment_id );
+
+		if (
+			! $comment instanceof WP_Comment
+			|| '1' !== (string) $comment->comment_approved
+			|| Status::WAITING_LIST !== self::get_status( $comment_id )
+			|| is_wp_error( wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY ) )
+		) {
+			return null;
+		}
+
+		return self::hydrate( $comment, null, $state->provider );
+	}
+
+	/**
 	 * Get many RSVP responses, optionally narrowed by comment query args.
 	 *
 	 * Accepts the same arguments as Query::get_rsvps(), but always returns

@@ -3041,6 +3041,78 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An RSVP a moderator takes off the list while the waiting list moves up isn't put back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Storage::promote
+	 *
+	 * @dataProvider data_moderated_while_promoting
+	 *
+	 * @param string $approved The comment status the moderator leaves, or an empty string for a deleted RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_promotion_keeps_what_a_moderator_did_meanwhile( string $approved ): void {
+		// Two free spots, and three people waiting.
+		$post_id   = $this->create_event_with_attendee( 3 );
+		$first     = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$moderated = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$last      = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$promoted  = array();
+
+		add_action(
+			'gatherpress_rsvp_waiting_list_promoted',
+			static function ( int $event_id, State $state ) use ( &$promoted, $moderated, $approved ): void {
+				global $wpdb;
+
+				$promoted[] = (int) $state->comment->comment_ID;
+
+				if ( 1 !== count( $promoted ) ) {
+					return;
+				}
+
+				// In the database only, as another request would, once the first person has moved up.
+				// phpcs:disable WordPress.DB.DirectDatabaseQuery
+				if ( '' === $approved ) {
+					$wpdb->delete( $wpdb->comments, array( 'comment_ID' => $moderated ) );
+				} else {
+					$wpdb->update(
+						$wpdb->comments,
+						array( 'comment_approved' => $approved ),
+						array( 'comment_ID' => $moderated )
+					);
+				}
+				// phpcs:enable WordPress.DB.DirectDatabaseQuery
+			},
+			10,
+			2
+		);
+
+		$this->assertSame( 2, ( new Rsvp( $post_id ) )->check_waiting_list() );
+		clean_comment_cache( $moderated );
+
+		$this->assertSame( array( $first, $last ), $promoted, 'The next in line gets the spot, and the email.' );
+		$this->assertSame( $approved, (string) get_comment( $moderated )?->comment_approved );
+	}
+
+	/**
+	 * What a moderator does to an RSVP while the waiting list moves up.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_moderated_while_promoting(): array {
+		return array(
+			'unapproved' => array( '0' ),
+			'spam'       => array( 'spam' ),
+			'deleted'    => array( '' ),
+		);
+	}
+
+	/**
 	 * The capacity check counts guests someone added after this request read their RSVP.
 	 *
 	 * @since TBD

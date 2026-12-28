@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: GatherPress E2E RSVP Lock
- * Description: Changes an event or an RSVP while another request waits for the event's RSVPs. For tests only.
+ * Description: Changes an event or an RSVP while another request works on the event's RSVPs. For tests only.
  *
  * `.wp-env.test.json` maps it into the test site, where it stays inactive until
  * a spec activates it.
@@ -114,6 +114,70 @@ function wait_for_waiter( int $post_id ): bool {
 	return false;
 }
 
+/**
+ * The option with the event whose waiting list stops after the next promotion, and whether it has.
+ *
+ * @since TBD
+ *
+ * @var string
+ */
+const PAUSE_OPTION = 'gatherpress_e2e_rsvp_promotion_pause';
+
+/**
+ * Count an event's approved RSVPs, as saved now.
+ *
+ * @since TBD
+ *
+ * @param int $post_id The event's post ID.
+ *
+ * @return int The number of RSVPs.
+ */
+function count_approved( int $post_id ): int {
+	global $wpdb;
+
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Another request changes it, which a cache wouldn't show.
+	return (int) $wpdb->get_var(
+		$wpdb->prepare(
+			"SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_approved = '1'",
+			$post_id
+		)
+	);
+}
+
+/**
+ * Stop once after someone moves up, until another request takes an RSVP off the event, for 20 seconds at most.
+ *
+ * @since TBD
+ *
+ * @param int $post_id The event's post ID.
+ *
+ * @return void
+ */
+function pause_promotion( int $post_id ): void {
+	$pause = get_option( PAUSE_OPTION );
+
+	if ( ! is_array( $pause ) || $post_id !== $pause['id'] || $pause['paused'] ) {
+		return;
+	}
+
+	$approved = count_approved( $post_id );
+	$deadline = time() + 20;
+
+	update_option(
+		PAUSE_OPTION,
+		array(
+			'id'     => $post_id,
+			'paused' => true,
+		)
+	);
+
+	while ( count_approved( $post_id ) === $approved && time() < $deadline ) {
+		usleep( 50000 );
+	}
+}
+
+add_action( 'gatherpress_rsvp_waiting_list_promoted', __NAMESPACE__ . '\pause_promotion' );
+
 add_action(
 	'rest_api_init',
 	static function (): void {
@@ -131,6 +195,34 @@ add_action(
 				array(
 					'methods'             => 'POST',
 					'callback'            => __NAMESPACE__ . '\change_while_waiting',
+					'permission_callback' => $can_manage,
+				),
+			)
+		);
+
+		register_rest_route(
+			'gatherpress-e2e/v1',
+			'/rsvp-promotion/(?P<id>\d+)',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => static fn(): bool => ! empty( get_option( PAUSE_OPTION )['paused'] ),
+					'permission_callback' => $can_manage,
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => static fn( WP_REST_Request $request ): bool => update_option(
+						PAUSE_OPTION,
+						array(
+							'id'     => (int) $request['id'],
+							'paused' => false,
+						)
+					),
+					'permission_callback' => $can_manage,
+				),
+				array(
+					'methods'             => 'DELETE',
+					'callback'            => static fn(): bool => delete_option( PAUSE_OPTION ),
 					'permission_callback' => $can_manage,
 				),
 			)

@@ -638,7 +638,7 @@ final class Rsvp {
 		// Another request may have changed the capacity since this one read it.
 		$this->capacity = $this->fresh_capacity();
 
-		// Someone waiting may have left or hidden their name meanwhile. Moving them up saves their whole RSVP.
+		// Someone waiting may have left or changed their guests meanwhile.
 		$this->storage->forget_cached();
 
 		$states    = $this->storage->all();
@@ -680,7 +680,8 @@ final class Rsvp {
 				continue;
 			}
 
-			$state = $this->storage->save( Intent::attend( $state ), (int) $state->comment->comment_ID );
+			// Null when a moderator took the RSVP off the list meanwhile, so its spot goes to the next in line.
+			$state = $this->storage->promote( $state );
 
 			if ( $state instanceof State ) {
 				++$promoted_count;
