@@ -106,17 +106,6 @@ final class Occurrence_Link {
 	const FORM_FIELD = 'gatherpress_recurrence_id';
 
 	/**
-	 * Comment meta a comment's occurrence travels under in a WordPress export.
-	 *
-	 * Only in the file, unless an import can't save the link. The comment then
-	 * keeps it as meta, so its occurrence isn't lost and the next export has it.
-	 *
-	 * @since TBD
-	 * @var string
-	 */
-	const EXPORT_META = '_gatherpress_recurrence_id';
-
-	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -891,43 +880,6 @@ final class Occurrence_Link {
 		Counts::get_instance()->mark( $post_id );
 
 		return false !== $linked;
-	}
-
-	/**
-	 * Save the occurrence of each of an event's comments as comment meta, for an export to read.
-	 *
-	 * `Export` removes them once they're in the file. A comment without a row
-	 * gets none, and belongs to the event's first occurrence there too. Spam is
-	 * left out, as WordPress doesn't export it.
-	 *
-	 * @since TBD
-	 *
-	 * @param int    $post_id  The event post ID.
-	 * @param string $meta_key The export's own meta key.
-	 *
-	 * @return bool True if any were saved.
-	 */
-	public function add_export_meta( int $post_id, string $meta_key ): bool {
-		global $wpdb;
-
-		if ( ! $this->has_occurrences( $post_id ) ) {
-			return false;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One write for all of an event's comments, read back by the export's own query.
-		return 0 < (int) $wpdb->query(
-			$wpdb->prepare(
-				"INSERT INTO %i (comment_id, meta_key, meta_value)
-				SELECT l.comment_id, %s, l.recurrence_id FROM %i AS l
-				INNER JOIN %i AS c ON c.comment_ID = l.comment_id AND c.comment_post_ID = l.series_post_id
-				WHERE l.series_post_id = %d AND c.comment_approved <> 'spam'",
-				$wpdb->commentmeta,
-				$meta_key,
-				self::table(),
-				$wpdb->comments,
-				$post_id
-			)
-		);
 	}
 
 	/**

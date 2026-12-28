@@ -9,18 +9,18 @@ const IMPORTER = '/wp/v2/plugins/wordpress-importer/wordpress-importer';
 /**
  * Moving a repeating event to another site with WordPress's Export and Import tools (#2940).
  *
- * There is only one test site, so the event is deleted between the two. The
- * importer keeps an attendee's name but not their account, so names tell the
- * RSVPs apart.
+ * There is only one test site, so the event is deleted between the two, and so
+ * is the account of someone the other site doesn't know.
  */
 test.describe( 'Exporting and importing RSVPs', () => {
 	let requestUtils;
 	let event;
+	let emails;
 
 	const setImporter = ( status ) => requestUtils.rest( { path: IMPORTER, method: 'PUT', data: { status } } );
 
 	/**
-	 * Check the occurrence of every RSVP the RSVPs screen lists for the event.
+	 * Check that the RSVPs screen lists each RSVP as attending its own occurrence, and no others.
 	 *
 	 * @param {Object}  page The page.
 	 * @param {Array[]} rows Each RSVP's attendee and day.
@@ -36,10 +36,31 @@ test.describe( 'Exporting and importing RSVPs', () => {
 			const { label } = scheduleDay( offset );
 
 			await expect(
-				listed.filter( { hasText: name } ).filter( { hasText: label } ),
+				listed
+					.filter( { hasText: emails[ name ] } )
+					.filter( { hasText: label } )
+					.filter( { hasText: 'Attending' } ),
 				`${ name }: ${ label }`,
 			).toHaveCount( 1 );
 		}
+	};
+
+	/**
+	 * Import an export file on the Tools > Import screen.
+	 *
+	 * @param {Object} page The page.
+	 * @param {string} file The file's path.
+	 */
+	const importFile = async ( page, file ) => {
+		await page.goto( '/wp-admin/admin.php?import=wordpress' );
+		await page.locator( '#upload' ).setInputFiles( {
+			name: 'events.xml',
+			mimeType: 'text/xml',
+			buffer: readFileSync( file ),
+		} );
+		await page.getByRole( 'button', { name: 'Upload file and import' } ).click();
+		await page.getByRole( 'button', { name: 'Submit' } ).click();
+		await expect( page.getByText( 'All done.' ) ).toBeVisible();
 	};
 
 	test.beforeAll( async () => {
@@ -69,7 +90,7 @@ test.describe( 'Exporting and importing RSVPs', () => {
 		await requestUtils.request.dispose();
 	} );
 
-	test( 'should keep each RSVP on its own occurrence', async ( { page } ) => {
+	test( 'should keep each RSVP, its response and its attendee on its own occurrence', async ( { page } ) => {
 		const rsvps = [
 			[ 'Eva', 0 ],
 			[ 'Eva', 14 ],
@@ -79,6 +100,7 @@ test.describe( 'Exporting and importing RSVPs', () => {
 
 		await test.step( 'seed the event', async () => {
 			event = await seedEvent( requestUtils, 'Chess club', rsvps );
+			emails = { Eva: event.people.Eva.email, Finn: event.people.Finn.email };
 			await expectRsvps( page, rsvps );
 		} );
 
@@ -101,17 +123,12 @@ test.describe( 'Exporting and importing RSVPs', () => {
 			event.eventId = 0;
 		} );
 
-		await test.step( 'import the file', async () => {
-			await page.goto( '/wp-admin/admin.php?import=wordpress' );
-			await page.locator( '#upload' ).setInputFiles( {
-				name: 'events.xml',
-				mimeType: 'text/xml',
-				buffer: readFileSync( file ),
-			} );
-			await page.getByRole( 'button', { name: 'Upload file and import' } ).click();
-			await page.getByRole( 'button', { name: 'Submit' } ).click();
-			await expect( page.getByText( 'All done.' ) ).toBeVisible();
+		await test.step( 'delete the account of one attendee', async () => {
+			await deletePerson( requestUtils, event.people.Finn.id );
+			delete event.people.Finn;
 		} );
+
+		await test.step( 'import the file', () => importFile( page, file ) );
 
 		await test.step( 'check each RSVP', async () => {
 			const [ imported ] = await requestUtils.rest( {
@@ -121,6 +138,18 @@ test.describe( 'Exporting and importing RSVPs', () => {
 
 			event.eventId = imported.id;
 			await expectRsvps( page, rsvps );
+		} );
+
+		await test.step( 'import the file again, which changes nothing', async () => {
+			const repeat = () => requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				params: { context: 'edit', _fields: 'gatherpress_repeat' },
+			} );
+			const before = await repeat();
+
+			await importFile( page, file );
+			await expectRsvps( page, rsvps );
+			expect( await repeat() ).toEqual( before );
 		} );
 	} );
 } );

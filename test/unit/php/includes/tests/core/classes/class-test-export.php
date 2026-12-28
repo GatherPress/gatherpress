@@ -13,6 +13,8 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Export;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -47,6 +49,46 @@ class Test_Export extends Base {
 	}
 
 	/**
+	 * The hook for `wp export` is only added while WP-CLI runs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::setup_cli_hook
+	 *
+	 * @return void
+	 */
+	public function test_setup_cli_hook(): void {
+		$instance = Export::get_instance();
+		$wp_cli   = new class() {
+
+			/**
+			 * The hooks added.
+			 *
+			 * @var array<string, callable>
+			 */
+			public static array $hooks = array();
+
+			/**
+			 * Add a hook, as WP-CLI does.
+			 *
+			 * @param string   $name     The hook.
+			 * @param callable $callback The callback.
+			 *
+			 * @return void
+			 */
+			public static function add_hook( string $name, callable $callback ): void {
+				self::$hooks[ $name ] = $callback;
+			}
+		};
+
+		Utility::invoke_hidden_method( $instance, 'setup_cli_hook', array( array( $wp_cli::class, 'missing' ) ) );
+		$this->assertSame( array(), $wp_cli::$hooks );
+
+		Utility::invoke_hidden_method( $instance, 'setup_cli_hook', array( array( $wp_cli::class, 'add_hook' ) ) );
+		$this->assertSame( array( 'before_invoke:export' => array( $instance, 'export_cli' ) ), $wp_cli::$hooks );
+	}
+
+	/**
 	 * Coverage for export.
 	 *
 	 * @covers ::export
@@ -70,35 +112,35 @@ class Test_Export extends Base {
 		);
 
 		$comment_id = $this->factory()->comment->create();
-		$abandoned  = Export::COMMENT_META_PREFIX . ( time() - DAY_IN_SECONDS - 1 ) . '_abandoned';
-		$running    = Export::COMMENT_META_PREFIX . ( time() - HOUR_IN_SECONDS ) . '_running';
+		$abandoned  = Export::TEMPORARY_PREFIX . ( time() - DAY_IN_SECONDS - 1 ) . '_abandoned:key';
+		$running    = Export::TEMPORARY_PREFIX . ( time() - HOUR_IN_SECONDS ) . '_running:key';
 
 		add_comment_meta( $comment_id, $abandoned, '20270104T190000' );
 		add_comment_meta( $comment_id, $running, '20270104T190000' );
-		add_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, '20270104T190000' );
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270104T190000' );
 
 		$instance->export();
 
 		$this->assertSame(
-			array( $running, Occurrence_Link::EXPORT_META ),
+			array( $running, Transfer::OCCURRENCE_KEY ),
 			array_keys( get_comment_meta( $comment_id ) ),
 			'Only the meta of an export that ended long ago should be removed.'
 		);
 
-		$key = Utility::get_hidden_property( $instance, 'comment_meta_key' );
+		$key = Utility::get_hidden_property( $instance, 'prefix' );
 
 		$instance->export();
 
-		$this->assertStringStartsWith( Export::COMMENT_META_PREFIX . time(), $key );
+		$this->assertStringStartsWith( Export::TEMPORARY_PREFIX, $key );
 		$this->assertNotSame(
 			$key,
-			Utility::get_hidden_property( $instance, 'comment_meta_key' ),
+			Utility::get_hidden_property( $instance, 'prefix' ),
 			'Two exports in the same second should not share a key.'
 		);
 
 		$this->assertSame(
 			10,
-			has_action( 'shutdown', array( $instance, 'remove_comment_meta' ) ),
+			has_action( 'shutdown', array( $instance, 'remove_temporary_meta' ) ),
 			'Failed to assert that the "shutdown" action was added.'
 		);
 
@@ -160,74 +202,165 @@ class Test_Export extends Base {
 		$link->link( $event['ordinary'], $post_id, '20270118T190000' );
 		$link->link( $event['spam'], $post_id, '20270125T190000' );
 		$link->unlink( $event['unlinked'] );
+		wp_set_object_terms( $event['rsvp'], Status::ATTENDING->value, Status::TAXONOMY );
 
 		return $event;
 	}
 
 	/**
-	 * The temporary comment meta in the database, as each comment's occurrence.
+	 * The temporary comment meta in the database, with the keys it stands for.
 	 *
 	 * @since TBD
 	 *
-	 * @return array<int|string, string> The occurrences, by comment ID.
+	 * @return array<int, array<string, string>> The values by key, by comment ID.
 	 */
-	private function temporary_comment_meta(): array {
+	private function temporary_meta(): array {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT comment_id, meta_value FROM %i WHERE meta_key LIKE %s ORDER BY comment_id',
+				'SELECT comment_id, meta_key, meta_value FROM %i WHERE meta_key LIKE %s ORDER BY comment_id, meta_id',
 				$wpdb->commentmeta,
-				$wpdb->esc_like( Export::COMMENT_META_PREFIX ) . '%'
+				$wpdb->esc_like( Export::TEMPORARY_PREFIX ) . '%'
 			)
 		);
+		$meta = array();
 
-		return array_column( $rows, 'meta_value', 'comment_id' );
+		foreach ( $rows as $row ) {
+			$meta[ (int) $row->comment_id ][ explode( ':', $row->meta_key )[1] ?? '' ] = $row->meta_value;
+		}
+
+		return $meta;
 	}
 
 	/**
-	 * A repeating event's comments have their occurrences as meta only while the event is exported.
+	 * An event's comments have what WordPress leaves out as meta only while the event is exported.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::prepare
-	 * @covers ::remove_comment_meta
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::add_export_meta
+	 * @covers ::remove_temporary_meta
+	 * @covers ::remove_meta
 	 *
 	 * @return void
 	 */
 	public function test_prepare_comment_meta(): void {
 		$instance = Export::get_instance();
 		$event    = $this->create_repeating_event();
-		$once     = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$comment  = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $once ) );
+		$empty    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		Occurrence_Link::get_instance()->link( $comment, $once, '20270111T190000' );
 		$instance->export();
 		$instance->prepare( get_post( $event['post_id'] ) );
 
 		$this->assertSame(
 			array(
-				$event['rsvp']     => '20270111T190000',
-				$event['ordinary'] => '20270118T190000',
+				$event['rsvp']     => array(
+					Transfer::OCCURRENCE_KEY => '20270111T190000',
+					Status::TAXONOMY         => 'attending',
+				),
+				$event['ordinary'] => array( Transfer::OCCURRENCE_KEY => '20270118T190000' ),
 			),
-			$this->temporary_comment_meta(),
-			'Linked comments should have their occurrence, except spam, which is not exported.'
+			$this->temporary_meta()
 		);
 
-		$instance->prepare( get_post( $once ) );
-
-		$this->assertSame(
-			array(),
-			$this->temporary_comment_meta(),
-			'The next event should remove it, and one that does not repeat should add none.'
-		);
+		$instance->prepare( get_post( $empty ) );
+		$this->assertSame( array(), $this->temporary_meta(), 'The next event should remove it.' );
 
 		$instance->prepare( get_post( $event['post_id'] ) );
-		$instance->remove_comment_meta();
+		$instance->remove_temporary_meta();
+		$this->assertSame( array(), $this->temporary_meta(), 'Nothing should stay after the last event.' );
+	}
 
-		$this->assertSame( array(), $this->temporary_comment_meta(), 'Nothing should stay after the last event.' );
+	/**
+	 * An event `wp export` is about to write gets what WordPress leaves out, without saving anything.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::export_cli
+	 * @covers ::complete
+	 *
+	 * @return void
+	 */
+	public function test_complete(): void {
+		$instance  = Export::get_instance();
+		$event     = $this->create_repeating_event();
+		$row       = static fn( ?string $key, string $value ): object => (object) array(
+			'meta_key'   => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value' => $value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		);
+		$temporary = $row( Export::TEMPORARY_PREFIX . '1_other:key', 'value' );
+		$item      = static fn( int $post_id ): object => (object) array(
+			'ID'       => $post_id,
+			'meta'     => array( $row( 'kept', 'value' ), $row( Export::POST_META, '1' ), $temporary ),
+			'comments' => array(
+				(object) array(
+					'comment_ID' => (string) $event['rsvp'],
+					'meta'       => array( $temporary, $row( null, 'kept' ) ),
+				),
+				(object) array( 'comment_ID' => (string) $event['unlinked'] ),
+			),
+		);
+		$pairs     = static fn( array $meta ): array => array_map(
+			static fn( object $row ): array => array( $row->meta_key, $row->meta_value ),
+			$meta
+		);
+		$previous  = $GLOBALS['post'] ?? null;
+
+		( new Event( $event['post_id'] ) )->save_datetimes(
+			array(
+				'datetime_start' => '2027-01-04 19:00:00',
+				'datetime_end'   => '2027-01-04 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+		add_filter(
+			'gatherpress_pseudo_post_metas',
+			static fn( array $metas ): array => $metas + array( 'import_only' => array() )
+		);
+
+		$instance->export_cli();
+		$this->assertSame( 10, has_action( 'the_post', array( $instance, 'complete' ) ) );
+
+		$complete = static function ( object $post ) use ( $instance ): object {
+			$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As WP-CLI does.
+
+			$instance->complete();
+
+			return $post;
+		};
+
+		try {
+			$post = $complete( $item( $event['post_id'] ) );
+
+			$this->assertSame(
+				array(
+					array( 'kept', 'value' ),
+					array( 'gatherpress_datetimes', $instance->datetimes_callback( get_post( $event['post_id'] ) ) ),
+				),
+				$pairs( $post->meta )
+			);
+			$this->assertSame(
+				array(
+					array( null, 'kept' ),
+					array( Transfer::OCCURRENCE_KEY, '20270111T190000' ),
+					array( Status::TAXONOMY, 'attending' ),
+				),
+				$pairs( $post->comments[0]->meta )
+			);
+			$this->assertSame( array(), $post->comments[1]->meta );
+			$this->assertSame( array(), $this->temporary_meta(), 'Nothing should be saved.' );
+
+			$not_event = $this->factory()->post->create();
+
+			$this->assertEquals( $item( $not_event ), $complete( $item( $not_event ) ), 'Only events are changed.' );
+
+			$unread = (object) array( 'ID' => $event['post_id'] );
+
+			$this->assertEquals( $unread, $complete( clone $unread ), 'Its meta and comments are not read yet.' );
+		} finally {
+			$GLOBALS['post'] = $previous; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 	}
 
 	/**
@@ -241,20 +374,25 @@ class Test_Export extends Base {
 	 */
 	public function test_name_comment_meta(): void {
 		$instance = Export::get_instance();
-
-		$instance->export();
-
-		$own    = Utility::get_hidden_property( $instance, 'comment_meta_key' );
-		$others = Export::COMMENT_META_PREFIX . time() . '_other';
-		$name   = static function ( mixed $skip, ?string $meta_key ) use ( $instance ): array {
+		$previous = Utility::get_hidden_property( $instance, 'prefix' );
+		$other    = Export::TEMPORARY_PREFIX . time() . '_other:' . Transfer::OCCURRENCE_KEY;
+		$name     = static function ( mixed $skip, ?string $meta_key ) use ( $instance ): array {
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			$meta = (object) array( 'meta_key' => $meta_key );
 
 			return array( $instance->name_comment_meta( $skip, $meta_key, $meta ), $meta->meta_key );
 		};
 
-		$this->assertSame( array( false, Occurrence_Link::EXPORT_META ), $name( false, $own ) );
-		$this->assertSame( array( true, $others ), $name( false, $others ), 'Another export\'s meta is left out.' );
+		Utility::set_and_get_hidden_property( $instance, 'prefix', '' );
+		$this->assertSame( array( true, $other ), $name( false, $other ), 'No export is running.' );
+		Utility::set_and_get_hidden_property( $instance, 'prefix', $previous );
+
+		$instance->export();
+
+		$own = Utility::get_hidden_property( $instance, 'prefix' ) . Transfer::OCCURRENCE_KEY;
+
+		$this->assertSame( array( false, Transfer::OCCURRENCE_KEY ), $name( false, $own ) );
+		$this->assertSame( array( true, $other ), $name( false, $other ), 'Another export\'s meta is left out.' );
 		$this->assertSame( array( false, 'other' ), $name( false, 'other' ), 'Other meta is left as it was.' );
 		$this->assertSame( array( true, 'other' ), $name( true, 'other' ), 'It can still be skipped.' );
 		$this->assertSame( array( false, null ), $name( false, null ), 'The database allows a key to be null.' );
@@ -293,16 +431,21 @@ class Test_Export extends Base {
 		)->get();
 
 		// Run method under test with a gatherpress_event.
+		$instance->export();
 		$instance->prepare( $post );
 
 		$this->assertSame(
-			'1',
+			Utility::get_hidden_property( $instance, 'prefix' ),
 			get_post_meta( $post->ID, Export::POST_META, true ),
 			'Failed to assert the post meta "gatherpress_extend_export" was saved.'
 		);
 
-		// Clean up for later tests.
-		delete_post_meta( $post->ID, Export::POST_META );
+		$instance->remove_temporary_meta();
+
+		$this->assertEmpty(
+			get_post_meta( $post->ID, Export::POST_META, true ),
+			'Failed to assert an export that stops early leaves no marker.'
+		);
 	}
 
 	/**
@@ -318,7 +461,8 @@ class Test_Export extends Base {
 		$post_id  = $this->mock->post()->get()->post_id;
 		$meta_key = '';
 		$meta     = (object) array(
-			'post_id' => $post_id,
+			'post_id'    => $post_id,
+			'meta_value' => 'temp-unit-test', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 		);
 		$this->assertTrue(
 			$instance->extend( true, $meta_key, $meta ),
@@ -341,6 +485,7 @@ class Test_Export extends Base {
 		);
 
 		// Add temporary marker.
+		Utility::set_and_get_hidden_property( $instance, 'prefix', 'temp-unit-test' );
 		add_post_meta( $post_id, $meta_key, 'temp-unit-test' );
 
 		$this->assertTrue(
@@ -351,6 +496,87 @@ class Test_Export extends Base {
 			get_post_meta( $post_id, $meta_key, true ),
 			'Failed to assert the temporary marker was deleted from post meta.'
 		);
+	}
+
+	/**
+	 * An event's dates are written once, by the export that marked it, when several run at once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend
+	 *
+	 * @return void
+	 */
+	public function test_extend_overlapping(): void {
+		$instance  = Export::get_instance();
+		$post_id   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$running   = Export::TEMPORARY_PREFIX . time() . '_running:';
+		$abandoned = Export::TEMPORARY_PREFIX . ( time() - 2 * DAY_IN_SECONDS ) . '_abandoned:';
+		$rendered  = 0;
+
+		add_filter(
+			'gatherpress_pseudo_post_metas',
+			static function ( array $metas ) use ( &$rendered ): array {
+				++$rendered;
+
+				return $metas;
+			}
+		);
+
+		$instance->export();
+		$instance->prepare( get_post( $post_id ) );
+
+		// The last is a marker from before they had a value of their own.
+		foreach ( array( $running, $abandoned, '1' ) as $value ) {
+			add_post_meta( $post_id, Export::POST_META, $value );
+		}
+
+		foreach ( get_post_meta( $post_id, Export::POST_META, false ) as $value ) {
+			$meta = (object) array(
+				'post_id'    => (string) $post_id,
+				'meta_value' => $value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			);
+
+			ob_start();
+			$this->assertTrue( $instance->extend( false, Export::POST_META, $meta ), 'No marker is exported.' );
+			ob_end_clean();
+		}
+
+		$this->assertSame( 1, $rendered );
+		$this->assertSame(
+			array( $running ),
+			get_post_meta( $post_id, Export::POST_META, false ),
+			'Only the marker of an export that may still run should stay.'
+		);
+	}
+
+	/**
+	 * Only temporary meta that starts with the prefix, and is old enough, is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remove_meta
+	 * @covers ::remove_abandoned_meta
+	 *
+	 * @return void
+	 */
+	public function test_remove_meta(): void {
+		$instance = Export::get_instance();
+		$rsvp     = $this->create_repeating_event()['rsvp'];
+		$old      = Export::TEMPORARY_PREFIX . ( time() - 2 * DAY_IN_SECONDS ) . '_old:key';
+		$new      = Export::TEMPORARY_PREFIX . time() . '_new:key';
+
+		foreach ( array( $old, $new, 'other' ) as $meta_key ) {
+			add_comment_meta( $rsvp, $meta_key, 'value' );
+		}
+
+		Utility::invoke_hidden_method( $instance, 'remove_abandoned_meta' );
+		$this->assertFalse( metadata_exists( 'comment', $rsvp, $old ) );
+		$this->assertTrue( metadata_exists( 'comment', $rsvp, $new ) );
+
+		Utility::invoke_hidden_method( $instance, 'remove_meta', array( $new ) );
+		$this->assertFalse( metadata_exists( 'comment', $rsvp, $new ) );
+		$this->assertTrue( metadata_exists( 'comment', $rsvp, 'other' ) );
 	}
 
 	/**
@@ -387,7 +613,7 @@ class Test_Export extends Base {
 		}
 
 		$repeating = $this->create_repeating_event();
-		$running   = Export::COMMENT_META_PREFIX . time() . '_running';
+		$running   = Export::TEMPORARY_PREFIX . time() . '_running:key';
 
 		add_comment_meta( $repeating['rsvp'], $running, '20270201T190000' );
 		add_comment_meta( $repeating['rsvp'], 'other', 'value' );
@@ -417,7 +643,7 @@ class Test_Export extends Base {
 		foreach ( $comments[0] as $comment ) {
 			preg_match( '#<wp:comment_id>(\d+)</wp:comment_id>#', $comment, $id );
 			preg_match_all(
-				'#<wp:meta_key><!\[CDATA\[' . Occurrence_Link::EXPORT_META
+				'#<wp:meta_key><!\[CDATA\[' . Transfer::OCCURRENCE_KEY
 					. '\]\]></wp:meta_key>\s*<wp:meta_value><!\[CDATA\[(.*?)\]\]></wp:meta_value>#',
 				$comment,
 				$values
@@ -436,16 +662,17 @@ class Test_Export extends Base {
 			'Each comment in the file should have its own occurrence, and one without a row none.'
 		);
 		$this->assertStringContainsString( '<wp:meta_key><![CDATA[other]]></wp:meta_key>', $output );
-		$this->assertStringNotContainsString( Export::COMMENT_META_PREFIX, $output, 'No temporary key is exported.' );
+		$this->assertStringNotContainsString( Export::TEMPORARY_PREFIX, $output, 'No temporary key is exported.' );
 
-		$export->remove_comment_meta();
+		$export->remove_temporary_meta();
 
 		$this->assertSame(
 			'20270201T190000',
 			get_comment_meta( $repeating['rsvp'], $running, true ),
 			'The meta of an export that is still running should stay.'
 		);
-		$this->assertCount( 1, $this->temporary_comment_meta(), 'This export\'s own meta should be gone.' );
+		$this->assertCount( 1, $this->temporary_meta(), 'This export\'s own meta should be gone.' );
+		$this->assertStringContainsString( '<wp:meta_key><![CDATA[' . Status::TAXONOMY . ']]></wp:meta_key>', $output );
 	}
 
 	/**

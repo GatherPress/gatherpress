@@ -380,7 +380,7 @@ RSVPs changed directly in the database aren't noticed until then. To have them c
 
 ## Comment occurrences
 
-Every other comment on a repeating event has a row in the same table, whatever its type and whether or not the post type supports RSVPs. `Event\Occurrence\Comments` writes it when the comment is inserted. A comment without a row, such as one from before this, belongs to the event's first occurrence, so nothing needs migrating. A WordPress export and import [keeps the rows](../content-import-export/README.md#which-occurrence-a-comment-is-for). Editor notes belong to no occurrence. Unlike RSVPs, comments don't keep a series from stopping: its rows are dropped, and every comment stays on the event. See [Comments per occurrence of a repeating event](../rsvp/README.md#comments-per-occurrence-of-a-repeating-event).
+Every other comment on a repeating event has a row in the same table, whatever its type and whether or not the post type supports RSVPs. `Event\Occurrence\Comments` writes it when the comment is inserted. A comment without a row, such as one from before this, belongs to the event's first occurrence, so nothing needs migrating. A WordPress export and import [keeps the rows](../content-import-export/README.md#what-gatherpress-adds-to-a-comment). Editor notes belong to no occurrence. Unlike RSVPs, comments don't keep a series from stopping: its rows are dropped, and every comment stays on the event. See [Comments per occurrence of a repeating event](../rsvp/README.md#comments-per-occurrence-of-a-repeating-event).
 
 ## REST endpoints
 
