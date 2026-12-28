@@ -60,6 +60,15 @@ final class Planner {
 			);
 		}
 
+		// A first date, end or change date past the latest year a rule can have is refused before anything
+		// is worked out, so every kind of change gets the same message. The event's own date only counts
+		// when it is to repeat: a one-off event can be dated past it.
+		$start = null === $pattern ? null : ( $dates['start'] ?? null );
+
+		if ( Year_Limit::is_past( $start, $pattern['ends_on'] ?? null, $value['from'] ?? null ) ) {
+			return $this->error( Year_Limit::message() );
+		}
+
 		// A save could only drop the rules a schedule the editor can't show has beyond its pattern.
 		if ( $post_id && ! $this->is_showable( new Event( $post_id ) ) ) {
 			return $this->error(
@@ -494,7 +503,7 @@ final class Planner {
 			return null;
 		}
 
-		$stop = $this->day_after( (string) $draft['ends_on'] );
+		$stop = Rules::day_after( (string) $draft['ends_on'] );
 
 		if ( null === $stop ) {
 			return $this->error( __( 'The end date is not a valid date.', 'gatherpress' ) );
@@ -941,22 +950,6 @@ final class Planner {
 		$local = ( new DateTimeImmutable( 'now', $timezone ) )->format( Rule::DATE_FORMAT );
 
 		return new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) );
-	}
-
-	/**
-	 * The day after a rule date.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $date The date, as `Y-m-d`.
-	 *
-	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
-	 */
-	protected function day_after( string $date ): ?string {
-		// Strictly parsed, so a date like February 30th isn't rolled into March.
-		$day = Rules::parse_date( $date );
-
-		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
 	}
 
 	/**

@@ -435,6 +435,22 @@ final class Rules {
 	}
 
 	/**
+	 * The day after a rule date.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $date The date, as `Y-m-d`.
+	 *
+	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
+	 */
+	public static function day_after( string $date ): ?string {
+		// Strictly parsed, so a date like February 30th isn't rolled into March.
+		$day = self::parse_date( $date );
+
+		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
+	}
+
+	/**
 	 * Replace all of the event's rules, holding the event's rules lock.
 	 *
 	 * @since TBD
@@ -693,7 +709,8 @@ final class Rules {
 		$prepared = array();
 
 		foreach ( array_values( $rows ) as $index => $row ) {
-			$rule = is_array( $row )
+			// Reading takes an end past the latest year as the last day of it; a new rule can't have one.
+			$rule = is_array( $row ) && ! Year_Limit::is_past( $row['ends_on'] ?? null )
 				? Rule::from_meta( array_merge( $row, array( 'change_id' => $change_id ) ) )
 				: null;
 
@@ -770,8 +787,11 @@ final class Rules {
 
 			$row = array_merge( (array) ( $stored[ $index ] ?? array() ), $rule->to_meta() );
 
-			// Only a rule with occurrences from the change on needs ending.
-			if ( null !== $rule->next_date( $from ) ) {
+			// Only a rule with occurrences from the change on needs ending. A repeating one without an end is
+			// ended too, since its dates stop at the latest year, so an end on the last day of it is kept.
+			$open = null === $rule->ends_on && null !== $rule->frequency;
+
+			if ( $open || null !== $rule->next_date( $from ) ) {
 				$row['ends_on']   = $from->modify( '-1 day' )->format( Rule::DATE_FORMAT );
 				$row['change_id'] = $change_id;
 			}

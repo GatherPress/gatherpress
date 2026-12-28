@@ -244,6 +244,58 @@ class Test_Rules extends Base {
 	}
 
 	/**
+	 * A rule that starts near year 9999 is refused, and nothing is stored.
+	 *
+	 * It used to pass, and then the save threw while its dates were compared.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace
+	 * @covers ::prepare
+	 *
+	 * @return void
+	 */
+	public function test_replace_refuses_a_rule_near_year_9999(): void {
+		$post_id = $this->event();
+		$result  = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '9999-06-15',
+						'rrule'     => 'FREQ=YEARLY',
+					)
+				),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_invalid_rule', $result->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+
+		// Reading takes an end past the latest year as its last day, but a new rule can't have one.
+		$rules = ( new Event( $post_id ) )->rules();
+		$late  = $rules->replace( array( $this->row( array( 'ends_on' => '9001-01-01' ) ) ) );
+
+		$this->assertSame( 'gatherpress_invalid_rule', $late->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written for a late end either.' );
+	}
+
+	/**
+	 * The day after a rule date, or null for one that isn't on the calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::day_after
+	 *
+	 * @return void
+	 */
+	public function test_day_after(): void {
+		$this->assertSame( '2027-03-01', Rules::day_after( '2027-02-28' ) );
+		$this->assertSame( '2029-01-01', Rules::day_after( '2028-12-31' ) );
+		$this->assertNull( Rules::day_after( '2027-02-30' ), 'Not rolled into March.' );
+	}
+
+	/**
 	 * Replacing is refused for invalid rows, for a post that isn't an event, and on a published event that has started.
 	 *
 	 * @since TBD

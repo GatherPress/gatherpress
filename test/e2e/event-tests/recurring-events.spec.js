@@ -180,6 +180,65 @@ test.describe( 'Recurring events', () => {
 		await expect( selector( visitor ).getByRole( 'link' ) ).toHaveCount( 5 );
 	} );
 
+	test( 'an organizer is told why an event in year 9999 can\'t repeat (#3220)', async ( { page } ) => {
+		const title = `Far future ${ Date.now() }`;
+		const message = "A repeating event's dates can't be after the year 9000. Choose an earlier date.";
+
+		event = {
+			eventId: await createEvent( requestUtils, {
+				title,
+				content,
+				meta: {
+					gatherpress_datetime: JSON.stringify( {
+						dateTimeStart: '9999-06-15 19:00:00',
+						dateTimeEnd: '9999-06-15 21:00:00',
+						timezone: 'America/New_York',
+					} ),
+				},
+			} ),
+			title,
+			people: {},
+		};
+
+		await openSchedule( page, event.eventId );
+		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Yearly' );
+
+		// The preview says what to change, where it used to fail with a server error.
+		await expect( page.getByRole( 'tabpanel', { name: 'Event' } ).getByText( message ) ).toBeVisible();
+
+		// A save is refused with the same message, which the editor's notice keeps under its details.
+		const saveStatus = async () => {
+			const response = page.waitForResponse(
+				( reply ) =>
+					'POST' === reply.request().method() &&
+					decodeURIComponent( reply.url() ).includes( `/wp/v2/gatherpress_events/${ event.eventId }` ),
+			);
+
+			await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+
+			return ( await response ).status();
+		};
+
+		expect( await saveStatus() ).toBe( 400 );
+
+		const notices = page.getByRole( 'region', { name: 'Editor content' } );
+
+		await notices.getByRole( 'button', { name: 'Show details' } ).click();
+		await expect( notices.getByText( message ) ).toBeVisible();
+
+		const saved = await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			params: { context: 'edit' },
+		} );
+
+		expect( saved.gatherpress_repeat?.pattern ?? null ).toBeNull();
+
+		// Choosing not to repeat again lets the event save, still dated 9999.
+		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Does not repeat' );
+
+		expect( await saveStatus(), 'An event dated 9999 that doesn\'t repeat saves' ).toBe( 200 );
+	} );
+
 	test( 'a visitor moves between occurrences with the Occurrence Selector', async ( { browser } ) => {
 		await seed();
 
