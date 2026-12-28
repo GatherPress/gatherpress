@@ -252,6 +252,70 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
+	 * An entry works out once whether it is projected, for its wrapper and the blocks of its template alike.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry
+	 * @covers ::render_entry_inner_content
+	 * @covers ::render_entry_template
+	 *
+	 * @return void
+	 */
+	public function test_projected_entry_is_worked_out_once(): void {
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Repeating Calendar Event',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-7 days' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$horizon    = Occurrence_Index::get_instance()->horizon();
+		$occurrence = Current_Occurrence::from_occurrence(
+			( new Event( $event_id ) )->occurrences()->starting_in(
+				$horizon->modify( '+2 months' ),
+				$horizon->modify( '+2 months +7 days' )
+			)[0]
+		);
+		$calls      = 0;
+		$count      = static function ( int $months ) use ( &$calls ): int {
+			++$calls;
+
+			return $months;
+		};
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $count );
+
+		$output = $this->render_entries(
+			'<!-- wp:paragraph --><p>Entry</p><!-- /wp:paragraph -->',
+			array(
+				array(
+					'id'         => $event_id,
+					'occurrence' => $occurrence,
+				),
+			)
+		);
+
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $count );
+
+		$this->assertStringContainsString( 'gatherpress--is-projected', $output );
+		$this->assertSame( 1, $calls, 'The entry asks the occurrence index for its horizon only once.' );
+	}
+
+	/**
 	 * Only an entry that is a note has its blocks changed.
 	 *
 	 * @since TBD
