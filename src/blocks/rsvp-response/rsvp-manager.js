@@ -35,8 +35,9 @@ import { getFromConfig } from '../../helpers/editor-settings';
  * @param {string|null} root0.recurrenceId      The occurrence the block shows, or null for the event's usual one.
  * @param {Function}    root0.onResponsesChange Receives the responses after a change, so the block's preview shows it.
  * @since 0.28.0
- * @since TBD Asks someone who moderates RSVPs whether a removed member may RSVP again. Manages the
- *            occurrence the block shows, and hands each change to the block.
+ * @since 0.37.4 Asks someone who moderates RSVPs whether a removed member may RSVP again, and hands
+ *               each change to the block.
+ * @since TBD    Manages the RSVPs of the occurrence the block shows.
  *
  * @return {JSX.Element} The rendered RSVP response component.
  */

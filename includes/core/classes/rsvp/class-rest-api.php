@@ -618,7 +618,7 @@ final class Rest_Api {
 	 *
 	 * Only someone who moderates RSVPs can keep a removed member from RSVPing again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param Rsvp $rsvp  The event's RSVPs.
 	 * @param bool $block Whether the request asks for a removal to keep the member from RSVPing again.

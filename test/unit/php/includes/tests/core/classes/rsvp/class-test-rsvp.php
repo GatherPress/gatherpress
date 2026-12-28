@@ -3603,7 +3603,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * A member whose RSVP a moderator unapproved, marked as spam or trashed can't RSVP again by themselves.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::save
 	 * @covers ::process
@@ -3653,7 +3653,7 @@ class Test_Rsvp extends Base {
 	 * A moderated RSVP from the form stops the account with that email, and a
 	 * moderated account stops an RSVP by its email.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::save
 	 * @covers ::process_locked
@@ -3701,7 +3701,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * So approving the old RSVP later can't leave the member with two.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::as_organizer
 	 * @covers ::save
@@ -3739,7 +3739,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * A removal deletes the RSVP, so the member can RSVP again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::save
 	 * @covers ::process_locked
@@ -3766,7 +3766,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * A blocking removal trashes the RSVP, so the member can't RSVP again until an organizer adds them back.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::set_blocking
 	 * @covers ::locked
@@ -3809,7 +3809,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * An RSVP nobody confirmed yet is unapproved but wasn't moderated, so it doesn't refuse a save.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::process_locked
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
@@ -3836,7 +3836,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * Counts a user's approved RSVPs to an event.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param int $post_id The event's post ID.
 	 * @param int $user_id The user ID.
