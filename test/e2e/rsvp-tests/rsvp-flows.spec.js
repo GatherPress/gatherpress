@@ -818,8 +818,17 @@ test.describe( 'RSVP flows', () => {
 		} );
 
 		await test.step( 'open the link, which confirms nothing by itself', async () => {
+			const newTitle = `I <3 ${ title }`;
+
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: { title: newTitle },
+			} );
 			await page.goto( confirmUrl );
 			await expect( page.getByRole( 'heading', { name: 'Confirm your RSVP' } ) ).toBeVisible();
+			await expect( page.getByText( `confirm your RSVP for ${ newTitle }.` ) ).toBeVisible();
+			await expect( page.getByRole( 'link', { name: newTitle, exact: true } ) ).toBeVisible();
 			expect( await page.content() ).not.toContain( link );
 
 			const other = await openAs( browser, eventId );

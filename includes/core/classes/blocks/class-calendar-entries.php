@@ -891,7 +891,8 @@ final class Calendar_Entries {
 	 */
 	public function filter_empty_title( $title, $id = 0 ) {
 		$is_this_post = is_numeric( $id ) && (int) $id === $this->current_post_id;
-		$is_empty     = ! is_string( $title ) || '' === trim( wp_strip_all_tags( $title ) );
+		// A lone `<`, as in `<3 WordPress`, is encoded first, or a title that starts with it would count as empty.
+		$is_empty = ! is_string( $title ) || '' === trim( wp_strip_all_tags( wp_pre_kses_less_than( $title ) ) );
 
 		return $is_this_post && $is_empty ? __( '(no title)', 'gatherpress' ) : $title;
 	}

@@ -861,6 +861,27 @@ class Test_Calendar_Entries extends Base {
 		$this->assertSame( 'Other', $instance->filter_empty_title( 'Other', $page_post->ID ) );
 		$this->assertSame( 'Kept', $instance->filter_empty_title( 'Kept', $untitled->ID ) );
 		$this->assertSame( '(no title)', $instance->filter_empty_title( null, $untitled->ID ) );
+		$this->assertSame( '(no title)', $instance->filter_empty_title( '<em></em>', $untitled->ID ) );
+	}
+
+	/**
+	 * A title that starts with a `<` is not replaced by the placeholder.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_empty_title
+	 *
+	 * @return void
+	 */
+	public function test_title_that_starts_with_a_less_than_is_kept(): void {
+		// As an administrator saves it. Others' titles are stored with the `<` encoded.
+		kses_remove_filters();
+
+		$post_id = $this->mock->post( array( 'post_title' => '<3 WordPress' ) )->get()->ID;
+		$output  = $this->render_entries( '<!-- wp:post-title {"isLink":true} /-->', array( $post_id ) );
+
+		$this->assertStringContainsString( '3 WordPress</a>', $output );
+		$this->assertStringNotContainsString( '(no title)', $output );
 	}
 
 	/**

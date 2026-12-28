@@ -208,12 +208,15 @@ final class Row {
 			return esc_html( $label );
 		}
 
+		// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
+		$title = wp_strip_all_tags( wp_pre_kses_less_than( get_post( $post_id )->post_title ?? '' ) );
+
 		return sprintf(
 			'<div class="gatherpress-row-occurrence" data-post-id="%d" data-recurrence-id="%s"'
 				. ' data-title="%s">%s</div>',
 			$post_id,
 			esc_attr( $shown['recurrence_id'] ),
-			esc_attr( wp_strip_all_tags( get_post( $post_id )->post_title ?? '' ) ),
+			esc_attr( $title ),
 			esc_html( $label )
 		);
 	}
