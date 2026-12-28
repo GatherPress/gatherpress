@@ -1611,4 +1611,134 @@ class Test_General_Block extends Base {
 			'Failed to assert the block renders through every filter.'
 		);
 	}
+
+	/**
+	 * Provides block HTML that holds no account link placeholder in a link.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_content_without_account_links(): array {
+		return array(
+			'no links'                    => array( '<div class="wp-block-group"><p>Test content</p></div>' ),
+			'other links'                 => array(
+				'<p><a href="https://example.org/?a=1&b=2">One</a> <A HREF=\'#login\'>Two</A></p>',
+			),
+			'unclosed markup'             => array( '<p>5 < 6 <a href="#top">Top' ),
+			'placeholders outside a link' => array(
+				'<p id="gatherpress-login-url">#gatherpress-login-url #gatherpress-registration-url</p>',
+			),
+			'longer fragments'            => array(
+				'<a href="#gatherpress-login-url-2">One</a><a href="#gatherpress-registration-url-2">Two</a>',
+			),
+		);
+	}
+
+	/**
+	 * HTML with no account link to fill in is returned exactly as it was.
+	 *
+	 * The blocks carry the account link classes, but the viewer is logged out
+	 * and registration is on, so neither block is removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_login_block
+	 * @covers ::process_registration_block
+	 *
+	 * @dataProvider data_content_without_account_links
+	 *
+	 * @param string $content The block HTML.
+	 *
+	 * @return void
+	 */
+	public function test_content_without_account_links_is_unchanged( string $content ): void {
+		$instance = General_Block::get_instance();
+
+		wp_set_current_user( 0 );
+		// Multisite answers this option from the network's setting, so short-circuit it.
+		add_filter( 'pre_option_users_can_register', '__return_true' );
+
+		$this->assertSame(
+			$content,
+			$instance->process_login_block(
+				$content,
+				array( 'attrs' => array( 'className' => 'gatherpress--has-login-url' ) )
+			),
+			'Failed to assert the login filter leaves unrelated HTML unchanged.'
+		);
+		$this->assertSame(
+			$content,
+			$instance->process_registration_block(
+				$content,
+				array( 'attrs' => array( 'className' => 'gatherpress--has-registration-url' ) )
+			),
+			'Failed to assert the registration filter leaves unrelated HTML unchanged.'
+		);
+	}
+
+	/**
+	 * Provides the ways the `#` of a placeholder can be written.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_placeholder_hashes(): array {
+		return array(
+			'plain'   => array( '#' ),
+			'encoded' => array( '&#035;' ),
+		);
+	}
+
+	/**
+	 * Every account link in a block's HTML is filled in, and nothing else changes.
+	 *
+	 * Covers links inside inner blocks, and an encoded `#`, which is the same
+	 * `href` to a browser. Each form is on its own in the HTML, so that one
+	 * cannot get the other past the check for the placeholder.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_login_block
+	 * @covers ::process_registration_block
+	 *
+	 * @dataProvider data_placeholder_hashes
+	 *
+	 * @param string $hash The `#` that starts the placeholder.
+	 *
+	 * @return void
+	 */
+	public function test_every_account_link_is_replaced( string $hash ): void {
+		$instance = General_Block::get_instance();
+		$block    = array( 'attrs' => array() );
+		$template = '<div class="wp-block-group"><p><a href="%1$s">One</a></p>' .
+			'<p><a href="#other">Other</a> <a class="x" href="%2$s">Two</a></p></div>';
+
+		wp_set_current_user( 0 );
+		// Multisite answers this option from the network's setting, so short-circuit it.
+		add_filter( 'pre_option_users_can_register', '__return_true' );
+
+		$login        = esc_attr( Utility::get_login_url() );
+		$registration = esc_attr( Utility::get_registration_url() );
+
+		$this->assertNotSame( '', $registration, 'Failed to assert registration is on.' );
+
+		$this->assertSame(
+			sprintf( $template, $login, $login ),
+			$instance->process_login_block(
+				sprintf( $template, $hash . 'gatherpress-login-url', $hash . 'gatherpress-login-url' ),
+				$block
+			),
+			'Failed to assert every login link is replaced.'
+		);
+		$this->assertSame(
+			sprintf( $template, $registration, $registration ),
+			$instance->process_registration_block(
+				sprintf( $template, $hash . 'gatherpress-registration-url', $hash . 'gatherpress-registration-url' ),
+				$block
+			),
+			'Failed to assert every registration link is replaced.'
+		);
+	}
 }
