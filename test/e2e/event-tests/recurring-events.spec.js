@@ -836,13 +836,19 @@ test.describe( 'Recurring events', () => {
 
 		// Without its nonce, WordPress would answer the member as someone logged out.
 		const nonce = await ( await member.request.get( '/wp-admin/admin-ajax.php?action=rest-nonce' ) ).text();
+
+		expect( nonce, 'The member gets a REST nonce' ).toMatch( /^[0-9a-f]{10}$/ );
+
 		const response = await member.request.get( '/', {
 			params: { rest_route: path, post },
 			headers: { 'X-WP-Nonce': nonce },
 		} );
+		const body = await response.text();
 
 		expect( response.status() ).toBe( 403 );
-		expect( await response.text() ).not.toContain( title );
+		// Refused for the post, not for the nonce, which WordPress answers with a 403 too.
+		expect( JSON.parse( body ).code ).toBe( 'rest_forbidden_context' );
+		expect( body ).not.toContain( title );
 	} );
 
 	test( 'an organizer renames a series under way, and chooses whether its past occurrences are renamed too', async ( { page, browser } ) => {
