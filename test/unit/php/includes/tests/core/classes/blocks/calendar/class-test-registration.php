@@ -249,5 +249,22 @@ class Test_Registration extends Base {
 		);
 
 		$this->assertSame( 'October 2026', $instance->get_heading_binding_value( array(), $block, 'content' ) );
+
+		$this->set_url_params( array( 'query-3-date' => '2025-12' ) );
+
+		$this->assertSame(
+			'December 2025',
+			$instance->get_heading_binding_value(
+				array(),
+				$this->get_block(
+					array(
+						'queryId' => 3,
+						'query'   => array( 'perPage' => 1 ),
+					)
+				),
+				'content'
+			),
+			'Failed to assert a Query block without a range shows the requested month.'
+		);
 	}
 }

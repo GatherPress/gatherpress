@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Saving an event after it has ended, or while it is a draft or in the trash, no longer moves people off its waiting list or emails them that they are attending.

@@ -132,6 +132,7 @@ Enables the comment-based RSVP system for a post type. This includes:
 - Comment count adjustment to reflect RSVP activity
 - The RSVPs column (and its sortable header) on the admin list table, replacing the standard comments column to avoid confusion with RSVP submissions
 - The "RSVP settings" panel in the block editor sidebar (guest limit, max attendance, anonymous RSVP, per-event toggle)
+- Registration of the post meta that panel saves, each `show_in_rest`: `gatherpress_enable_rsvp`, `gatherpress_enable_open_rsvp`, `gatherpress_enable_anonymous_rsvp`, `gatherpress_guest_limit`, `gatherpress_capacity`, `gatherpress_rsvp_opens_before` and `gatherpress_rsvp_closes_before`. A post that doesn't set its capacity, guest limit or anonymous RSVP uses the site's default from the RSVP settings
 - The notice that offers to email attendees after a save changes the event's date, venue, or status (`Event\Change`)
 
 A post type that declares `gatherpress-event-date` without `gatherpress-rsvp` (e.g. a "production" post type that just wants a premiere date) keeps the datetime column and Event settings sidebar but gets none of the RSVP UI above.
@@ -181,14 +182,20 @@ add_filter( 'gatherpress_venue_post_type', function( $post_type, $event_post_typ
 Enables online event functionality for a post type. This includes:
 
 - Online event toggle and link field in the block editor inspector
+- Registration of the `gatherpress_online_event_link` post meta. The REST API gives its value only to people who can edit the event, and to its attendees until the event ends
 - Online Event block rendering (icon and link)
 - Association with the `online-event` term in the `_gatherpress_venue` taxonomy
+
+Declare it together with:
+
+- `gatherpress-event-date`, which makes the post type an event, and `gatherpress-rsvp`, which it needs to have attendees. Without both, only people who can edit the event get the link
+- `gatherpress-venue`, which attaches the taxonomy with the `online-event` term. Without it, an event can't be marked online
 
 #### Usage for gatherpress-online-event
 
 ```php
 register_post_type( 'my_custom_event', array(
-    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-online-event' ),
+    'supports' => array( 'title', 'editor', 'gatherpress-event-date', 'gatherpress-rsvp', 'gatherpress-venue', 'gatherpress-online-event' ),
     // ... other args
 ) );
 ```
@@ -359,6 +366,42 @@ add_filter( 'gatherpress_shadow_taxonomy_args', function( $args, $post_type ) {
     return $args;
 }, 10, 2 );
 ```
+
+#### Cleaning up on uninstall
+
+When GatherPress is deleted with the option to remove events or venues turned on, your posts stay, but the meta GatherPress stored on them goes: the keys in `Uninstall\Events::meta_keys()` and `Uninstall\Venues::meta_keys()`. Any other key stays, even one starting with `gatherpress_`. The shared `geo_*` keys only go where GatherPress is known to have written them: from posts with GatherPress venue details, and from posts with a GatherPress date and a term in the `_gatherpress_venue` taxonomy, including `online-event`. Any other post keeps its `geo_*` meta, such as an event without a venue, or one whose venues are your own post type.
+
+GatherPress leaves the terms of your shadow taxonomy in place when it's uninstalled, because they belong to your posts. It creates a term when a post is first published, so a term deleted while its post stays isn't created again until someone changes the post's title or slug.
+
+If your plugin deletes its posts on uninstall, delete their terms too. Your post type isn't registered while `uninstall.php` runs, so the `delete_post_<post_type>` hook above doesn't remove them, and the taxonomy has to be registered before its terms can be read:
+
+```php
+// In uninstall.php, after the WP_UNINSTALL_PLUGIN check.
+$post_ids = get_posts( array(
+    'post_type'   => 'production',
+    'post_status' => array_keys( get_post_stati() ),
+    'numberposts' => -1,
+    'fields'      => 'ids',
+) );
+
+foreach ( $post_ids as $post_id ) {
+    wp_delete_post( $post_id, true );
+}
+
+register_taxonomy( '_production', 'gatherpress_event' );
+
+$term_ids = get_terms( array(
+    'taxonomy'   => '_production',
+    'hide_empty' => false,
+    'fields'     => 'ids',
+) );
+
+foreach ( $term_ids as $term_id ) {
+    wp_delete_term( $term_id, '_production' );
+}
+```
+
+`wp_delete_term()` also removes the term from the events tagged with it. If your plugin keeps its posts on uninstall, keep the terms as well. On multisite, run this for each site.
 
 ---
 

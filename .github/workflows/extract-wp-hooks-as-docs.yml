@@ -18,12 +18,12 @@ jobs:
   extract-hooks:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 2 # Fetch a little history so the docs diff is computed against the prior commit.
 
     - name: Setup PHP
-      uses: shivammathur/setup-php@v2
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2.40.0
       with:
         php-version: 8.1
         extensions: dom, iconv, json, libxml, zip
@@ -54,7 +54,7 @@ jobs:
     # Pinned to a full commit SHA (not a tag) for supply-chain safety.
     - name: Create pull request with updated docs
       id: cpr
-      uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+      uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         sign-commits: true

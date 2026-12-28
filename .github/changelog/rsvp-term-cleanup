@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Deleting an RSVP for good, or its event, also removes the RSVP's status and provider from the database, so their counts stay correct.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Deleting GatherPress on a site that uses SQLite, such as WordPress Playground, now removes all the data chosen on the Uninstall screen. Before, some of it stayed behind: comment and post meta, revisions, and terms.

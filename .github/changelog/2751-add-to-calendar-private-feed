@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+The Add to Calendar block now offers logged-in viewers a "Subscribe to all events" item, which subscribes their calendar app to their own private feed. Logged-out viewers don't see it.

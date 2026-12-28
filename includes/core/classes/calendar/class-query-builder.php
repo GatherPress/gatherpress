@@ -12,8 +12,8 @@ namespace GatherPress\Core\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Utility;
 use WP_Block;
@@ -71,6 +71,22 @@ final class Query_Builder {
 	const CALENDAR_QUERY_HEADING = 'gatherpress_calendar_heading';
 
 	/**
+	 * Query parameter for the date the Previous link of a calendar query goes to.
+	 *
+	 * @since 0.37.3
+	 * @var string
+	 */
+	const CALENDAR_QUERY_PREVIOUS = 'gatherpress_calendar_previous';
+
+	/**
+	 * Query parameter for the date the Next link of a calendar query goes to.
+	 *
+	 * @since 0.37.3
+	 * @var string
+	 */
+	const CALENDAR_QUERY_NEXT = 'gatherpress_calendar_next';
+
+	/**
 	 * Highest page number a calendar accepts from the URL.
 	 *
 	 * Date_Range multiplies the page by the unit count. A very large page
@@ -101,7 +117,7 @@ final class Query_Builder {
 	 * for calendar rendering to match their specific performance and event volume needs.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Counts each date of a repeating event.
+	 * @since TBD    Counts each occurrence of a repeating event.
 	 *
 	 * @return int Number of entries to query.
 	 */
@@ -109,16 +125,16 @@ final class Query_Builder {
 		/**
 		 * Filters how many entries one calendar view can show, to fit a site with more in one view.
 		 *
-		 * Defaults to 500. An entry is a post, or one date of a repeating event, so a series that
+		 * Defaults to 500. An entry is a post, or one occurrence of a repeating event, so a series that
 		 * repeats daily takes about 30 entries in a month view. A calendar queries all entries of
 		 * its date range in one query, so entries past this number do not show: an event calendar
-		 * that reads the date index lists them earliest first and loses its last dates, and any
+		 * that reads the occurrence index lists them earliest first and loses its last occurrences, and any
 		 * other calendar, including an event calendar before the index is built, keeps its Query
 		 * block's order. Raise it for a busy calendar, such as a cinema's. Each entry is
 		 * only an ID and a date, and each post loads once. Values below 1 become 1.
 		 *
 		 * @since 0.37.0
-		 * @since TBD    Counts each date of a repeating event.
+		 * @since TBD    Counts each occurrence of a repeating event.
 		 *
 		 * @param int $posts_per_page Number of entries to query.
 		 *
@@ -143,10 +159,45 @@ final class Query_Builder {
 	 * @return int Page number, from 1 to MAX_PAGE.
 	 */
 	public static function get_requested_page( $query_id ): int {
-		$page_key = is_numeric( $query_id ) ? 'query-' . (int) $query_id . '-page' : 'query-page';
-		$page     = (int) Utility::get_http_input( INPUT_GET, $page_key );
+		$page = (int) Utility::get_http_input( INPUT_GET, self::get_url_key( $query_id, 'page' ) );
 
 		return min( self::MAX_PAGE, max( 1, $page ) );
+	}
+
+	/**
+	 * Get the date a calendar's Previous or Next link asked for.
+	 *
+	 * Reads `query-{$query_id}-date` when the Query block has a queryId, and
+	 * `query-date` when it has none.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed $query_id The Query block's queryId, or null when it has none.
+	 *
+	 * @return string The date (Y-m or Y-m-d), or an empty string when there is no valid one.
+	 */
+	public static function get_requested_date( $query_id ): string {
+		$date = Utility::get_http_input( INPUT_GET, self::get_url_key( $query_id, 'date' ) );
+
+		if ( ! preg_match( '/^(\d{4})-(\d{2})(?:-(\d{2}))?$/', $date, $parts ) ) {
+			return '';
+		}
+
+		return checkdate( (int) $parts[2], (int) ( $parts[3] ?? 1 ), (int) $parts[1] ) ? $date : '';
+	}
+
+	/**
+	 * Get the URL parameter of a Query block, as core's Query Pagination blocks name it.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param mixed  $query_id The Query block's queryId, or null when it has none.
+	 * @param string $name     What the parameter holds, like 'page' or 'date'.
+	 *
+	 * @return string The parameter, like `query-3-page`, or `query-page` without a queryId.
+	 */
+	public static function get_url_key( $query_id, string $name ): string {
+		return is_numeric( $query_id ) ? sprintf( 'query-%d-%s', (int) $query_id, $name ) : 'query-' . $name;
 	}
 
 	/**
@@ -231,27 +282,28 @@ final class Query_Builder {
 	}
 
 	/**
-	 * Queries the entries of the calendar: each post, and each date of a repeating event.
+	 * Queries the entries of the calendar: each post, and each occurrence of a repeating event.
 	 *
-	 * The query joins the date index, so a repeating event comes back once
-	 * per date in range, each row with its date.
+	 * The query joins the occurrence index, so a repeating event comes back once
+	 * per occurrence in range, each row with its occurrence. The index ends at
+	 * its horizon, so `Projection` adds the occurrences past it.
 	 *
 	 * @since TBD
 	 *
-	 * @return list<array{post_id: int, occurrence: array<string, string>|null}> The entries, with the date of
+	 * @return list<array{post_id: int, occurrence: array<string, string>|null}> The entries, with the occurrence of
 	 *                                                                          each event row.
 	 */
 	public function get_entries(): array {
 		$query_args = $this->get_args();
 
 		// The calendar pages by date range, so it needs no post count.
-		$query_args['no_found_rows']            = true;
-		$query_args[ Query::OCCURRENCES_PARAM ] = true;
+		$query_args['no_found_rows']               = true;
+		$query_args[ Query::PER_OCCURRENCE_PARAM ] = true;
 
 		// The query cache keeps only each row's ID, which would drop its date.
 		$query_args['cache_results'] = false;
 
-		// After the date index is joined at 11, so its columns are there to order by.
+		// After the occurrence index is joined at 11, so its columns are there to order by.
 		add_filter( 'posts_clauses', array( $this, 'select_entries' ), 12, 2 );
 		$query = new WP_Query( $query_args );
 		remove_filter( 'posts_clauses', array( $this, 'select_entries' ), 12 );
@@ -267,6 +319,9 @@ final class Query_Builder {
 			}
 		}
 
+		// Past the occurrence index's horizon, a repeating event's occurrences are worked out from its rules.
+		$entries = ( new Projection( $this->date_range ) )->add_entries( $entries, $query_args );
+
 		// Each post loads once, however many dates it has.
 		_prime_post_caches( array_unique( array_column( $entries, 'post_id' ) ) );
 
@@ -276,11 +331,11 @@ final class Query_Builder {
 	/**
 	 * Select only an ID and a date for each calendar entry, earliest first.
 	 *
-	 * Hooked to `posts_clauses` after the date index is joined, while the
+	 * Hooked to `posts_clauses` after the occurrence index is joined, while the
 	 * calendar queries its entries. A repeating event's post comes back once
-	 * per date, so selecting the whole row would load its content each time.
-	 * Ordering by date means an entry limit cuts the view's last dates,
-	 * rather than every date of the series published first.
+	 * per occurrence, so selecting the whole row would load its content each time.
+	 * Ordering by date means an entry limit cuts the view's last occurrences,
+	 * rather than every occurrence of the series published first.
 	 *
 	 * @since TBD
 	 *

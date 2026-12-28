@@ -1,0 +1,53 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "gatherpress/occurrence-selector",
+	"version": "1.0.0",
+	"title": "Occurrence Selector",
+	"category": "gatherpress",
+	"icon": "calendar-alt",
+	"description": "Lists the occurrences of a repeating event, so viewers can move between them.",
+	"keywords": [ "recurring", "repeat", "occurrence" ],
+	"usesContext": [ "postId", "postType", "queryId", "gatherpress/occurrence" ],
+	"attributes": {
+		"numberOfOccurrences": {
+			"type": "integer",
+			"default": 10
+		},
+		"includePast": {
+			"type": "boolean",
+			"default": false
+		}
+	},
+	"providesContext": {
+		"gatherpress/occurrenceSelectorPostId": "postId",
+		"gatherpress/numberOfOccurrences": "numberOfOccurrences",
+		"gatherpress/includePastOccurrences": "includePast"
+	},
+	"supports": {
+		"gatherpress": {
+			"blockGuard": true,
+			"postIdOverride": true
+		},
+		"html": false,
+		"align": [ "wide", "full" ],
+		"interactivity": true,
+		"listView": true,
+		"color": {
+			"gradients": true,
+			"link": true
+		},
+		"spacing": {
+			"margin": true,
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true
+		}
+	},
+	"textdomain": "gatherpress",
+	"editorScript": "file:./index.js",
+	"viewScriptModule": "file:./view.js",
+	"render": "file:./render.php"
+}

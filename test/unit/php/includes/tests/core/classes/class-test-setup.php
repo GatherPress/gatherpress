@@ -9,8 +9,11 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
+use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
@@ -355,6 +358,7 @@ class Test_Setup extends Base {
 
 		// Set up an old version in the database.
 		update_option( 'gatherpress_version', '0.1.0' );
+		update_option( Calendar_Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
 
 		// Set up rewrite_rules option to verify it gets deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
@@ -379,6 +383,13 @@ class Test_Setup extends Base {
 			get_option( 'gatherpress_version' ),
 			'Failed to assert that plugin version was updated in options.'
 		);
+
+		// Verify calendar apps are told to fetch the calendar again.
+		$this->assertGreaterThan(
+			'2020-01-01 00:00:00',
+			Calendar_Cache::get_instance()->get_last_modified(),
+			'Failed to assert that the calendar was marked changed when version changed.'
+		);
 	}
 
 	/**
@@ -395,6 +406,7 @@ class Test_Setup extends Base {
 
 		// Set current version in the database.
 		update_option( 'gatherpress_version', GATHERPRESS_VERSION );
+		update_option( Calendar_Cache::LAST_MODIFIED_OPTION, '2020-01-01 00:00:00', false );
 
 		// Set up rewrite_rules option to verify it doesn't get deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
@@ -418,6 +430,13 @@ class Test_Setup extends Base {
 			GATHERPRESS_VERSION,
 			get_option( 'gatherpress_version' ),
 			'Failed to assert that plugin version remains unchanged.'
+		);
+
+		// Verify the calendar is left as it was.
+		$this->assertSame(
+			'2020-01-01 00:00:00',
+			Calendar_Cache::get_instance()->get_last_modified(),
+			'Failed to assert that the calendar was not marked changed when version unchanged.'
 		);
 	}
 
@@ -508,9 +527,23 @@ class Test_Setup extends Base {
 		$this->assertContains(
 			Occurrence_Index::table(),
 			$result,
-			'The date index table is dropped with the site.'
+			'The occurrence index table is dropped with the site.'
 		);
-		$this->assertContains( Occurrence_Link::table(), $result, 'The RSVP date table is dropped with the site.' );
+		$this->assertContains(
+			Occurrence_Link::table(),
+			$result,
+			'The RSVP occurrence table is dropped with the site.'
+		);
+		$this->assertContains(
+			External_Id::table(),
+			$result,
+			'The RSVP external ID table is dropped with the site.'
+		);
+		$this->assertContains(
+			Rsvp_Counts::table(),
+			$result,
+			'The RSVP count table is dropped with the site.'
+		);
 		$this->assertContains(
 			$wpdb->prefix . 'posts',
 			$result,
@@ -595,7 +628,7 @@ class Test_Setup extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
 		$index_exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', Occurrence_Index::table() ) );
 
-		$this->assertSame( Occurrence_Index::table(), $index_exists, 'The date index is created on activation.' );
+		$this->assertSame( Occurrence_Index::table(), $index_exists, 'The occurrence index is created on activation.' );
 
 		// Verify table was created.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
@@ -766,6 +799,7 @@ class Test_Setup extends Base {
 	 * @covers ::create_tables
 	 * @covers ::add_online_event_term
 	 * @covers ::schedule_rewrite_flush
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::create_table
 	 *
 	 * @return void
 	 */
@@ -782,8 +816,15 @@ class Test_Setup extends Base {
 		// Add rewrite_rules option to verify it gets deleted.
 		add_option( 'rewrite_rules', array( 'test' => 'rules' ) );
 
+		// The option is written once the external ID table is created, so its return shows that happened here.
+		delete_option( External_Id::SCHEMA_OPTION );
+		update_option( Rsvp_Counts::STATE_OPTION, Rsvp_Counts::READY . time() );
+
 		// Call create_tables.
 		Utility::invoke_hidden_method( $instance, 'create_tables' );
+
+		$this->assertTrue( External_Id::get_instance()->is_ready(), 'The RSVP external ID table was created.' );
+		$this->assertFalse( Rsvp_Counts::get_instance()->is_ready(), 'The RSVPs are counted again.' );
 
 		// Verify table structure.
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table structure.
@@ -797,6 +838,48 @@ class Test_Setup extends Base {
 		$this->assertContains( 'datetime_end', $column_names, 'Table should have datetime_end column.' );
 		$this->assertContains( 'datetime_end_gmt', $column_names, 'Table should have datetime_end_gmt column.' );
 		$this->assertContains( 'timezone', $column_names, 'Table should have timezone column.' );
+
+		// The RSVP occurrence table is created along with the events table.
+		$rsvp_table = Occurrence_Link::table();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table creation.
+		$rsvp_table_exists = $wpdb->get_var( "SHOW TABLES LIKE '{$rsvp_table}'" );
+
+		$this->assertSame(
+			$rsvp_table,
+			$rsvp_table_exists,
+			'Failed to assert that the RSVP occurrence table was created by create_tables.'
+		);
+
+		// Verify the RSVP occurrence table structure.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- Required for testing table structure.
+		$rsvp_columns = $wpdb->get_results( "DESCRIBE {$rsvp_table}" );
+
+		$rsvp_column_names = array_column( $rsvp_columns, 'Field' );
+
+		$this->assertContains(
+			'comment_id',
+			$rsvp_column_names,
+			'RSVP occurrence table should have comment_id column.'
+		);
+		$this->assertContains(
+			'series_post_id',
+			$rsvp_column_names,
+			'RSVP occurrence table should have series_post_id column.'
+		);
+		$this->assertContains(
+			'recurrence_id',
+			$rsvp_column_names,
+			'RSVP occurrence table should have recurrence_id column.'
+		);
+
+		// Verify the RSVP external ID table structure.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Required for testing table structure.
+		$external_columns = $wpdb->get_results( $wpdb->prepare( 'DESCRIBE %i', External_Id::table() ) );
+
+		$this->assertSame(
+			array( 'comment_id', 'provider', 'external_id' ),
+			array_column( $external_columns, 'Field' )
+		);
 	}
 
 	/**

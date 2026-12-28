@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Clicking below the content of an occurrence, which adds an empty paragraph, no longer stops the occurrence from following its event.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Removing the featured image from one occurrence of a repeating event now keeps that occurrence without an image, and a button brings the event's image back.

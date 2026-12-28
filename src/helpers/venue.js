@@ -1,8 +1,8 @@
 /**
  * WordPress dependencies
  */
-import { select, useSelect } from '@wordpress/data';
-import { useMemo } from '@wordpress/element';
+import { select, useDispatch, useSelect } from '@wordpress/data';
+import { useEffect, useMemo, useRef } from '@wordpress/element';
 import { decodeEntities } from '@wordpress/html-entities';
 import { store as coreStore } from '@wordpress/core-data';
 
@@ -125,6 +125,11 @@ export function useVenuePostFromTermId( termId, venuePostType = DEFAULT_VENUE_PO
 			);
 			// If term object exists, strip any leading underscore from its slug.
 			const venueSlug = venueTerm?.slug?.replace( /^_/, '' );
+
+			// Until the term loads, a query without a slug would find any venue.
+			if ( ! venueSlug ) {
+				return { venuePost: undefined };
+			}
 			// In case the Venue post (source post type) does also support gatherpress-event-date,
 			// we need to ensure that all posts of that type are queried,
 			// not only upcoming ones, which would be the default.
@@ -216,13 +221,16 @@ export function useVenueTermFromPostId( postId = null, venuePostType = DEFAULT_V
  * first non-online-event term and fetches the corresponding venue post.
  *
  * @since 0.27.0
+ * @since TBD Takes the terms an occurrence sets for itself, for a row of a list of each occurrence.
  *
- * @param {number} eventId  The ID of the event post.
- * @param {string} postType The post type of the event (defaults to the current editor post type).
+ * @param {number}      eventId  The ID of the event post.
+ * @param {string}      postType The post type of the event (defaults to the current editor post type).
+ * @param {Object|null} ownTerms The occurrence's own term IDs by taxonomy, from its override. Its venue terms
+ *                               replace the event's.
  *
  * @return {Object|null} The related venue post object, or null if none is found.
  */
-export function GetVenuePostFromEventId( eventId, postType = null ) {
+export function GetVenuePostFromEventId( eventId, postType = null, ownTerms = null ) {
 	const { termId, venuePostType } = useSelect(
 		( wpSelect ) => {
 			// Resolve the post type: use provided value or fall back to the current editor post type.
@@ -241,21 +249,38 @@ export function GetVenuePostFromEventId( eventId, postType = null ) {
 			const resolvedVenuePostType =
 				venuePostTypeMap[ resolvedPostType ] ?? DEFAULT_VENUE_POST_TYPE;
 
+			const venueTax = getVenueTaxonomy( resolvedVenuePostType );
+
+			// The sentinel ID is read from editor settings to avoid
+			// string-matching the slug here.
+			const onlineTermId =
+				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
+					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
+
+			// An occurrence with its own venue terms has its own venue, or none when
+			// its only term is the online one, or its schedule's venue was deleted.
+			const ownTermIds = ownTerms?.[ venueTax ];
+
+			if ( ownTermIds ) {
+				return {
+					termId:
+						ownTermIds.find(
+							( id ) => null === onlineTermId || Number( id ) !== Number( onlineTermId ),
+						) ?? null,
+					venuePostType: resolvedVenuePostType,
+				};
+			}
+
 			// Query venue taxonomy terms associated with this event post directly.
 			// This avoids fetching the event post with context=edit, which would fail
 			// for custom post types in query loop contexts.
-			const venueTax = getVenueTaxonomy( resolvedVenuePostType );
 			const venueTerms = wpSelect( 'core' ).getEntityRecords(
 				'taxonomy',
 				venueTax,
 				{ post: eventId, per_page: 10, context: 'view' },
 			);
 
-			// Find the first non-online-event term. The sentinel ID is read from
-			// editor settings to avoid string-matching the slug here.
-			const onlineTermId =
-				wpSelect( 'core/editor' )?.getEditorSettings?.()?.gatherpress
-					?.config?.onlineEventTermIds?.[ resolvedVenuePostType ] ?? null;
+			// Find the first non-online-event term.
 
 			const venueTerm = venueTerms?.find(
 				( term ) =>
@@ -268,7 +293,7 @@ export function GetVenuePostFromEventId( eventId, postType = null ) {
 				venuePostType: resolvedVenuePostType,
 			};
 		},
-		[ eventId, postType ],
+		[ eventId, postType, ownTerms ],
 	);
 
 	// Fetch and return the related venue post using the term ID and resolved venue post type.
@@ -276,36 +301,14 @@ export function GetVenuePostFromEventId( eventId, postType = null ) {
 }
 
 /**
- * Get the title of a venue based on its kind (taxonomy term or post type).
- *
- * @since 0.27.0
- *
- * @param {Object} venue Venue object (either a term or post).
- * @param {string} kind  Type of venue ('taxonomy' or 'postType').
- *
- * @return {string} The venue title.
- */
-export function getVenueTitle( venue, kind ) {
-	switch ( kind ) {
-		case 'taxonomy':
-			return venue.name;
-		case 'postType':
-			return venue.title.rendered;
-		default:
-			return '&hellip;loading';
-	}
-}
-
-/**
- * Get a list of venue options from either posts or taxonomy terms.
+ * Get a list of venue options from the venue taxonomy's terms.
  *
  * Adapted from useAuthorsQuery()
  * @see gutenberg/packages/editor/src/components/post-author/hook.js
  *
  * @param {string} search                              Current search string for venue filtering.
- * @param {number} venueId                             Currently selected venue, can be either a post ID or a taxonomy term ID.
- * @param {string} kind                                Actual kind to query for, could taxonomy (default) or posttype.
- * @param {string} name                                Name of the current kind.
+ * @param {number} venueId                             Term ID of the currently selected venue.
+ * @param {string} venueTaxonomy                       Venue taxonomy slug.
  * @param {string} [venuePostType='gatherpress_venue'] Venue post type slug used to resolve
  *                                                     the online-event sentinel ID. Pass
  *                                                     it when calling with a non-default
@@ -317,13 +320,11 @@ export function getVenueTitle( venue, kind ) {
 export function useVenueOptions(
 	search,
 	venueId,
-	kind = 'taxonomy',
-	name = getVenueTaxonomy( DEFAULT_VENUE_POST_TYPE ),
+	venueTaxonomy,
 	venuePostType = DEFAULT_VENUE_POST_TYPE,
 ) {
 	const { venue, venues } = useSelect(
 		( wpSelect ) => {
-			// Unified for VenueTermsCombobox and VenuePostsCombobox
 			const { getEntityRecord, getEntityRecords } = wpSelect( coreStore );
 			const query = {
 				context: 'view',
@@ -334,14 +335,11 @@ export function useVenueOptions(
 			};
 
 			return {
-				// Query for the currently selected venue,
-				// which may be a venue-term or a venue-post,
-				// depending on context.
-				venue: getEntityRecord( kind, name, venueId ),
-				venues: getEntityRecords( kind, name, query ),
+				venue: getEntityRecord( 'taxonomy', venueTaxonomy, venueId ),
+				venues: getEntityRecords( 'taxonomy', venueTaxonomy, query ),
 			};
 		},
-		[ kind, name, search, venueId ],
+		[ venueTaxonomy, search, venueId ],
 	);
 
 	// Use the pre-resolved sentinel term ID from editor settings so the filter
@@ -355,19 +353,17 @@ export function useVenueOptions(
 	const venueOptions = useMemo(
 		() => {
 			const isOnline = ( obj ) =>
-				'taxonomy' === kind &&
-				( ( null !== onlineTermId && Number( obj?.id ) === Number( onlineTermId ) ) ||
-					'online-event' === obj?.slug );
+				( null !== onlineTermId && Number( obj.id ) === Number( onlineTermId ) ) ||
+				'online-event' === obj.slug;
 
-			// Create a combobox-friendly list as dropdown
-			// from the array of venues (can be ~posts or ~terms).
+			// Create a combobox-friendly list as dropdown from the array of venues.
 			// Filter out the online-event term since it's controlled by a separate toggle.
 			const fetchedVenues = ( venues ?? [] )
 				.filter( ( venueObj ) => ! isOnline( venueObj ) )
 				.map( ( venueObj ) => {
 					return {
 						value: venueObj.id,
-						label: decodeEntities( getVenueTitle( venueObj, kind ) ),
+						label: decodeEntities( venueObj.name ),
 					};
 				} );
 
@@ -382,7 +378,7 @@ export function useVenueOptions(
 				return [
 					{
 						value: venue.id,
-						label: decodeEntities( getVenueTitle( venue, kind ) ),
+						label: decodeEntities( venue.name ),
 					},
 					...fetchedVenues,
 				];
@@ -392,10 +388,38 @@ export function useVenueOptions(
 		},
 		// Dependency array, every time venue or venues is updated,
 		//  the useMemo callback will be called.
-		[ venue, venues, kind, onlineTermId ],
+		[ venue, venues, onlineTermId ],
 	);
 
 	return { venueOptions };
+}
+
+/**
+ * A venue term, which may have been deleted.
+ *
+ * @since TBD
+ *
+ * @param {number} termId        The term's ID, or 0 for none.
+ * @param {string} venuePostType The venue post type.
+ *
+ * @return {Object|null|undefined} The term, null when there is none, or undefined without an ID or while it loads.
+ */
+export function useVenueTerm( termId, venuePostType ) {
+	return useSelect(
+		( wpSelect ) => {
+			// A list, since asking for one that was deleted is an error.
+			const terms = termId
+				? wpSelect( coreStore ).getEntityRecords(
+					'taxonomy',
+					getVenueTaxonomy( venuePostType ),
+					{ include: [ termId ], per_page: 1, context: 'view' },
+				)
+				: null;
+
+			return terms ? terms[ 0 ] ?? null : undefined;
+		},
+		[ termId, venuePostType ],
+	);
 }
 
 /**
@@ -448,6 +472,64 @@ export function useVenueTaxonomyIds( venueTaxonomy, postId, skip = false ) {
 }
 
 /**
+ * How many popular venues an event's settings offer.
+ *
+ * @since TBD
+ *
+ * @type {number}
+ */
+const POPULAR_VENUES_LIMIT = 3;
+
+/**
+ * The query for the most popular venues.
+ *
+ * @since TBD
+ *
+ * @param {number} limit Maximum number of popular venues.
+ *
+ * @return {Object} The query.
+ */
+const getPopularVenuesQuery = ( limit ) => ( {
+	context: 'view',
+	per_page: limit + 1, // One extra, as the online-event term is filtered out.
+	orderby: 'count',
+	order: 'desc',
+	hide_empty: true, // Only show venues that are actually used.
+} );
+
+/**
+ * Counts the popular venues again after the post is saved, since that can change which venues are used.
+ *
+ * For a component that stays while the list is closed, so the list is right when it's opened again.
+ *
+ * @since TBD
+ *
+ * @param {string} venuePostType Venue post type slug used to derive the taxonomy.
+ */
+export function useRefreshPopularVenues( venuePostType ) {
+	const { invalidateResolution } = useDispatch( coreStore );
+	const wasSaving = useRef( false );
+	const isSaving = useSelect( ( wpSelect ) => {
+		// Not every screen with blocks has a post editor.
+		const editor = wpSelect( 'core/editor' );
+
+		return !! editor?.isSavingPost() && ! editor.isAutosavingPost();
+	}, [] );
+
+	useEffect( () => {
+		if ( wasSaving.current && ! isSaving ) {
+			invalidateResolution( 'getEntityRecords', [
+				'taxonomy',
+				getVenueTaxonomy( venuePostType ),
+				getPopularVenuesQuery( POPULAR_VENUES_LIMIT ),
+			] );
+		}
+
+		wasSaving.current = isSaving;
+	}, [ invalidateResolution, isSaving, venuePostType ] );
+}
+
+/**
  * Hook to fetch the most popular venues (based on usage count).
  *
  * Retrieves venue taxonomy terms ordered by count (number of events using that venue)
@@ -460,23 +542,14 @@ export function useVenueTaxonomyIds( venueTaxonomy, postId, skip = false ) {
  *
  * @return {Array} Array of popular venue terms with id, name, and count properties.
  */
-export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_TYPE ) {
+export function usePopularVenues( limit = POPULAR_VENUES_LIMIT, venuePostType = DEFAULT_VENUE_POST_TYPE ) {
+	const venueTaxonomy = getVenueTaxonomy( venuePostType );
 	const popularVenues = useSelect(
 		( wpSelect ) => {
-			const { getEntityRecords } = wpSelect( coreStore );
-			// Fetch extra to account for filtering out online-event.
-			const query = {
-				context: 'view',
-				per_page: limit + 1,
-				orderby: 'count',
-				order: 'desc',
-				hide_empty: true, // Only show venues that are actually used.
-			};
-
-			const venues = getEntityRecords(
+			const venues = wpSelect( coreStore ).getEntityRecords(
 				'taxonomy',
-				getVenueTaxonomy( venuePostType ),
-				query,
+				venueTaxonomy,
+				getPopularVenuesQuery( limit ),
 			);
 
 			// Filter out the online-event term since it's controlled by a separate toggle.
@@ -493,7 +566,7 @@ export function usePopularVenues( limit = 3, venuePostType = DEFAULT_VENUE_POST_
 				)
 				.slice( 0, limit );
 		},
-		[ limit, venuePostType ],
+		[ limit, venuePostType, venueTaxonomy ],
 	);
 
 	return popularVenues ?? [];

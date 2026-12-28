@@ -17,6 +17,27 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
+use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Embed as Occurrence_Embed;
+use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Move_Observer as Occurrence_Move_Observer;
+use GatherPress\Core\Event\Occurrence\Move_Field as Occurrence_Move_Field;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
+use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
+use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
+use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -88,6 +109,7 @@ final class Setup {
 	 * Setup. Each subclass is a singleton, so repeat calls are safe.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Starts the classes that edit and save each occurrence's own values.
 	 *
 	 * @return void
 	 */
@@ -95,17 +117,33 @@ final class Setup {
 		Abilities::get_instance();
 		Admin_List::get_instance();
 		Change::get_instance();
+		Occurrence_Comments::get_instance();
+		Occurrence_Comments_Admin::get_instance();
 		Current_Occurrence::get_instance();
-		Date_Aliases::get_instance();
-		Date_Pages::get_instance();
+		Occurrence_Aliases::get_instance();
+		Occurrence_Custom_Fields::get_instance();
+		Occurrence_Editor::get_instance();
+		Occurrence_Embed::get_instance();
+		Occurrence_Import::get_instance();
+		Occurrence_Move_Observer::get_instance();
+		Occurrence_Move_Field::get_instance();
+		Occurrence_Overrides::get_instance();
+		Occurrence_Pages::get_instance();
+		Occurrence_Settings::get_instance();
+		Occurrence_Titles::get_instance();
 		Repeat_Admin::get_instance();
+		Occurrence_Row::get_instance();
 		Email::get_instance();
 		Meta::get_instance();
 		Occurrence_Index::get_instance();
+		Occurrence_Index_Status::get_instance();
 		Query::get_instance();
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
+		Repeat_Preview::get_instance();
+		Repeat_Venues::get_instance();
 		Rest_Api::get_instance();
+		Schedule_Notifier::get_instance();
 		Scheduler::get_instance();
 	}
 
@@ -127,10 +165,10 @@ final class Setup {
 		add_action( 'template_redirect', array( $this, 'handle_event_archive_redirect' ) );
 		add_action( 'delete_post', array( $this, 'delete_event' ) );
 		add_action( 'wp_after_insert_post', array( $this, 'set_datetimes' ) );
-		add_action( 'save_post', array( $this, 'check_waiting_list' ) );
 		add_filter( 'get_the_date', array( $this, 'get_the_event_date' ), 10, 3 );
 		add_filter( 'the_time', array( $this, 'get_the_event_date' ) );
 		add_filter( 'render_block_core/post-date', array( $this, 'render_event_post_date_block' ), 10, 3 );
+		add_filter( 'block_bindings_source_value', array( $this, 'get_event_modified_date' ), 10, 4 );
 		add_filter( 'display_post_states', array( $this, 'set_event_archive_labels' ), 10, 2 );
 		add_filter( 'block_editor_settings_all', array( $this, 'add_editor_settings' ) );
 		add_filter( 'post_class', array( $this, 'add_status_post_class' ), 10, 3 );
@@ -243,11 +281,14 @@ final class Setup {
 
 		// The editor offers and labels the same statuses PHP publishes, so the
 		// list is stated once and a site that registers its own gets it in
-		// both places.
-		$settings['gatherpress']['config']['eventStatuses'] = Status::all( (string) get_post_type() );
+		// both places. One occurrence of a repeating event has its event's statuses.
+		$settings['gatherpress']['config']['eventStatuses'] = Status::all(
+			(string) get_post_type( Occurrence_Editor::series_of( get_post() ) )
+		);
 
 		// Lets the email modal hide the "All Members" option from users the
-		// email route would refuse it to.
+		// email route would refuse it to, and the RSVP manager stop offering
+		// to add members for users the RSVP route would refuse.
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
 		);
@@ -700,28 +741,6 @@ final class Setup {
 	}
 
 	/**
-	 * Checks and updates the waiting list for the given event.
-	 *
-	 * This function initializes an RSVP object for the given post ID
-	 * and checks the waiting list associated with that post.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param int $post_id The ID of the post for which the waiting list should be checked.
-	 *
-	 * @return void
-	 */
-	public function check_waiting_list( int $post_id ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT ) ) {
-			return;
-		}
-
-		$rsvp = new Rsvp( $post_id );
-
-		$rsvp->check_waiting_list();
-	}
-
-	/**
 	 * Delete event record from custom table when an event is deleted.
 	 *
 	 * This method is called when an event post is deleted, and it ensures that the corresponding
@@ -799,6 +818,45 @@ final class Setup {
 	}
 
 	/**
+	 * Gives a Date block the date an event was last modified, if that is after it was published.
+	 *
+	 * WordPress makes the same comparison, but with `get_the_date()`, which gives the
+	 * event's date here. It would hide the modified date of every upcoming event.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed                $value       The value of the block's attribute.
+	 * @param string               $source_name The name of the value's source.
+	 * @param array<string, mixed> $source_args The source's arguments, such as the `field`.
+	 * @param WP_Block             $instance    The block instance.
+	 *
+	 * @return mixed The value, or '' for an event that has not changed since it was published.
+	 */
+	public function get_event_modified_date(
+		mixed $value,
+		string $source_name,
+		array $source_args,
+		WP_Block $instance
+	): mixed {
+		$post_id = (int) ( $instance->context['postId'] ?? 0 );
+
+		// WordPress gives null for a post the viewer may not see, which stays hidden.
+		if (
+			null === $value
+			|| 'core/post-data' !== $source_name
+			|| 'modified' !== ( $source_args['field'] ?? '' )
+			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
+			|| 1 !== intval( Settings::get_instance()->get( 'use_event_date_for_publish' ) )
+		) {
+			return $value;
+		}
+
+		return get_post_timestamp( $post_id, 'modified' ) > get_post_timestamp( $post_id )
+			? esc_attr( (string) get_the_modified_date( 'c', $post_id ) )
+			: '';
+	}
+
+	/**
 	 * Filters the rendered core/post-date block to display the event datetime.
 	 *
 	 * When the "Display event date instead of publish date for events" setting is enabled,
@@ -806,22 +864,25 @@ final class Setup {
 	 * datetime (using the event format settings for date, time, and timezone).
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves a block showing a modified date, or a date picked by hand, as it is.
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WordPress's `render_block_{$name}` signature.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The full block, including name and attributes.
 	 * @param WP_Block             $instance      The block instance.
 	 *
 	 * @return string The filtered block content with event datetime.
-	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) -- $block is required by the render_block filter signature.
 	 */
 	public function render_event_post_date_block( string $block_content, array $block, WP_Block $instance ): string {
 		$post_id        = $instance->context['postId'] ?? get_the_ID();
 		$use_event_date = Settings::get_instance()->get( 'use_event_date_for_publish' );
 
-		// Bail when there's no post, when the post type doesn't carry event-date
-		// support, or when the "use event date" setting isn't enabled.
+		// Bail when there's no post, when the block shows a date other than the
+		// publish date, when the post type doesn't carry event-date support, or
+		// when the "use event date" setting isn't enabled.
 		if ( ! $post_id
+			|| ! $this->is_publish_date( $instance->attributes )
 			|| ! post_type_supports( (string) get_post_type( $post_id ), Event::SUPPORT )
 			|| 1 !== intval( $use_event_date )
 		) {
@@ -856,6 +917,29 @@ final class Setup {
 		// A null return means PCRE gave up (e.g. the backtrack limit on very large
 		// markup), so the unmodified block content is served instead.
 		return $replaced ?? $block_content;
+	}
+
+	/**
+	 * Whether a Date block shows its post's publish date, rather than its modified date or one picked by hand.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return bool True for the publish date.
+	 */
+	private function is_publish_date( array $attributes ): bool {
+		$binding = $attributes['metadata']['bindings']['datetime'] ?? array();
+
+		if ( isset( $binding['source'], $binding['args'] ) ) {
+			// The Gutenberg plugin first called the field `key`, which WordPress still reads.
+			$field = $binding['args']['field'] ?? $binding['args']['key'] ?? '';
+
+			return 'core/post-data' === $binding['source'] && 'date' === $field;
+		}
+
+		// A block saved before WordPress 6.9 has no date of its own.
+		return ! isset( $attributes['datetime'] ) && 'modified' !== ( $attributes['displayType'] ?? '' );
 	}
 
 	/**
@@ -927,7 +1011,7 @@ final class Setup {
 	 * timezone information. It then saves the event's date and time details.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Keeps a started series' dates on its first date.
+	 * @since TBD    Keeps a started series' occurrences on its first occurrence.
 	 *
 	 * @param int $post_id The ID of the post being saved.
 	 *
@@ -940,7 +1024,7 @@ final class Setup {
 
 		$rules = ( new Event( $post_id ) )->rules();
 
-		// A started series' first date is fixed, so a request can't move it.
+		// A started series' first occurrence is fixed, so a request can't move it.
 		if ( $rules->has_started() ) {
 			$rules->keep_saved_dates();
 

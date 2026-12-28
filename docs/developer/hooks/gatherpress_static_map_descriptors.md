@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/class-map.php:1241](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1241)
+- [includes/core/classes/venue/map/class-map.php:1136](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/class-map.php#L1136)
 ```php
 apply_filters( 'gatherpress_static_map_descriptors', $descriptors, $post_id )
 ```

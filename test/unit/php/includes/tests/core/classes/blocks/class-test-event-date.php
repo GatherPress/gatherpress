@@ -8,7 +8,6 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
-use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Event_Date;
 use GatherPress\Core\Blocks\Event_Date\Html_Renderer;
 use GatherPress\Core\Event;
@@ -422,7 +421,13 @@ class Test_Event_Date extends Base {
 		$this->assertMatchesRegularExpression(
 			'#\(Canceled\)</span>\s*<span class="gatherpress-event-date__repeat">#',
 			do_blocks( '<!-- wp:gatherpress/event-date /-->' ),
-			'The status follows the date, before the repeat sentence.'
+			'The status follows the occurrence, before the repeat sentence.'
+		);
+		$this->assertMatchesRegularExpression(
+			'#<span class="gatherpress-event-date__datetime">.*<time.*</time>.*</span>\s*'
+				. '<span class="[^"]+"> \(Canceled\)</span>\s*<span class="gatherpress-event-date__repeat">#s',
+			do_blocks( '<!-- wp:gatherpress/event-date /-->' ),
+			'The struck date and time are apart from the repeat sentence.'
 		);
 	}
 
@@ -1261,7 +1266,6 @@ class Test_Event_Date extends Base {
 	public function tear_down(): void {
 		wp_dequeue_style( 'gatherpress-utility-style' );
 		wp_dequeue_script( 'gatherpress-tooltip-view' );
-		Utility::set_and_get_hidden_property( Assets::get_instance(), 'tooltip_assets_enqueued', false );
 		Settings::get_instance()->set( 'show_viewer_timezone', false );
 		parent::tear_down();
 	}

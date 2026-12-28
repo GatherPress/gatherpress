@@ -10,7 +10,7 @@ namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Rsvp_Template;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Rest_Api;
+use GatherPress\Core\Rsvp\Rest_Api;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Settings;
@@ -28,6 +28,20 @@ use WP_REST_Request;
  * @coversDefaultClass \GatherPress\Core\Blocks\Rsvp_Template
  */
 class Test_Rsvp_Template extends Base {
+
+	/**
+	 * Take the tooltip assets out of the queue, so later tests start without them.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		wp_dequeue_style( 'gatherpress-utility-style' );
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Tests the setup_hooks method.
@@ -56,6 +70,12 @@ class Test_Rsvp_Template extends Base {
 				'name'     => $render_block_hook,
 				'priority' => 10,
 				'callback' => array( $instance, 'generate_rsvp_template_block' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'render_block_core/comment-author-name',
+				'priority' => 10,
+				'callback' => array( $instance, 'add_anonymous_tooltip' ),
 			),
 		);
 
@@ -631,6 +651,141 @@ class Test_Rsvp_Template extends Base {
 	}
 
 	/**
+	 * Someone anonymous sees their name on their own row, and that others don't. Nobody else gets either.
+	 *
+	 * The sender looks first, so their name would show to the others if it were kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_block_content
+	 * @covers ::add_anonymous_tooltip
+	 *
+	 * @return void
+	 */
+	public function test_own_anonymous_row(): void {
+		$member  = $this->factory->user->create(
+			array(
+				'role'         => 'subscriber',
+				'display_name' => 'Real Name',
+			)
+		);
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$note    = 'Others see “Anonymous”';
+		$rows    = static function () use ( $post_id ): string {
+			$records = ( new Rsvp( $post_id ) )->responses()['all']['records'];
+			$block   = parse_blocks( '<!-- wp:comment-author-name /-->' )[0];
+
+			return implode(
+				'',
+				array_map(
+					static fn( array $record ): string => Rsvp_Template::get_instance()->get_block_content(
+						$block,
+						$record['comment_id']
+					),
+					$records
+				)
+			) . wp_json_encode( $records );
+		};
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+		foreach ( array( 'attending', 'waiting_list' ) as $status ) {
+			( new Rsvp( $post_id ) )->save( $member, $status, 1 );
+
+			wp_set_current_user( $member );
+			$own = $rows();
+
+			$this->assertStringContainsString( 'Real Name', $own, $status );
+			$this->assertStringContainsString( $note, $own, $status );
+
+			foreach ( array( $this->factory->user->create( array( 'role' => 'subscriber' ) ), 0 ) as $viewer ) {
+				wp_set_current_user( $viewer );
+				$others = $rows();
+
+				$this->assertStringContainsString( '>Anonymous</div>', $others, $status );
+				$this->assertStringNotContainsString( 'Real Name', $others, $status );
+				$this->assertStringNotContainsString( $note, $others, $status );
+			}
+		}
+
+		wp_set_current_user( $member );
+		( new Rsvp( $post_id ) )->save( $member, 'attending', 0 );
+		$this->assertStringNotContainsString( $note, $rows(), 'A public RSVP has no tooltip.' );
+	}
+
+	/**
+	 * The tooltip goes on the name itself and replaces the link, and no comment means no tooltip.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_anonymous_tooltip
+	 *
+	 * @return void
+	 */
+	public function test_add_anonymous_tooltip(): void {
+		$member     = $this->factory->user->create( array( 'role' => 'subscriber' ) );
+		$comment_id = $this->factory->comment->create(
+			array(
+				'comment_type' => Rsvp::COMMENT_TYPE,
+				'user_id'      => $member,
+			)
+		);
+		$add        = static fn( string $html, array $context ): string =>
+			Rsvp_Template::get_instance()->add_anonymous_tooltip(
+				$html,
+				array(),
+				new WP_Block( array( 'blockName' => 'core/comment-author-name' ), $context )
+			);
+		$link       = '<div class="name"><a href="https://example.org/">Sam &amp; Co</a></div>';
+		$context    = array( 'commentId' => $comment_id );
+
+		add_comment_meta( $comment_id, Rsvp::ANONYMOUS_META_KEY, 1 );
+		$this->assertSame( $link, $add( $link, $context ), 'A visitor gets the name as it is.' );
+
+		wp_set_current_user( $member );
+		$this->assertSame( $link, $add( $link, array() ), 'Without a comment, nothing changes.' );
+		$this->assertSame( '', $add( '', $context ), 'A name that is not shown stays that way.' );
+		$this->assertSame(
+			'<div class="name"><span class="gatherpress-tooltip"'
+				. ' data-gatherpress-tooltip="Others see “Anonymous”" tabindex="0">Sam &amp; Co</span></div>',
+			$add( $link, $context )
+		);
+	}
+
+	/**
+	 * The tooltip's script loads for whoever is logged in, since their RSVP can add one later.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::generate_rsvp_template_block
+	 *
+	 * @return void
+	 */
+	public function test_tooltip_assets_load_for_a_logged_in_viewer(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$render  = static function () use ( $post_id ): bool {
+			Rsvp_Template::get_instance()->generate_rsvp_template_block(
+				'',
+				array( 'blockName' => 'gatherpress/rsvp-template' ),
+				new WP_Block( array( 'blockName' => 'gatherpress/rsvp-template' ), array( 'postId' => $post_id ) )
+			);
+
+			return wp_script_is( 'gatherpress-tooltip-view' );
+		};
+
+		update_post_meta( $post_id, 'gatherpress_enable_rsvp', 1 );
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+
+		$this->assertFalse( $render(), 'Not for a visitor.' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertTrue( $render() );
+
+		wp_dequeue_script( 'gatherpress-tooltip-view' );
+	}
+
+	/**
 	 * Tests get_block_content with anonymous RSVP for admin.
 	 *
 	 * @covers ::get_block_content
@@ -1127,5 +1282,99 @@ class Test_Rsvp_Template extends Base {
 			Rest_Api::get_instance()->rsvp_status_html( $request )->get_status(),
 			'Failed to assert the emitted template and signature are accepted as sent.'
 		);
+	}
+
+	/**
+	 * The number of queries stays the same with more attendees, for a list from the RSVP cache.
+	 *
+	 * On the event page, and when the front end asks for the list again. An anonymous
+	 * attendee stays anonymous.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::generate_rsvp_template_block
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_status_html
+	 *
+	 * @return void
+	 */
+	public function test_attendees_load_together(): void {
+		global $wpdb;
+
+		$template = array(
+			'blockName'    => Rsvp_Template::BLOCK_NAME,
+			'attrs'        => array(),
+			'innerHTML'    => '',
+			'innerContent' => array( null ),
+			'innerBlocks'  => array(
+				array(
+					'blockName'    => 'core/comment-author-name',
+					'attrs'        => array(),
+					'innerBlocks'  => array(),
+					'innerHTML'    => '',
+					'innerContent' => array(),
+				),
+			),
+		);
+		$queries  = array(
+			'page' => array(),
+			'rest' => array(),
+		);
+
+		foreach ( array( 2, 5 ) as $total ) {
+			$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+			$rsvp    = new Rsvp( $post_id );
+			$names   = array();
+
+			update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', 1 );
+
+			foreach ( $this->factory->user->create_many( $total ) as $index => $user_id ) {
+				$rsvp->save( $user_id, 'attending', 0 === $index ? 1 : 0 );
+				$names[] = get_userdata( $user_id )->display_name;
+			}
+
+			$block   = new WP_Block( array( 'blockName' => Rsvp_Template::BLOCK_NAME ), array( 'postId' => $post_id ) );
+			$request = new WP_REST_Request( 'POST' );
+			$json    = (string) wp_json_encode( $template );
+
+			$request->set_param( 'post_id', $post_id );
+			$request->set_param( 'status', 'attending' );
+			$request->set_param( 'block_data', $json );
+			$request->set_param( 'block_signature', Rsvp_Template::sign_template( $json, $post_id ) );
+
+			$renders = array(
+				'page' => static fn(): string => Rsvp_Template::get_instance()->generate_rsvp_template_block(
+					'',
+					$template,
+					$block
+				),
+				'rest' => static fn(): string => Rest_Api::get_instance()->rsvp_status_html(
+					$request
+				)->get_data()['content'],
+			);
+
+			// Puts the list in the RSVP cache.
+			( new Rsvp( $post_id ) )->responses();
+
+			foreach ( $renders as $where => $render ) {
+				wp_cache_flush();
+				// Read once for each request, whatever the number of attendees.
+				wp_load_alloptions();
+				get_post( $post_id );
+
+				$before              = $wpdb->num_queries;
+				$html                = $render();
+				$queries[ $where ][] = $wpdb->num_queries - $before;
+
+				$this->assertSame( 1, substr_count( $html, 'Anonymous' ) );
+				$this->assertStringNotContainsString( $names[0], $html );
+
+				foreach ( array_slice( $names, 1 ) as $name ) {
+					$this->assertStringContainsString( $name, $html );
+				}
+			}
+		}
+
+		$this->assertSame( $queries['page'][0], $queries['page'][1] );
+		$this->assertSame( $queries['rest'][0], $queries['rest'][1] );
 	}
 }

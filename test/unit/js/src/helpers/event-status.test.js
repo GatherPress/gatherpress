@@ -15,6 +15,7 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
  */
 import {
 	getDefaultStatus,
+	getOccurrenceStatus,
 	getStatusDescription,
 	getStatusOptions,
 	strikesDate,
@@ -71,6 +72,15 @@ describe( 'event status helpers', () => {
 		mockConfig = undefined;
 
 		expect( getDefaultStatus() ).toBe( 'scheduled' );
+	} );
+
+	it( "gives an occurrence its own status, or its event's", () => {
+		mockConfig = undefined;
+
+		expect( getOccurrenceStatus( 'canceled', 'scheduled' ) ).toBe( 'canceled' );
+		expect( getOccurrenceStatus( undefined, 'postponed' ) ).toBe( 'postponed' );
+		expect( getOccurrenceStatus( '', 'postponed' ) ).toBe( 'postponed' );
+		expect( getOccurrenceStatus( 'scheduled', 'canceled' ) ).toBe( 'scheduled' );
 	} );
 
 	it( 'crosses out the date only for a status that asks for it', () => {

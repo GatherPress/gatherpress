@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+RSVPs to a repeating event are for one of its occurrences, so someone can attend one occurrence and not another, with each occurrence keeping its own capacity and waiting list.

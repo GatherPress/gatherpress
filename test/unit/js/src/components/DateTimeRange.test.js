@@ -106,14 +106,14 @@ describe( 'DateTimeRange', () => {
 		mockFrozen = true;
 		render( <DateTimeRange /> );
 
-		expect( screen.getByText( /The first date has passed/ ) ).toHaveAttribute( 'id', 'frozen-note' );
+		expect( screen.getByText( /This is the first date of the series/ ) ).toHaveAttribute( 'id', 'frozen-note' );
 	} );
 
 	it( 'shows only the fields otherwise', () => {
 		render( <DateTimeRange /> );
 
 		expect( screen.getByText( 'Start' ) ).toBeInTheDocument();
-		expect( screen.queryByText( /The first date has passed/ ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( /This is the first date of the series/ ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows a preset duration in place of the end, unless the event is all day', () => {

@@ -21,7 +21,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-utility.php:631](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L631)
+- [includes/core/classes/class-utility.php:528](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L528)
 ```php
 apply_filters( 'gatherpress_time_formats', $formats )
 ```

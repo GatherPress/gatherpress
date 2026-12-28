@@ -22,15 +22,17 @@ const { state: gatherPressState } = store( 'gatherpress' );
  *
  * @since 0.34.0
  *
- * @param {*} [error=null] Optional error to log for debugging.
+ * @param {*}           error          The error to log for debugging, or null when the server answered.
+ * @param {string|null} [message=null] Why the server refused the RSVP, already translated.
  *
  * @return {void}
  */
-function notifyRsvpFailure( error = null ) {
+function notifyRsvpFailure( error, message = null ) {
 	// eslint-disable-next-line no-console
 	console.warn( 'RSVP API request failed:', error );
 	// eslint-disable-next-line no-alert
 	alert(
+		message ??
 		gatherPressState.i18n?.rsvpFailed ??
 			'Sorry, there was an issue processing your RSVP. Please try again.',
 	);
@@ -55,8 +57,8 @@ function notifyRsvpFailure( error = null ) {
  * the placeholder replace tolerates positional forms (`%1$d`) that
  * translations may use.
  *
- * For a repeating event the response names the date saved, and the status
- * message names it too, since two dates of one event can share a page.
+ * For a repeating event the response names the occurrence saved, and the status
+ * message names it too, since two occurrences of one event can share a page.
  *
  * The online-link sentence is only spoken when the link actually becomes
  * available with this update: the online-event-link block initializes
@@ -68,7 +70,7 @@ function notifyRsvpFailure( error = null ) {
  * should re-announce it.
  *
  * @since 0.35.0
- * @since TBD    Names the date of a repeating event.
+ * @since TBD    Names the occurrence of a repeating event.
  *
  * @param {Object}           res                The successful RSVP API response.
  * @param {string|undefined} previousOnlineLink The `onlineEventLink` state value
@@ -89,10 +91,10 @@ function announceRsvpSuccess( res, previousOnlineLink ) {
 		waiting_list: i18n.rsvpWaitingListOn,
 		not_attending: i18n.rsvpNotAttendingOn,
 	};
-	const dated = res.date_label && datedMessages[ res.status ];
+	const dated = res.occurrence_label && datedMessages[ res.status ];
 	const parts = [
 		dated
-			? dated.replace( /%(?:\d+\$)?s/, () => res.date_label )
+			? dated.replace( /%(?:\d+\$)?s/, () => res.occurrence_label )
 			: statusMessages[ res.status ],
 	];
 
@@ -177,16 +179,39 @@ export function initPostContext( state, postId ) {
 }
 
 /**
- * The key an event's RSVP state is kept under: its post ID, with the date for a repeating event.
+ * Takes the RSVP data a block came with off its element, to start the state from.
  *
- * Several dates of one series can be on a page, such as in a Query Loop,
+ * Blocks read it a moment after the page's buttons start working. When an RSVP is saved before then,
+ * the data is older than the state, and using it would show the person as not having RSVPed.
+ *
+ * @since TBD
+ *
+ * @param {Object}        state    The application state object.
+ * @param {number|string} stateKey The event's state key, from `postKey()`.
+ * @param {HTMLElement}   element  The element with the data.
+ * @param {string}        name     The data's name in the element's dataset.
+ *
+ * @return {Object|null} The data, or null without any or once an RSVP was saved.
+ */
+export function takeStartingData( state, stateKey, element, name ) {
+	const data = element.dataset[ name ];
+
+	delete element.dataset[ name ];
+
+	return data && ! state.posts[ stateKey ].isSaved ? JSON.parse( data ) : null;
+}
+
+/**
+ * The key an event's RSVP state is kept under: its post ID, with the occurrence for a repeating event.
+ *
+ * Several occurrences of one series can be on a page, such as in a Query Loop,
  * and each has its own RSVPs, counts and selection.
  *
  * @since TBD
  *
  * @param {Object|null}   [context]              The block's context.
  * @param {number|string} context.postId         The event's post ID.
- * @param {string}        [context.recurrenceId] The date of a repeating event.
+ * @param {string}        [context.recurrenceId] The occurrence of a repeating event.
  *
  * @return {number|string} The key, or 0 without a post.
  */
@@ -287,19 +312,20 @@ let rsvpSaveOrder = 0;
  *
  * This function sends a POST request to the RSVP API endpoint with the provided
  * RSVP details. If the API call is successful, it updates the provided state
- * object and executes an optional success callback. The function prevents requests
- * with invalid statuses (`no_status`, `waiting_list`). If the nonce expires during
- * the request, it automatically retries once with a fresh nonce.
+ * object and executes an optional success callback. Without an RSVP (`no_status`)
+ * there is nothing to save. If the nonce expires during the request, it
+ * automatically retries once with a fresh nonce.
  *
  * @since 0.33.0
- * @since TBD    Sends the date of a repeating event.
+ * @since TBD    Sends the occurrence of a repeating event.
+ * @since TBD    Saves the changes of someone on the waiting list.
  *
  * @param {number}      postId                 - The ID of the post for which the RSVP is being updated.
  * @param {Object}      args                   - An object containing the RSVP details.
  * @param {string}      args.status            - The RSVP status (`attending`, `not_attending`, etc.).
  * @param {number}      [args.guests=0]        - The number of additional guests.
  * @param {boolean}     [args.anonymous=false] - Whether the RSVP is anonymous.
- * @param {string}      [args.recurrenceId]    - The date of a repeating event the RSVP is for.
+ * @param {string}      [args.recurrenceId]    - The occurrence of a repeating event the RSVP is for.
  * @param {Object}      [state=null]           - A state object to update with the API response data.
  * @param {Function}    [onSuccess=null]       - A callback function to execute on a successful API response.
  *                                             Receives the API response as its argument.
@@ -325,9 +351,14 @@ export async function sendRsvpApiRequest(
 	onSuccess = null,
 	loadingElement = null,
 ) {
-	if ( [ 'no_status', 'waiting_list' ].includes( args.status ) ) {
+	if ( 'no_status' === args.status ) {
 		return;
 	}
+
+	// Asking to attend is how someone waits for a spot: the server puts them on
+	// the waiting list while the event is full. It keeps the place and guests of
+	// someone already on it, where a `waiting_list` save would drop the guests.
+	const status = 'waiting_list' === args.status ? 'attending' : args.status;
 
 	// Numbered when sent, so a guest count, status or anonymity change sent
 	// later always wins on the server, whichever arrives first.
@@ -358,12 +389,12 @@ export async function sendRsvpApiRequest(
 				},
 				body: JSON.stringify( {
 					post_id: postId,
-					status: args.status,
+					status,
 					guests: args.guests,
 					anonymous: args.anonymous,
 					save_page: RSVP_SAVE_PAGE,
 					save_order: saveOrder,
-					// Left out of the body when the event isn't kept per date.
+					// Left out of the body when the event isn't kept per occurrence.
 					recurrence_id: args.recurrenceId,
 				} ),
 			},
@@ -409,6 +440,7 @@ export async function sendRsvpApiRequest(
 						anonymous: res.anonymous,
 					},
 					onlineEventLink: res.online_link || '',
+					isSaved: true,
 				};
 			}
 
@@ -429,7 +461,20 @@ export async function sendRsvpApiRequest(
 				}
 			}
 		} else {
-			notifyRsvpFailure();
+			const currentUser =
+				state?.posts?.[ postKey( { postId, recurrenceId: args.recurrenceId } ) ]?.currentUser;
+
+			// Someone with a saved RSVP is listed by name, so the checkbox goes back to that. Before a
+			// first RSVP it stays checked, so publishing the name takes a choice of their own.
+			if (
+				'anonymous_not_allowed' === res?.code &&
+				currentUser?.status &&
+				'no_status' !== currentUser.status
+			) {
+				currentUser.anonymous = 0;
+			}
+
+			notifyRsvpFailure( null, res?.message );
 		}
 	} catch ( error ) {
 		notifyRsvpFailure( error );
@@ -580,11 +625,6 @@ function getTopMostOpenElement() {
 	const selector = Array.from( activeCloseSelectors.keys() )
 		.map( ( key ) => `${ key }.gatherpress--is-visible` )
 		.join( ',' );
-
-	if ( ! selector ) {
-		return null;
-	}
-
 	const openElements = Array.from( document.querySelectorAll( selector ) );
 	const innermost = openElements.filter(
 		( element ) =>
@@ -687,7 +727,7 @@ export function setupCloseHandlers( elementSelector, contentSelector, onClose ) 
 		document.removeEventListener( 'keydown', handleEscapeKey );
 		document.removeEventListener( 'click', handleOutsideClick );
 
-		const count = ( activeCloseSelectors.get( elementSelector ) ?? 1 ) - 1;
+		const count = activeCloseSelectors.get( elementSelector ) - 1;
 
 		if ( 0 < count ) {
 			activeCloseSelectors.set( elementSelector, count );

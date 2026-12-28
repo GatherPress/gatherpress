@@ -24,10 +24,13 @@ import { createBlock, getBlockTypes } from '@wordpress/blocks';
  * Internal dependencies
  */
 import STANDARD_RSVP_FORM_TEMPLATE from './templates/standard-rsvp-form';
+import WindowDateHelp from '../../components/WindowDateHelp';
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
+import { getOccurrenceOverride } from '../../helpers/occurrence-override';
 import { hasValidEventId, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent, isOpenRsvpEnabled } from '../../helpers/event';
 import { isInFSETemplate, getEditorDocument } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
+import { WindowDateProvider, useUnsetStates, useUnsetStateReset } from '../../supports/window-date';
 import { shouldHideBlock } from './visibility';
 
 /**
@@ -78,6 +81,7 @@ const DEFAULT_TEMPLATE = applyFilters(
  * tuple tree (`[ blockName, attributes, innerBlocks ]`).
  *
  * @since 0.27.0
+ * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  *
  * @param {Array} patterns Default array containing the bundled
  *                         "Standard RSVP Form" pattern.
@@ -109,6 +113,10 @@ const PATTERNS = applyFilters( 'gatherpress.rsvpFormPatterns', [
 
 const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	const [ formState, setFormState ] = useState( 'default' );
+	// Without an opening or a closing, its preview has no use.
+	const unsetStates = useUnsetStates( attributes, context );
+
+	useUnsetStateReset( unsetStates, formState, () => setFormState( 'default' ) );
 	const [ isToolbarChooserOpen, setIsToolbarChooserOpen ] = useState( false );
 	const { patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
@@ -120,10 +128,14 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		.map( ( blockType ) => blockType.name )
 		.filter( ( name ) => 'gatherpress/rsvp-form' !== name );
 
+	// A row of a list of each occurrence may have its own RSVP settings, in its occurrence's override.
+	const ownMeta = getOccurrenceOverride( context, postId )?.meta;
+	const occurrence = context?.[ 'gatherpress/occurrence' ];
+
 	// Get event data - either from override postId or current post.
 	const { guestLimit, enableRsvp, enableAnonymousRsvp } = useSelect(
-		( select ) => getEventMeta( select, postId, attributes ),
-		[ postId, attributes ],
+		( select ) => getEventMeta( select, postId, attributes, ownMeta, occurrence ),
+		[ postId, attributes, ownMeta, occurrence ],
 	);
 
 	// Read per-event open RSVP setting (integer 0/1; undefined/null defaults to enabled).
@@ -160,56 +172,6 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 	};
 
 	/**
-	 * Apply conditional visibility class to form fields based on event settings.
-	 *
-	 * @param {Array} blocks Array of blocks to process.
-	 *
-	 * @return {Array} Processed blocks with conditional classes applied.
-	 */
-	const applyFormFieldVisibility = useCallback( ( blocks ) => {
-		return blocks.map( ( block ) => {
-			// Check if this is a form-field block that needs conditional visibility.
-			if ( 'gatherpress/form-field' === block.name ) {
-				const fieldName = block.attributes?.fieldName;
-				let shouldDisable = false;
-
-				// Determine if the field should be disabled based on its field name.
-				if ( 'gatherpress_rsvp_form_guests' === fieldName ) {
-					shouldDisable = 0 === parseInt( guestLimit, 10 );
-				} else if ( 'gatherpress_rsvp_form_anonymous' === fieldName ) {
-					shouldDisable = ! enableAnonymousRsvp;
-				}
-
-				// Only process fields that have conditional visibility.
-				if ( 'gatherpress_rsvp_form_guests' === fieldName || 'gatherpress_rsvp_form_anonymous' === fieldName ) {
-					const newAttributes = { ...block.attributes };
-
-					if ( shouldDisable ) {
-						newAttributes[ 'data-gatherpress-no-render' ] = 'true';
-					} else {
-						delete newAttributes[ 'data-gatherpress-no-render' ];
-					}
-
-					return {
-						...block,
-						attributes: newAttributes,
-					};
-				}
-			}
-
-			// Recursively process inner blocks.
-			if ( block.innerBlocks && 0 < block.innerBlocks.length ) {
-				return {
-					...block,
-					innerBlocks: applyFormFieldVisibility( block.innerBlocks ),
-				};
-			}
-
-			return block;
-		} );
-	}, [ guestLimit, enableAnonymousRsvp ] );
-
-	/**
 	 * Recursively collect visibility styles from blocks with metadata.
 	 *
 	 * @param {Array} blocks The blocks array.
@@ -243,33 +205,25 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 
 		// Inject styles into the correct document (iframe in FSE, main document otherwise).
 		const styleId = `gatherpress-form-visibility-${ clientId }`;
-		let styleElement = editorDoc.getElementById( styleId );
+		const styleElement = editorDoc.createElement( 'style' );
 
-		if ( ! styleElement ) {
-			styleElement = editorDoc.createElement( 'style' );
-			styleElement.id = styleId;
-			editorDoc.head.appendChild( styleElement );
-		}
+		styleElement.id = styleId;
+		editorDoc.head.appendChild( styleElement );
 
 		styleElement.textContent = styles.join( '\n' );
 
 		// Cleanup on unmount.
-		return () => {
-			styleElement?.remove();
-		};
+		return () => styleElement.remove();
 	}, [ formState, innerBlocks, clientId, collectVisibilityStyles ] );
 
 	// Apply form field visibility via CSS when event settings change.
 	useEffect( () => {
 		const editorDoc = getEditorDocument();
 		const styleId = `gatherpress-rsvp-form-visibility-${ clientId }`;
-		let styleElement = editorDoc.getElementById( styleId );
+		const styleElement = editorDoc.createElement( 'style' );
 
-		if ( ! styleElement ) {
-			styleElement = editorDoc.createElement( 'style' );
-			styleElement.id = styleId;
-			editorDoc.head.appendChild( styleElement );
-		}
+		styleElement.id = styleId;
+		editorDoc.head.appendChild( styleElement );
 
 		const styles = [];
 
@@ -286,9 +240,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		styleElement.textContent = styles.join( '\n' );
 
 		// Cleanup on unmount.
-		return () => {
-			styleElement?.remove();
-		};
+		return () => styleElement.remove();
 	}, [ guestLimit, enableAnonymousRsvp, clientId ] );
 
 	const rsvpMode = getFromSettings( 'rsvpMode' ) ?? 'enabled';
@@ -315,10 +267,20 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<SelectControl
 						__next40pxDefaultSize
 						label={ __( 'Form State Preview', 'gatherpress' ) }
-						help={ __(
-							'Preview how blocks appear in different form states. This setting is not saved.',
-							'gatherpress',
-						) }
+						help={
+							<>
+								{ __(
+									'Preview how blocks appear in different form states. This setting is not saved.',
+									'gatherpress',
+								) }
+								{ [ 'not_open_yet', 'closed' ].includes( formState ) && (
+									<>
+										<br />
+										<WindowDateHelp state={ formState } />
+									</>
+								) }
+							</>
+						}
 						value={ formState }
 						options={ [
 							{
@@ -337,7 +299,15 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								label: __( 'Canceled (event is canceled)', 'gatherpress' ),
 								value: 'canceled',
 							},
-						] }
+							{
+								label: __( 'Not open yet (before RSVPs open)', 'gatherpress' ),
+								value: 'not_open_yet',
+							},
+							{
+								label: __( 'Closed (after RSVPs close)', 'gatherpress' ),
+								value: 'closed',
+							},
+						].filter( ( { value } ) => ! unsetStates[ value ] ) }
 						onChange={ setFormState }
 					/>
 				</PanelBody>
@@ -373,15 +343,18 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 						onPick={ handlePatternPick }
 					/>
 				) }
-				{ ! showPatternPicker &&
-					( patternPicked && 0 === innerBlocks.length ? (
-						<InnerBlocks
-							template={ DEFAULT_TEMPLATE }
-							allowedBlocks={ allowedBlocks }
-						/>
-					) : (
-						<InnerBlocks allowedBlocks={ allowedBlocks } />
-					) ) }
+				{ ! showPatternPicker && (
+					<WindowDateProvider attributes={ attributes } context={ context } preview={ formState }>
+						{ patternPicked && 0 === innerBlocks.length ? (
+							<InnerBlocks
+								template={ DEFAULT_TEMPLATE }
+								allowedBlocks={ allowedBlocks }
+							/>
+						) : (
+							<InnerBlocks allowedBlocks={ allowedBlocks } />
+						) }
+					</WindowDateProvider>
+				) }
 			</div>
 		</>
 	);

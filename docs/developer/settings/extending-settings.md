@@ -251,8 +251,8 @@ Show a field only when one or more controlling fields hold a specific value, whi
 
 ```php
 'show_if' => array(
-    'map_platform'                  => array( 'google', 'mapbox' ),
-    'venue_map_render_mode' => 'interactive',
+    'map_platform'    => array( 'google', 'mapbox' ),
+    'map_render_mode' => 'interactive',
 ),
 ```
 
@@ -263,6 +263,8 @@ The negation form is what the RSVP settings page uses to hide the mode-dependent
     'rsvp_mode' => array( 'not' => 'disabled' ),
 ),
 ```
+
+Negating an empty value shows a field only once another one has something in it, such as the RSVP window's unit, which hides until its number is filled in: `'rsvp_opens_before' => array( 'not' => '' )`.
 
 The negation form is available since 0.35.0.
 

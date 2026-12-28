@@ -8,32 +8,32 @@ This filter is documented in includes/core/classes/event/class-event.php
 ```php
 add_filter(
    'gatherpress_timezone',
-    function( $get_name ) {
+    function( $timezone ) {
         // Your code here.
-        return $get_name;
+        return $timezone;
     }
 );
 ```
 
 ## Parameters
 
-- `$get_name` Other variable names: `$timezone`
+- `$timezone` Other variable names: `$get_name`
 
 ## Files
 
-- [includes/core/classes/event/class-occurrence.php:82](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-occurrence.php#L82)
+- [includes/core/classes/event/class-event.php:1004](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1004)
 ```php
-apply_filters( 'gatherpress_timezone', $zone->getName() )
+apply_filters( 'gatherpress_timezone', $data['timezone'] )
 ```
 
-- [includes/core/classes/event/class-current-occurrence.php:342](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-current-occurrence.php#L342)
+- [includes/core/classes/event/occurrence/class-current.php:343](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-current.php#L343)
 ```php
 apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
 ```
 
-- [includes/core/classes/event/class-event.php:989](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L989)
+- [includes/core/classes/event/occurrence/class-occurrence.php:147](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L147)
 ```php
-apply_filters( 'gatherpress_timezone', $data['timezone'] )
+apply_filters( 'gatherpress_timezone', $zone->getName() )
 ```
 
 

@@ -8,6 +8,8 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Blocks\Dropdown;
+use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
@@ -30,11 +32,15 @@ class Test_Form extends Base {
 	/**
 	 * Enable open RSVP for all tests in this class so form processing paths are exercisable.
 	 *
+	 * The test submissions carry no form signature, so each is also taken as
+	 * coming from a form. The test of the signature check removes that.
+	 *
 	 * @return void
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		Settings::get_instance()->set( 'enable_open_rsvp', true );
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
 	}
 
 	/**
@@ -322,7 +328,7 @@ class Test_Form extends Base {
 	 */
 	public function test_process_rsvp_repeat_keeps_a_working_link(): void {
 		$post_id      = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$existing_id  = $this->create_earlier_rsvp( $post_id, 'early@example.com' );
+		$existing_id  = $this->create_earlier_rsvp( $post_id, 'early@example.com', array( 'comment_approved' => '1' ) );
 		$token        = ( new Token( $existing_id ) )->generate_token();
 		$token_string = $token->get_token_string();
 		$issued       = time() - HOUR_IN_SECONDS;
@@ -458,6 +464,38 @@ class Test_Form extends Base {
 			$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, $email ), $email );
 			$this->assertFalse( $this->is_confirmation_queued( $existing_id ), $email );
 		}
+	}
+
+	/**
+	 * Tests a repeat submission sends no link for an RSVP a moderator unapproved.
+	 *
+	 * Its status is the same as an RSVP nobody confirmed yet, which does get
+	 * a fresh link, and that link would approve it again.
+	 *
+	 * @since 0.37.3
+	 * @covers ::process_rsvp
+	 * @covers ::send_rsvp_link
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_repeat_sends_no_link_for_an_unapproved_rsvp(): void {
+		$post_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing_id = $this->create_earlier_rsvp( $post_id, 'held@example.com', array( 'comment_approved' => '1' ) );
+
+		wp_set_comment_status( $existing_id, 'hold' );
+
+		$result = Form::get_instance()->process_rsvp(
+			array(
+				'post_id' => $post_id,
+				'author'  => 'Held User',
+				'email'   => 'held@example.com',
+			)
+		);
+
+		$this->assertTrue( $result['success'], 'Failed to assert the answer is the same as any other.' );
+		$this->assertSame( array( $existing_id ), $this->get_rsvp_ids( $post_id, 'held@example.com' ) );
+		$this->assertFalse( $this->is_confirmation_queued( $existing_id ), 'Failed to assert no email goes out.' );
+		$this->assertSame( '0', get_comment( $existing_id )->comment_approved, 'Failed to assert it stays held.' );
 	}
 
 	/**
@@ -643,7 +681,9 @@ class Test_Form extends Base {
 	/**
 	 * Coverage for process_rsvp method with anonymous RSVP disabled.
 	 *
-	 * @covers ::process_fields
+	 * @covers ::process_rsvp
+	 * @covers ::refuses_anonymous
+	 * @covers ::get_anonymous_refusal
 	 *
 	 * @return void
 	 */
@@ -666,11 +706,60 @@ class Test_Form extends Base {
 		$instance = Form::get_instance();
 		$result   = $instance->process_rsvp( $data );
 
-		$this->assertTrue( $result['success'] );
+		$this->assertFalse( $result['success'], 'It is refused rather than saved with the name.' );
+		$this->assertSame( 400, $result['error_code'] );
+		$this->assertStringContainsString( 'allow anonymous RSVPs', $result['message'] );
+		$this->assertFalse( $instance->has_duplicate_rsvp( $post_id, 'test@example.com' ), 'Nothing is saved.' );
 
-		// Check that anonymous flag was NOT saved because it's disabled.
-		$anonymous = get_comment_meta( $result['comment_id'], 'gatherpress_rsvp_anonymous', true );
-		$this->assertEmpty( $anonymous );
+		unset( $data['gatherpress_rsvp_anonymous'] );
+
+		$this->assertTrue( $instance->process_rsvp( $data )['success'], 'With the name it is saved.' );
+	}
+
+	/**
+	 * A form posted without JavaScript that asks to be anonymous is refused when the event doesn't allow it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 * @covers ::refuses_anonymous
+	 * @covers ::get_anonymous_refusal
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_refuses_anonymous(): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 days' ) ),
+				'timezone'       => 'UTC',
+			)
+		);
+		$this->set_post_params(
+			array(
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_anonymous' => 'on',
+			)
+		);
+
+		foreach ( array( 'on', '' ) as $anonymous ) {
+			$this->assertSame(
+				'on' === $anonymous,
+				Utility::invoke_hidden_method(
+					Form::get_instance(),
+					'refuses_anonymous',
+					array( $post_id, $anonymous )
+				)
+			);
+		}
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'allow anonymous RSVPs' );
+
+		Form::get_instance()->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
 	}
 
 	/**
@@ -826,10 +915,10 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
 			)
 		);
 
@@ -868,12 +957,12 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'none',
-				'contact'                    => 'not-an-email',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'none',
+				'contact'                         => 'not-an-email',
 			)
 		);
 
@@ -899,12 +988,12 @@ class Test_Form extends Base {
 		$post_id  = $this->create_event_with_required_field();
 		$result   = $instance->process_rsvp(
 			array(
-				'post_id'                    => $post_id,
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'Vegan',
-				'contact'                    => 'backup@example.com',
+				'post_id'                         => $post_id,
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'Vegan',
+				'contact'                         => 'backup@example.com',
 			)
 		);
 
@@ -942,9 +1031,9 @@ class Test_Form extends Base {
 		$instance->process_fields(
 			$comment_id,
 			array(
-				'gatherpress_form_schema_id' => 'form_0',
-				'dietary'                    => 'Vegan',
-				'contact'                    => 'not-an-email',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'dietary'                         => 'Vegan',
+				'contact'                         => 'not-an-email',
 			)
 		);
 
@@ -992,9 +1081,9 @@ class Test_Form extends Base {
 			array(
 				$comment_id,
 				array(
-					'gatherpress_form_schema_id' => 'form_0',
-					'dietary'                    => 'Vegan',
-					'contact'                    => 'not-an-email',
+					'gatherpress_rsvp_form_schema_id' => 'form_0',
+					'dietary'                         => 'Vegan',
+					'contact'                         => 'not-an-email',
 				),
 			)
 		);
@@ -1032,9 +1121,9 @@ class Test_Form extends Base {
 				}
 
 				$values = array(
-					'author'                     => 'Test Author',
-					'email'                      => 'test@example.com',
-					'gatherpress_form_schema_id' => 'form_0',
+					'author'                          => 'Test Author',
+					'email'                           => 'test@example.com',
+					'gatherpress_rsvp_form_schema_id' => 'form_0',
 				);
 
 				return $values[ $var_name ] ?? '';
@@ -1151,6 +1240,8 @@ class Test_Form extends Base {
 			)
 		);
 
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 2 );
+
 		// Create RSVP comment.
 		$comment_id = $this->factory->comment->create(
 			array(
@@ -1202,6 +1293,7 @@ class Test_Form extends Base {
 			'approved on a full event'           => array( '1', 1, 0, Status::WAITING_LIST->value ),
 			'approved with room'                 => array( '1', 2, 0, Status::ATTENDING->value ),
 			'approved with guests over capacity' => array( '1', 2, 1, Status::WAITING_LIST->value ),
+			'approved with negative guests'      => array( '1', 1, -1000, Status::WAITING_LIST->value ),
 		);
 	}
 
@@ -1489,7 +1581,7 @@ class Test_Form extends Base {
 			'gatherpress_event_updates_opt_in' => '1',
 			'gatherpress_rsvp_guests'          => '3',
 			'gatherpress_rsvp_anonymous'       => '1',
-			'gatherpress_form_schema_id'       => 'form_0',
+			'gatherpress_rsvp_form_schema_id'  => 'form_0',
 			'custom_field_1'                   => 'Test Value',
 			'custom_field_2'                   => 'test@example.com',
 		);
@@ -1859,6 +1951,67 @@ class Test_Form extends Base {
 		$instance->preprocess_rsvp_comment( $comment_data );
 
 		remove_all_filters( 'gatherpress_pre_get_http_input' );
+	}
+
+	/**
+	 * The comment form path takes Open RSVP only with the signature of an RSVP
+	 * Form shown for the event, and refuses before core saves the comment.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_needs_the_form_signature(): void {
+		remove_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+
+		$post_id   = $this->factory->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_content' => '<!-- wp:gatherpress/event-date /-->',
+			)
+		);
+		$preflight = static function ( string $signature ) use ( $post_id ): string {
+			remove_all_filters( 'gatherpress_pre_get_http_input' );
+			add_filter(
+				'gatherpress_pre_get_http_input',
+				static fn( $pre_value, int $type, string $var_name ) => INPUT_POST === $type
+					? ( array(
+						'author'                   => 'Test Author',
+						'email'                    => 'test@example.com',
+						Rsvp_Form::SIGNATURE_FIELD => $signature,
+					)[ $var_name ] ?? $pre_value )
+					: $pre_value,
+				10,
+				3
+			);
+
+			try {
+				Form::get_instance()->preprocess_rsvp_comment( array( 'comment_post_ID' => $post_id ) );
+			} catch ( \WPDieException $exception ) {
+				return $exception->getMessage();
+			}
+
+			return '';
+		};
+
+		// Core saves the comment only after this filter returns, so a refusal saves nothing.
+		$this->assertStringContainsString(
+			'Open RSVP is disabled',
+			$preflight( '' ),
+			'Failed to assert a submission without the signature is refused.'
+		);
+		$this->assertStringContainsString(
+			'Open RSVP is disabled',
+			$preflight( Rsvp_Form::sign_form( $post_id + 1 ) ),
+			'Failed to assert another event\'s signature is refused.'
+		);
+		$this->assertStringNotContainsString(
+			'Open RSVP is disabled',
+			$preflight( Rsvp_Form::sign_form( $post_id ) ),
+			'Failed to assert the event\'s own signature goes on.'
+		);
 	}
 
 	/**
@@ -2301,8 +2454,8 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -2333,8 +2486,8 @@ class Test_Form extends Base {
 
 		// No schemas saved for this post.
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -2382,8 +2535,8 @@ class Test_Form extends Base {
 
 		// Only include field_1 in data, not field_2.
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'field_1'                    => 'Value 1',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'field_1'                         => 'Value 1',
 			// field_2 is missing.
 		);
 
@@ -2486,8 +2639,10 @@ class Test_Form extends Base {
 		$instance = Form::get_instance();
 		$instance->process_fields( $comment_id, $data );
 
-		// Should save 0 for zero guests.
-		$this->assertEquals( '0', get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ) );
+		$this->assertFalse(
+			metadata_exists( 'comment', $comment_id, 'gatherpress_rsvp_guests' ),
+			'Failed to assert an RSVP without guests stores no guest count.'
+		);
 	}
 
 	/**
@@ -2708,22 +2863,45 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Test process_meta_fields with guest limit set to 0.
+	 * Submitted guest counts, and what is stored for each.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{mixed, int, string}> Guests submitted, guest limit, guests stored ('' for none).
+	 */
+	public function data_process_meta_fields_guest_count(): array {
+		return array(
+			'within the limit'               => array( '2', 3, '2' ),
+			'at the limit'                   => array( '3', 3, '3' ),
+			'over the limit'                 => array( '5', 2, '2' ),
+			'guests not allowed'             => array( '5', 0, '' ),
+			'negative'                       => array( '-5', 2, '' ),
+			'negative, guests not allowed'   => array( '-1000', 0, '' ),
+			'less than one guest'            => array( '0.9', 2, '' ),
+			'too large for an integer'       => array( '1e30', 2, '2' ),
+			'negative, too large to convert' => array( '-1e30', 2, '' ),
+			'not a number'                   => array( 'two', 2, '' ),
+			'empty'                          => array( '', 2, '' ),
+		);
+	}
+
+	/**
+	 * The guest count is kept between zero and the event's guest limit.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @dataProvider data_process_meta_fields_guest_count
 	 *
 	 * @covers ::process_meta_fields
 	 *
+	 * @param mixed  $guests   The guests submitted.
+	 * @param int    $limit    The event's guest limit.
+	 * @param string $expected The guests stored, or an empty string when none are.
+	 *
 	 * @return void
 	 */
-	public function test_process_meta_fields_guest_limit_zero(): void {
-		$post_id = $this->factory->post->create(
-			array(
-				'post_type' => Event::POST_TYPE,
-			)
-		);
-
-		// Set max guest limit to 0 (no guests allowed).
-		add_post_meta( $post_id, 'gatherpress_guest_limit', 0 );
-
+	public function test_process_meta_fields_guest_count( $guests, int $limit, string $expected ): void {
+		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$comment_id = $this->factory->comment->create(
 			array(
 				'comment_post_ID' => $post_id,
@@ -2731,15 +2909,20 @@ class Test_Form extends Base {
 			)
 		);
 
-		$data = array(
-			'gatherpress_rsvp_guests' => 3, // Try to add 3 guests.
+		update_post_meta( $post_id, 'gatherpress_guest_limit', $limit );
+
+		Form::get_instance()->process_fields( $comment_id, array( 'gatherpress_rsvp_guests' => $guests ) );
+
+		$this->assertSame(
+			$expected,
+			get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ),
+			'Failed to assert the stored guest count.'
 		);
-
-		$instance = Form::get_instance();
-		$instance->process_fields( $comment_id, $data );
-
-		// Should save 3 guests when limit is 0 (no capping applied).
-		$this->assertEquals( '3', get_comment_meta( $comment_id, 'gatherpress_rsvp_guests', true ) );
+		$this->assertSame(
+			'' !== $expected,
+			metadata_exists( 'comment', $comment_id, 'gatherpress_rsvp_guests' ),
+			'Failed to assert a guest count is stored only when there are guests.'
+		);
 	}
 
 	/**
@@ -3390,9 +3573,9 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => $form_schema_id,
-			'custom_field_1'             => 'C:\\Test Value',
-			'custom_field_2'             => '42',
+			'gatherpress_rsvp_form_schema_id' => $form_schema_id,
+			'custom_field_1'                  => 'C:\\Test Value',
+			'custom_field_2'                  => '42',
 		);
 
 		$instance = Form::get_instance();
@@ -3468,7 +3651,7 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'test-schema',
+			'gatherpress_rsvp_form_schema_id' => 'test-schema',
 		);
 
 		$instance = Form::get_instance();
@@ -3505,8 +3688,8 @@ class Test_Form extends Base {
 		);
 
 		$data = array(
-			'gatherpress_form_schema_id' => 'non-existent-schema',
-			'custom_field_1'             => 'Test Value',
+			'gatherpress_rsvp_form_schema_id' => 'non-existent-schema',
+			'custom_field_1'                  => 'Test Value',
 		);
 
 		$instance = Form::get_instance();
@@ -3661,9 +3844,9 @@ class Test_Form extends Base {
 
 		// Submit data with only 2 of the 5 fields (3 fields missing to hit continue multiple times).
 		$data = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'field_1'                    => 'Value 1',
-			'field_5'                    => 'Value 5',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'field_1'                         => 'Value 1',
+			'field_5'                         => 'Value 5',
 			// field_2, field_3, field_4 are intentionally missing.
 		);
 
@@ -3742,8 +3925,8 @@ class Test_Form extends Base {
 
 		// Scenario 1: Only alpha present (beta, gamma missing).
 		$data1 = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'alpha'                      => 'Value Alpha',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'alpha'                           => 'Value Alpha',
 		);
 
 		Utility::invoke_hidden_method(
@@ -3760,8 +3943,8 @@ class Test_Form extends Base {
 		delete_comment_meta( $comment_id, 'gatherpress_custom_alpha' );
 
 		$data2 = array(
-			'gatherpress_form_schema_id' => 'form_0',
-			'gamma'                      => 'Value Gamma',
+			'gatherpress_rsvp_form_schema_id' => 'form_0',
+			'gamma'                           => 'Value Gamma',
 		);
 
 		Utility::invoke_hidden_method(
@@ -3835,7 +4018,7 @@ class Test_Form extends Base {
 
 		// Simulate REST API submission with both built-in and custom fields.
 		$data = array(
-			'gatherpress_form_schema_id'       => 'form_0',
+			'gatherpress_rsvp_form_schema_id'  => 'form_0',
 			'author'                           => 'John Doe',
 			'email'                            => 'john@example.com',
 			'gatherpress_rsvp_form_guests'     => '2',
@@ -4107,11 +4290,11 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
-				'gatherpress_rsvp_form_id'   => 'gatherpress_rsvp_6718a2b4c3d5e',
-				'contact'                    => 'backup@example.com',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'gatherpress_rsvp_form_id'        => 'gatherpress_rsvp_6718a2b4c3d5e',
+				'contact'                         => 'backup@example.com',
 			),
 			$event_url
 		);
@@ -4263,7 +4446,7 @@ class Test_Form extends Base {
 		$this->assertFalse( $this->is_confirmation_queued( (int) $comment->comment_ID ), 'No email should wait.' );
 
 		$this->move_back_a_minute( (int) $comment->comment_ID );
-		set_transient( 'gatherpress_rsvp_last_' . md5( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
+		set_transient( 'gatherpress_rsvp_last_' . wp_hash( '127.0.0.1' ), time() - MINUTE_IN_SECONDS, HOUR_IN_SECONDS );
 		$cookies = array_slice( $cookies, 0, 1 );
 
 		list( $repeat, $result ) = $submit( 'pat@example.com' );
@@ -4308,9 +4491,9 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_0',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
 			),
 			get_permalink( $post_id )
 		);
@@ -4334,9 +4517,9 @@ class Test_Form extends Base {
 
 		$this->mock_submission(
 			array(
-				'author'                     => 'Test Author',
-				'email'                      => 'test@example.com',
-				'gatherpress_form_schema_id' => 'form_9',
+				'author'                          => 'Test Author',
+				'email'                           => 'test@example.com',
+				'gatherpress_rsvp_form_schema_id' => 'form_9',
 			),
 			get_permalink( $post_id )
 		);
@@ -4449,7 +4632,7 @@ class Test_Form extends Base {
 	 * @return void
 	 */
 	public function test_get_return_url_without_referer(): void {
-		$this->mock_submission( array( 'gatherpress_form_schema_id' => 'form_0' ), false );
+		$this->mock_submission( array( 'gatherpress_rsvp_form_schema_id' => 'form_0' ), false );
 
 		$this->assertSame(
 			'',
@@ -4498,16 +4681,17 @@ class Test_Form extends Base {
 				'page_id'                  => '7',
 				Form::RETURN_QUERY_ARG     => 'AAAAAAAAAAAAAAAAAAAA',
 				'gatherpress_rsvp_success' => 'true',
+				Dropdown::OPEN_QUERY_ARG   => '7-1',
 			),
 			home_url( '/' )
 		);
 
 		$this->mock_submission(
 			array(
-				'gatherpress_form_schema_id' => 'form_0',
-				'author'                     => "Test\nAuthor",
-				'notes'                      => "Line one\nLine two",
-				'source'                     => 'newsletter',
+				'gatherpress_rsvp_form_schema_id' => 'form_0',
+				'author'                          => "Test\nAuthor",
+				'notes'                           => "Line one\nLine two",
+				'source'                          => 'newsletter',
 			),
 			$referer
 		);
@@ -4519,6 +4703,7 @@ class Test_Form extends Base {
 
 		$this->assertSame( '7', $query['page_id'], 'The rest of the page URL should be kept.' );
 		$this->assertArrayNotHasKey( 'gatherpress_rsvp_success', $query, 'An earlier success should not be reported.' );
+		$this->assertArrayNotHasKey( Dropdown::OPEN_QUERY_ARG, $query, 'An open dropdown should close.' );
 		$this->assertNotSame(
 			'AAAAAAAAAAAAAAAAAAAA',
 			$query[ Form::RETURN_QUERY_ARG ],
@@ -4704,10 +4889,11 @@ class Test_Form extends Base {
 	}
 
 	/**
-	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection.
+	 * Tests handle_rsvp_comment_redirect drops the token of an earlier rejection, and an open dropdown.
 	 *
 	 * @since 0.37.0
 	 * @covers ::handle_rsvp_comment_redirect
+	 * @covers ::get_success_url
 	 *
 	 * @return void
 	 */
@@ -4721,7 +4907,16 @@ class Test_Form extends Base {
 		);
 		$event_url = get_permalink( $post_id );
 
-		$this->mock_submission( array(), add_query_arg( Form::RETURN_QUERY_ARG, 'abcdefghijABCDEFGHIJ', $event_url ) );
+		$this->mock_submission(
+			array(),
+			add_query_arg(
+				array(
+					Form::RETURN_QUERY_ARG   => 'abcdefghijABCDEFGHIJ',
+					Dropdown::OPEN_QUERY_ARG => $post_id . '-1',
+				),
+				$event_url
+			)
+		);
 
 		$this->assertSame(
 			add_query_arg( 'gatherpress_rsvp_success', 'true', $event_url ),
@@ -4873,6 +5068,78 @@ class Test_Form extends Base {
 	}
 
 	/**
+	 * The limit goes by each person's own IP when a site redacts the saved one.
+	 *
+	 * @since TBD
+	 * @covers ::process_rsvp
+	 * @covers ::is_flood
+	 *
+	 * @return void
+	 */
+	public function test_process_rsvp_limits_by_ip_before_it_is_redacted(): void {
+		$post_id   = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+		$instance  = Form::get_instance();
+		$results   = array();
+		$checked   = array();
+		$redact_ip = static function (): string {
+			// Not 127.0.0.1, which is also saved when a request has no valid IP.
+			return '0.0.0.0';
+		};
+		$record_ip = static function ( string $ip ) use ( &$checked ): void {
+			$checked[] = $ip;
+		};
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-05 19:00:00',
+				'datetime_end'   => '2099-01-05 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+
+		add_filter( 'pre_comment_user_ip', $redact_ip );
+		add_action( 'check_comment_flood', $record_ip );
+
+		$submissions = array(
+			'one@example.org'   => '203.0.113.14',
+			'two@example.org'   => '203.0.113.15',
+			'three@example.org' => '203.0.113.14',
+		);
+
+		foreach ( $submissions as $email => $ip ) {
+			$_SERVER['REMOTE_ADDR'] = $ip;
+			$results[]              = $instance->process_rsvp(
+				array(
+					'post_id' => $post_id,
+					'author'  => 'Sam',
+					'email'   => $email,
+				)
+			);
+		}
+
+		remove_filter( 'pre_comment_user_ip', $redact_ip );
+		remove_action( 'check_comment_flood', $record_ip );
+		unset( $_SERVER['REMOTE_ADDR'] );
+
+		$this->assertTrue( $results[0]['success'], 'Failed to assert the first submission is saved.' );
+		$this->assertTrue( $results[1]['success'], 'Failed to assert another IP does not wait.' );
+		$this->assertSame( 429, $results[2]['error_code'] ?? 0, 'Failed to assert the first IP still waits.' );
+		$this->assertSame(
+			array( '203.0.113.14', '203.0.113.15' ),
+			$checked,
+			'Failed to assert the flood check gets the real IPs. The refused submission never reaches it.'
+		);
+
+		foreach ( array( $results[0], $results[1] ) as $result ) {
+			$this->assertSame(
+				'0.0.0.0',
+				get_comment( $result['comment_id'] )->comment_author_IP,
+				'Failed to assert the redacted IP is saved.'
+			);
+		}
+	}
+
+	/**
 	 * A form-encoded REST submission is limited once, not refused by its own record.
 	 *
 	 * Its POST fields make initialize_rsvp_form_handling() attach the comment
@@ -4937,7 +5204,7 @@ class Test_Form extends Base {
 
 		$this->assertTrue( $instance->limit_by_ip( true, '203.0.113.11' ), 'Core found a flood.' );
 		$this->assertFalse(
-			get_transient( 'gatherpress_rsvp_last_' . md5( '203.0.113.11' ) ),
+			get_transient( 'gatherpress_rsvp_last_' . wp_hash( '203.0.113.11' ) ),
 			'Core refused it, so the wait does not start again.'
 		);
 		$this->assertFalse( $instance->limit_by_ip( false, '203.0.113.11' ), 'The first submission.' );
@@ -4966,5 +5233,87 @@ class Test_Form extends Base {
 		$this->assertSame( '203.0.113.12', $valid );
 		$this->assertSame( '', $invalid );
 		$this->assertSame( '', $missing );
+	}
+
+	/**
+	 * The form refuses an occurrence further ahead than the event takes RSVPs, and says when it opens.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_refuses_an_occurrence_not_open_yet(): void {
+		add_filter( 'gatherpress_rsvp_form_accepts_submission', '__return_true' );
+		$post_id = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Settings::get_instance()->set( 'rsvp_mode', 'enabled' );
+		add_filter( 'gatherpress_date_format', static fn(): string => 'F j, Y' );
+		update_post_meta( $post_id, Rsvp::OPENS_BEFORE_META, '30*24' );
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'RSVPs for this occurrence open on December 6, 2098.' );
+
+		Form::get_instance()->preprocess_rsvp_comment(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_content' => 'RSVP comment',
+			)
+		);
+	}
+
+	/**
+	 * After RSVPs close, the form is refused and says when they did.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preprocess_rsvp_comment
+	 *
+	 * @return void
+	 */
+	public function test_preprocess_rsvp_comment_after_rsvps_close(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', time() + 3 * HOUR_IN_SECONDS ),
+				'timezone'       => 'UTC',
+			)
+		);
+		update_post_meta( $post_id, Rsvp::CLOSES_BEFORE_META, '2*1' );
+
+		$this->expectException( 'WPDieException' );
+		$this->expectExceptionMessage( 'RSVPs closed on ' );
+
+		Form::get_instance()->preprocess_rsvp_comment(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_content' => 'RSVP comment',
+			)
+		);
 	}
 }

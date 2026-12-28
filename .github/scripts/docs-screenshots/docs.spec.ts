@@ -85,6 +85,21 @@ test.describe( 'Documentation screenshots', () => {
 		} );
 	} );
 
+	test( 'GatherPress settings: Maps tab', async ( { admin, page } ) => {
+		await admin.visitAdminPage(
+			'edit.php',
+			'post_type=gatherpress_event&page=gatherpress_maps_settings'
+		);
+
+		await expect(
+			page.locator( 'a.nav-tab-active[href*="page=gatherpress_maps_settings"]' )
+		).toBeVisible();
+
+		await expect( page ).toHaveScreenshot( 'settings-maps-tab.png', {
+			fullPage: true,
+		} );
+	} );
+
 	test.describe( 'Event Calendar', () => {
 		// A fixed month keeps the images the same from one run to the next. The
 		// demo data has no events in April 2027, and the month has no change of

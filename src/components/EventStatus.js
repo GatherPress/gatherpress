@@ -1,7 +1,7 @@
 /**
  * WordPress dependencies
  */
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { SelectControl } from '@wordpress/components';
 import { useCallback } from '@wordpress/element';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -9,7 +9,8 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { getStatusDescription, getStatusOptions } from '../helpers/event-status';
+import { getOccurrenceSeries } from '../helpers/event';
+import { getOccurrenceStatus, getStatusDescription, getStatusOptions } from '../helpers/event-status';
 
 /**
  * The ID of the event status select, so other controls can move focus to it.
@@ -30,7 +31,11 @@ export const EVENT_STATUS_ID = 'gatherpress-event-status';
  * `gatherpress_status` REST field, so this stays a SelectControl rather than a
  * term-id round trip.
  *
+ * In one occurrence's editor, it sets the status of that occurrence, which wins over its
+ * event's. The first option, an empty value, follows the event.
+ *
  * @since 0.37.0
+ * @since TBD    Sets the status of one occurrence of a repeating event.
  *
  * @return {JSX.Element} A select control for the event status.
  */
@@ -38,16 +43,31 @@ const EventStatus = () => {
 	const { editPost, unlockPostSaving } = useDispatch( 'core/editor' );
 
 	const status = useSelect(
-		( select ) =>
-			select( 'core/editor' ).getEditedPostAttribute(
-				'gatherpress_status',
-			) || 'scheduled',
+		( select ) => select( 'core/editor' ).getEditedPostAttribute( 'gatherpress_status' ),
 		[],
 	);
 
+	// The event's saved status, in one occurrence's editor.
+	const eventStatus = useSelect( ( select ) => getOccurrenceSeries( select )?.status, [] );
+	const isOccurrence = undefined !== eventStatus;
+	const value = status || ( isOccurrence ? '' : 'scheduled' );
+	const options = getStatusOptions();
+	const followed = options.find( ( option ) => option.value === eventStatus );
+
+	if ( isOccurrence ) {
+		options.unshift( {
+			value: '',
+			label: sprintf(
+				/* translators: %s: The event's status, such as "Postponed". */
+				__( 'Same as the event (%s)', 'gatherpress' ),
+				followed?.label ?? eventStatus,
+			),
+		} );
+	}
+
 	const updateStatus = useCallback(
-		( value ) => {
-			editPost( { gatherpress_status: value } );
+		( newStatus ) => {
+			editPost( { gatherpress_status: newStatus } );
 			unlockPostSaving();
 		},
 		[ editPost, unlockPostSaving ],
@@ -57,11 +77,11 @@ const EventStatus = () => {
 		<SelectControl
 			__next40pxDefaultSize
 			id={ EVENT_STATUS_ID }
-			label={ __( 'Event status', 'gatherpress' ) }
-			value={ status }
+			label={ isOccurrence ? __( 'Occurrence status', 'gatherpress' ) : __( 'Event status', 'gatherpress' ) }
+			value={ value }
 			onChange={ updateStatus }
-			options={ getStatusOptions() }
-			help={ getStatusDescription( status ) }
+			options={ options }
+			help={ getStatusDescription( getOccurrenceStatus( value, eventStatus ) ) }
 		/>
 	);
 };

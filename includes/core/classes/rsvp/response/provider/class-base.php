@@ -13,6 +13,8 @@ namespace GatherPress\Core\Rsvp\Response\Provider;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Mailer;
+use GatherPress\Core\Notification;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 
@@ -132,5 +134,49 @@ abstract class Base {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Check whether this provider handles a notification for its attendee.
+	 *
+	 * Mailer asks before anything else, so a notification this answers no
+	 * for is not sent, counted or composed, and no consent filter can change
+	 * that. The default handles any notification for a valid email address.
+	 * A provider that reaches people another way overrides it, and can
+	 * answer no for a mail type it leaves to some other channel. Don't call
+	 * `$notification->email()` here: Mailer also asks when it counts
+	 * recipients, outside the recipient's context, and the email is kept once
+	 * it is composed.
+	 *
+	 * @since TBD
+	 *
+	 * @param Notification $notification The notification.
+	 *
+	 * @return bool True when the provider handles it.
+	 */
+	public function handles_notification( Notification $notification ): bool {
+		return false !== is_email( $notification->recipient['email'] );
+	}
+
+	/**
+	 * Deliver a notification.
+	 *
+	 * Runs in the recipient's context (their locale, for a user account),
+	 * after Mailer has asked `handles_notification()` and checked consent.
+	 * The default emails it. A provider that delivers later,
+	 * such as by queuing a job, returns true once the delivery is queued.
+	 * Mailer doesn't retry a false return. A provider that delivers another
+	 * way overrides this, and can still call
+	 * `Mailer::get_instance()->email( $notification )` for a notification it
+	 * would rather email.
+	 *
+	 * @since TBD
+	 *
+	 * @param Notification $notification The notification.
+	 *
+	 * @return bool True when it was delivered or queued for delivery, false when it couldn't be.
+	 */
+	public function notify( Notification $notification ): bool {
+		return Mailer::get_instance()->email( $notification );
 	}
 }

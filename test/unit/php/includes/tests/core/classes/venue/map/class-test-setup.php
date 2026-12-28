@@ -10,7 +10,7 @@ namespace GatherPress\Tests\Core\Venue\Map;
 
 use GatherPress\Core\Venue\Map;
 use GatherPress\Core\Venue\Map\Cleanup;
-use GatherPress\Core\Venue\Map\Manager;
+use GatherPress\Core\Map\Manager;
 use GatherPress\Core\Venue\Map\Prewarm;
 use GatherPress\Core\Venue\Map\Rest_Api;
 use GatherPress\Core\Venue\Map\Setup;

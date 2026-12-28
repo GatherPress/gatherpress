@@ -58,7 +58,7 @@ const HEIGHT_MAX = 4000;
 const DEFAULT_HEIGHT = 300;
 
 // Presets for the aspect-ratio dropdown. The first entry matches the
-// server-side `Venue\Map::DEFAULT_ASPECT_RATIO` (2/1) so freshly inserted
+// server-side `Map\Options::DEFAULT_ASPECT_RATIO` (2/1) so freshly inserted
 // blocks keep the behavior that shipped in the first round of static maps.
 const ASPECT_RATIO_PRESETS = [
 	{ label: __( 'Landscape - 2:1', 'gatherpress' ), value: '2/1' },
@@ -70,7 +70,7 @@ const ASPECT_RATIO_PRESETS = [
 ];
 
 // Allow-list for the `scale` block attribute — mirrors
-// `Venue\Map::SCALE_OPTIONS` so JS and PHP can't drift. The Scale
+// `Map\Options::SCALE_OPTIONS` so JS and PHP can't drift. The Scale
 // SelectControl options are derived from this list; the guard that
 // hides the control when render mode is interactive reads from it too.
 const SCALE_OPTIONS = [ 'cover', 'contain', 'fill' ];
@@ -82,7 +82,7 @@ const SCALE_LABELS = {
 };
 
 /**
- * Normalize a Settings → Venues default dimension into a usable value.
+ * Normalize a Settings → Maps default dimension into a usable value.
  *
  * The settings store pixel integers ('' or 0 meaning "not set"). Returns
  * the positive pixel count, or undefined so the caller's fallback chain
@@ -139,30 +139,6 @@ const EMPTY_STATIC_MAP_DESCRIPTORS = Object.freeze( {} );
 const EMPTY_POST = Object.freeze( {} );
 
 /**
- * Build the canonical external-map URL for a preset destination.
- *
- * @param {string} destination One of the LINK_DESTINATION_* constants.
- * @param {string} latitude    Venue latitude.
- * @param {string} longitude   Venue longitude.
- * @param {number} zoom        Desired zoom level.
- *
- * @return {string} Computed href, or '' when the preset doesn't apply.
- */
-const buildExternalMapUrl = ( destination, latitude, longitude, zoom ) => {
-	if ( ! latitude || ! longitude ) {
-		return '';
-	}
-	switch ( destination ) {
-		case LINK_DESTINATION_OPENSTREETMAP:
-			return `https://www.openstreetmap.org/?mlat=${ latitude }&mlon=${ longitude }#map=${ zoom }/${ latitude }/${ longitude }`;
-		case LINK_DESTINATION_GOOGLE:
-			return `https://www.google.com/maps/?q=${ latitude },${ longitude }&z=${ zoom }`;
-		default:
-			return '';
-	}
-};
-
-/**
  * A venue title as plain text, for the map marker's name.
  *
  * Matches the front end: tags removed, entities decoded, and trimmed.
@@ -207,10 +183,10 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// only stored dimension (style.dimensions.height via core's dimensions
 	// support, serialization skipped so this block owns its own output).
 	// An unset height falls back to the site-wide default from Settings →
-	// Venues; unset there too means the aspect ratio shapes the block.
+	// Maps; unset there too means the aspect ratio shapes the block.
 	const heightValue =
 		getDimensionValue( attributes, 'height' ) ??
-		toSiteDefaultDimension( getFromSettings( 'venueMapHeight' ) );
+		toSiteDefaultDimension( getFromSettings( 'mapHeight' ) );
 	const heightPx = parsePxDimension( heightValue );
 	const blockProps = useBlockProps();
 
@@ -340,7 +316,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// and the "has value" check on the Scale ToolsPanelItem mirror what
 	// apply_block_attribute_defaults() stamps on the block. Fall back to
 	// SCALE_DEFAULT if Settings carries anything outside the allow-list.
-	const rawSiteScale = getFromSettings( 'venueMapScale' );
+	const rawSiteScale = getFromSettings( 'mapScale' );
 	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
 		? rawSiteScale
 		: SCALE_DEFAULT;
@@ -509,30 +485,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 		venuePostType,
 		combo: activeCombo,
 	} );
-
-	// Keep the href in sync with a preset link destination so toggling the
-	// dropdown doesn't leave a stale URL behind. We only auto-write when a
-	// preset is chosen; `custom` lets the user edit the field freely.
-	useEffect( () => {
-		if (
-			LINK_DESTINATION_OPENSTREETMAP === linkDestination ||
-			LINK_DESTINATION_GOOGLE === linkDestination
-		) {
-			const computed = buildExternalMapUrl(
-				linkDestination,
-				latitude,
-				longitude,
-				zoom,
-			);
-			if ( computed && computed !== href ) {
-				setAttributes( { href: computed } );
-			}
-		} else if ( LINK_DESTINATION_NONE === linkDestination && href ) {
-			setAttributes( { href: '' } );
-		}
-		// linkTarget/rel intentionally excluded — users edit them directly.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ linkDestination, latitude, longitude, zoom ] );
 
 	const onResizeStop = ( event, direction, elt, delta ) => {
 		// ResizableBox hands us the pixel delta from resize start; combine
@@ -767,7 +719,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 				<ToolsPanelItem
 					label={ __( 'Aspect ratio', 'gatherpress' ) }
 					hasValue={ () =>
-						'' !== ( aspectRatio ?? '' ) &&
+						'' !== aspectRatio &&
 						'2/1' !== aspectRatio
 					}
 					onDeselect={ () =>
@@ -865,9 +817,9 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 									onClick={ onToggle }
 									aria-expanded={ isOpen }
 									isActive={
-										Boolean( href ) &&
-										LINK_DESTINATION_NONE !==
-											linkDestination
+										LINK_DESTINATION_CUSTOM === linkDestination
+											? Boolean( href )
+											: LINK_DESTINATION_NONE !== linkDestination
 									}
 								/>
 							) }
@@ -881,14 +833,14 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 									<SelectControl
 										__next40pxDefaultSize
 										label={ __( 'Link to', 'gatherpress' ) }
-										value={
-											linkDestination ||
-											LINK_DESTINATION_NONE
-										}
+										value={ linkDestination }
 										options={ linkDestinationOptions }
+										// The page makes a map service's link from the
+										// venue it shows, so only a custom URL is saved.
 										onChange={ ( value ) =>
 											setAttributes( {
 												linkDestination: value,
+												href: '',
 											} )
 										}
 									/>
@@ -909,7 +861,6 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 										/>
 									) }
 									{ LINK_DESTINATION_NONE !==
-										linkDestination &&
 										linkDestination && (
 										<>
 											<ToggleControl

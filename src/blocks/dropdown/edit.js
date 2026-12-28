@@ -37,7 +37,13 @@ import { applyFilters } from '@wordpress/hooks';
  * Internal dependencies
  */
 import {
+	getBorderThickness,
+	getColor,
+	getDropdownId,
+	getDropdownStyles,
+	getPlainText,
 	getSelectedItemReset,
+	needsNewDropdownId,
 	useIsBlockOrDescendantSelected,
 } from './helpers';
 
@@ -110,9 +116,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ isDropdownOrChildSelected, selectedBlockId, clientId, isExpanded ] );
 
-	// Generate a persistent unique ID for the dropdown if not already set.
+	// Generate a persistent unique ID for the dropdown if it has none, or none
+	// that can be used in a CSS selector.
 	useEffect( () => {
-		if ( ! dropdownId ) {
+		if ( needsNewDropdownId( dropdownId ) ) {
 			const newDropdownId = `dropdown-${ uuidv4() }`;
 			setAttributes( { dropdownId: newDropdownId } );
 		}
@@ -120,7 +127,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 
 	// Update `metadata.name` with the label value for the List View.
 	useEffect( () => {
-		const currentLabel = label || __( 'Dropdown', 'gatherpress' );
+		const currentLabel = getPlainText( label ) || __( 'Dropdown', 'gatherpress' );
 		const currentMetadata =
 			select( 'core/block-editor' ).getBlockAttributes( clientId )
 				?.metadata || {};
@@ -148,57 +155,17 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ actAsSelect, innerBlocks, selectedIndex, setAttributes ] );
 
+	// In select mode the label is the selected item's text. An index without an
+	// item is reset above.
 	useEffect( () => {
-		// Ensure this effect only runs when `actAsSelect` is enabled.
-		if ( ! actAsSelect ) {
+		const item = actAsSelect ? innerBlocks[ selectedIndex ] : null;
+
+		if ( ! item ) {
 			return;
 		}
-
-		// Validate innerBlocks exists and has items
-		if ( ! Array.isArray( innerBlocks ) || ! innerBlocks.length ) {
-			return;
-		}
-
-		// Validate selectedIndex is within bounds
-		if ( 0 > selectedIndex || selectedIndex >= innerBlocks.length ) {
-			return;
-		}
-
-		const selectedBlock = innerBlocks[ selectedIndex ];
-		const selectedBlockText = selectedBlock?.attributes?.text || '';
-
-		// Parse and extract plain text to remove any markup.
-		const plainTextLabel = new DOMParser()
-			.parseFromString( selectedBlockText, 'text/html' )
-			.body.textContent.trim();
-
-		// Update the label if it differs from the current one.
-		if ( plainTextLabel && plainTextLabel !== label ) {
-			setAttributes( { label: plainTextLabel } );
-		}
-	}, [ actAsSelect, selectedIndex, innerBlocks, label, setAttributes ] );
-
-	useEffect( () => {
-		// Only run if actAsSelect is enabled and there are inner blocks
-		if ( ! actAsSelect || ! innerBlocks.length ) {
-			return;
-		}
-
-		// Check if selectedIndex is valid
-		if ( 0 > selectedIndex || selectedIndex >= innerBlocks.length ) {
-			return;
-		}
-
-		const selectedBlockText =
-			innerBlocks[ selectedIndex ]?.attributes?.text || '';
-
-		// Parse the selected block's text to remove any HTML markup.
-		const plainTextLabel = new DOMParser()
-			.parseFromString( selectedBlockText, 'text/html' )
-			.body.textContent.trim();
 
 		const newLabel =
-			plainTextLabel ||
+			getPlainText( item.attributes.text ) ||
 			__( 'Item', 'gatherpress' ) + ` ${ selectedIndex + 1 }`;
 
 		// Only update if the label has changed
@@ -207,25 +174,10 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 		}
 	}, [ innerBlocks, actAsSelect, selectedIndex, label, setAttributes ] );
 
-	const dropdownStyles = `
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item {
-			padding: ${ parseInt( itemPadding?.top || 0, 10 ) }px
-				${ parseInt( itemPadding?.right || 0, 10 ) }px
-				${ parseInt( itemPadding?.bottom || 0, 10 ) }px
-				${ parseInt( itemPadding?.left || 0, 10 ) }px;
-			color: ${ itemTextColor || 'inherit' };
-			background-color: ${ itemBgColor || 'transparent' };
-		}
-
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item:hover {
-			color: ${ itemHoverTextColor || 'inherit' };
-			background-color: ${ itemHoverBgColor || 'transparent' };
-		}
-
-		#${ dropdownId } .wp-block-gatherpress-dropdown-item:not(:first-child) {
-			border-top: ${ itemDividerThickness || 1 }px solid ${ itemDividerColor || 'transparent' };
-		}
-	`;
+	// Only checked values go into the canvas styles, as on the page, so a
+	// saved setting cannot add CSS rules to the editor.
+	const safeDropdownId = getDropdownId( dropdownId );
+	const dropdownStyles = getDropdownStyles( attributes );
 
 	// Toggle dropdown visibility.
 	const handleToggle = () => {
@@ -288,7 +240,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<RangeControl
 						__next40pxDefaultSize
 						label={ __( 'Dropdown Border Thickness', 'gatherpress' ) }
-						value={ dropdownBorderThickness || 1 }
+						value={ getBorderThickness( dropdownBorderThickness ) }
 						onChange={ ( value ) =>
 							setAttributes( { dropdownBorderThickness: value } )
 						}
@@ -316,7 +268,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					<RangeControl
 						__next40pxDefaultSize
 						label={ __( 'Item Divider Thickness', 'gatherpress' ) }
-						value={ itemDividerThickness || 1 }
+						value={ itemDividerThickness ?? 1 }
 						onChange={ ( value ) =>
 							setAttributes( { itemDividerThickness: value } )
 						}
@@ -429,12 +381,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 								value={ selectedIndex }
 								options={ innerBlocks.map( ( block, index ) => {
 									// Parse and extract plain text to remove markup.
-									const plainTextLabel = new DOMParser()
-										.parseFromString(
-											block.attributes.text || '',
-											'text/html',
-										)
-										.body.textContent.trim();
+									const plainTextLabel = getPlainText( block.attributes.text );
 
 									/* translators: %d is the index of the item. */
 									const labelTemplate = __(
@@ -480,11 +427,11 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					href="#"
 					role="button"
 					aria-expanded={ isExpanded }
-					aria-controls={ dropdownId }
+					aria-controls={ safeDropdownId }
 					tabIndex={ 0 }
 					className="wp-block-gatherpress-dropdown__trigger"
 					style={ {
-						color: labelTextColor,
+						color: getColor( labelTextColor, undefined ),
 					} }
 				>
 					{ triggerLabel }
@@ -496,7 +443,7 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					href="#"
 					role="button"
 					aria-expanded={ isExpanded }
-					aria-controls={ dropdownId }
+					aria-controls={ safeDropdownId }
 					tabIndex={ 0 }
 					className="wp-block-gatherpress-dropdown__trigger"
 					value={ label }
@@ -506,19 +453,19 @@ const Edit = ( { attributes, setAttributes, clientId, context } ) => {
 					allowedFormats={ [] }
 					placeholder={ __( 'Dropdown Label…', 'gatherpress' ) }
 					style={ {
-						color: labelTextColor,
+						color: getColor( labelTextColor, undefined ),
 					} }
 				/>
 			) }
 
 			<style>{ dropdownStyles }</style>
 			<div
-				id={ dropdownId }
+				id={ safeDropdownId }
 				className="wp-block-gatherpress-dropdown__menu"
 				style={ {
 					display: isExpanded ? 'block' : 'none',
-					backgroundColor: itemBgColor,
-					border: `${ dropdownBorderThickness || 1 }px solid ${ dropdownBorderColor || '#000000' }`,
+					backgroundColor: getColor( itemBgColor, undefined ),
+					border: `${ getBorderThickness( dropdownBorderThickness ) }px solid ${ getColor( dropdownBorderColor, '#000000' ) }`,
 					borderRadius: `${ dropdownBorderRadius || 0 }px`,
 					width: dropdownWidth,
 				} }

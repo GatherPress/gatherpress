@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+RSVPs keep their response, their attendee and the date of a repeating event they're for when you move events with WordPress's Export and Import tools or `wp export`, and importing an event again no longer repeats its schedule.

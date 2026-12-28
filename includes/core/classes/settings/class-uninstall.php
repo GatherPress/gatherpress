@@ -282,7 +282,7 @@ final class Uninstall extends Base {
 					/* translators: %s: Plural post type label (e.g. "Events"). */
 					__(
 						// phpcs:disable Generic.Files.LineLength.TooLong -- One translator string, kept whole.
-						'Removes all %s with their meta and revisions, the RSVPs recorded against them, and the table that holds their dates.',
+						'Removes all %s with their meta, revisions, and statuses, the RSVPs recorded against them, and the table that holds their dates. If another plugin stores its own events with GatherPress, those posts stay, but their dates and other GatherPress details are removed.',
 						// phpcs:enable Generic.Files.LineLength.TooLong
 						'gatherpress'
 					),
@@ -329,7 +329,7 @@ final class Uninstall extends Base {
 					/* translators: 1: Plural post type label ("Venues"), 2: Plural post type label ("Events"). */
 					__(
 						// phpcs:disable Generic.Files.LineLength.TooLong -- One translator string, kept whole.
-						'Removes all %1$s with their meta and revisions, and the internal terms GatherPress keeps to connect %2$s to them.',
+						'Removes all %1$s with their meta and revisions, and the internal terms GatherPress keeps to connect %2$s to them. If another plugin stores its own venues with GatherPress, those posts stay, but their addresses and other GatherPress details are removed.',
 						// phpcs:enable Generic.Files.LineLength.TooLong
 						'gatherpress'
 					),

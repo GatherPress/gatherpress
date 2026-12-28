@@ -274,7 +274,7 @@ export const buildComboKey = ( zoom, width, height, mapType = 'roadmap' ) =>
 /**
  * Parse an aspect-ratio string (e.g. "16/9" or "4:3") into a float.
  *
- * Mirrors the server-side `Venue\Map::parse_aspect_ratio()` so the editor
+ * Mirrors the server-side `Map\Options::parse_aspect_ratio()` so the editor
  * can derive auto dimensions from the ratio without a round-trip to PHP.
  * Returns null for unparsable input.
  *

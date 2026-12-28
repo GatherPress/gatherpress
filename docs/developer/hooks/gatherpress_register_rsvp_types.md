@@ -36,7 +36,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/response/class-provider-registry.php:215](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/response/class-provider-registry.php#L215)
+- [includes/core/classes/rsvp/response/class-provider-registry.php:262](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/response/class-provider-registry.php#L262)
 ```php
 do_action( 'gatherpress_register_rsvp_types', $this )
 ```

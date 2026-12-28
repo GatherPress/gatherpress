@@ -16,6 +16,8 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Repeat\Venues as Rule_Venues;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Post;
@@ -241,8 +243,18 @@ final class Geo_Sync {
 			return;
 		}
 
+		// A draft can share a public venue's slug, whose term and events those are.
+		// When neither venue is public, the location goes whichever owns the term.
+		$owner = $shadow_source->get_post_from_term_slug( $term->slug, $venue->post_type );
+
+		if ( $owner?->ID !== $venue->ID && self::is_public( $owner ) ) {
+			return;
+		}
+
 		$event_ids = get_objects_in_term( $term->term_id, $taxonomy );
 		$event_ids = array_map( 'intval', is_array( $event_ids ) ? $event_ids : array() );
+		// An event with the term only for a repeat rule has a copy of its own venue's location.
+		$event_ids = array_values( array_diff( $event_ids, Rule_Venues::only_carrying( array( $term->term_id ) ) ) );
 
 		// One query for every event's meta, rather than one per event in write().
 		update_meta_cache( 'post', $event_ids );
@@ -395,7 +407,7 @@ final class Geo_Sync {
 		$event      = new Event( $event_id );
 		$has_passed = $event->has_event_past();
 
-		// has_event_past() reads only a series' first date, so a series with dates
+		// has_event_past() reads only a series' first occurrence, so a series with occurrences
 		// still to come counts as upcoming and its venue's location keeps following.
 		if ( $has_passed ) {
 			$primary    = $event->occurrences()->primary();
@@ -412,7 +424,15 @@ final class Geo_Sync {
 			return null;
 		}
 
-		$venue_post = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event_id );
+		// The event's own venue, not the one of an occurrence being shown.
+		$current  = Current::get_instance();
+		$previous = $current->replace( $event_id, array() );
+
+		try {
+			$venue_post = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event_id );
+		} finally {
+			$current->replace( $event_id, $previous );
+		}
 
 		// Only a published venue without a password shares its location, so a
 		// draft, private or protected venue's address never leaks through an event.

@@ -47,6 +47,51 @@ function getVariationEntries() {
 	return entries;
 }
 
+// Counts the lines that run, for the E2E coverage report. Before the other loaders,
+// so it counts the lines of `src/` as they are written.
+const coverageRules = process.env.E2E_COVERAGE
+	? [
+		{
+			test: /\.js$/,
+			include: path.resolve( process.cwd(), 'src' ),
+			enforce: 'pre',
+			loader: 'babel-loader',
+			options: {
+				babelrc: false,
+				configFile: false,
+				parserOpts: { plugins: [ 'jsx' ] },
+				plugins: [ 'babel-plugin-istanbul' ],
+			},
+		},
+	]
+	: [];
+
+/**
+ * Imports `@wordpress/a11y` in view scripts as an ordinary, static import.
+ *
+ * By default it becomes `await import()`. The page doesn't wait for a script that awaits, so WordPress could
+ * start the blocks before their callbacks were there, and those never ran.
+ *
+ * @since TBD
+ *
+ * @param {Object} plugin A webpack plugin of the script-modules config.
+ *
+ * @return {Object} The plugin, or its replacement.
+ */
+function withStaticA11y( plugin ) {
+	const { constructor: Plugin, options } = plugin;
+
+	if ( 'DependencyExtractionWebpackPlugin' !== Plugin.name ) {
+		return plugin;
+	}
+
+	return new Plugin( {
+		...options,
+		requestToExternalModule: ( request ) =>
+			'@wordpress/a11y' === request ? `module ${ request }` : undefined,
+	} );
+}
+
 module.exports = [
 	// The scripts (classic) config, with the project's extra entries. This
 	// replaces defaultConfig[ 0 ] rather than being appended alongside it —
@@ -57,6 +102,11 @@ module.exports = [
 			...defaultConfig[ 0 ].entry(),
 			admin_style: path.resolve( process.cwd(), 'src', 'admin.scss' ),
 			email: path.resolve( process.cwd(), 'src/email', 'index.js' ),
+			event_list: path.resolve(
+				process.cwd(),
+				'src/event-list',
+				'index.js',
+			),
 			editor: path.resolve( process.cwd(), 'src', 'editor.js' ),
 			panels: path.resolve( process.cwd(), 'src/panels', 'index.js' ),
 			modals: path.resolve( process.cwd(), 'src/modals', 'index.js' ),
@@ -109,6 +159,7 @@ module.exports = [
 		module: {
 			...defaultConfig[ 0 ].module,
 			rules: [
+				...coverageRules,
 				...defaultConfig[ 0 ].module.rules.filter(
 					( rule ) =>
 						! /\\\.\(bmp\|png\|jpe\?g\|gif\|webp\)\$/i.test(
@@ -149,6 +200,11 @@ module.exports = [
 	// A distinct chunk filename keeps the two chunk namespaces apart.
 	{
 		...defaultConfig[ 1 ],
+		plugins: defaultConfig[ 1 ].plugins.map( withStaticA11y ),
+		module: {
+			...defaultConfig[ 1 ].module,
+			rules: [ ...coverageRules, ...defaultConfig[ 1 ].module.rules ],
+		},
 		output: {
 			...defaultConfig[ 1 ].output,
 			chunkFilename: '[id].module.js',

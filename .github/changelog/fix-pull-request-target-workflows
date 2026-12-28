@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Run the `@since` tag check, the changelog check, Props Bot and Credits Sync again. GitHub blocks the `pull_request_target` trigger on public repositories by default since December 2, 2026, so these workflows had stopped starting. They now run on `pull_request`, or on the push a merge makes to `develop` for Credits Sync.

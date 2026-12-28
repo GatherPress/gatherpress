@@ -35,6 +35,15 @@ final class Roles extends Base {
 	use Singleton;
 
 	/**
+	 * The user roles already read in this request, by site and language.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, array<string, SettingsOption>>
+	 */
+	private array $user_roles = array();
+
+	/**
 	 * Get the slug for the roles settings page.
 	 *
 	 * @since 0.34.0
@@ -108,15 +117,29 @@ final class Roles extends Base {
 	/**
 	 * Retrieve a list of user roles.
 	 *
+	 * Reading the roles builds the whole settings tree, and an attendee list
+	 * asks for them for each attendee and each comparison as it sorts. So the
+	 * list is read once per request, and a role added with `gatherpress_roles`
+	 * after that isn't in it. The labels are translated and a network's sites
+	 * can have their own roles, so each language and site has its own list.
+	 *
 	 * @since 0.34.0
+	 * @since TBD    Reads the roles once per request.
 	 *
 	 * @return array<string, SettingsOption> An array containing user roles and their corresponding settings.
 	 */
 	public function get_user_roles(): array {
-		$sub_pages = Settings::get_instance()->get_sub_pages();
+		$key = sprintf( '%d_%s', get_current_blog_id(), determine_locale() );
 
-		// The sub-pages array is filterable, so a site can drop the roles section entirely.
-		return $sub_pages['roles_settings']['sections']['roles']['options'] ?? array();
+		// An empty list is read again, in case the roles weren't registered yet.
+		if ( empty( $this->user_roles[ $key ] ) ) {
+			$sub_pages = Settings::get_instance()->get_sub_pages();
+
+			// The sub-pages array is filterable, so a site can drop the roles section entirely.
+			$this->user_roles[ $key ] = $sub_pages['roles_settings']['sections']['roles']['options'] ?? array();
+		}
+
+		return $this->user_roles[ $key ];
 	}
 
 	/**

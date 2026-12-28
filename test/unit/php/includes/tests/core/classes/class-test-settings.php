@@ -311,7 +311,7 @@ class Test_Settings extends Base {
 			'mapTileUrl',
 			'mapTileAttribution',
 			'datetimeSeparator',
-			'venuesMapsSettingsUrl',
+			'mapsSettingsUrl',
 		);
 
 		foreach ( $expected_config_keys as $key ) {
@@ -326,6 +326,12 @@ class Test_Settings extends Base {
 				sprintf( 'Failed to assert %s is not in settings (should be in config).', $key )
 			);
 		}
+
+		$this->assertStringEndsWith(
+			'edit.php?post_type=gatherpress_event&page=gatherpress_maps_settings',
+			$settings['gatherpress']['config']['mapsSettingsUrl'],
+			'Failed to assert the Maps settings URL names the registered page.'
+		);
 
 		// Verify it preserves existing gatherpress keys.
 		$existing = array(
@@ -1246,6 +1252,73 @@ class Test_Settings extends Base {
 			'',
 			$result,
 			'Should return empty string when sub pages are empty'
+		);
+	}
+
+	/**
+	 * Null stays null outside GatherPress settings pages.
+	 *
+	 * WordPress only matches the current page against the submenu while the value
+	 * is null, so an empty string leaves other plugins' items without a highlight.
+	 *
+	 * @since TBD
+	 * @covers ::select_menu
+	 *
+	 * @return void
+	 */
+	public function test_select_menu_keeps_null_on_other_pages(): void {
+		$instance = $this->getMockBuilder( Settings::class )
+			->setMethods( array( 'get_sub_pages' ) )
+			->disableOriginalConstructor()
+			->getMock();
+
+		Utility::set_and_get_hidden_property( $instance, 'current_page', 'another_plugin_page' );
+
+		$instance->method( 'get_sub_pages' )
+			->willReturn(
+				array(
+					'test_page' => array(
+						'name' => 'Test Page',
+					),
+				)
+			);
+
+		$this->assertNull(
+			$instance->select_menu( null ),
+			'Should return null unchanged when the current page is not a GatherPress settings page'
+		);
+	}
+
+	/**
+	 * Null becomes the main settings page on a GatherPress settings page.
+	 *
+	 * @since TBD
+	 * @covers ::select_menu
+	 *
+	 * @return void
+	 */
+	public function test_select_menu_replaces_null_on_settings_page(): void {
+		$instance = $this->getMockBuilder( Settings::class )
+			->setMethods( array( 'get_sub_pages' ) )
+			->disableOriginalConstructor()
+			->getMock();
+
+		Utility::set_and_get_hidden_property( $instance, 'current_page', 'gatherpress_test_page' );
+		Utility::set_and_get_hidden_property( $instance, 'main_sub_page', 'main_page' );
+
+		$instance->method( 'get_sub_pages' )
+			->willReturn(
+				array(
+					'test_page' => array(
+						'name' => 'Test Page',
+					),
+				)
+			);
+
+		$this->assertSame(
+			'gatherpress_main_page',
+			$instance->select_menu( null ),
+			'Should return prefixed main sub page when WordPress passes null on a settings page'
 		);
 	}
 
@@ -3294,14 +3367,14 @@ class Test_Settings extends Base {
 		update_option(
 			Settings::OPTION_NAME,
 			array(
-				'map_platform'          => 'google',
-				'venue_map_render_mode' => 'interactive',
+				'map_platform'    => 'google',
+				'map_render_mode' => 'interactive',
 			)
 		);
 
 		$matching_conditions = array(
-			'map_platform'          => 'google',
-			'venue_map_render_mode' => 'interactive',
+			'map_platform'    => 'google',
+			'map_render_mode' => 'interactive',
 		);
 		$this->assertTrue(
 			Utility::invoke_hidden_method(
@@ -3313,8 +3386,8 @@ class Test_Settings extends Base {
 
 		// Flip one key out of band — overall result must drop to false.
 		$mixed_conditions = array(
-			'map_platform'          => 'google',
-			'venue_map_render_mode' => 'static',
+			'map_platform'    => 'google',
+			'map_render_mode' => 'static',
 		);
 		$this->assertFalse(
 			Utility::invoke_hidden_method(
@@ -4393,5 +4466,27 @@ class Test_Settings extends Base {
 			$html,
 			'Failed to assert the preview watches the Custom field.'
 		);
+	}
+
+	/**
+	 * The editor gets the RSVP window units as a list, so they stay in order.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_sends_the_window_units(): void {
+		$config = Settings::get_instance()->add_editor_settings( array() )['gatherpress']['config'];
+
+		$this->assertSame(
+			array(
+				'hours' => 168,
+				'name'  => 'Weeks',
+			),
+			$config['rsvpWindowUnits'][2]
+		);
+		$this->assertSame( 24, $config['defaultRsvpWindowUnit'] );
 	}
 }

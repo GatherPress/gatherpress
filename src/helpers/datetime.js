@@ -773,7 +773,7 @@ export function convertPHPToMomentFormat( format ) {
  * @return {Array<{type: string, value: string}>} The tokens, in order.
  */
 export function tokenizePHPDateFormat( format ) {
-	return ( String( format ).match( /(?:\\.?)+|./gs ) ?? [] ).map(
+	return ( String( format ).match( /(?:\\.?)+|./gsu ) ?? [] ).map(
 		( value ) => ( {
 			type: value.startsWith( '\\' ) ? 'literal' : 'char',
 			value,
@@ -814,13 +814,15 @@ export function dateTimePreview() {
 /**
  * Split a PHP datetime format into its date part and its time part.
  *
- * The part that comes first ends where the other begins, so escaped text stays
- * with the part it sits in: German '\U\h\r' in 'j. F Y, H:i \U\h\r' belongs to
- * the time. Escaped words and spaces that lead from the date into the time,
- * such as German '\u\m' in 'j. F Y \u\m H:i', belong to neither part.
- * Timezone characters are left out of both.
+ * A piece ends where one of the other kind begins, so escaped text stays with
+ * the piece it sits in: German '\U\h\r' in 'j. F Y, H:i \U\h\r' belongs to the
+ * time. Escaped words and spaces that lead from the date into the time, such as
+ * German '\u\m' in 'j. F Y \u\m H:i', belong to neither part. A date with the
+ * time in its middle is put back together: 'F j g:i a, Y' has the date
+ * 'F j, Y'. Timezone characters are left out of both parts, with any brackets
+ * around only them.
  *
- * Mirrors `Utility::split_date_time_format()`. The characters come from
+ * Keep the same as `Date_Format` in PHP. The characters come from
  * `Utility::time_format_chars()` and `Utility::non_time_format_chars()`
  * through the editor settings.
  *
@@ -839,52 +841,226 @@ function splitPHPDateTimeFormat( format ) {
 		return null;
 	}
 
-	const timezoneChars = timeFormatChars.filter( ( char ) =>
-		nonTimeFormatChars.includes( char ),
+	const pieces = splitIntoPieces(
+		tokenizePHPDateFormat( format ),
+		timeFormatChars,
+		nonTimeFormatChars,
 	);
-	const dateChars = nonTimeFormatChars.filter(
-		( char ) => ',' !== char && ! timezoneChars.includes( char ),
-	);
-	const timeChars = timeFormatChars.filter(
-		( char ) => ! timezoneChars.includes( char ),
-	);
-	const tokens = tokenizePHPDateFormat( format );
-	const dateAt = findFormatChar( tokens, dateChars );
-	const timeAt = findFormatChar( tokens, timeChars );
-	let date = -1 === dateAt ? [] : tokens;
-	let time = -1 === timeAt ? [] : tokens;
-
-	// With both parts present, the one that comes first ends where the other
-	// one starts.
-	if ( -1 !== dateAt && -1 !== timeAt ) {
-		const boundary = Math.max( dateAt, timeAt );
-		const first = tokens.slice( 0, boundary );
-		const last = tokens.slice( boundary );
-
-		[ date, time ] =
-			dateAt < timeAt ? [ dropLeadIn( first ), last ] : [ last, first ];
-	}
 
 	return {
-		date: joinFormatTokens( date, timezoneChars ),
-		time: joinFormatTokens( time, timezoneChars ),
+		date: joinPieces( pieces, 'date' ),
+		time: joinPieces( pieces, 'time' ),
 	};
 }
 
 /**
- * Find the first token that is one of the given format characters.
+ * Split format tokens into pieces that are each only a date or only a time.
  *
- * @since 0.36.0
+ * Anything before the first format character goes with the first piece.
+ * Timezone characters, which are in both lists, are left out, with any brackets
+ * around only them.
+ *
+ * @since TBD
+ *
+ * @param {Array<{type: string, value: string}>} tokens             - The format tokens.
+ * @param {string[]}                             timeFormatChars    - The characters that aren't a date.
+ * @param {string[]}                             nonTimeFormatChars - The characters that aren't a time.
+ *
+ * @return {Array<{kind: string, tokens: Array}>} The pieces, in order. None for a format with no date or time.
+ */
+function splitIntoPieces( tokens, timeFormatChars, nonTimeFormatChars ) {
+	const timezoneChars = timeFormatChars.filter( ( char ) => nonTimeFormatChars.includes( char ) );
+	const pieces = [];
+	let lead = [];
+
+	dropBracketedTimezones( tokens, timezoneChars ).forEach( ( token ) => {
+		// An escaped token starts with a backslash, so it is in neither list.
+		const isTime = timeFormatChars.includes( token.value );
+		const isDate = ',' !== token.value && nonTimeFormatChars.includes( token.value );
+		const last = pieces.at( -1 );
+
+		if ( isTime && isDate ) {
+			// The space before it goes too, so 'a T,' leaves 'a,'.
+			if ( last && isBlank( last.tokens.at( -1 ) ) ) {
+				last.tokens.pop();
+			}
+
+			return;
+		}
+
+		const kind = isDate ? 'date' : 'time';
+
+		if ( ( isTime || isDate ) && last?.kind !== kind ) {
+			// An opening bracket goes with what it opens: 'g:i a (l)' leaves 'g:i a'.
+			if ( [ '(', '[' ].includes( last?.tokens.at( -1 ).value ) ) {
+				lead.push( last.tokens.pop() );
+			}
+
+			pieces.push( { kind, tokens: [ ...lead, token ] } );
+			lead = [];
+		} else {
+			( last?.tokens ?? lead ).push( token );
+		}
+	} );
+
+	return pieces;
+}
+
+/**
+ * The opening bracket for each closing one. A format can have them escaped.
+ *
+ * @since TBD
+ *
+ * @type {Object}
+ */
+const BRACKETS = { ')': '(', ']': '[', '\\)': '\\(', '\\]': '\\[' };
+
+/**
+ * Drop the brackets that hold a timezone and no other text, with the timezone.
+ *
+ * The space before them goes too, so 'g:i a (T)' leaves 'g:i a'. Brackets
+ * without a timezone stay, since someone meant them to be there.
+ *
+ * @since TBD
+ *
+ * @param {Array<{type: string, value: string}>} tokens        - The format tokens.
+ * @param {string[]}                             timezoneChars - The timezone characters.
+ *
+ * @return {Array<{type: string, value: string}>} The tokens without those brackets.
+ */
+function dropBracketedTimezones( tokens, timezoneChars ) {
+	let kept = [];
+
+	// A run of escaped characters is split, so a bracket in one can be found.
+	const split = tokens.flatMap( ( { type, value } ) =>
+		( 'literal' === type ? value.match( /\\.?/gsu ) : [ value ] ).map( ( part ) => ( { type, value: part } ) ),
+	);
+
+	split.forEach( ( token ) => {
+		const opening = BRACKETS[ token.value ];
+
+		// Only a closing bracket needs a look back, which a long format would make slow for each character.
+		if ( ! opening ) {
+			kept.push( token );
+			return;
+		}
+
+		const values = kept.map( ( { value } ) => value );
+		const start = values.lastIndexOf( opening );
+		const inside = values.slice( start + 1 );
+		const other = inside.filter( ( value ) => ! timezoneChars.includes( value ) );
+
+		// Letters, digits, escaped text and other brackets are worth keeping these for.
+		if ( -1 === start || other.length === inside.length || /[\p{L}\p{N}\\()[\]]/u.test( other.join( '' ) ) ) {
+			kept.push( token );
+			return;
+		}
+
+		kept = kept.slice( 0, 0 < start && isBlank( kept[ start - 1 ] ) ? start - 1 : start );
+	} );
+
+	return kept;
+}
+
+/**
+ * Join the pieces of one kind back into a format.
+ *
+ * Where a piece of the other kind was between two of them, the punctuation
+ * after it separates them, or else the punctuation before it and a space: both
+ * 'F j g:i a, Y' and 'F j, g:i a Y' have the date 'F j, Y'.
+ *
+ * @since TBD
+ *
+ * @param {Array<{kind: string, tokens: Array}>} pieces - The pieces of a format.
+ * @param {string}                               kind   - The kind to keep, `date` or `time`.
+ *
+ * @return {string} The joined format, or an empty string without a piece of that kind.
+ */
+function joinPieces( pieces, kind ) {
+	let joined = [];
+	let after = [];
+
+	pieces.forEach( ( piece, index ) => {
+		if ( kind !== piece.kind ) {
+			after = trailingSeparators( piece.tokens );
+			return;
+		}
+
+		if ( joined.length ) {
+			const before = trailingSeparators( joined );
+
+			joined = [
+				...joined.slice( 0, joined.length - before.length ),
+				...( after.some( isMark )
+					? after
+					: [ ...dropLeadIn( before ), { type: 'char', value: ' ' } ] ),
+			];
+		}
+
+		joined = [ ...joined, ...piece.tokens ];
+
+		if ( 'date' === kind && index < pieces.length - 1 ) {
+			joined = dropLeadIn( joined );
+		}
+	} );
+
+	return joined
+		.slice(
+			joined.findIndex( ( token ) => ! isSeparator( token ) ),
+			joined.length - trailingSeparators( joined ).length,
+		)
+		.map( ( { value } ) => value )
+		.join( '' );
+}
+
+/**
+ * Whether a token is only spaces.
+ *
+ * U+0085 and U+180E are spaces in PHP, but not in JavaScript.
+ *
+ * @since TBD
+ *
+ * @param {{value: string}} token - The format token.
+ *
+ * @return {boolean} True for spaces.
+ */
+const isBlank = ( { value } ) => /^[\s\u0085\u180E]*$/.test( value );
+
+/**
+ * Whether a token separates the parts of a format.
+ *
+ * @since TBD
+ *
+ * @param {{value: string}} token - The format token.
+ *
+ * @return {boolean} True for a space or punctuation.
+ */
+const isSeparator = ( { value } ) => /^[\s\u0085\u180E:,\-/.]$/.test( value );
+
+/**
+ * Whether a separator is punctuation, rather than a space.
+ *
+ * @since TBD
+ *
+ * @param {{value: string}} token - The separator's token.
+ *
+ * @return {boolean} True for punctuation.
+ */
+const isMark = ( token ) => ! isBlank( token );
+
+/**
+ * The separators that format tokens end with.
+ *
+ * @since TBD
  *
  * @param {Array<{type: string, value: string}>} tokens - The format tokens.
- * @param {string[]}                             chars  - The format characters to look for.
  *
- * @return {number} The token's index, or -1 when none of them is used.
+ * @return {Array<{type: string, value: string}>} The tokens after the last one that is not a separator.
  */
-function findFormatChar( tokens, chars ) {
-	return tokens.findIndex(
-		( { type, value } ) => 'char' === type && chars.includes( value ),
-	);
+function trailingSeparators( tokens ) {
+	const last = tokens.findLastIndex( ( token ) => ! isSeparator( token ) );
+
+	return tokens.slice( last + 1 );
 }
 
 /**
@@ -901,31 +1077,10 @@ function findFormatChar( tokens, chars ) {
  */
 function dropLeadIn( tokens ) {
 	const end = tokens.findLastIndex(
-		( { type, value } ) => 'char' === type && '' !== value.trim(),
+		( token ) => 'char' === token.type && ! isBlank( token ),
 	);
 
 	return tokens.slice( 0, end + 1 );
-}
-
-/**
- * Join format tokens back into a format, trimming the separators at its ends.
- *
- * @since 0.36.0
- *
- * @param {Array<{type: string, value: string}>} tokens    - The format tokens.
- * @param {string[]}                             skipChars - Format characters to leave out.
- *
- * @return {string} The joined format.
- */
-function joinFormatTokens( tokens, skipChars ) {
-	return tokens
-		.filter(
-			( { type, value } ) =>
-				'literal' === type || ! skipChars.includes( value ),
-		)
-		.map( ( { value } ) => value )
-		.join( '' )
-		.replace( /^[\s:,\-/.]+|[\s:,\-/.]+$/g, '' );
 }
 
 /**

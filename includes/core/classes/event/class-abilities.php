@@ -15,6 +15,7 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -180,7 +181,7 @@ final class Abilities {
 	 * List upcoming events.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Lists a repeating event with its next date.
+	 * @since TBD    Lists a repeating event with its next occurrence.
 	 *
 	 * @param mixed $input Input passed to the ability.
 	 *
@@ -208,16 +209,20 @@ final class Abilities {
 		foreach ( $post_ids as $post_id ) {
 			$event = new Event( $post_id );
 
-			// A series is upcoming by its next date, so that is the date it lists, not its first.
-			$datetime = Current_Occurrence::get_instance()->with(
+			// A series is upcoming by its next occurrence, so that is the occurrence it lists, not its first.
+			list( $title, $datetime ) = Current_Occurrence::get_instance()->with(
 				$post_id,
 				$event->occurrences()->primary(),
-				array( $event, 'get_datetime' )
+				static fn(): array => array( get_the_title( $post_id ), $event->get_datetime() )
 			);
+
+			// The result is data, not HTML, so strip the tags and decode the entities that `get_the_title()` returns.
+			// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
+			$title = wp_strip_all_tags( wp_pre_kses_less_than( $title ) );
 
 			$events[] = array(
 				'id'       => $post_id,
-				'title'    => get_the_title( $post_id ),
+				'title'    => html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ),
 				'url'      => (string) get_permalink( $post_id ),
 				'start'    => $datetime['datetime_start_gmt'],
 				'end'      => $datetime['datetime_end_gmt'],

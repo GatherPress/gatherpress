@@ -8,9 +8,9 @@ The PR coverage check system ensures that new code changes meet minimum test cov
 
 ### Key Features
 
-- **Checks only changed files** in Pull Requests (not entire codebase)
+- **Checks the changed PHP files** in Pull Requests, and all of the JavaScript
 - **Shows uncovered line numbers** so engineers know exactly what needs testing
-- **Centralized configuration** keeps PHPUnit, SonarCloud, and GitHub Actions in sync
+- **Centralized configuration** keeps PHPUnit and GitHub Actions in sync
 - **Exemptions for special cases** like multisite-specific code
 
 ## Files
@@ -18,7 +18,7 @@ The PR coverage check system ensures that new code changes meet minimum test cov
 ### `coverage-config.json`
 
 Centralized configuration file that defines:
-- `minCoverage`: Minimum required coverage percentage (default: 80%)
+- `minCoverage`: Minimum required coverage percentage (100%)
 - `excludePatterns`: Files/directories to exclude from coverage checks
 - `allowLowCoverage`: Files allowed to have coverage below the minimum
 - `allowLowCoverageReason`: Explanation for why certain files are exempt
@@ -32,12 +32,18 @@ Main script that:
 4. Shows coverage percentage and uncovered line numbers for each file
 5. Exits with error code if any files don't meet minimum coverage
 
+### `check-pr-coverage-js.php`
+
+Checks every JavaScript file in `src/`, from Jest's `coverage/clover.xml`, not only the changed ones: deleting a test can lower the coverage of a file the PR doesn't touch. It counts branches as well as lines, as SonarCloud does, so one side of an `if` or a default value that no test uses fails the check too.
+
 ### `validate-coverage-config.php`
 
 Validation script that ensures coverage exclusions are consistent across:
 - `.github/coverage-config.json` (centralized config)
 - `phpunit.xml.dist` (PHPUnit configuration)
 - `sonar-project.properties` (SonarCloud configuration)
+
+It fails when the PR check would skip a JavaScript file that SonarCloud counts. Every file in `src/` needs tests, so don't add one to `excludePatterns` to get a PR through.
 
 ## Usage
 
@@ -81,7 +87,7 @@ The workflow runs automatically on Pull Requests and:
 3. Starts WordPress test environment
 4. Runs PHP unit tests with coverage
 5. Validates configuration consistency
-6. Checks coverage on changed files only
+6. Checks coverage on the changed PHP files and all of the JavaScript
 7. Reports results with uncovered line numbers
 
 ## Configuration
@@ -99,6 +105,8 @@ To exclude a file or directory from coverage checks, add it to `.github/coverage
   ]
 }
 ```
+
+An exclusion here applies only to the PR check. Only leave out what can't have unit tests, such as a template, and leave it out of `sonar-project.properties` too: the validation fails when the PR check would skip a JavaScript file that SonarCloud counts. Don't add an exclusion to raise the number.
 
 ### Allowing Low Coverage Exceptions
 

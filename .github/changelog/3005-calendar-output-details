@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Calendar links and iCal files now show characters such as & and > in event titles and venue names as they appear on the site. Calendar feeds pick up every change, also when several are made in the same second, and iCal files end with the line break the format requires.

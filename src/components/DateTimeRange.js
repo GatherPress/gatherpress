@@ -127,7 +127,7 @@ const DateTimeRange = () => {
 			{ frozen && (
 				<Text id={ FROZEN_NOTE_ID } variant="muted">
 					{ __(
-						'The first date has passed, so it can\'t change. Change the schedule under Repeat schedule.',
+						'This is the first date of the series. It has passed, so it can\'t change. To change later dates, use the Repeat schedule panel.',
 						'gatherpress',
 					) }
 				</Text>

@@ -23,6 +23,9 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use Exception;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Status;
 
 /**
@@ -58,6 +61,15 @@ final class External {
 	public readonly Event $event;
 
 	/**
+	 * What `get_modified_gmt()` gives while an event's entries are written, or null to work it out.
+	 *
+	 * @since TBD
+	 *
+	 * @var string|null
+	 */
+	private ?string $modified_gmt = null;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since 0.34.0
@@ -91,7 +103,7 @@ final class External {
 	 * @return string|false Endpoint URL, or false if the event post can't be resolved.
 	 */
 	public function get_outlook_url(): string|false {
-		return $this->get_endpoint_url( 'outlook' );
+		return $this->get_endpoint_url( Setup::OUTLOOK_SLUG );
 	}
 
 	/**
@@ -176,10 +188,10 @@ final class External {
 
 		$params = array(
 			'action'   => 'TEMPLATE',
-			'text'     => sanitize_text_field( $post->post_title ),
+			'text'     => self::decode( sanitize_text_field( $this->get_title() ) ),
 			'dates'    => sanitize_text_field( $datetime ),
 			'details'  => sanitize_text_field( $description ),
-			'location' => sanitize_text_field( $location ),
+			'location' => self::decode( sanitize_text_field( $location ) ),
 			'sprop'    => 'name:',
 		);
 
@@ -257,12 +269,12 @@ final class External {
 				'v'     => '60',
 				'view'  => 'd',
 				'type'  => '20',
-				'title' => sanitize_text_field( $post->post_title ),
+				'title' => self::decode( sanitize_text_field( $this->get_title() ) ),
 			),
 			array_map( 'sanitize_text_field', $timing ),
 			array(
 				'desc'   => sanitize_text_field( $description ),
-				'in_loc' => sanitize_text_field( $location ),
+				'in_loc' => self::decode( sanitize_text_field( $location ) ),
 			)
 		);
 
@@ -279,9 +291,14 @@ final class External {
 	 * event. The caller is responsible for wrapping one or more of these
 	 * in a `BEGIN:VCALENDAR` envelope (see `Calendar\Setup::get_ical_wrap()`).
 	 *
-	 * @since 0.34.0
+	 * A repeating event gives a block for each of its rules and times of day,
+	 * and for each occurrence with changes of its own. While one of its
+	 * occurrences is shown, it gives that occurrence's block alone.
 	 *
-	 * @return string The VEVENT block, or an empty string when the event post can't be resolved.
+	 * @since 0.34.0
+	 * @since TBD    Gives a repeating event with its rules, and an occurrence with its `RECURRENCE-ID`.
+	 *
+	 * @return string The VEVENT blocks, or an empty string when the event post can't be resolved.
 	 *
 	 * @throws Exception If reading event data fails.
 	 */
@@ -292,24 +309,99 @@ final class External {
 			return '';
 		}
 
+		$series = new Series( $this );
+		$shown  = Current_Occurrence::get_instance()->get( $post->ID );
+		$uid    = 'gatherpress_' . $post->ID;
+		$vevent = '';
+
+		// Read once for all of the entries, since it looks at every occurrence's changes.
+		$this->modified_gmt = null;
+		$this->modified_gmt = $this->get_modified_gmt();
+
+		if ( $series->exists() ) {
+			$vevent = $shown ? $series->get_occurrence_vevent( $shown ) : $series->get_vevents();
+			// Only for an occurrence no rule makes, as another plugin can supply. It must not replace the series.
+			$uid .= $shown ? '_' . $shown['recurrence_id'] : '';
+		}
+
+		$vevent = '' === $vevent ? $this->get_vevent( $this->get_date_lines(), $uid ) : $vevent;
+
+		$this->modified_gmt = null;
+
+		return $vevent;
+	}
+
+	/**
+	 * Name of this event's download, without its extension.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The event's slug, after the date it shows. The download of a whole series has no one date.
+	 */
+	public function get_filename(): string {
+		$post = $this->event->post;
+		$slug = $post->post_name ?? '';
+
+		return $post && $this->event->rules()->all() && ! Current_Occurrence::get_instance()->get( $post->ID )
+			? $slug
+			: $this->event->get_datetime_start( 'Y-m-d' ) . '_' . $slug;
+	}
+
+	/**
+	 * The start and end lines of this event's VEVENT.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] The content lines.
+	 *
+	 * @throws Exception If reading event data fails.
+	 */
+	private function get_date_lines(): array {
 		if ( $this->event->is_all_day() ) {
 			$date_start   = $this->event->get_formatted_datetime( 'Ymd', 'start' );
 			$end_date_str = $this->event->get_formatted_datetime( 'Y-m-d', 'end' );
 			$date_end     = gmdate( 'Ymd', (int) strtotime( $end_date_str . ' +1 day' ) );
-			$dtstart_line = sprintf( 'DTSTART;VALUE=DATE:%s', sanitize_text_field( $date_start ) );
-			$dtend_line   = sprintf( 'DTEND;VALUE=DATE:%s', sanitize_text_field( $date_end ) );
-		} else {
-			$date_start     = $this->event->get_formatted_datetime( 'Ymd', 'start', false );
-			$time_start     = $this->event->get_formatted_datetime( 'His', 'start', false );
-			$date_end       = $this->event->get_formatted_datetime( 'Ymd', 'end', false );
-			$time_end       = $this->event->get_formatted_datetime( 'His', 'end', false );
-			$datetime_start = sprintf( '%sT%sZ', $date_start, $time_start );
-			$datetime_end   = sprintf( '%sT%sZ', $date_end, $time_end );
-			$dtstart_line   = sprintf( 'DTSTART:%s', sanitize_text_field( $datetime_start ) );
-			$dtend_line     = sprintf( 'DTEND:%s', sanitize_text_field( $datetime_end ) );
+
+			return array(
+				sprintf( 'DTSTART;VALUE=DATE:%s', sanitize_text_field( $date_start ) ),
+				sprintf( 'DTEND;VALUE=DATE:%s', sanitize_text_field( $date_end ) ),
+			);
 		}
 
-		$modified_gmt = strtotime( $post->post_modified_gmt );
+		$date_start     = $this->event->get_formatted_datetime( 'Ymd', 'start', false );
+		$time_start     = $this->event->get_formatted_datetime( 'His', 'start', false );
+		$date_end       = $this->event->get_formatted_datetime( 'Ymd', 'end', false );
+		$time_end       = $this->event->get_formatted_datetime( 'His', 'end', false );
+		$datetime_start = sprintf( '%sT%sZ', $date_start, $time_start );
+		$datetime_end   = sprintf( '%sT%sZ', $date_end, $time_end );
+
+		return array(
+			sprintf( 'DTSTART:%s', sanitize_text_field( $datetime_start ) ),
+			sprintf( 'DTEND:%s', sanitize_text_field( $datetime_end ) ),
+		);
+	}
+
+	/**
+	 * One VEVENT block with this event's details, or those of the occurrence it shows.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[]                   $date_lines The content lines that say when it is, such as `DTSTART`.
+	 * @param string                     $uid        The `UID`.
+	 * @param array<string, string>|null $venue      Optional. The venue's public information. Defaults to the event's.
+	 *
+	 * @return string The block, or an empty string when the event post can't be resolved.
+	 *
+	 * @throws Exception If reading event data fails.
+	 */
+	public function get_vevent( array $date_lines, string $uid, ?array $venue = null ): string {
+		$post = $this->event->post;
+
+		if ( ! $post ) {
+			return '';
+		}
+
+		$modified_gmt = strtotime( $this->get_modified_gmt() );
 
 		if ( false === $modified_gmt ) {
 			// DTSTAMP is required by RFC 5545, so an unparsable date still needs one.
@@ -319,7 +411,7 @@ final class External {
 		$datetime_stamp = sprintf( '%sT%sZ', gmdate( 'Ymd', $modified_gmt ), gmdate( 'His', $modified_gmt ) );
 		$last_modified  = $datetime_stamp;
 		$sequence       = $this->get_sequence();
-		$venue          = $this->event->get_public_venue_information();
+		$venue          = $venue ?? $this->event->get_public_venue_information();
 		$location       = $venue['name'];
 		$description    = $this->event->get_calendar_description();
 
@@ -328,30 +420,106 @@ final class External {
 		}
 
 		$permalink   = (string) get_permalink( $post );
-		$summary     = self::escape_ical_text( $post->post_title );
+		$summary     = self::escape_ical_text( self::decode( $this->get_title() ) );
 		$description = self::escape_ical_text( $description );
-		$location    = self::escape_ical_text( $location );
+		$location    = self::escape_ical_text( self::decode( $location ) );
 
-		$args = array(
-			'BEGIN:VEVENT',
+		$properties = array(
 			sprintf( 'URL:%s', esc_url_raw( $permalink ) ),
 			sprintf( 'STATUS:%s', ( new Status( $post->ID ) )->get_ical() ),
-			$dtstart_line,
-			$dtend_line,
+			...$date_lines,
 			sprintf( 'DTSTAMP:%s', sanitize_text_field( $datetime_stamp ) ),
 			sprintf( 'LAST-MODIFIED:%s', sanitize_text_field( $last_modified ) ),
 			sprintf( 'SEQUENCE:%d', $sequence ),
 			sprintf( 'SUMMARY:%s', $summary ),
 			sprintf( 'DESCRIPTION:%s', $description ),
 			sprintf( 'LOCATION:%s', $location ),
-			'UID:gatherpress_' . intval( $post->ID ),
-			'END:VEVENT',
+			'UID:' . $uid,
+		);
+
+		/**
+		 * Filters the property lines of an event's entry in iCal downloads and feeds.
+		 *
+		 * Add, change or remove lines, such as a `CATEGORIES` line. Each is a
+		 * whole content line without its line break, and is folded afterwards.
+		 * Escape text values with `External::escape_ical_text()`. A repeating
+		 * event has an entry for each of its rules and times of day, with an
+		 * `RRULE` line, and for each occurrence with changes of its own, with a
+		 * `RECURRENCE-ID` line. Calendars find an entry again by its `UID`.
+		 *
+		 * @since TBD
+		 *
+		 * @param string[] $properties The property lines, without `BEGIN:VEVENT` and `END:VEVENT`.
+		 * @param int      $post_id    The event post ID.
+		 *
+		 * @return string[] The property lines.
+		 */
+		$properties = (array) apply_filters(
+			'gatherpress_calendar_external_vevent_properties',
+			$properties,
+			$post->ID
 		);
 
 		return implode(
 			"\r\n",
-			array_map( fn( string $line ): string => self::fold_ical_line( $line ), $args )
+			array_map(
+				static fn( mixed $line ): string => self::fold_ical_line( (string) $line ),
+				array( 'BEGIN:VEVENT', ...array_values( $properties ), 'END:VEVENT' )
+			)
 		);
+	}
+
+	/**
+	 * Title of this event, or of the occurrence it shows when that occurrence has its own.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The unfiltered title, or an empty string when the event post can't be resolved.
+	 */
+	private function get_title(): string {
+		$post = $this->event->post;
+
+		return $post ? Occurrence_Overrides::get_instance()->single_title( $post->post_title, $post ) : '';
+	}
+
+	/**
+	 * Turn the HTML entities WordPress stores in a name into the characters they stand for.
+	 *
+	 * A calendar shows plain text, so `Q&amp;A` would appear as written. Decode
+	 * after `sanitize_text_field()`, which encodes a lone `<` again, and before
+	 * `escape_ical_text()`, which escapes a line break that was an entity.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $text The text, as stored.
+	 *
+	 * @return string The plain text. Not safe to print in HTML.
+	 */
+	private static function decode( string $text ): string {
+		return html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	}
+
+	/**
+	 * When this event's VEVENT last changed, in GMT.
+	 *
+	 * The event's own modification time, or that of its occurrences' changes when
+	 * those are later.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when the event post can't be resolved.
+	 */
+	private function get_modified_gmt(): string {
+		$post = $this->event->post;
+
+		if ( ! $post || null !== $this->modified_gmt ) {
+			return (string) $this->modified_gmt;
+		}
+
+		$changed = Occurrence_Overrides::get_instance()->latest_change( $post->ID );
+
+		// Both are `Y-m-d H:i:s`, which sorts as text.
+		return $changed > $post->post_modified_gmt ? $changed : $post->post_modified_gmt;
 	}
 
 	/**
@@ -363,7 +531,7 @@ final class External {
 	 * showing its original date in a subscribed calendar.
 	 *
 	 * The value is seconds since `SEQUENCE_EPOCH`, read from
-	 * `post_modified_gmt`. That field only moves forward, so the sequence is
+	 * `get_modified_gmt()`. That time only moves forward, so the sequence is
 	 * strictly monotonic per event, which is the only thing the property
 	 * requires. It emits around 2.1e8 today and reaches the RFC's INTEGER
 	 * ceiling of 2147483647 in 2088.
@@ -381,17 +549,12 @@ final class External {
 	 * out-of-range INTEGER instead risks clients rejecting the whole VEVENT.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Counts a change to an occurrence's own values.
 	 *
 	 * @return int Non-negative revision number for this event.
 	 */
 	private function get_sequence(): int {
-		$post = $this->event->post;
-
-		if ( ! $post ) {
-			return 0;
-		}
-
-		$modified = strtotime( $post->post_modified_gmt );
+		$modified = strtotime( $this->get_modified_gmt() );
 
 		if ( false === $modified ) {
 			return 0;
@@ -458,7 +621,7 @@ final class External {
 			);
 		}
 
-		$post_url = get_permalink( $post );
+		$post_url = Occurrence_Pages::get_instance()->calendar_base( $post );
 
 		// `get_permalink()` returns a query-string permalink either when the
 		// site has no permalink structure at all, or when the rewrite rules

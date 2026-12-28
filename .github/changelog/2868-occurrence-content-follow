@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep a repeating event occurrence following the event's content when only its title or image changes.

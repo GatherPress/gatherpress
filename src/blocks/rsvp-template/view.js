@@ -8,6 +8,7 @@ import { store, getContext, getElement } from '@wordpress/interactivity';
  */
 import { buildTrustedHtml } from '../../helpers/globals';
 import { postKey } from '../../helpers/interactivity';
+import { isShowingAll, setShowAll } from '../rsvp-response/show-all';
 
 /**
  * Toggle a `.gatherpress--is-visible` / `.gatherpress--is-hidden` class
@@ -63,6 +64,9 @@ const updateEmptyResponseMessages = (
 	}
 };
 
+// The response each block lists. The page comes with the people attending.
+const listedStatus = new WeakMap();
+
 const { state } = store( 'gatherpress', {
 	state: {
 		posts: {},
@@ -74,17 +78,18 @@ const { state } = store( 'gatherpress', {
 			const rsvpResponseElement = element.ref.closest(
 				'.wp-block-gatherpress-rsvp-response',
 			);
+			const status =
+				state.posts[ postKey( context ) ]?.rsvpSelection || 'attending';
+
 			fetch( state.eventApiUrl + '/rsvp-status-html', {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
 				},
 				body: JSON.stringify( {
-					status:
-						state.posts[ postKey( context ) ]?.rsvpSelection ||
-						'attending',
+					status,
 					post_id: context.postId,
-					// Left out of the body when the event isn't kept per date.
+					// Left out of the body when the event isn't kept per occurrence.
 					recurrence_id: context.recurrenceId,
 					block_data: element.ref.dataset.blockTemplate,
 					block_signature: element.ref.dataset.blockSignature,
@@ -119,6 +124,16 @@ const { state } = store( 'gatherpress', {
 
 					// `res.content` is rendered by GatherPress's own `/rsvp-status-html` endpoint.
 					element.ref.before( buildTrustedHtml( res.content ) );
+
+					// The same list stays as the viewer left it. Another one starts with its first attendees.
+					const isSameList =
+						status === ( listedStatus.get( rsvpResponseElement ) ?? 'attending' );
+
+					listedStatus.set( rsvpResponseElement, status );
+					setShowAll(
+						rsvpResponseElement,
+						isSameList && isShowingAll( rsvpResponseElement ),
+					);
 				} )
 				.catch( () => {} );
 		},

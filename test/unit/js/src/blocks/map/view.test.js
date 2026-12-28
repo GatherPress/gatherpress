@@ -153,3 +153,15 @@ describe( 'map Leaflet popup', () => {
 		expect( content.children ).toHaveLength( 0 );
 	} );
 } );
+
+describe( 'map already mounted', () => {
+	it( 'puts no second map over the first', async () => {
+		mockMarker.mockClear();
+		await mountMap( {} );
+
+		expect( stores[ 'gatherpress/map' ].callbacks.init() ).toBeUndefined();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( mockMarker ).toHaveBeenCalledTimes( 1 );
+	} );
+} );

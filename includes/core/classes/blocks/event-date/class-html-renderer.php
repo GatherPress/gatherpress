@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Blocks\Setup;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Repeat_Summary;
+use GatherPress\Core\Event\Repeat\Summary as Repeat_Summary;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Core\User;
@@ -189,29 +189,6 @@ final class Html_Renderer {
 	}
 
 	/**
-	 * Check whether the block appends the timezone, so whichever time it shows is labeled.
-	 *
-	 * Mirrors `isTimezoneAppended()` in src/blocks/event-date/helpers.js.
-	 *
-	 * @since 0.37.0
-	 *
-	 * @return bool True when the timezone is shown.
-	 */
-	private function is_timezone_shown(): bool {
-		$preference = $this->event->get_timezone_preference();
-
-		if ( 'always' === $preference || 'never' === $preference ) {
-			return 'always' === $preference;
-		}
-
-		$show_timezone = (string) ( $this->attributes['showTimezone'] ?? '' );
-
-		return '' !== $show_timezone
-			? 'yes' === $show_timezone
-			: (bool) Settings::get_instance()->get( 'show_timezone' );
-	}
-
-	/**
 	 * Check whether the block shows the viewer's local time.
 	 *
 	 * @since 0.37.0
@@ -220,7 +197,8 @@ final class Html_Renderer {
 	 */
 	private function shows_viewer_time(): bool {
 		return ! empty( $this->attributes['showViewerTime'] )
-			&& $this->is_timezone_shown()
+			// Whichever time the block shows has to be labeled. Mirrors `isTimezoneAppended()` in helpers.js.
+			&& $this->event->shows_timezone( (string) ( $this->attributes['showTimezone'] ?? '' ) )
 			&& Settings::get_instance()->get( 'show_viewer_timezone' )
 			&& ! $this->event->is_all_day()
 			// A saved timezone already converts the main line, and the browser's guess must not contradict it.

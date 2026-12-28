@@ -9,17 +9,25 @@
 namespace GatherPress\Tests\Core\Event;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status;
 use GatherPress\Core\Event\Admin_List;
-use GatherPress\Core\Event\Current_Occurrence;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
+use GatherPress\Core\Event\Occurrence\Comments_Admin as Occurrence_Comments_Admin;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
+use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
-use GatherPress\Core\Event\Repeat_Field;
+use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
+use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
+use GatherPress\Core\Event\Status;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Utility as GatherPress_Utility;
@@ -41,7 +49,8 @@ use WP_REST_Request;
 class Test_Setup extends Base {
 
 	/**
-	 * Resolve dates a test queued for shutdown, so the shared instance is left clean even when an assertion fails.
+	 * Resolve occurrences a test queued for shutdown, so the shared instance is left clean even when an assertion
+	 * fails.
 	 *
 	 * @since TBD
 	 *
@@ -83,15 +92,23 @@ class Test_Setup extends Base {
 	 */
 	public function test_instantiate_classes_registers_siblings(): void {
 		$siblings  = array(
-			Admin_List::class         => array( 'query_vars', 'query_vars' ),
-			Current_Occurrence::class => array( 'the_post', 'track_row' ),
-			Meta::class               => array( 'registered_post_type', 'register' ),
-			Occurrence_Index::class   => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
-			Query::class              => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
-			Reminder::class           => array( Reminder::SWEEP_ACTION, 'sweep' ),
-			Repeat_Field::class       => array( 'rest_api_init', 'register' ),
-			Rest_Api::class           => array( 'rest_api_init', 'register_endpoints' ),
-			Scheduler::class          => array( 'transition_post_status', 'handle_transition_post_status' ),
+			Admin_List::class                => array( 'query_vars', 'query_vars' ),
+			Occurrence_Comments::class       => array( 'the_comments', 'remember_occurrences' ),
+			Occurrence_Comments_Admin::class => array( 'restrict_manage_comments', 'render_filter' ),
+			Current_Occurrence::class        => array( 'the_post', 'track_row' ),
+			Occurrence_Custom_Fields::class  => array( 'wp_loaded', 'register' ),
+			Occurrence_Import::class         => array( 'wp_import_insert_post', 'remember' ),
+			Occurrence_Overrides::class      => array( 'clean_post_cache', 'flush' ),
+			Occurrence_Titles::class         => array( 'post_updated', 'record' ),
+			Meta::class                      => array( 'registered_post_type', 'register' ),
+			Occurrence_Index::class          => array( 'gatherpress_event_datetimes_saved', 'rebuild' ),
+			Occurrence_Index_Status::class   => array( 'set_object_terms', 'handle_terms_set' ),
+			Query::class                     => array( 'pre_get_posts', 'prepare_event_query_before_execution' ),
+			Reminder::class                  => array( Reminder::SWEEP_ACTION, 'sweep' ),
+			Repeat_Field::class              => array( 'rest_api_init', 'register' ),
+			Repeat_Preview::class            => array( 'rest_api_init', 'register' ),
+			Rest_Api::class                  => array( 'rest_api_init', 'register_endpoints' ),
+			Scheduler::class                 => array( 'transition_post_status', 'handle_transition_post_status' ),
 		);
 		$originals = array();
 
@@ -102,44 +119,32 @@ class Test_Setup extends Base {
 			$property->setValue( null, null );
 		}
 
-		Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
+		$built = array();
 
-		foreach ( $siblings as $class_name => $expected ) {
-			list( $hook, $method ) = $expected;
-			$property              = new ReflectionProperty( $class_name, 'instance' );
-			$built                 = $property->getValue();
+		try {
+			Utility::invoke_hidden_method( Setup::get_instance(), 'instantiate_classes' );
 
-			$this->assertNotNull( $built, sprintf( '%s must be instantiated.', $class_name ) );
-			$this->assertSame(
-				10,
-				has_action( $hook, array( $built, $method ) ),
-				sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
-			);
+			foreach ( $siblings as $class_name => $expected ) {
+				list( $hook, $method ) = $expected;
+				$built[ $class_name ]  = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
 
-			$this->remove_hooks_of( $built );
-			$property->setValue( null, $originals[ $class_name ] );
-		}
-	}
+				$this->assertNotNull( $built[ $class_name ], sprintf( '%s must be instantiated.', $class_name ) );
+				$this->assertSame(
+					10,
+					has_action( $hook, array( $built[ $class_name ], $method ) ),
+					sprintf( '%s must be instantiated so its %s hook registers.', $class_name, $hook )
+				);
+			}
+		} finally {
+			// Put back every singleton the plugin booted, even after a failed assertion.
+			foreach ( $originals as $class_name => $original ) {
+				$replacement = ( new ReflectionProperty( $class_name, 'instance' ) )->getValue();
 
-	/**
-	 * Remove every hook an object registered.
-	 *
-	 * @since TBD
-	 *
-	 * @param object $instance The object.
-	 *
-	 * @return void
-	 */
-	protected function remove_hooks_of( object $instance ): void {
-		global $wp_filter;
-
-		foreach ( $wp_filter as $hook => $filters ) {
-			foreach ( $filters->callbacks as $priority => $callbacks ) {
-				foreach ( $callbacks as $callback ) {
-					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
-						remove_filter( $hook, $callback['function'], $priority );
-					}
+				if ( $replacement && $replacement !== $original ) {
+					$this->remove_hooks_of( $replacement );
 				}
+
+				( new ReflectionProperty( $class_name, 'instance' ) )->setValue( null, $original );
 			}
 		}
 	}
@@ -192,12 +197,6 @@ class Test_Setup extends Base {
 				'callback' => array( $instance, 'set_datetimes' ),
 			),
 			array(
-				'type'     => 'action',
-				'name'     => 'save_post',
-				'priority' => 10,
-				'callback' => array( $instance, 'check_waiting_list' ),
-			),
-			array(
 				'type'     => 'filter',
 				'name'     => 'get_the_date',
 				'priority' => 10,
@@ -214,6 +213,12 @@ class Test_Setup extends Base {
 				'name'     => 'render_block_core/post-date',
 				'priority' => 10,
 				'callback' => array( $instance, 'render_event_post_date_block' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'block_bindings_source_value',
+				'priority' => 10,
+				'callback' => array( $instance, 'get_event_modified_date' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -736,12 +741,12 @@ class Test_Setup extends Base {
 
 
 	/**
-	 * A started series keeps its saved dates on its first date, whatever a request sends.
+	 * A started series keeps its saved dates on its first occurrence, whatever a request sends.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::set_datetimes
-	 * @covers \GatherPress\Core\Event\Rules::has_started
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::has_started
 	 *
 	 * @return void
 	 */
@@ -856,40 +861,6 @@ class Test_Setup extends Base {
 			get_post_meta( $post_id, 'gatherpress_timezone', true ),
 			'Failed to assert that timezone is expected value.'
 		);
-	}
-
-	/**
-	 * Coverage for check_waiting_list method.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post(
-			array( 'post_type' => Event::POST_TYPE )
-		)->get()->ID;
-
-		// Method should execute without error.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list executed without error.' );
-	}
-
-	/**
-	 * Coverage for check_waiting_list method with non-rsvp post type.
-	 *
-	 * @covers ::check_waiting_list
-	 *
-	 * @return void
-	 */
-	public function test_check_waiting_list_skips_non_rsvp_post_type(): void {
-		$instance = Setup::get_instance();
-		$post_id  = $this->mock->post()->get()->ID;
-
-		// A plain post does not support gatherpress-rsvp so the method returns early.
-		$instance->check_waiting_list( $post_id );
-		$this->assertTrue( true, 'check_waiting_list returned early for non-rsvp post type without error.' );
 	}
 
 	/**
@@ -1127,6 +1098,268 @@ class Test_Setup extends Base {
 			'2025-06-15',
 			$result,
 			'Should contain ISO event date in datetime attribute.'
+		);
+	}
+
+	/**
+	 * A Date block showing when an event was last modified, or a date picked by hand, keeps that date.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_event_post_date_block
+	 * @covers ::is_publish_date
+	 *
+	 * @dataProvider data_modified_date_attributes
+	 * @dataProvider data_other_date_attributes
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 *
+	 * @return void
+	 */
+	public function test_render_event_post_date_block_keeps_other_dates( array $attributes ): void {
+		$post_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2025-06-15 10:00:00',
+				'datetime_end'   => '2025-06-15 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => '1' ) );
+
+		$content = '<div><time datetime="2025-03-26T12:00:00+00:00">March 26, 2025</time></div>';
+		$block   = array(
+			'blockName' => 'core/post-date',
+			'attrs'     => $attributes,
+		);
+
+		$this->assertSame(
+			$content,
+			Setup::get_instance()->render_event_post_date_block(
+				$content,
+				$block,
+				new WP_Block( $block, array( 'postId' => $post_id ) )
+			)
+		);
+	}
+
+	/**
+	 * Dates a Date block can show that are neither its post's publish date nor its modified date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, array<string, mixed>>> The attributes.
+	 */
+	public static function data_other_date_attributes(): array {
+		return array(
+			'picked by hand'      => array( array( 'datetime' => '2025-05-01T12:00:00' ) ),
+			'from another source' => array(
+				array(
+					'metadata' => array(
+						'bindings' => array(
+							'datetime' => array(
+								'source' => 'core/post-meta',
+								'args'   => array( 'key' => 'deadline' ),
+							),
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Tells a publish date from the other dates a Date block can show.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_publish_date
+	 *
+	 * @return void
+	 */
+	public function test_is_publish_date(): void {
+		$setup    = Setup::get_instance();
+		$is_shown = static fn( array $attributes ): bool => Utility::invoke_hidden_method(
+			$setup,
+			'is_publish_date',
+			array( $attributes )
+		);
+		$bound    = array(
+			'metadata' => array(
+				'bindings' => array(
+					'datetime' => array(
+						'source' => 'core/post-data',
+						'args'   => array( 'field' => 'date' ),
+					),
+				),
+			),
+		);
+
+		$this->assertTrue( $is_shown( $bound ), 'A Post Date block shows the publish date.' );
+		$this->assertTrue(
+			$is_shown( array_merge( $bound, array( 'datetime' => '2025-05-01T12:00:00' ) ) ),
+			'The binding replaces a date saved with it.'
+		);
+
+		$bound['metadata']['bindings']['datetime']['args'] = array( 'key' => 'date' );
+
+		$this->assertTrue( $is_shown( $bound ), 'So does one an older Gutenberg plugin saved.' );
+
+		$bound['metadata']['bindings']['datetime']['args'] = array();
+
+		$this->assertFalse( $is_shown( $bound ), 'A binding without a field shows no publish date.' );
+		$this->assertTrue( $is_shown( array() ), 'A block from before WordPress 6.9 shows the publish date.' );
+		$this->assertTrue( $is_shown( array( 'displayType' => 'date' ) ), 'So does one that says so.' );
+
+		foreach ( array_merge( self::data_modified_date_attributes(), self::data_other_date_attributes() ) as $data ) {
+			$this->assertFalse( $is_shown( $data[0] ) );
+		}
+	}
+
+	/**
+	 * The page shows when an event was last modified, if it was after publishing, whenever the event is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_modified_date
+	 *
+	 * @dataProvider data_event_modified_date
+	 *
+	 * @param string $event_day The day of the event.
+	 * @param string $modified  When the event was last modified.
+	 * @param string $setting   Whether the site shows event dates instead of publish dates.
+	 * @param string $status    The event's status.
+	 * @param string $expected  The date shown, or '' for none.
+	 *
+	 * @return void
+	 */
+	public function test_get_event_modified_date(
+		string $event_day,
+		string $modified,
+		string $setting,
+		string $status,
+		string $expected
+	): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => $status,
+				'post_date'   => '2025-03-01 09:00:00',
+			)
+		);
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => $event_day . ' 10:00:00',
+				'datetime_end'   => $event_day . ' 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => $setting ) );
+
+		// WordPress sets the modified date itself when it saves a post.
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->posts,
+			array(
+				'post_modified'     => $modified,
+				'post_modified_gmt' => $modified,
+			),
+			array( 'ID' => $post_id )
+		);
+		clean_post_cache( $post_id );
+
+		foreach ( self::data_modified_date_attributes() as $attributes ) {
+			$block = new WP_Block(
+				array(
+					'blockName'    => 'core/post-date',
+					'attrs'        => $attributes[0],
+					'innerHTML'    => '',
+					'innerContent' => array(),
+					'innerBlocks'  => array(),
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => Event::POST_TYPE,
+				)
+			);
+
+			$this->assertSame( $expected, wp_strip_all_tags( $block->render() ) );
+		}
+	}
+
+	/**
+	 * Events, and the modified date a page shows for them.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, string[]> The event's day, its modified date, the setting, its status and the date shown.
+	 */
+	public static function data_event_modified_date(): array {
+		return array(
+			'an upcoming event'        => array( '2099-06-15', '2025-04-02 09:00:00', '1', 'publish', 'April 2, 2025' ),
+			'a past event'             => array( '2025-02-15', '2025-04-02 09:00:00', '1', 'publish', 'April 2, 2025' ),
+			'one that has not changed' => array( '2025-02-15', '2025-03-01 09:00:00', '1', 'publish', '' ),
+			'without the setting'      => array( '2099-06-15', '2025-04-02 09:00:00', '0', 'publish', 'April 2, 2025' ),
+			'a private event'          => array( '2099-06-15', '2025-04-02 09:00:00', '1', 'private', '' ),
+		);
+	}
+
+	/**
+	 * Other bound values stay as they are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_event_modified_date
+	 *
+	 * @return void
+	 */
+	public function test_get_event_modified_date_leaves_other_values(): void {
+		update_option( 'gatherpress_settings', array( 'use_event_date_for_publish' => '1' ) );
+
+		$setup    = Setup::get_instance();
+		$modified = array( 'field' => 'modified' );
+		$block_of = static fn( array $context ): WP_Block => new WP_Block(
+			array( 'blockName' => 'core/post-date' ),
+			$context
+		);
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$event    = $block_of( array( 'postId' => $event_id ) );
+		$date     = array( 'field' => 'date' );
+		$no_post  = $block_of( array() );
+		$post     = $block_of( array( 'postId' => $this->factory()->post->create() ) );
+
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-meta', $modified, $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $date, $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', array(), $event ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $modified, $post ) );
+		$this->assertSame( 'x', $setup->get_event_modified_date( 'x', 'core/post-data', $modified, $no_post ) );
+	}
+
+	/**
+	 * How a Date block says it shows the modified date.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, array<string, mixed>>> The attributes.
+	 */
+	public static function data_modified_date_attributes(): array {
+		return array(
+			'its display type' => array( array( 'displayType' => 'modified' ) ),
+			'its binding'      => array(
+				array(
+					'metadata' => array(
+						'bindings' => array(
+							'datetime' => array(
+								'source' => 'core/post-data',
+								'args'   => array( 'field' => 'modified' ),
+							),
+						),
+					),
+				),
+			),
 		);
 	}
 
@@ -2691,5 +2924,32 @@ class Test_Setup extends Base {
 		);
 		$unchanged    = $instance->filter_event_status_term( $unknown_term, Event::TAXONOMY_STATUS );
 		$this->assertSame( 'Scheduled', $unchanged->name );
+	}
+
+	/**
+	 * One occurrence's editor offers its event's statuses.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_offers_a_date_its_events_statuses(): void {
+		$series   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override = $this->factory()->post->create(
+			array(
+				'post_type'   => Occurrence_Overrides::POST_TYPE,
+				'post_parent' => $series,
+			)
+		);
+
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- An override has no page to go to.
+		$GLOBALS['post'] = get_post( $override );
+
+		$settings = Setup::get_instance()->add_editor_settings( array() );
+
+		// Offered only to a post type that supports online events, which an override's own doesn't.
+		$this->assertArrayHasKey( 'moved-online', $settings['gatherpress']['config']['eventStatuses'] );
 	}
 }

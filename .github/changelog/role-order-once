@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Listing an event's attendees reads the user roles once, not for each attendee and each comparison while the list is sorted.

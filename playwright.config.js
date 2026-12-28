@@ -16,6 +16,8 @@ module.exports = defineConfig( {
 		[ 'html' ],
 		[ 'list', { printSteps: true } ],
 		[ 'junit', { outputFile: 'test-results/junit.xml' } ],
+		// Marks the failing line on the pull request.
+		...( process.env.CI ? [ [ 'github' ] ] : [] ),
 	],
 	globalSetup: './test/e2e/global-setup.js',
 	use: {

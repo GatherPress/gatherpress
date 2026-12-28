@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+New action hooks for GatherPress emails: `gatherpress_email_queued` fires when an email is queued, `gatherpress_email_batch_sent` after each batch with how many emails it delivered, and `gatherpress_email_completed` after the last batch. A plugin can use them to keep a record of the messages sent from an event.

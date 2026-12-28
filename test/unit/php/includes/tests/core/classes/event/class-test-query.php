@@ -10,9 +10,16 @@ namespace GatherPress\Tests\Core\Event;
 
 use DateTime;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
-use GatherPress\Core\Event\Occurrence_Index;
+use GatherPress\Core\Event\Admin_List;
+use GatherPress\Core\Event\Date_Query;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
+use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Core\Venue\Setup;
@@ -3556,7 +3563,7 @@ class Test_Query extends Base {
 		$wp_query->set( 'post_type', Event::POST_TYPE );
 		$wp_query->set( 'gatherpress_event_date', '202609' );
 
-		// Before the date index is built, the events table's saved dates.
+		// Before the occurrence index is built, the events table's saved dates.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$pieces = $instance->adjust_admin_event_sorting( array( 'where' => '' ), $wp_query );
 
@@ -3566,14 +3573,14 @@ class Test_Query extends Base {
 			'The event month filter should reach the admin list query.'
 		);
 
-		// Once it is, any date of a repeating event in the month.
+		// Once it is, any occurrence of a repeating event in the month.
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 		$pieces = $instance->adjust_admin_event_sorting( array( 'where' => '' ), $wp_query );
 
 		$this->assertStringContainsString(
 			sprintf( "`%s`.`datetime_start` <= '2026-09-30 23:59:59'", Occurrence_Index::ALIAS ),
 			$pieces['where'],
-			'The date index, once built.'
+			'The occurrence index, once built.'
 		);
 	}
 
@@ -4190,7 +4197,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * An upcoming list returns a repeating event once per date, each row with its date.
+	 * An upcoming list returns a repeating event once per occurrence, each row with its occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -4199,7 +4206,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_upcoming_list_has_a_row_per_date(): void {
+	public function test_upcoming_list_has_a_row_per_occurrence(): void {
 		$post_id = $this->weekly_event();
 		$query   = new WP_Query(
 			array(
@@ -4226,23 +4233,27 @@ class Test_Query extends Base {
 			),
 			$starts
 		);
-		$this->assertGreaterThan( 50, $query->found_posts, 'Pagination counts dates.' );
+		$this->assertGreaterThan( 50, $query->found_posts, 'Pagination counts occurrences.' );
 
 		$parents = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'fields'                 => 'id=>parent',
-				'post__in'               => array( $post_id ),
+				'post_type'                 => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'fields'                    => 'id=>parent',
+				'post__in'                  => array( $post_id ),
 			)
 		);
 
-		$this->assertCount( 1, $parents->posts, 'IDs with parents list the event once, even asked for each date.' );
+		$this->assertCount(
+			1,
+			$parents->posts,
+			'IDs with parents list the event once, even asked for each occurrence.'
+		);
 	}
 
 	/**
-	 * Filtering by several terms groups by date too, so a series isn't folded into one row.
+	 * Filtering by several terms groups by occurrence too, so a series isn't folded into one row.
 	 *
 	 * @since TBD
 	 *
@@ -4250,7 +4261,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_grouped_query_keeps_dates(): void {
+	public function test_grouped_query_keeps_occurrences(): void {
 		$post_id = $this->weekly_event();
 		$terms   = array(
 			$this->factory()->term->create( array( 'taxonomy' => Topic::TAXONOMY ) ),
@@ -4280,7 +4291,7 @@ class Test_Query extends Base {
 		);
 
 		$this->assertStringContainsString( 'GROUP BY', $query->request );
-		$this->assertCount( 5, array_unique( $keys ), 'Each date is a row of its own, though the query groups.' );
+		$this->assertCount( 5, array_unique( $keys ), 'Each occurrence is a row of its own, though the query groups.' );
 	}
 
 	/**
@@ -4306,7 +4317,7 @@ class Test_Query extends Base {
 		$joined = array_merge( $pieces, array( 'join' => ' LEFT JOIN ' . Event::table() . ' ON 1=1' ) );
 		$query  = new WP_Query();
 
-		$query->set( Query::OCCURRENCES_PARAM, false );
+		$query->set( Query::PER_OCCURRENCE_PARAM, false );
 
 		$this->assertSame( $joined, $instance->join_occurrence_index( $joined, $query ), 'Turned off.' );
 
@@ -4314,13 +4325,17 @@ class Test_Query extends Base {
 
 		$ids->set( 'post_type', Event::POST_TYPE );
 		$ids->set( 'fields', 'ids' );
-		$ids->set( Query::OCCURRENCES_PARAM, true );
+		$ids->set( Query::PER_OCCURRENCE_PARAM, true );
 
-		$this->assertSame( $pieces, $instance->join_occurrence_index( $pieces, $ids ), 'IDs asking for each date.' );
+		$this->assertSame(
+			$pieces,
+			$instance->join_occurrence_index( $pieces, $ids ),
+			'IDs asking for each occurrence.'
+		);
 	}
 
 	/**
-	 * Which queries list repeating events once per date.
+	 * Which queries list repeating events once per occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -4343,39 +4358,39 @@ class Test_Query extends Base {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$this->assertTrue( $uses( array() ), 'A front-end list uses it.' );
-		$this->assertFalse( $uses( array( 'fields' => 'ids' ) ), 'Duplicate IDs carry no dates.' );
+		$this->assertFalse( $uses( array( 'fields' => 'ids' ) ), 'Duplicate IDs carry no occurrences.' );
 		$this->assertFalse(
 			$uses(
 				array(
-					'fields'                 => 'id=>parent',
-					Query::OCCURRENCES_PARAM => true,
+					'fields'                    => 'id=>parent',
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			),
-			'Nor IDs with parents, even when each date is asked for.'
+			'Nor IDs with parents, even when each occurrence is asked for.'
 		);
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => false ) ), 'Turned off.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => false ) ), 'Turned off.' );
 		$this->assertFalse( $uses( array( 'posts_per_page' => -1 ) ), 'Every event at once lists each event once.' );
 		$this->assertFalse( $uses( array( 'nopaging' => true ) ), 'Without paging too.' );
 		$this->assertTrue(
 			$uses(
 				array(
-					'posts_per_page'         => -1,
-					Query::OCCURRENCES_PARAM => true,
+					'posts_per_page'            => -1,
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			),
-			'Unless each date is asked for.'
+			'Unless each occurrence is asked for.'
 		);
 		$this->assertTrue(
 			$uses(
 				array(
-					'posts_per_page'         => -1,
-					Query::OCCURRENCES_PARAM => '1',
+					'posts_per_page'            => -1,
+					Query::PER_OCCURRENCE_PARAM => '1',
 				)
 			),
 			"Or '1'."
 		);
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => '0' ) ), "'0' turns it off." );
-		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => '0' ) ), "'0' turns it off." );
+		$this->assertTrue( $uses( array( Query::PER_OCCURRENCE_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
 
 		// Every query while a feed is served, not just the feed's own.
 		$this->go_to( get_feed_link() );
@@ -4390,11 +4405,11 @@ class Test_Query extends Base {
 
 		set_current_screen( 'edit.php' );
 		$this->assertFalse( $uses( array() ), 'The admin lists events once.' );
-		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Unless asked to.' );
+		$this->assertTrue( $uses( array( Query::PER_OCCURRENCE_PARAM => true ) ), 'Unless asked to.' );
 		set_current_screen( 'front' );
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Not before the index is built.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => true ) ), 'Not before the index is built.' );
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 	}
 
@@ -4412,7 +4427,7 @@ class Test_Query extends Base {
 		$requested = static function ( $value ) use ( $instance ): ?bool {
 			$query = new WP_Query();
 
-			$query->set( Query::OCCURRENCES_PARAM, $value );
+			$query->set( Query::PER_OCCURRENCE_PARAM, $value );
 
 			return Utility::invoke_hidden_method( $instance, 'requested_occurrences', array( $query ) );
 		};
@@ -4426,11 +4441,11 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A date's columns are selected under the names `Current_Occurrence` reads.
+	 * An occurrence's columns are selected under the names `Current_Occurrence` reads.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Current_Occurrence::select_columns
+	 * @covers \GatherPress\Core\Event\Occurrence\Current::select_columns
 	 *
 	 * @return void
 	 */
@@ -4449,7 +4464,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $days_ago Days since its first date.
+	 * @param int $days_ago Days since its first occurrence.
 	 *
 	 * @return int The post ID.
 	 */
@@ -4489,13 +4504,13 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A one-row list finds a running series through the index, orders by its next or latest date, and shows it.
+	 * A one-row list finds a running series through the index, orders by its next or latest occurrence, and shows it.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::adjust_event_sql
 	 * @covers ::lists_once_by_index
-	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -4515,19 +4530,23 @@ class Test_Query extends Base {
 			) )->posts;
 		};
 
-		// The newer series' next date is 4 days out; the older one's, 1 day out.
+		// The newer series' next occurrence is 4 days out; the older one's, 1 day out.
 		$this->assertSame( array( $older, $newer ), $list( 'upcoming' ), 'Both upcoming, soonest next first.' );
-		// The newer series' latest past date is 3 days ago; the older one's, 6 days ago.
-		$this->assertSame( array( $newer, $older ), $list( 'past' ), 'Both are past too, latest past date first.' );
+		// The newer series' latest past occurrence is 3 days ago; the older one's, 6 days ago.
+		$this->assertSame(
+			array( $newer, $older ),
+			$list( 'past' ),
+			'Both are past too, latest past occurrence first.'
+		);
 
-		// Listed once, each row carries the date it shows: the next one, or the latest past one.
+		// Listed once, each row carries the occurrence it shows: the next one, or the latest past one.
 		$shown = static function ( string $type ) use ( $newer ): string {
 			$rows = ( new WP_Query(
 				array(
-					'post_type'              => Event::POST_TYPE,
-					Query::EVENT_QUERY_PARAM => $type,
-					Query::OCCURRENCES_PARAM => false,
-					'post__in'               => array( $newer ),
+					'post_type'                 => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM    => $type,
+					Query::PER_OCCURRENCE_PARAM => false,
+					'post__in'                  => array( $newer ),
 				)
 			) )->posts;
 
@@ -4540,7 +4559,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A list type other than upcoming or past adds no date condition, with or without the index.
+	 * A list type other than upcoming or past adds no occurrence condition, with or without the index.
 	 *
 	 * @since TBD
 	 *
@@ -4548,7 +4567,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_unsupported_list_type_adds_no_date_condition(): void {
+	public function test_unsupported_list_type_adds_no_occurrence_condition(): void {
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 
 		$pieces = array(
@@ -4569,7 +4588,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * Asking for each date lists a repeating event once per date even without a date filter.
+	 * Asking for each occurrence lists a repeating event once per occurrence even without an occurrence filter.
 	 *
 	 * @since TBD
 	 *
@@ -4581,10 +4600,10 @@ class Test_Query extends Base {
 		$series = $this->running_event( 14 );
 		$list   = static fn( bool $per_date ): array => ( new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $series ),
-				'posts_per_page'         => -1,
-				Query::OCCURRENCES_PARAM => $per_date,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $series ),
+				'posts_per_page'            => -1,
+				Query::PER_OCCURRENCE_PARAM => $per_date,
 			)
 		) )->posts;
 
@@ -4593,8 +4612,8 @@ class Test_Query extends Base {
 			$list( true )
 		);
 
-		$this->assertGreaterThan( 50, count( $dates ), 'A row per date, past and ahead.' );
-		$this->assertSame( count( $dates ), count( array_unique( $dates ) ), 'Each date once.' );
+		$this->assertGreaterThan( 50, count( $dates ), 'A row per occurrence, past and ahead.' );
+		$this->assertSame( count( $dates ), count( array_unique( $dates ) ), 'Each occurrence once.' );
 		$this->assertCount( 1, $list( false ), 'Once per event when turned off.' );
 
 		$page = $this->factory()->post->create( array( 'post_type' => 'page' ) );
@@ -4602,9 +4621,9 @@ class Test_Query extends Base {
 			1,
 			( new WP_Query(
 				array(
-					'post_type'              => 'page',
-					'post__in'               => array( $page ),
-					Query::OCCURRENCES_PARAM => true,
+					'post_type'                 => 'page',
+					'post__in'                  => array( $page ),
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			) )->posts,
 			'Other post types are left alone.'
@@ -4612,7 +4631,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A per-date list breaks ties on the event and key, and a grouped one groups by the whole key.
+	 * A per-occurrence list breaks ties on the event and key, and a grouped one groups by the whole key.
 	 *
 	 * @since TBD
 	 *
@@ -4634,7 +4653,11 @@ class Test_Query extends Base {
 		);
 		$pieces = Query::get_instance()->join_occurrence_index( $clause, new WP_Query() );
 
-		$this->assertSame( " LEFT JOIN {$index} AS {$events} ON 1=1", $pieces['join'], 'The index takes the name.' );
+		$this->assertSame(
+			" LEFT JOIN {$index} AS {$events} ON {$events}.past_horizon = 0 AND 1=1",
+			$pieces['join'],
+			'The index takes the name.'
+		);
 		$this->assertSame(
 			"{$events}.datetime_start_gmt ASC, {$events}.post_id ASC, {$events}.recurrence_id ASC,"
 				. " {$events}.datetime_start_gmt ASC",
@@ -4665,7 +4688,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A condition a plugin adds on the events table after the index is joined reads each date.
+	 * A condition a plugin adds on the events table after the index is joined reads each occurrence.
 	 *
 	 * @since TBD
 	 *
@@ -4673,7 +4696,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_late_events_table_sql_reads_each_date(): void {
+	public function test_late_events_table_sql_reads_each_occurrence(): void {
 		$post_id = $this->weekly_event();
 		$events  = Event::table();
 		$late    = static function ( array $pieces ) use ( $events ): array {
@@ -4720,11 +4743,11 @@ class Test_Query extends Base {
 
 		$this->assertCount( 1, $list( array( 'posts_per_page' => -1 ) ) );
 		$this->assertCount( 1, $list( array( 'nopaging' => true ) ) );
-		$this->assertCount( 2, $list( array( 'posts_per_page' => 2 ) ), 'A page of dates.' );
+		$this->assertCount( 2, $list( array( 'posts_per_page' => 2 ) ), 'A page of occurrences.' );
 	}
 
 	/**
-	 * The admin month filter and a date window find a series by any of its dates.
+	 * The admin month filter and a date window find a series by any of its occurrences.
 	 *
 	 * @since TBD
 	 *
@@ -4733,7 +4756,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_month_and_window_find_a_series_by_any_date(): void {
+	public function test_month_and_window_find_a_series_by_any_occurrence(): void {
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$window  = new WP_Query(
@@ -4750,7 +4773,7 @@ class Test_Query extends Base {
 			)
 		);
 
-		$this->assertContains( $post_id, $window->posts, 'A window after the first date.' );
+		$this->assertContains( $post_id, $window->posts, 'A window after the first occurrence.' );
 
 		$this->mock->user( true, 'admin' );
 		set_current_screen( 'edit-gatherpress_event' );
@@ -4766,7 +4789,7 @@ class Test_Query extends Base {
 
 		set_current_screen( 'front' );
 
-		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first date.' );
+		$this->assertSame( array( $post_id ), $month->posts, 'A month after the first occurrence.' );
 	}
 
 	/**
@@ -4774,14 +4797,19 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 * @covers ::adjust_admin_event_sorting
 	 * @covers \GatherPress\Core\Event\Date_Query::window_condition
 	 * @covers \GatherPress\Core\Event\Date_Query::month_bounds
 	 *
 	 * @return void
 	 */
-	public function test_one_row_list_shows_a_date_within_its_window(): void {
+	public function test_one_row_list_shows_an_occurrence_within_its_window(): void {
+		// A date window is read in site time and matches an occurrence that overlaps it. In UTC,
+		// a 7pm New York occurrence can start before the month and end in it, so the site uses
+		// the events' timezone, where no occurrence crosses midnight.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$shown   = static fn( WP_Query $query ): string => substr(
@@ -4789,19 +4817,18 @@ class Test_Query extends Base {
 			0,
 			7
 		);
-		// A date window is in site time, so a 7pm New York date on a month's
-		// last day falls in the next month there.
+		// The month the occurrence starts in, in site time.
 		$in_site_time = static fn( WP_Query $query ): string => get_date_from_gmt(
 			(string) Current_Occurrence::from_post( $query->posts[0] )['datetime_start_gmt'],
 			'Y-m'
 		);
 		$window       = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
-				'date_query'             => array(
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
+				'date_query'                => array(
 					array(
 						'year'     => (int) $later->format( 'Y' ),
 						'monthnum' => (int) $later->format( 'n' ),
@@ -4814,7 +4841,7 @@ class Test_Query extends Base {
 		$this->assertSame(
 			$later->format( 'Y-m' ),
 			$in_site_time( $window ),
-			'The date in the window, not the next one.'
+			'The occurrence in the window, not the next one.'
 		);
 
 		$this->mock->user( true, 'admin' );
@@ -4832,28 +4859,28 @@ class Test_Query extends Base {
 		set_current_screen( 'front' );
 
 		$this->assertCount( 1, $month->posts );
-		$this->assertSame( $later->format( 'Y-m' ), $shown( $month ), 'The date in the filtered month.' );
+		$this->assertSame( $later->format( 'Y-m' ), $shown( $month ), 'The occurrence in the filtered month.' );
 	}
 
 	/**
-	 * Two dates of one event that share a key, as imported rules in two timezones can, don't list it twice.
+	 * Two occurrences of one event that share a key, as imported rules in two timezones can, don't list it twice.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_one_row_list_joins_the_whole_date(): void {
+	public function test_one_row_list_joins_the_whole_occurrence(): void {
 		global $wpdb;
 
 		$post_id = $this->weekly_event();
 		$next    = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
 			)
 		);
 		$date    = Current_Occurrence::from_post( $next->posts[0] );
@@ -4875,10 +4902,10 @@ class Test_Query extends Base {
 
 		$again = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
 			)
 		);
 
@@ -4886,7 +4913,7 @@ class Test_Query extends Base {
 		$this->assertSame(
 			$date['datetime_start_gmt'],
 			Current_Occurrence::from_post( $again->posts[0] )['datetime_start_gmt'],
-			'With its upcoming date.'
+			'With its upcoming occurrence.'
 		);
 	}
 
@@ -4895,7 +4922,7 @@ class Test_Query extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
@@ -4906,15 +4933,15 @@ class Test_Query extends Base {
 		$second = $this->weekly_event();
 		$page   = static fn( int $paged ): WP_Query => new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $first, $second ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
-				'orderby'                => 'datetime',
-				'order'                  => 'ASC',
-				'fields'                 => 'ids',
-				'posts_per_page'         => 1,
-				'paged'                  => $paged,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $first, $second ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				'fields'                    => 'ids',
+				'posts_per_page'            => 1,
+				'paged'                     => $paged,
 			)
 		);
 		$one    = $page( 1 );
@@ -4927,25 +4954,30 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * A one-row list of every event shows each event's date within its window, and without one its first date.
+	 * A one-row list of every event shows each event's date within its window, and without one its first occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::adjust_event_date_window_sql
-	 * @covers \GatherPress\Core\Event\Date_Query::join_shown_date
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
 	 *
 	 * @return void
 	 */
-	public function test_one_row_list_of_every_event_shows_a_date_within_its_window(): void {
+	public function test_one_row_list_of_every_event_shows_an_occurrence_within_its_window(): void {
+		// A date window is read in site time and matches an occurrence that overlaps it. In UTC,
+		// a 7pm New York occurrence can start before the month and end in it, so the site uses
+		// the events' timezone, where no occurrence crosses midnight.
+		update_option( 'timezone_string', 'America/New_York' );
+
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 		$list    = static fn( array $args ): WP_Query => new WP_Query(
 			array_merge(
 				array(
-					'post_type'              => Event::POST_TYPE,
-					'post__in'               => array( $post_id ),
-					Query::EVENT_QUERY_PARAM => 'all',
-					Query::OCCURRENCES_PARAM => false,
+					'post_type'                 => Event::POST_TYPE,
+					'post__in'                  => array( $post_id ),
+					Query::EVENT_QUERY_PARAM    => 'all',
+					Query::PER_OCCURRENCE_PARAM => false,
 				),
 				$args
 			)
@@ -4962,21 +4994,20 @@ class Test_Query extends Base {
 		);
 
 		$this->assertCount( 1, $window->posts );
-		// A date window is in site time, so a 7pm New York date on a month's
-		// last day falls in the next month there.
+		// The month the occurrence starts in, in site time.
 		$this->assertSame(
 			$later->format( 'Y-m' ),
 			get_date_from_gmt(
 				(string) Current_Occurrence::from_post( $window->posts[0] )['datetime_start_gmt'],
 				'Y-m'
 			),
-			'The date in the window, not the first one.'
+			'The occurrence in the window, not the first one.'
 		);
 
 		$this->assertStringNotContainsString(
 			Occurrence_Index::SHOWN_ALIAS,
 			$list( array() )->request,
-			'Without a window, each event shows its first date.'
+			'Without a window, each event shows its first occurrence.'
 		);
 	}
 
@@ -4991,7 +5022,7 @@ class Test_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_admin_list_of_every_event_shows_a_date_in_its_month(): void {
+	public function test_admin_list_of_every_event_shows_an_occurrence_in_its_month(): void {
 		$post_id = $this->weekly_event();
 		$later   = new \DateTimeImmutable( 'first day of +2 months', new \DateTimeZone( 'America/New_York' ) );
 
@@ -5020,17 +5051,640 @@ class Test_Query extends Base {
 		$this->assertSame(
 			$later->format( 'Y-m' ),
 			substr( (string) Current_Occurrence::from_post( $month->posts[0] )['datetime_start'], 0, 7 ),
-			'The date in the filtered month.'
+			'The occurrence in the filtered month.'
 		);
 		$this->assertSame(
 			1,
 			substr_count( $month->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
 			'Joined once, not again for the window.'
 		);
-		$this->assertStringNotContainsString(
-			Occurrence_Index::SHOWN_ALIAS,
-			$all->request,
-			'No month, no date to pick.'
+		$this->assertSame(
+			1,
+			substr_count( $all->request, 'AS `' . Occurrence_Index::SHOWN_ALIAS . '`' ),
+			'No month: the primary occurrence, joined once.'
 		);
+		$this->assertStringContainsString( ' LEFT JOIN `' . Occurrence_Index::table() . '`', $all->request );
+	}
+
+	/**
+	 * A weekly series that started three weeks ago.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $ends_on The last day it repeats, if it stops.
+	 *
+	 * @return int The event post ID.
+	 */
+	protected function series_started_weeks_ago( ?string $ends_on = null ): int {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$start   = new \DateTimeImmutable( '-3 weeks', new \DateTimeZone( 'UTC' ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $start->format( 'Y-m-d' ),
+					'ends_on'   => $ends_on,
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '12:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Run an admin list query of every event, as the events screen does.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args The query args.
+	 *
+	 * @return WP_Query The query.
+	 */
+	protected function admin_list_of_every_event( array $args ): WP_Query {
+		$this->mock->user( true, 'admin' );
+		set_current_screen( 'edit-gatherpress_event' );
+
+		$query = new WP_Query(
+			$args + array(
+				'post_type'              => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM => 'all',
+			)
+		);
+
+		set_current_screen( 'front' );
+
+		return $query;
+	}
+
+	/**
+	 * The admin list of every event shows a running series' next occurrence, not its first.
+	 *
+	 * An event without an occurrence keeps its row, without an occurrence joined.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::adjust_admin_event_sorting
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_the_primary_occurrence(): void {
+		$series   = $this->series_started_weeks_ago();
+		$dateless = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$primary  = ( new Event( $series ) )->occurrences()->primary();
+
+		$query = $this->admin_list_of_every_event( array( 'post__in' => array( $series, $dateless ) ) );
+		$rows  = array_column(
+			array_map(
+				static fn( \WP_Post $post ): array => array( $post->ID, Current_Occurrence::from_post( $post ) ),
+				$query->posts
+			),
+			1,
+			0
+		);
+
+		$this->assertCount( 2, $query->posts, 'Both events listed.' );
+		$this->assertNotNull( $primary );
+		$this->assertSame( $primary->recurrence_id, $rows[ $series ]['recurrence_id'] ?? null, 'The next occurrence.' );
+		$this->assertGreaterThan(
+			gmdate( Event::DATETIME_FORMAT ),
+			$rows[ $series ]['datetime_end_gmt'],
+			'An occurrence that has not ended.'
+		);
+		$this->assertNull( $rows[ $dateless ], 'No occurrence to join.' );
+	}
+
+	/**
+	 * The admin list of every event shows an ended series' latest occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_shows_an_ended_series_latest_occurrence(): void {
+		$series = $this->series_started_weeks_ago(
+			( new \DateTimeImmutable( '-2 weeks', new \DateTimeZone( 'UTC' ) ) )->format( 'Y-m-d' )
+		);
+		$query  = $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) );
+		$latest = ( new \DateTimeImmutable( '-2 weeks', new \DateTimeZone( 'UTC' ) ) )->format( 'Ymd' ) . 'T120000';
+
+		$this->assertCount( 1, $query->posts );
+		$this->assertSame( $latest, Current_Occurrence::from_post( $query->posts[0] )['recurrence_id'] ?? null );
+	}
+
+	/**
+	 * The admin list of every event sorts by the occurrence each row shows.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_primary_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_admin_list_of_every_event_sorts_by_the_primary_occurrence(): void {
+		$series   = $this->series_started_weeks_ago();
+		$one_date = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $one_date ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( 'Y-m-d H:i:s', strtotime( '-2 days' ) ),
+				'datetime_end'   => gmdate( 'Y-m-d H:i:s', strtotime( '-2 days +1 hour' ) ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$query = $this->admin_list_of_every_event(
+			array(
+				'post__in' => array( $series, $one_date ),
+				'orderby'  => 'datetime',
+				'order'    => 'ASC',
+			)
+		);
+
+		// The series started three weeks ago, before the one occurrence, but shows its next occurrence, after it.
+		$this->assertSame( array( $one_date, $series ), wp_list_pluck( $query->posts, 'ID' ) );
+	}
+
+	/**
+	 * Lists of each event once pass a canceled occurrence, as the event's primary one does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_lists_of_each_event_once_pass_a_canceled_occurrence(): void {
+		$series    = $this->series_started_weeks_ago();
+		$overrides = Occurrence_Overrides::get_instance();
+		$next      = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->assertTrue( Occurrence_Status::set( get_post( $overrides->save( $series, $next ) ), 'canceled' ) );
+
+		$primary = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+		$shown   = static fn( WP_Query $query ): array => array_map(
+			static fn( \WP_Post $post ): ?string => Current_Occurrence::from_post( $post )['recurrence_id'] ?? null,
+			$query->posts
+		);
+
+		$this->assertNotSame( $next, $primary );
+		$this->assertSame(
+			array( $primary ),
+			$shown( $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) ) ),
+			'The admin list.'
+		);
+
+		$list = array(
+			'post_type'              => Event::POST_TYPE,
+			'post__in'               => array( $series ),
+			'posts_per_page'         => -1,
+			Query::EVENT_QUERY_PARAM => 'upcoming',
+		);
+
+		$this->assertSame(
+			array( $primary ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
+			'An upcoming list of each event once.'
+		);
+		$this->assertContains(
+			$next,
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => true ) ) ),
+			'A list of each occurrence keeps the canceled one.'
+		);
+
+		global $wpdb;
+
+		// Every event, in a window that starts on the canceled occurrence, and past ones, which show the latest.
+		$within = $wpdb->prepare(
+			' AND %i.post_id = %d AND %i.recurrence_id >= %s',
+			Occurrence_Index::ALIAS,
+			$series,
+			Occurrence_Index::ALIAS,
+			$next
+		);
+		$pieces = array(
+			'join'    => '',
+			'fields'  => '',
+			'orderby' => '',
+		);
+		$now    = gmdate( Event::DATETIME_FORMAT );
+		$window = Occurrence_Query::join_shown_occurrence( $pieces, 'all', 'datetime_end_gmt', $now, 'ASC', $within );
+		$past   = Occurrence_Query::join_shown_occurrence( $pieces, 'past', 'datetime_end_gmt', $now, 'ASC' );
+
+		// phpcs:disable WordPress.DB -- Running the clauses under test.
+		$this->assertSame(
+			$primary,
+			$wpdb->get_var(
+				'SELECT ' . Occurrence_Index::SHOWN_ALIAS . ".recurrence_id FROM {$wpdb->posts}{$window['join']}"
+			),
+			'A month or window of every event.'
+		);
+		// phpcs:enable WordPress.DB
+		$this->assertStringNotContainsString( 'status', $past['join'], 'It shows the latest, canceled or not.' );
+
+		// The whole series canceled, but for one.
+		$later = $wpdb->get_var( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				'SELECT MAX( recurrence_id ) FROM %i WHERE post_id = %d',
+				Occurrence_Index::table(),
+				$series
+			)
+		);
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+		Occurrence_Status::set( get_post( $overrides->save( $series, $later ) ), 'scheduled' );
+
+		$this->assertSame( $later, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
+		$this->assertSame(
+			array( $later ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
+			'The one that goes ahead.'
+		);
+
+		// Another series, with one canceled on its own.
+		$other = $this->series_started_weeks_ago();
+		$first = ( new Event( $other ) )->occurrences()->primary()->recurrence_id;
+
+		Occurrence_Status::set( get_post( $overrides->save( $other, $first ) ), 'canceled' );
+
+		$list['post__in'] = array( $series, $other );
+
+		$this->assertEqualsCanonicalizing(
+			array( $later, ( new Event( $other ) )->occurrences()->primary()->recurrence_id ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
+			'Both rules in one list.'
+		);
+	}
+
+	/**
+	 * A weekly series indexed only a month ahead, and the occurrence eight weeks from now, which has no row.
+	 *
+	 * @since TBD
+	 *
+	 * @param string|null $ends_on The series' last day, or null for a series without an end.
+	 *
+	 * @return array{0: int, 1: \GatherPress\Core\Event\Occurrence\Occurrence|null} The series' post ID and the
+	 *                                                                             occurrence.
+	 */
+	protected function series_past_a_month_horizon( ?string $ends_on = null ): array {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => 1 );
+
+		$series = $this->series_started_weeks_ago( $ends_on );
+		$from   = new \DateTimeImmutable( '+8 weeks', new \DateTimeZone( 'UTC' ) );
+		$far    = ( new Event( $series ) )->occurrences()->starting_in( $from, $from->modify( '+1 week' ) );
+
+		return array( $series, $far[0] ?? null );
+	}
+
+	/**
+	 * Cancel every upcoming occurrence the index holds for a series, one by one.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series The series' post ID.
+	 *
+	 * @return void
+	 */
+	protected function cancel_indexed_occurrences( int $series ): void {
+		global $wpdb;
+
+		$keys = $wpdb->get_col( // phpcs:ignore WordPress.DB
+			$wpdb->prepare(
+				'SELECT recurrence_id FROM %i WHERE post_id = %d AND datetime_end_gmt >= %s',
+				Occurrence_Index::table(),
+				$series,
+				gmdate( Event::DATETIME_FORMAT )
+			)
+		);
+
+		$this->assertNotEmpty( $keys );
+
+		foreach ( $keys as $key ) {
+			$override = get_post( Occurrence_Overrides::get_instance()->save( $series, $key ) );
+
+			$this->assertTrue( Occurrence_Status::set( $override, 'canceled' ) );
+		}
+	}
+
+	/**
+	 * Run an upcoming list that shows each event once.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[]                $post_ids The events to list.
+	 * @param array<string, mixed> $args     More query args.
+	 *
+	 * @return WP_Query The query.
+	 */
+	protected function upcoming_once( array $post_ids, array $args = array() ): WP_Query {
+		return new WP_Query(
+			$args + array(
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => $post_ids,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
+			)
+		);
+	}
+
+	/**
+	 * The occurrence each row of a list shows, by its recurrence ID.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Query $query The query.
+	 *
+	 * @return array<int, string|null> The keys, in list order.
+	 */
+	protected function shown_keys( WP_Query $query ): array {
+		return array_map(
+			static fn( \WP_Post $post ): ?string => Current_Occurrence::from_post( $post )['recurrence_id'] ?? null,
+			$query->posts
+		);
+	}
+
+	/**
+	 * Lists of each event once show the occurrence kept in a canceled series when it is past the index's horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_lists_show_a_kept_occurrence_past_the_horizon(): void {
+		list( $series, $far ) = $this->series_past_a_month_horizon();
+
+		( new Event_Status( $series ) )->set( 'canceled' );
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $series, $far->recurrence_id ) ),
+			'scheduled'
+		);
+
+		$upcoming = $this->upcoming_once( array( $series ) );
+
+		$this->assertSame(
+			$far->recurrence_id,
+			( new Event( $series ) )->occurrences()->primary()->recurrence_id,
+			"The event's own link."
+		);
+		$this->assertSame( array( $far->recurrence_id ), $this->shown_keys( $upcoming ), 'An upcoming list.' );
+		$this->assertSame(
+			Current_Occurrence::from_occurrence( $far ),
+			Current_Occurrence::from_post( $upcoming->posts[0] ),
+			'Its dates too.'
+		);
+		$this->assertSame(
+			array( $far->recurrence_id ),
+			$this->shown_keys( $this->admin_list_of_every_event( array( 'post__in' => array( $series ) ) ) ),
+			'The admin list.'
+		);
+
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB -- Explaining the list's query.
+		$plan = array_column( $wpdb->get_results( 'EXPLAIN ' . $upcoming->request ), 'select_type' );
+
+		$this->assertNotContains( 'DEPENDENT SUBQUERY', $plan, 'Nothing runs again for each row.' );
+	}
+
+	/**
+	 * Lists of each event once pass every occurrence canceled within the horizon, and sort by the one after it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_lists_pass_every_occurrence_canceled_within_the_horizon(): void {
+		$series = $this->series_past_a_month_horizon()[0];
+		$other  = $this->series_past_a_month_horizon()[0];
+		$dated  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$start  = new \DateTimeImmutable( '+3 weeks', new \DateTimeZone( 'UTC' ) );
+
+		( new Event( $dated ) )->save_datetimes(
+			array(
+				'datetime_start' => $start->format( Event::DATETIME_FORMAT ),
+				'datetime_end'   => $start->modify( '+1 hour' )->format( Event::DATETIME_FORMAT ),
+				'timezone'       => 'UTC',
+			)
+		);
+		$this->cancel_indexed_occurrences( $series );
+
+		$primary = ( new Event( $series ) )->occurrences()->primary();
+		$query   = $this->upcoming_once( array( $series, $other, $dated ) );
+
+		$this->assertFalse( ( new Event( $series ) )->occurrences()->is_indexed( $primary->start ) );
+		$this->assertSame(
+			array( $other, $dated, $series ),
+			wp_list_pluck( $query->posts, 'ID' ),
+			'Sorted by the occurrence shown.'
+		);
+		$this->assertSame( $primary->recurrence_id, $this->shown_keys( $query )[2] );
+	}
+
+	/**
+	 * A list limited to a window shows an occurrence within it, not one past the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_a_window_shows_no_occurrence_past_the_horizon(): void {
+		$series = $this->series_past_a_month_horizon()[0];
+		$next   = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		$this->cancel_indexed_occurrences( $series );
+
+		$query = $this->upcoming_once(
+			array( $series ),
+			array( 'date_query' => array( 'before' => gmdate( 'Y-m-d', time() + 2 * WEEK_IN_SECONDS ) ) )
+		);
+
+		$this->assertSame( array( $next ), $this->shown_keys( $query ) );
+	}
+
+	/**
+	 * Lists stay within the horizon when an occurrence there goes ahead, or when none goes ahead at all.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_past_horizon
+	 *
+	 * @return void
+	 */
+	public function test_lists_stay_within_the_horizon_when_they_can(): void {
+		$series = $this->series_past_a_month_horizon()[0];
+		$next   = ( new Event( $series ) )->occurrences()->primary()->recurrence_id;
+
+		Occurrence_Status::set(
+			get_post( Occurrence_Overrides::get_instance()->save( $series, $next ) ),
+			'canceled'
+		);
+
+		$one_canceled = $this->upcoming_once( array( $series ) );
+
+		$this->assertSame(
+			array( ( new Event( $series ) )->occurrences()->primary()->recurrence_id ),
+			$this->shown_keys( $one_canceled )
+		);
+
+		// A series that ends within the horizon, with every occurrence left canceled.
+		$ending = $this->series_past_a_month_horizon( gmdate( 'Y-m-d', time() + 2 * WEEK_IN_SECONDS ) )[0];
+		$first  = ( new Event( $ending ) )->occurrences()->primary()->recurrence_id;
+
+		$this->cancel_indexed_occurrences( $ending );
+
+		$all_canceled = $this->upcoming_once( array( $ending ) );
+
+		$this->assertSame( array( $first ), $this->shown_keys( $all_canceled ), 'It stays on the first.' );
+	}
+
+	/**
+	 * Only lists of each event once, and the admin list's picker, show the occurrence stored past the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::join_occurrence_index
+	 * @covers \GatherPress\Core\Event\Date_Query::overlap_sql
+	 * @covers \GatherPress\Core\Event\Admin_List::get_event_date_months
+	 * @covers \GatherPress\Core\Event\Occurrence\Row::indexed_occurrences
+	 * @covers \GatherPress\Core\Event\Occurrence\Query::join_shown_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_other_lists_stop_at_the_horizon(): void {
+		$series = $this->series_past_a_month_horizon()[0];
+
+		$this->cancel_indexed_occurrences( $series );
+
+		$far   = ( new Event( $series ) )->occurrences()->primary();
+		$month = static fn( \stdClass $row ): string => sprintf( '%d-%02d', $row->year, $row->month );
+
+		$this->assertSame(
+			array( $far->recurrence_id ),
+			$this->shown_keys( $this->upcoming_once( array( $series ) ) ),
+			'A list of each event once.'
+		);
+
+		$every = $this->upcoming_once(
+			array( $series ),
+			array(
+				Query::PER_OCCURRENCE_PARAM => true,
+				'posts_per_page'            => 100,
+			)
+		);
+
+		$this->assertNotEmpty( $every->posts );
+		$this->assertNotContains( $far->recurrence_id, $this->shown_keys( $every ), 'A list of each occurrence.' );
+		$this->assertContains(
+			$far->recurrence_id,
+			array_column(
+				Utility::invoke_hidden_method(
+					Occurrence_Row::get_instance(),
+					'indexed_occurrences',
+					array( $series )
+				),
+				'recurrence_id'
+			),
+			"The admin list's picker offers it, as its row shows it."
+		);
+
+		// A month later still, so no occurrence within the horizon shares its month.
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			Occurrence_Index::table(),
+			array(
+				'datetime_start' => '2098-03-04 12:00:00',
+				'datetime_end'   => '2098-03-04 13:00:00',
+			),
+			array(
+				'post_id'      => $series,
+				'past_horizon' => 1,
+			)
+		);
+
+		$this->assertNotContains(
+			'2098-03',
+			array_map(
+				$month,
+				Utility::invoke_hidden_method(
+					Admin_List::get_instance(),
+					'get_event_date_months',
+					array( Event::POST_TYPE )
+				)
+			),
+			"The admin list's months."
+		);
+
+		$in_month = $this->admin_list_of_every_event(
+			array(
+				'post__in'                    => array( $series ),
+				Query::EVENT_DATE_QUERY_PARAM => '209803',
+			)
+		);
+
+		$this->assertSame( array(), $in_month->posts, 'A list filtered by its month.' );
+
+		// The month's own condition and the occurrence shown within it each leave the row out.
+		$overlaps = Date_Query::overlap_sql( 'datetime_start', '2098-03-01 00:00:00', '2098-04-01 00:00:00', true );
+		$pieces   = array(
+			'join'    => '',
+			'fields'  => '',
+			'orderby' => '',
+		);
+		$within   = $wpdb->prepare( ' AND %i.datetime_start >= %s', Occurrence_Index::ALIAS, '2098-03-01 00:00:00' );
+		$now      = gmdate( Event::DATETIME_FORMAT );
+
+		foreach ( array( 'all', 'upcoming' ) as $type ) {
+			$shown = Occurrence_Query::join_shown_occurrence(
+				$pieces,
+				$type,
+				'datetime_end_gmt',
+				$now,
+				'ASC',
+				$within
+			);
+
+			// phpcs:ignore WordPress.DB -- Running the clause under test.
+			$found = $wpdb->get_var( "SELECT COUNT( * ) FROM {$wpdb->posts}{$shown['join']}" );
+
+			$this->assertSame( '0', $found, "The occurrence shown in a month of {$type} events." );
+		}
+
+		// phpcs:ignore WordPress.DB -- Running the clause under test.
+		$found = $wpdb->get_var( "SELECT COUNT( * ) FROM {$wpdb->posts} WHERE 1 = 1{$overlaps}" );
+
+		$this->assertSame( '0', $found, 'The events in that month.' );
 	}
 }

@@ -19,13 +19,24 @@ jest.mock( '@wordpress/editor', () => ( {
 } ) );
 jest.mock( '@src/helpers/event', () => ( { usePostTypeSupports: jest.fn() } ) );
 jest.mock( '@src/components/RepeatSchedule', () => () => <p>Repeat controls</p> );
+jest.mock( '@src/components/RepeatSchedule/OccurrenceSearch', () => () => <p>Occurrence search</p> );
+jest.mock( '@src/components/RepeatSchedule/KeptTitle', () => () => <p>Kept title</p> );
+jest.mock( '@src/components/RepeatSchedule/UnfinishedRsvps', () => () => <p>Unfinished RSVPs</p> );
 
 describe( 'Repeat schedule panel', () => {
-	it( 'shows the repeat controls in their own panel on an event', () => {
+	it( 'shows the repeat controls and the occurrence search in their own panel on an event', () => {
 		usePostTypeSupports.mockReturnValue( true );
 		render( <RepeatSchedulePanel /> );
 
-		expect( screen.getByRole( 'region', { name: 'Repeat schedule' } ) ).toHaveTextContent( 'Repeat controls' );
+		const panel = screen.getByRole( 'region', { name: 'Repeat schedule' } );
+
+		expect( panel ).toHaveTextContent( 'Repeat controls' );
+		expect( panel ).toHaveTextContent( 'Occurrence search' );
+		// Outside the panel, so it runs with the panel closed.
+		expect( panel ).not.toHaveTextContent( 'Unfinished RSVPs' );
+		expect( screen.getByText( 'Unfinished RSVPs' ) ).toBeInTheDocument();
+		expect( panel ).not.toHaveTextContent( 'Kept title' );
+		expect( screen.getByText( 'Kept title' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows nothing on a post type without event dates', () => {

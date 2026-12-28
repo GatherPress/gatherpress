@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Finish moving or canceling RSVPs in the background when a schedule change has many of them or is interrupted.

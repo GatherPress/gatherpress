@@ -704,14 +704,20 @@ class Test_Private_Feed extends Base {
 			unset( $_SERVER['HTTP_IF_NONE_MATCH'] );
 			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
 
-			$this->assertFalse( $setup->prepare_ics_response()[1], 'A date alone should not confirm a private feed.' );
+			$this->assertFalse(
+				$setup->prepare_ics_response()[1],
+				'An occurrence alone should not confirm a private feed.'
+			);
 
-			// Core's own date check would exit during go_to(), so the header waits until after.
+			// Core's own occurrence check would exit during go_to(), so the header waits until after.
 			unset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
 			$this->go_to( home_url( '/feed/ical/' ) );
 			$_SERVER['HTTP_IF_MODIFIED_SINCE'] = $future;
 
-			$this->assertTrue( $setup->prepare_ics_response()[1], 'A date should still confirm the public feed.' );
+			$this->assertTrue(
+				$setup->prepare_ics_response()[1],
+				'An occurrence should still confirm the public feed.'
+			);
 		} finally {
 			unset( $_SERVER['HTTP_IF_NONE_MATCH'], $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
 			header_remove();
@@ -719,7 +725,7 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
-	 * A date alone never gets a private feed a 304 from core, even a future one
+	 * An occurrence alone never gets a private feed a 304 from core, even a future one
 	 * sent before WordPress handles the request.
 	 *
 	 * @since TBD
@@ -735,7 +741,7 @@ class Test_Private_Feed extends Base {
 		$admin    = $this->factory->user->create( array( 'role' => 'administrator' ) );
 		$future   = gmdate( 'D, d M Y H:i:s', strtotime( '+1 year' ) ) . ' GMT';
 
-		// Core's date check would answer 304 and exit, so a header that reaches it fails the test instead.
+		// Core's occurrence check would answer 304 and exit, so a header that reaches it fails the test instead.
 		$guard = static function ( array $headers ): array {
 			if ( isset( $_SERVER['HTTP_IF_MODIFIED_SINCE'] ) ) {
 				throw new \RuntimeException( 'If-Modified-Since reached WP::send_headers().' );
@@ -754,7 +760,7 @@ class Test_Private_Feed extends Base {
 			$this->assertSame( $admin, $this->owner(), 'The private feed should be served.' );
 			$this->assertFalse(
 				Setup::get_instance()->prepare_ics_response()[1],
-				'A date alone should not give a 304.'
+				'An occurrence alone should not give a 304.'
 			);
 		} finally {
 			remove_filter( 'wp_headers', $guard );

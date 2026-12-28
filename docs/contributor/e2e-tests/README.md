@@ -1,8 +1,20 @@
 # End-to-end tests
 
-GatherPress runs **end-to-end tests** with [Playwright](https://playwright.dev/), driving a real browser against a real WordPress install. Where the [PHP unit tests](../unit-tests/README.md) check a class in isolation, these check that a person can actually complete a task: log in, open the events list, publish an event, RSVP to it.
+GatherPress runs **end-to-end tests** with [Playwright](https://playwright.dev/), driving a real browser against a real WordPress install. Where the [PHP unit tests](../unit-tests/README.md) check a class in isolation, these check that a person can actually complete a task: publish an event, RSVP to it, get off the waiting list. They cover what GatherPress does, not what WordPress does.
 
 The suite shares its `wp-env` setup with the [screenshot generator](../screenshot-generator/README.md), which is also Playwright-driven.
+
+## Does my pull request need one?
+
+Add a test, or extend one, when your change:
+
+- changes what an attendee, a visitor or an organizer can do or see,
+- fixes a bug that only shows when the editor, the saved data and the public page work together, or
+- changes who gets an email, or when.
+
+You don't need one for a refactor, styling, docs, tooling, or logic that unit tests cover fully. If you're not sure, or can't run the tests, say so in the pull request and a maintainer can help.
+
+The *E2E test* check on a pull request into `develop` fails when it changes code in `src/`, `includes/` or `uninstall.php` without adding to a spec in `test/e2e/`. Draft pull requests, and changes to only styles or comments, pass. If your change doesn't need a test, say why in the pull request and add the `Skip E2E` label. If you can't add labels, a maintainer will do it for you.
 
 ## Automated tests
 
@@ -71,23 +83,33 @@ Tests live in [`test/e2e/`](../../../test/e2e/), grouped by what they exercise:
 
 | Directory | Covers |
 |---|---|
-| `admin-tests/` | That the shared login works, and that the events list, venues list, plugins screen and GatherPress admin menu all load |
-| `event-tests/` | That a published event renders on the front end, plus a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
-| `rsvp-tests/` | The RSVP flows: open RSVP by email while logged out, RSVP while logged in, status changes, the anonymous checkbox, guest counts and the modal |
+| `event-tests/` | What a visitor sees of an event's date and time. Venues: adding one from an event, changing it, and keeping a hidden one hidden. Recurring events: making an event repeat, changing or canceling one occurrence, the Occurrence Selector, event lists and the calendar, RSVPs and comments for each occurrence, and old links after a schedule change. Also a regression guard for [#1607](https://github.com/GatherPress/gatherpress/issues/1607), where stepping the year down in the datetime picker crashed the editor |
+| `rsvp-tests/` | What happens to RSVPs when a schedule change removes their occurrences, and the emails about it. The reminders attendees get before an event starts. Who gets the link to join an online event. Also the RSVP flows: publishing an event that takes RSVPs, attending and changing to not attending, the waiting list, guests, anonymous attendees, and RSVPs by email from visitors without an account |
 
-Each spec is a plain Playwright file that requires only `@playwright/test` and talks to the page directly. There is no page-object layer or fixture factory to learn before writing one.
+Each spec is a plain Playwright file that talks to the page directly, and takes `test` and `expect` from `helpers/playwright.js`. There is no page-object layer or fixture factory to learn before writing one.
 
-### The RSVP tests need an event
+## Seeing what the tests don't cover
 
-`rsvp-tests/rsvp-flows.spec.js` is complete but does not run in CI, because it needs an event with an RSVP block and nothing creates one automatically yet. It fails fast with instructions if you run it without one.
+The [E2E Coverage](https://github.com/GatherPress/gatherpress/actions/workflows/e2e-coverage.yml) workflow runs every Monday, and whenever someone starts it. It runs the suite, and reports which lines of PHP and JavaScript ran. Each run's page has a summary: the files no test uses, and the ones in use that miss the most lines. Its `e2e-coverage` artifact shows every file line by line.
 
-To run it, publish an event dated at least a week out, add the RSVP block, then pass its URL:
+Use it to find what to test next, not as a score to raise:
+
+- A line that ran isn't always checked. A page that loads runs a lot of code no test looks at.
+- Not everything needs an E2E test. Unit tests cover what people never see, such as uninstalling and WP-CLI commands, and WP-CLI runs outside the site the report watches.
+
+It's separate from SonarCloud, which counts only the unit tests, and no pull request has to reach a number.
+
+To run it yourself, with the test site running:
 
 ```bash
-EVENT_URL=http://localhost:8889/event/your-event/ npm run test:e2e -- rsvp-tests/rsvp-flows.spec.js
+E2E_COVERAGE=1 npm run build
+test/e2e/coverage-report/setup.sh <container>
+E2E_COVERAGE=1 npm run test:e2e
+docker exec -w /var/www/html/wp-content/plugins/gatherpress <container> php -d memory_limit=2G test/e2e/coverage-report/report.php
+node test/e2e/coverage-report/report.js
 ```
 
-Getting these into CI means seeding that event automatically. Three approaches are sketched in the spec's own comments (a Playground blueprint importing WXR, driving the editor with Playwright, or seeding the database with WP-CLI), and there are experimental helpers in `test/e2e/helpers/` for reference.
+`<container>` is the name of the test site's WordPress container, from `docker ps`. The report is in `coverage/e2e/`. Afterward, run `npm run build` again, and restart the site with `npm run wp-env -- start --config .wp-env.test.json --update` to stop recording.
 
 ## Configuration
 
@@ -97,7 +119,7 @@ Getting these into CI means seeding that event automatically. Three approaches a
 - **Retries**: twice in CI, once locally.
 - **Timeouts**: 180s per test, 30s for navigation, 15s for an action, 10s for an expectation. WordPress admin is slow enough that the defaults produce false failures.
 - **On failure**: a screenshot. **On the first retry**: a trace and a video.
-- **Reporters**: an HTML report, a stepped list in the terminal, and JUnit XML at `test-results/junit.xml`.
+- **Reporters**: an HTML report, a stepped list in the terminal, and JUnit XML at `test-results/junit.xml`. In CI, a failure is also marked on the pull request, at the line that failed.
 
 ## Debugging a failure
 
@@ -125,25 +147,53 @@ DEBUG=pw:api npm run test:e2e
 | One selector never resolves | Markup changed | Update the selector, and prefer a role or label over a class |
 | Timeout on page load | Slow admin, not a bug | Raise `navigationTimeout` in the config |
 | Passes alone, fails in the suite | Leftover data from an earlier test | Clean up what the test created |
-| `EVENT_URL environment variable is required` | Running the RSVP specs without an event | See [above](#the-rsvp-tests-need-an-event) |
 
 ## Writing a test
 
 Keep it close to what a person does, and assert on what they would see.
 
 ```javascript
-const { test, expect } = require( '@playwright/test' );
+const { test, expect } = require( '../helpers/playwright' );
+const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { createEvent } = require( '../helpers/rsvp-event' );
+const { openAs } = require( '../helpers/people' );
 
-test.describe( 'Event display', () => {
-	test( 'shows the event title on the front end', async ( { page } ) => {
-		await page.goto( '/?post_type=gatherpress_event' );
-
-		await expect(
-			page.getByRole( 'heading', { name: 'Team standup' } )
-		).toBeVisible();
+test( 'a visitor sees when the event is', async ( { browser } ) => {
+	const { baseURL, storageState } = test.info().project.use;
+	const requestUtils = await RequestUtils.setup( { baseURL, storageStatePath: storageState } );
+	const eventId = await createEvent( requestUtils, {
+		title: `Team standup ${ Date.now() }`,
+		content: '<!-- wp:gatherpress/event-date /-->',
 	} );
+
+	try {
+		const page = await openAs( browser, baseURL, `/?p=${ eventId }` );
+
+		await expect( page.getByText( '6:00 pm to 8:00 pm' ) ).toBeVisible();
+	} finally {
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ eventId }`,
+			method: 'DELETE',
+			params: { force: true },
+		} );
+	}
 } );
 ```
+
+Most tests need an event, and often people. The helpers in [`test/e2e/helpers/`](../../../test/e2e/helpers/) create them, so look there before writing your own:
+
+| Helper | What it does |
+|---|---|
+| `rsvp-event.js` | Creates an event a week from now, or starts one from the "Event with RSVP" pattern |
+| `repeating-event.js` | Creates a repeating event, with RSVPs |
+| `people.js` | Creates members, and opens a page as one of them or as a visitor |
+| `rsvp-page.js` | RSVPs on an event's page, and finds the attendees |
+| `schedule-editor.js` | Edits a repeating event's schedule or one occurrence, and saves |
+| `venue.js` | Creates venues, answers address lookups, and reads the location in a calendar file |
+| `online-event.js` | Makes an event online, and checks who gets the link to join it |
+| `mail-log.js` | Checks which emails were sent, and to whom |
+
+Once your test passes, check that it can fail: take your fix out and run it again. A test that still passes isn't testing your change. Rebuild first if the change is in `src/`, and wait a few seconds after changing PHP, because the test site caches it.
 
 A few things that keep these tests from turning flaky:
 

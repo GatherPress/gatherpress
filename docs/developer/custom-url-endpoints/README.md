@@ -138,13 +138,13 @@ use GatherPress\Core\Event\Event;
  */
 public function get_office365_calendar_link(): string {
     $event       = new Event( get_queried_object_id() );
-    $date_start  = $event->get_formatted_datetime( 'Ymd', 'start', false );
+    $occurrence_start  = $event->get_formatted_datetime( 'Ymd', 'start', false );
     $time_start  = $event->get_formatted_datetime( 'His', 'start', false );
     $date_end    = $event->get_formatted_datetime( 'Ymd', 'end', false );
     $time_end    = $event->get_formatted_datetime( 'His', 'end', false );
 
     // Format the start and end datetime in the required format.
-    $startdt = sprintf( '%sT%sZ', $date_start, $time_start );
+    $startdt = sprintf( '%sT%sZ', $occurrence_start, $time_start );
     $enddt   = sprintf( '%sT%sZ', $date_end, $time_end );
 
     $venue       = $event->get_venue_information();
@@ -210,7 +210,7 @@ Typical use cases: routing calendar downloads through a CDN, swapping the host f
 
 ## Resources
 
-- [Recurring events in iCal output](recurring-events.md) describes how recurring events work in core, and the shape a repeating series takes in these downloads and feeds ([#2729](https://github.com/GatherPress/gatherpress/issues/2729)).
+- [Recurring events in iCal output](recurring-events.md) describes how recurring events work in core, the shape a repeating series takes in these downloads and feeds, and the filter for their contents.
 
 - Full, working code from the Office 365 example is part of **GatherPress Awesome**.
 

@@ -15,6 +15,8 @@ namespace GatherPress\Core\Commands;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Anonymity;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use WP_CLI;
 
@@ -58,13 +60,14 @@ final class Event_Cli extends WP_CLI {
 	 * default: 0
 	 * ---
 	 *
-	 * [--date=<recurrence_id>]
-	 * : The date of a repeating event, as its recurrence ID, such as 20261207T190000. Defaults to its first date.
+	 * [--occurrence=<recurrence_id>]
+	 * : The occurrence of a repeating event, as its recurrence ID, such as 20261207T190000. Defaults to its first
+	 * occurrence.
 	 *
 	 * [--anonymous=<anonymous>]
-	 * : Whether to hide the attendee's identity from the public response list.
+	 * : Whether to hide the attendee's identity from the public response list. Defaults to what the attendee
+	 * chose, or 0 for a new RSVP.
 	 * ---
-	 * default: 0
 	 * options:
 	 *  - 0
 	 *  - 1
@@ -76,8 +79,8 @@ final class Event_Cli extends WP_CLI {
 	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --status="not_attending"
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "not_attending" for User ID "1".
 	 *
-	 *    # RSVP to one date of a repeating event.
-	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --date=20261207T190000
+	 *    # RSVP to one occurrence of a repeating event.
+	 *    $ wp gatherpress event rsvp --event_id=525 --user_id=1 --occurrence=20261207T190000
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 *    # RSVP with two guests, anonymously.
@@ -85,7 +88,7 @@ final class Event_Cli extends WP_CLI {
 	 *    Success: The RSVP status for Event ID "525" has been successfully set to "attending" for User ID "1".
 	 *
 	 * @since 0.29.0
-	 * @since TBD    Takes the date of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event, and keeps an attendee anonymous unless told otherwise.
 	 *
 	 * @param string[]                   $args       Positional arguments for the script.
 	 * @param array<string, string|bool> $assoc_args Associative arguments for the script.
@@ -95,14 +98,13 @@ final class Event_Cli extends WP_CLI {
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 */
 	public function rsvp( array $args = array(), array $assoc_args = array() ): void {
-		$event_id  = (int) $assoc_args['event_id'];
-		$user_id   = (int) $assoc_args['user_id'];
-		$guests    = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
-		$anonymous = ! empty( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : 0;
-		$status    = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
+		$event_id = (int) $assoc_args['event_id'];
+		$user_id  = (int) $assoc_args['user_id'];
+		$guests   = ! empty( $assoc_args['guests'] ) ? (int) $assoc_args['guests'] : 0;
+		$status   = ! empty( $assoc_args['status'] ) ? (string) $assoc_args['status'] : 'attending';
 
 		// Any value given is checked, even one PHP reads as empty, such as "0".
-		$date = isset( $assoc_args['date'] ) ? (string) $assoc_args['date'] : null;
+		$recurrence_id = isset( $assoc_args['occurrence'] ) ? (string) $assoc_args['occurrence'] : null;
 
 		// The error message names this support, so gate on it rather than on event dates.
 		if ( ! post_type_supports( (string) get_post_type( $event_id ), Rsvp::SUPPORT ) ) {
@@ -119,27 +121,47 @@ final class Event_Cli extends WP_CLI {
 
 		$link = Occurrence_Link::get_instance();
 
-		if ( null !== $date && ! ( $link->applies_to( $event_id ) && $link->has_date( $event_id, $date ) ) ) {
+		if (
+			null !== $recurrence_id
+			&& ! ( $link->applies_to( $event_id ) && $link->has_occurrence( $event_id, $recurrence_id ) )
+		) {
 			self::error(
 				sprintf(
 					/* translators: %1$d: event ID, %2$s: recurrence ID. */
-					__( 'Event ID "%1$d" has no date "%2$s".', 'gatherpress' ),
+					__( 'Event ID "%1$d" has no occurrence "%2$s".', 'gatherpress' ),
 					$event_id,
-					$date
+					$recurrence_id
 				)
 			);
 
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id, $date ) )->save( $user_id, $status, $anonymous, $guests );
+		$rsvp      = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer();
+		$anonymous = isset( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : null;
+		$response  = $rsvp->save(
+			$user_id,
+			$status,
+			$anonymous,
+			$guests
+		);
 
-		// A save that didn't happen, such as a date link that couldn't be written, comes back without its event.
+		// A save that didn't happen, such as an occurrence link that couldn't be written, comes back without its event.
 		if ( empty( $response['post_id'] ) ) {
+			$is_refused = $anonymous
+				&& ( new Anonymity( new Rsvp( $event_id, $recurrence_id ) ) )->is_refused_for( $user_id, $status );
+
 			self::error(
 				sprintf(
-					/* translators: %1$d: event ID, %2$d: user ID. */
-					__( 'The RSVP for Event ID "%1$d" could not be saved for User ID "%2$d".', 'gatherpress' ),
+					$is_refused
+						/* translators: %1$d: event ID, %2$d: user ID. */
+						? __(
+							// phpcs:ignore Generic.Files.LineLength.TooLong
+							'Event ID "%1$d" does not allow anonymous RSVPs, so the RSVP for User ID "%2$d" was not saved.',
+							'gatherpress'
+						)
+						/* translators: %1$d: event ID, %2$d: user ID. */
+						: __( 'The RSVP for Event ID "%1$d" could not be saved for User ID "%2$d".', 'gatherpress' ),
 					$event_id,
 					$user_id
 				)
@@ -160,5 +182,32 @@ final class Event_Cli extends WP_CLI {
 				$user_id
 			),
 		);
+	}
+
+	/**
+	 * Counts every event's approved RSVPs again, for sorting the events list by RSVPs.
+	 *
+	 * GatherPress keeps the counts current. Run this after changing RSVPs directly in the database.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *    # Count every event's RSVPs again.
+	 *    $ wp gatherpress event recount-rsvps
+	 *    Success: The RSVPs of every event have been counted again.
+	 *
+	 * @subcommand recount-rsvps
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function recount_rsvps(): void {
+		if ( ! Rsvp_Counts::get_instance()->fill( true ) ) {
+			self::error( __( 'The RSVPs could not be counted.', 'gatherpress' ) );
+
+			return; // @phpstan-ignore deadCode.unreachable
+		}
+
+		self::success( __( 'The RSVPs of every event have been counted again.', 'gatherpress' ) );
 	}
 }

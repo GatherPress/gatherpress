@@ -451,12 +451,16 @@ describe( 'Event Date Edit showRepeat', () => {
 		repeatByDefault: true,
 	};
 
-	it( 'shows how a repeating event repeats under its date', () => {
+	it( 'shows how a repeating event repeats under its occurrence', () => {
 		useSelect.mockReturnValueOnce( repeating );
 
-		const { getByText } = renderEdit();
+		const { container, getByText } = renderEdit();
+		const repeat = getByText( 'Every week on Monday.' );
 
-		expect( getByText( 'Every week on Monday.' ) ).toHaveClass( 'gatherpress-event-date__repeat' );
+		expect( repeat ).toHaveClass( 'gatherpress-event-date__repeat' );
+
+		// Apart from the date and time, which a canceled occurrence strikes.
+		expect( container.querySelector( '.gatherpress-event-date__datetime' ) ).not.toContainElement( repeat );
 	} );
 
 	it( 'hides it when the block turns it off', () => {
@@ -497,7 +501,7 @@ describe( 'Event Date Edit showRepeat', () => {
 		expect( container.querySelector( '.gatherpress-event-date__repeat' ) ).toBeNull();
 	} );
 
-	it( 'selects the dates and the repeat pattern together', () => {
+	it( 'selects the occurrences and the repeat pattern together', () => {
 		const blockEditor = { getBlockParents: () => [], getBlockName: () => null };
 
 		resolveEventDateData.mockReturnValueOnce( { ...repeating, repeatPattern: undefined } );
@@ -545,7 +549,7 @@ describe( 'Event Date Edit showRepeat', () => {
 	} );
 } );
 
-describe( 'Event Date Edit in a row for one date', () => {
+describe( 'Event Date Edit in a row for one occurrence', () => {
 	const occurrence = {
 		post_id: 5,
 		recurrence_id: '20261216T180000',
@@ -563,25 +567,25 @@ describe( 'Event Date Edit in a row for one date', () => {
 			/>,
 		);
 
-	it( 'shows the row\'s date for the row\'s event', () => {
+	it( 'shows the row\'s occurrence for the row\'s event', () => {
 		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence } );
 
 		expect( container.textContent ).toContain( '2026-12-16 18:00 to 2026-12-16 19:00' );
 	} );
 
-	it( 'shows the row\'s date when the block names the row\'s event, as the server does', () => {
+	it( 'shows the row\'s occurrence when the block names the row\'s event, as the server does', () => {
 		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence }, { postId: 5 } );
 
 		expect( container.textContent ).toContain( '2026-12-16 18:00 to 2026-12-16 19:00' );
 	} );
 
-	it( 'shows its own event\'s date when the block names another event', () => {
+	it( 'shows its own event\'s occurrence when the block names another event', () => {
 		const { container } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence }, { postId: 9 } );
 
 		expect( container.textContent ).toContain( '2026-08-01 18:00 to 2026-08-01 20:00' );
 	} );
 
-	it( 'follows the row when its date changes', () => {
+	it( 'follows the row when its occurrence changes', () => {
 		const { container, rerender } = renderInRow( { postId: 5, 'gatherpress/occurrence': occurrence } );
 
 		rerender(

@@ -9,7 +9,10 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Dropdown;
+use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
+use WP_HTML_Tag_Processor;
 
 /**
  * Class Test_Dropdown.
@@ -52,9 +55,287 @@ class Test_Dropdown extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'generate_block_styles' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => $render_block_hook,
+				'priority' => 11,
+				'callback' => array( $instance, 'open_dropdown_without_javascript' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * Forget the dropdowns counted by a test, since the instance outlives it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Dropdown::get_instance(), 'render_counts', array() );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Load an event's page with a `ref` and a failed RSVP's query args, and reset the dropdown keys.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $request What the URL asks to open, with `%d` for the post ID. Empty to ask for nothing.
+	 *
+	 * @return int The post ID.
+	 */
+	private function set_up_page( string $request = '' ): int {
+		$post_id = $this->factory->post->create();
+		$args    = array(
+			'ref'                     => 'x',
+			Rsvp::ERROR_QUERY_ARG     => $post_id,
+			Rsvp::CONFIRMED_QUERY_ARG => $post_id,
+		);
+
+		if ( '' !== $request ) {
+			$request = sprintf( $request, $post_id );
+
+			$args[ Dropdown::OPEN_QUERY_ARG ] = rawurlencode( $request );
+
+			$this->set_url_params( array( Dropdown::OPEN_QUERY_ARG => $request ) );
+		}
+
+		$this->go_to( add_query_arg( $args, get_permalink( $post_id ) ) );
+
+		Utility::set_and_get_hidden_property( Dropdown::get_instance(), 'render_counts', array() );
+
+		return $post_id;
+	}
+
+	/**
+	 * Render a saved dropdown with one item.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $attributes The block's attributes as JSON.
+	 * @param string $href       The trigger's saved `href`.
+	 *
+	 * @return string The rendered block.
+	 */
+	private function render_dropdown( string $attributes = '{"dropdownId":"menu"}', string $href = '#' ): string {
+		return do_blocks(
+			'<!-- wp:gatherpress/dropdown ' . $attributes . ' --><div class="wp-block-gatherpress-dropdown">'
+			. '<a href="' . $href . '" class="wp-block-gatherpress-dropdown__trigger">Menu</a>'
+			. '<div class="wp-block-gatherpress-dropdown__menu"><!-- wp:gatherpress/dropdown-item -->'
+			. '<div class="wp-block-gatherpress-dropdown-item"><a href="https://example.org/ical">iCal</a></div>'
+			. '<!-- /wp:gatherpress/dropdown-item --></div></div><!-- /wp:gatherpress/dropdown -->'
+		);
+	}
+
+	/**
+	 * Get the attributes of a rendered dropdown's trigger, and its menu's classes.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $html The rendered block.
+	 *
+	 * @return array<string, string|true|null> The attributes, with the menu's classes as `menu`.
+	 */
+	private function read_dropdown( string $html ): array {
+		$tag    = new WP_HTML_Tag_Processor( $html );
+		$result = array();
+
+		$tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__trigger' ) );
+
+		foreach ( array( 'href', 'id', 'rel', 'aria-expanded', 'data-wp-init' ) as $name ) {
+			$result[ $name ] = $tag->get_attribute( $name );
+		}
+
+		$tag->next_tag( array( 'class_name' => 'wp-block-gatherpress-dropdown__menu' ) );
+
+		$result['menu'] = $tag->get_attribute( 'class' );
+
+		return $result;
+	}
+
+	/**
+	 * A closed dropdown's trigger loads the page again with that dropdown open, and lands on the trigger.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 * @covers ::get_dropdown_key
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_closed(): void {
+		$post_id  = $this->set_up_page();
+		$page_url = add_query_arg( 'ref', 'x', get_permalink( $post_id ) );
+		$expected = static fn( int $position ): array => array(
+			'href'          => sprintf(
+				'%1$s&gatherpress_dropdown=%2$d-%3$d#gatherpress-dropdown-%2$d-%3$d',
+				$page_url,
+				$post_id,
+				$position
+			),
+			'id'            => sprintf( 'gatherpress-dropdown-%d-%d', $post_id, $position ),
+			'rel'           => 'nofollow',
+			'aria-expanded' => 'false',
+			'data-wp-init'  => null,
+			'menu'          => 'wp-block-gatherpress-dropdown__menu',
+		);
+
+		$this->assertSame(
+			$expected( 1 ),
+			$this->read_dropdown( $this->render_dropdown() ),
+			'The link keeps the other query args and drops the ones of an earlier RSVP.'
+		);
+		$this->assertSame(
+			$expected( 2 ),
+			$this->read_dropdown( $this->render_dropdown() ),
+			'The same dropdown shown again gets its own key and id.'
+		);
+	}
+
+	/**
+	 * The dropdown the URL asks for renders open, and only that one.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_open(): void {
+		$post_id  = $this->set_up_page( '%d-2' );
+		$page_url = add_query_arg( 'ref', 'x', get_permalink( $post_id ) );
+		$first    = $this->read_dropdown( $this->render_dropdown() );
+		$second   = $this->read_dropdown( $this->render_dropdown() );
+
+		$this->assertSame( 'false', $first['aria-expanded'], 'The other dropdown stays closed.' );
+		$this->assertSame( 'wp-block-gatherpress-dropdown__menu', $first['menu'], 'Its menu stays hidden.' );
+		$this->assertSame(
+			sprintf( '%1$s&gatherpress_dropdown=%2$d-1#gatherpress-dropdown-%2$d-1', $page_url, $post_id ),
+			$first['href'],
+			'Its trigger opens it in place of the open one.'
+		);
+		$this->assertSame(
+			array(
+				'href'          => sprintf( '%s#gatherpress-dropdown-%d-2', $page_url, $post_id ),
+				'id'            => sprintf( 'gatherpress-dropdown-%d-2', $post_id ),
+				'rel'           => 'nofollow',
+				'aria-expanded' => 'true',
+				'data-wp-init'  => 'callbacks.takeOverOpenedDropdown',
+				'menu'          => 'wp-block-gatherpress-dropdown__menu gatherpress--is-visible',
+			),
+			$second,
+			'The requested dropdown is open, and its trigger closes it.'
+		);
+	}
+
+	/**
+	 * The same saved dropdown shown for two posts, as in a Query Loop, opens for the requested post only.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 * @covers ::get_dropdown_key
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_opens_for_one_post(): void {
+		$post_id  = $this->set_up_page( '%d-1' );
+		$other_id = $this->factory->post->create();
+		$other    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $other_id ) )
+		);
+		$asked    = $this->read_dropdown(
+			$this->render_dropdown( sprintf( '{"dropdownId":"menu","postId":%d}', $post_id ) )
+		);
+
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $other_id ),
+			$other['id'],
+			'The key names the post the dropdown is for.'
+		);
+		$this->assertSame( 'false', $other['aria-expanded'], 'The other post\'s dropdown stays closed.' );
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $post_id ),
+			$asked['id'],
+			'Each post counts its own dropdowns.'
+		);
+		$this->assertSame( 'true', $asked['aria-expanded'], 'The requested post\'s dropdown is open.' );
+	}
+
+	/**
+	 * A dropdown opened by hover works the same way, for a keyboard and a touch screen.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_hover(): void {
+		$this->set_up_page( '%d-1' );
+
+		$dropdown = $this->read_dropdown( $this->render_dropdown( '{"dropdownId":"menu","openOn":"hover"}' ) );
+
+		$this->assertSame( 'true', $dropdown['aria-expanded'], 'The trigger says the menu is open.' );
+		$this->assertStringContainsString( 'gatherpress--is-visible', $dropdown['menu'], 'The menu shows.' );
+	}
+
+	/**
+	 * What the URL asks to open is only compared, never printed.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_does_not_print_the_request(): void {
+		$this->set_up_page( '%d-1"onfocus="probe' );
+
+		$html     = $this->render_dropdown();
+		$dropdown = $this->read_dropdown( $html );
+
+		$this->assertSame( 'false', $dropdown['aria-expanded'], 'An unknown key opens nothing.' );
+		$this->assertStringNotContainsString( 'probe', $html, 'The value in the URL is not printed.' );
+	}
+
+	/**
+	 * A select, a trigger with its own link, missing markup and a request without a page are left alone.
+	 *
+	 * @since TBD
+	 * @covers ::open_dropdown_without_javascript
+	 *
+	 * @return void
+	 */
+	public function test_open_dropdown_without_javascript_leaves_others_alone(): void {
+		$post_id  = $this->set_up_page( '%d-1' );
+		$instance = Dropdown::get_instance();
+		$select   = $this->read_dropdown( $this->render_dropdown( '{"dropdownId":"menu","actAsSelect":true}' ) );
+		$linked   = $this->read_dropdown(
+			$this->render_dropdown( '{"dropdownId":"menu"}', 'https://example.org/own' )
+		);
+
+		$this->assertSame( '#', $select['href'], 'A select needs JavaScript, so its trigger stays as it is.' );
+		$this->assertNull( $select['id'], 'A select gets no id.' );
+		$this->assertSame( 'false', $select['aria-expanded'], 'A select stays closed.' );
+		$this->assertSame( 'https://example.org/own', $linked['href'], 'A trigger with its own link keeps it.' );
+		$this->assertNull( $linked['rel'], 'A trigger with its own link gets no rel.' );
+		$this->assertSame(
+			'<p>No trigger</p>',
+			$instance->open_dropdown_without_javascript( '<p>No trigger</p>', array() ),
+			'Markup without a trigger is left alone.'
+		);
+
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$ajax = $this->read_dropdown( $this->render_dropdown() );
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+
+		$this->assertSame( '#', $ajax['href'], 'An Ajax request has no page to load again.' );
+
+		$this->assertSame(
+			sprintf( 'gatherpress-dropdown-%d-1', $post_id ),
+			$this->read_dropdown( $this->render_dropdown() )['id'],
+			'The dropdowns left alone take no position.'
+		);
 	}
 
 	/**
@@ -516,7 +797,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor'              => '#FF0000',
+				'labelTextColor'          => '#FF0000',
 				'dropdownBorderThickness' => 2,
 				'dropdownBorderColor'     => '#0000FF',
 				'dropdownBorderRadius'    => 4,
@@ -675,7 +956,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor' => '#FF0000',
+				'labelTextColor' => '#FF0000',
 			),
 		);
 		$block_content = '<div><div class="wp-block-gatherpress-dropdown__menu"></div></div>';
@@ -727,7 +1008,7 @@ class Test_Dropdown extends Base {
 		$block         = array(
 			'blockName' => 'gatherpress/dropdown',
 			'attrs'     => array(
-				'labelColor' => '#FF0000',
+				'labelTextColor' => '#FF0000',
 			),
 		);
 		$block_content = '<div><a class="wp-block-gatherpress-dropdown__trigger" style="font-size: 16px;">Click</a>
@@ -753,6 +1034,348 @@ class Test_Dropdown extends Base {
 			'border:',
 			$result,
 			'New menu styles should be added.'
+		);
+	}
+
+	/**
+	 * Color settings and the color each should give, with `#123456` as the default.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function data_colors(): array {
+		$colors = array(
+			'#abc',
+			'#AABBCC',
+			'#aabbcc80',
+			'transparent',
+			'currentColor',
+			'rgb(1, 2, 3)',
+			'rgba(1,2,3,0.5)',
+			'hsl(120deg 50% 50% / 50%)',
+			'oklch(0.7 0.1 200)',
+			'var(--wp--preset--color--accent-1)',
+			'var(--wp--preset--color--accent, #fff)',
+			'color-mix(in srgb, var(--wp--preset--color--base) 20%, transparent)',
+		);
+		$data   = array();
+
+		foreach ( $colors as $color ) {
+			$data[ $color ] = array( $color, $color );
+		}
+
+		$invalid = array(
+			'empty'                  => '',
+			'not text'               => array( '#abc' ),
+			'second declaration'     => 'red; outline: 1px solid red',
+			'closes the rule'        => 'red;} .probe { outline: 1px solid red',
+			'declaration in a color' => 'rgb(1, 2, 3); outline: 1px solid red',
+			'open parenthesis'       => 'rgb(1, 2, 3',
+			'extra parenthesis'      => 'rgb(1, 2, 3))',
+			'second group'           => 'rgb(1, 2, 3)(4)',
+			'text after the color'   => 'rgb(1, 2, 3) red',
+			'unclosed comment'       => 'red /*',
+			'comment'                => 'rgb(1, 2, 3 /* )',
+			'other function'         => 'url(probe.png)',
+			'url in a fallback'      => 'var(--x, URL(probe.png))',
+			'trailing line break'    => "#aabbcc\n",
+		);
+
+		foreach ( $invalid as $name => $color ) {
+			$data[ $name ] = array( $color, '#123456' );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Tests that only a color is taken from a color setting.
+	 *
+	 * @since 0.37.3
+	 * @covers ::get_color
+	 *
+	 * @dataProvider data_colors
+	 *
+	 * @param mixed  $color    The saved setting.
+	 * @param string $expected The expected color.
+	 *
+	 * @return void
+	 */
+	public function test_get_color( mixed $color, string $expected ): void {
+		$this->assertSame(
+			$expected,
+			Utility::invoke_hidden_method(
+				Dropdown::get_instance(),
+				'get_color',
+				array( array( 'itemTextColor' => $color ), 'itemTextColor', '#123456' )
+			)
+		);
+	}
+
+	/**
+	 * Tests that a missing color setting gives the default.
+	 *
+	 * @since 0.37.3
+	 * @covers ::get_color
+	 *
+	 * @return void
+	 */
+	public function test_get_color_missing(): void {
+		$this->assertSame(
+			'#123456',
+			Utility::invoke_hidden_method(
+				Dropdown::get_instance(),
+				'get_color',
+				array( array(), 'itemTextColor', '#123456' )
+			)
+		);
+	}
+
+	/**
+	 * Tests that the ID keeps only letters, digits, hyphens and underscores.
+	 *
+	 * @since 0.37.3
+	 * @covers ::get_dropdown_id
+	 *
+	 * @return void
+	 */
+	public function test_get_dropdown_id(): void {
+		$instance = Dropdown::get_instance();
+		$ids      = array(
+			array( array( 'dropdownId' => 'dropdown-1a_B' ), 'dropdown-1a_B' ),
+			array( array( 'dropdownId' => 'menu { } .probe' ), 'menuprobe' ),
+			array( array( 'dropdownId' => array( 'menu' ) ), '' ),
+			array( array(), '' ),
+		);
+
+		foreach ( $ids as list( $attributes, $expected ) ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'get_dropdown_id', array( $attributes ) )
+			);
+		}
+	}
+
+	/**
+	 * Item padding settings and the padding each should give.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @return array<string, array{0: array<string, mixed>, 1: array<string, int>}>
+	 */
+	public function data_item_padding(): array {
+		$default = array(
+			'top'    => 8,
+			'right'  => 8,
+			'bottom' => 8,
+			'left'   => 8,
+		);
+
+		return array(
+			'missing'               => array( array(), $default ),
+			'text'                  => array( array( 'itemPadding' => '8px' ), $default ),
+			'number'                => array( array( 'itemPadding' => 4 ), $default ),
+			'every side'            => array(
+				array(
+					'itemPadding' => array(
+						'top'    => 1,
+						'right'  => '2px',
+						'bottom' => 3.5,
+						'left'   => '4',
+					),
+				),
+				array(
+					'top'    => 1,
+					'right'  => 2,
+					'bottom' => 3,
+					'left'   => 4,
+				),
+			),
+			'missing and odd sides' => array(
+				array(
+					'itemPadding' => array(
+						'top'   => 4,
+						'right' => array( 5 ),
+						'left'  => null,
+					),
+				),
+				array(
+					'top'    => 4,
+					'right'  => 0,
+					'bottom' => 0,
+					'left'   => 0,
+				),
+			),
+		);
+	}
+
+	/**
+	 * Tests that the item padding is a whole number of pixels for each side.
+	 *
+	 * @since 0.37.3
+	 * @covers ::get_item_padding
+	 *
+	 * @dataProvider data_item_padding
+	 *
+	 * @param array<string, mixed> $attributes The block's attributes.
+	 * @param array<string, int>   $expected   The expected padding.
+	 *
+	 * @return void
+	 */
+	public function test_get_item_padding( array $attributes, array $expected ): void {
+		$this->assertSame(
+			$expected,
+			Utility::invoke_hidden_method( Dropdown::get_instance(), 'get_item_padding', array( $attributes ) )
+		);
+	}
+
+	/**
+	 * Tests that a whole number of pixels is read from numbers and text only.
+	 *
+	 * @since 0.37.3
+	 * @covers ::to_pixels
+	 *
+	 * @return void
+	 */
+	public function test_to_pixels(): void {
+		$instance = Dropdown::get_instance();
+		$values   = array(
+			array( 4, 4 ),
+			array( -3.5, -3 ),
+			array( '2.9px', 2 ),
+			array( '1e3', 1000 ),
+			array( ' 4px', 4 ),
+			array( '1e999', 0 ),
+			array( 'abc', 0 ),
+			array( null, 0 ),
+			array( array( 3 ), 0 ),
+			array( true, 0 ),
+		);
+
+		foreach ( $values as list( $value, $expected ) ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method( $instance, 'to_pixels', array( $value ) )
+			);
+		}
+	}
+
+	/**
+	 * Tests that the divider thickness is read the same way as the padding.
+	 *
+	 * @since 0.37.3
+	 * @covers ::generate_block_styles
+	 *
+	 * @return void
+	 */
+	public function test_generate_block_styles_divider_thickness(): void {
+		$instance = Dropdown::get_instance();
+		$cases    = array(
+			array( array(), 1 ),
+			array( array( 'itemDividerThickness' => null ), 1 ),
+			array( array( 'itemDividerThickness' => '2.9px' ), 2 ),
+			array( array( 'itemDividerThickness' => array( 3 ) ), 0 ),
+		);
+
+		foreach ( $cases as list( $attributes, $pixels ) ) {
+			$result = $instance->generate_block_styles(
+				'<div></div>',
+				array(
+					'blockName' => Dropdown::BLOCK_NAME,
+					'attrs'     => $attributes,
+				)
+			);
+
+			$this->assertStringContainsString( sprintf( 'border-top: %dpx solid', $pixels ), $result );
+		}
+	}
+
+	/**
+	 * Tests that item padding saved as text renders the default padding.
+	 *
+	 * @since 0.37.3
+	 * @covers ::generate_block_styles
+	 *
+	 * @return void
+	 */
+	public function test_generate_block_styles_with_text_item_padding(): void {
+		$result = Dropdown::get_instance()->generate_block_styles(
+			'<div></div>',
+			array(
+				'blockName' => Dropdown::BLOCK_NAME,
+				'attrs'     => array(
+					'dropdownId'  => 'menu',
+					'itemPadding' => '8px',
+				),
+			)
+		);
+
+		$this->assertStringContainsString( 'padding: 8px 8px 8px 8px;', $result );
+	}
+
+	/**
+	 * Tests that no setting can add a CSS rule or declaration to the page.
+	 *
+	 * @since 0.37.3
+	 * @covers ::generate_block_styles
+	 * @covers ::apply_dropdown_attributes
+	 *
+	 * @return void
+	 */
+	public function test_settings_cannot_add_css(): void {
+		$instance = Dropdown::get_instance();
+		$value    = 'red;} .probe { outline: 1px solid red';
+		$block    = array(
+			'blockName' => Dropdown::BLOCK_NAME,
+			'attrs'     => array(
+				'openOn'              => 'hover',
+				'dropdownId'          => 'menu {} .probe',
+				'labelTextColor'      => $value,
+				'dropdownBorderColor' => $value,
+				'itemTextColor'       => $value,
+				'itemBgColor'         => $value,
+				'itemHoverTextColor'  => $value,
+				'itemHoverBgColor'    => $value,
+				'itemDividerColor'    => $value,
+			),
+		);
+		$content  = '<div class="wp-block-gatherpress-dropdown">' .
+			'<a class="wp-block-gatherpress-dropdown__trigger">Menu</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div></div>';
+
+		$result = $instance->apply_dropdown_attributes( $content, $block );
+		$result = $instance->generate_block_styles( $result, $block );
+
+		$this->assertStringNotContainsString( 'outline', $result, 'No setting should add a declaration.' );
+		$this->assertStringNotContainsString( '.probe', $result, 'No setting should add a selector.' );
+		$this->assertStringContainsString( '#menuprobe .wp-block-gatherpress-dropdown-item a {', $result );
+		$this->assertStringContainsString( ':hover #menuprobe {', $result );
+		$this->assertStringContainsString( 'aria-controls="menuprobe"', $result );
+		$this->assertStringContainsString( 'id="menuprobe"', $result );
+	}
+
+	/**
+	 * Tests that a saved block shows the Label Text Color picked in the editor.
+	 *
+	 * @since 0.37.3
+	 * @covers ::apply_dropdown_attributes
+	 *
+	 * @return void
+	 */
+	public function test_label_text_color_of_a_saved_block(): void {
+		$result = do_blocks(
+			'<!-- wp:gatherpress/dropdown {"dropdownId":"menu","labelTextColor":"#AB1234"} -->' .
+			'<div class="wp-block-gatherpress-dropdown">' .
+			'<a href="#" class="wp-block-gatherpress-dropdown__trigger">Menu</a>' .
+			'<div class="wp-block-gatherpress-dropdown__menu"></div></div>' .
+			'<!-- /wp:gatherpress/dropdown -->'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'/<a [^>]*style="color: #AB1234;"[^>]*>Menu<\/a>/',
+			$result,
+			'The label should have the color picked in the editor.'
 		);
 	}
 }

@@ -17,6 +17,7 @@ use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Tests\Base;
 use ReflectionClass;
 use InvalidArgumentException;
+use WP_Comment;
 
 /**
  * Class Test_Provider_Registry.
@@ -180,5 +181,166 @@ class Test_Provider_Registry extends Base {
 
 		remove_action( 'gatherpress_loaded', array( $registry, 'register_rsvp_providers' ), PHP_INT_MIN );
 		$property->setValue( null, $original );
+	}
+
+	/**
+	 * A comment's provider is its stored term, or else inferred from its user ID, then its author email.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment(): void {
+		$registry = Provider_Registry::get_instance();
+		$event_id = $this->factory->post->create();
+		$comment  = fn( array $args ): WP_Comment => get_comment(
+			$this->factory->comment->create( array_merge( array( 'comment_post_ID' => $event_id ), $args ) )
+		);
+
+		$stored = $comment(
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => 'stored@example.test',
+			)
+		);
+		wp_set_object_terms( (int) $stored->comment_ID, User::get_slug(), Provider::TAXONOMY );
+		$this->assertInstanceOf(
+			User::class,
+			$registry->for_comment( $stored ),
+			'The stored term wins over the fallbacks.'
+		);
+
+		$this->assertInstanceOf(
+			User::class,
+			$registry->for_comment( $comment( array( 'user_id' => $this->factory->user->create() ) ) ),
+			'A user ID falls back to the user provider.'
+		);
+
+		$this->assertInstanceOf(
+			Email::class,
+			$registry->for_comment(
+				$comment(
+					array(
+						'user_id'              => 0,
+						'comment_author_email' => 'fallback@example.test',
+					)
+				)
+			),
+			'An author email falls back to the email provider.'
+		);
+
+		$unregistered = $comment(
+			array(
+				'user_id'              => 0,
+				'comment_author_email' => '',
+			)
+		);
+		wp_set_object_terms( (int) $unregistered->comment_ID, 'gone-provider', Provider::TAXONOMY );
+		$this->assertNull(
+			$registry->for_comment( $unregistered ),
+			'An unregistered term, with no user or email to fall back on, resolves no provider.'
+		);
+	}
+
+	/**
+	 * A comment's provider still resolves when the provider taxonomy isn't registered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment_without_the_taxonomy(): void {
+		global $wp_taxonomies;
+
+		$comment  = get_comment(
+			$this->factory->comment->create(
+				array(
+					'comment_post_ID'      => $this->factory->post->create(),
+					'user_id'              => 0,
+					'comment_author_email' => 'fallback@example.test',
+				)
+			)
+		);
+		$taxonomy = $wp_taxonomies[ Provider::TAXONOMY ];
+
+		unset( $wp_taxonomies[ Provider::TAXONOMY ] );
+		$provider = Provider_Registry::get_instance()->for_comment( $comment );
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Puts back the taxonomy the test removed.
+		$wp_taxonomies[ Provider::TAXONOMY ] = $taxonomy;
+
+		$this->assertInstanceOf( Email::class, $provider, 'A WP_Error from the term lookup falls back like no term.' );
+	}
+
+	/**
+	 * A comment's provider is read from the term cache, which a miss primes, so a primed list queries once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment_reads_the_term_cache(): void {
+		$registry = Provider_Registry::get_instance();
+		$post_id  = $this->factory->post->create();
+		$ids      = $this->factory->comment->create_many( 2, array( 'comment_post_ID' => $post_id ) );
+		$lookups  = 0;
+		$count    = static function ( $terms ) use ( &$lookups ) {
+			++$lookups;
+
+			return $terms;
+		};
+
+		foreach ( $ids as $id ) {
+			wp_set_object_terms( $id, User::get_slug(), Provider::TAXONOMY );
+		}
+
+		add_filter( 'get_object_terms', $count );
+
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $ids[0] ) ) );
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $ids[0] ) ) );
+		$this->assertSame( 1, $lookups, 'A miss queries once and primes the cache for the next lookup.' );
+
+		clean_object_term_cache( $ids, 'comment' );
+		update_object_term_cache( $ids, 'comment' );
+		$lookups = 0;
+
+		foreach ( $ids as $id ) {
+			$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $id ) ) );
+		}
+
+		remove_filter( 'get_object_terms', $count );
+
+		$this->assertSame( 0, $lookups, 'Primed terms are read without a query per RSVP.' );
+	}
+
+	/**
+	 * A comment whose provider term changes after a lookup resolves to the new provider.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::for_comment
+	 *
+	 * @return void
+	 */
+	public function test_for_comment_follows_a_changed_provider_term(): void {
+		$registry = Provider_Registry::get_instance();
+		$id       = $this->factory->comment->create();
+
+		wp_set_object_terms( $id, User::get_slug(), Provider::TAXONOMY );
+
+		$this->assertInstanceOf( User::class, $registry->for_comment( get_comment( $id ) ) );
+
+		wp_set_object_terms( $id, Email::get_slug(), Provider::TAXONOMY );
+
+		$this->assertInstanceOf(
+			Email::class,
+			$registry->for_comment( get_comment( $id ) ),
+			'Changing the term clears the cached lookup.'
+		);
 	}
 }

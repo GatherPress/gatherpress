@@ -23,7 +23,10 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use WP;
@@ -41,9 +44,9 @@ use WP_Post_Type;
  * WordPress's own expired-transient cleanup collects them. That trade buys
  * O(1) invalidation on backends that handle delete-by-pattern badly.
  *
- * The stamp is also what `Last-Modified` reports and what conditional requests
- * validate against, so the HTTP layer and the stored bodies cannot disagree
- * about how fresh a response is.
+ * `Last-Modified` reports the same stamp in whole seconds, since an HTTP date has
+ * no smaller unit. A client that checks only by date can miss the second of two
+ * changes in one second, until the next change. The ETag has no such limit.
  *
  * @since 0.36.0
  */
@@ -65,6 +68,9 @@ final class Cache {
 
 	/**
 	 * Option holding the GMT timestamp of the last calendar-relevant change.
+	 *
+	 * Has microseconds, so two changes in one second are two versions. A value
+	 * from before it did has whole seconds, and works until the next change.
 	 *
 	 * @since 0.36.0
 	 *
@@ -127,7 +133,8 @@ final class Cache {
 	 * isn't a published post, so a private feed would keep the old copy.
 	 * The stamp moves on every change the feed is built from. A private feed
 	 * never reaches this check, since `Private_Feed::authenticate()` takes its
-	 * validators out of the way.
+	 * validators out of the way. A `?feed=ical` request counts as well, though
+	 * it sets no calendar query var.
 	 *
 	 * @since TBD
 	 *
@@ -140,8 +147,11 @@ final class Cache {
 		global $wp;
 
 		$query_vars = $wp instanceof WP ? $wp->query_vars : array();
-		$is_ical    = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
-			&& Setup::ICAL_SLUG === ( $query_vars[ Setup::QUERY_VAR ] ?? '' );
+		// A `?feed=ical` request leaves the calendar query var empty. Only a scope an iCal
+		// endpoint serves gets the stamp, so another one still reaches its 404.
+		$is_ical = Setup::ICAL_SLUG === ( $query_vars['feed'] ?? '' )
+			&& in_array( $query_vars[ Setup::QUERY_VAR ] ?? '', array( '', Setup::ICAL_SLUG ), true )
+			&& Feed_Request::get_instance()->is_served_scope();
 
 		return $is_ical && 'gmt' === strtolower( $timezone ) ? $this->get_last_modified() : $last_modified;
 	}
@@ -178,20 +188,14 @@ final class Cache {
 	 * has a stable validator to hand out, rather than one that moves on every
 	 * request and defeats the point.
 	 *
+	 * In whole seconds, since that is all an HTTP date can say.
+	 *
 	 * @since 0.36.0
 	 *
 	 * @return string Timestamp in `Y-m-d H:i:s` GMT.
 	 */
 	public function get_last_modified(): string {
-		$last_modified = (string) get_option( self::LAST_MODIFIED_OPTION, '' );
-
-		if ( '' === $last_modified ) {
-			$last_modified = current_time( 'mysql', true );
-
-			update_option( self::LAST_MODIFIED_OPTION, $last_modified, false );
-		}
-
-		return $last_modified;
+		return substr( $this->get_stamp(), 0, strlen( '0000-00-00 00:00:00' ) );
 	}
 
 	/**
@@ -205,13 +209,50 @@ final class Cache {
 	 * @return void
 	 */
 	public function mark_changed(): void {
-		update_option( self::LAST_MODIFIED_OPTION, current_time( 'mysql', true ), false );
+		update_option( self::LAST_MODIFIED_OPTION, $this->create_stamp(), false );
+	}
+
+	/**
+	 * A stamp for the current moment.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Timestamp in GMT, with microseconds.
+	 */
+	private function create_stamp(): string {
+		return ( new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) ) )->format( 'Y-m-d H:i:s.u' );
+	}
+
+	/**
+	 * The stamp of the last change, seeded on the first read.
+	 *
+	 * Returns the seed even when it can't be stored. An empty stamp would give
+	 * every request the same cache key, so changes would not show.
+	 *
+	 * @since TBD
+	 *
+	 * @return string Timestamp in GMT, with microseconds unless an older version stored it.
+	 */
+	private function get_stamp(): string {
+		$stamp = (string) get_option( self::LAST_MODIFIED_OPTION, '' );
+
+		if ( '' === $stamp ) {
+			$stamp = $this->create_stamp();
+
+			update_option( self::LAST_MODIFIED_OPTION, $stamp, false );
+		}
+
+		return $stamp;
 	}
 
 	/**
 	 * Return a cached calendar payload, rendering it on a miss.
 	 *
+	 * A preview can show an occurrence's unpublished changes, so it is neither
+	 * cached nor served from the cache other viewers share.
+	 *
 	 * @since 0.36.0
+	 * @since TBD    Leaves previews out of the cache.
 	 *
 	 * @param string   $key      Cache key, unique to the request's scope.
 	 * @param callable $renderer Builds the payload when the cache misses.
@@ -221,7 +262,7 @@ final class Cache {
 	public function remember( string $key, callable $renderer ): string {
 		$max_age = $this->get_max_age();
 
-		if ( 0 === $max_age ) {
+		if ( 0 === $max_age || is_preview() ) {
 			return (string) $renderer();
 		}
 
@@ -297,17 +338,18 @@ final class Cache {
 	 * post's calendar is meant only for viewers allowed to see the post, so
 	 * it is private even when the viewer's scope is public. Its cache entry
 	 * can still be shared, because those viewers all get the same body. A
-	 * private feed's address belongs to one user, so it is always private.
+	 * private feed's address belongs to one user, so it is always private, and
+	 * a preview can show unpublished changes, so it is too.
 	 *
 	 * @since 0.36.1
-	 * @since TBD    A private feed request is always private.
+	 * @since TBD    A private feed request or a preview is always private.
 	 *
 	 * @return string `public` for the public scope, `private` for any other,
 	 *                for an unpublished or password-protected queried post, or
-	 *                for a private feed request.
+	 *                for a private feed request or a preview.
 	 */
 	public function get_cacheability(): string {
-		if ( Private_Feed::get_instance()->is_private_request() ) {
+		if ( is_preview() || Private_Feed::get_instance()->is_private_request() ) {
 			return 'private';
 		}
 
@@ -337,7 +379,7 @@ final class Cache {
 	 * @return string Versioned transient name.
 	 */
 	public function get_versioned_key( string $key ): string {
-		return self::TRANSIENT_PREFIX . md5( $this->get_last_modified() . ':' . $key ); // NOSONAR.
+		return self::TRANSIENT_PREFIX . md5( $this->get_stamp() . ':' . $key ); // NOSONAR.
 	}
 
 	/**
@@ -414,13 +456,16 @@ final class Cache {
 	 * Whether a post type contributes to calendar output.
 	 *
 	 * @since 0.36.0
+	 * @since TBD Includes a repeating event's occurrence overrides.
 	 *
 	 * @param string $post_type The post type to test.
 	 *
-	 * @return bool True for event-bearing and venue post types.
+	 * @return bool True for event-bearing and venue post types, and occurrence overrides.
 	 */
 	private function is_calendar_post_type( string $post_type ): bool {
 		return post_type_supports( $post_type, Event::SUPPORT )
-			|| post_type_supports( $post_type, Venue::SUPPORT );
+			|| post_type_supports( $post_type, Venue::SUPPORT )
+			// An occurrence's own title, content or venue changes what its event's feeds show.
+			|| Occurrence_Overrides::POST_TYPE === $post_type;
 	}
 }

@@ -111,7 +111,7 @@ class Cleanup {
 	}
 
 	/**
-	 * Keep the cleanup scheduled at the frequency set under Venues > Maps.
+	 * Keep the cleanup scheduled at the frequency set under Settings > Maps.
 	 *
 	 * Reschedules when the setting changes, and removes the event when it is
 	 * set to never.

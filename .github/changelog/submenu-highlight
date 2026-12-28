@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The sidebar highlights the current submenu item again on admin pages outside GatherPress, both WordPress screens and pages added by other plugins.

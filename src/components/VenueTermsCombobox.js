@@ -1,17 +1,17 @@
 /**
  * WordPress dependencies
  */
-import { ComboboxControl } from '@wordpress/components';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { useCallback, useMemo } from '@wordpress/element';
-import { useDebounce } from '@wordpress/compose';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import { getCurrentContextualPostId, usePostTypeLabel } from '../helpers/editor';
-import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueOptions, useVenueTaxonomyIds } from '../helpers/venue';
+import { getEventPostType } from '../helpers/event';
+import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueTaxonomyIds } from '../helpers/venue';
+import VenueCombobox from './VenueCombobox';
 
 /**
  * VenueTermsCombobox component.
@@ -24,6 +24,7 @@ import { getOnlineEventTermId, getVenuePostType, getVenueTaxonomy, useVenueOptio
  * attached to that event, and fetches available venue options for selection.
  *
  * @since 0.34.0
+ * @since TBD Without a block's context, uses the editor's event post type.
  *
  * @param {Object}   props           Properties of the 'gatherpress/venue'-block.
  * @param {string}   props.search    Current search string for venue filtering.
@@ -35,11 +36,11 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 	// Get the current contextual post ID, falling back to editor post ID if not passed.
 	const cId = getCurrentContextualPostId( props?.context?.postId );
 
-	// Use context post type if provided, otherwise fall back to the editor's current post type.
+	// Use context post type if provided, otherwise fall back to the editor's event post type.
 	const currentPostType = useSelect(
 		( select ) =>
 			props?.context?.postType ||
-			select( 'core/editor' )?.getCurrentPostType(),
+			getEventPostType( select ),
 		[ props?.context?.postType ],
 	);
 
@@ -90,16 +91,6 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 
 	// The currently selected physical venue term ID (if any).
 	const venueId = physicalVenueIds?.[ 0 ];
-	const { venueOptions } = useVenueOptions( search, venueId, 'taxonomy', venueTaxonomy, venuePostType );
-
-	/**
-	 * Debounced setter for the search input to avoid excessive queries.
-	 *
-	 * @param {string} value The search term entered by the user.
-	 */
-	const setSearchDebounced = useDebounce( ( value ) => {
-		setSearch( value );
-	}, 300 );
 
 	// Check if online-event term is currently assigned.
 	const hasOnlineEventTerm = useMemo( () => {
@@ -124,7 +115,7 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 				save = [ value ];
 			}
 			// Preserve online-event term if it was set.
-			if ( hasOnlineEventTerm && onlineEventTermId ) {
+			if ( hasOnlineEventTerm ) {
 				save = [ ...save, onlineEventTermId ];
 			}
 			updateVenueTaxonomyIds( save );
@@ -132,23 +123,14 @@ export const VenueTermsCombobox = ( { search, setSearch, ...props } ) => {
 		[ updateVenueTaxonomyIds, hasOnlineEventTerm, onlineEventTermId ],
 	);
 
-	/**
-	 * Determines the current value for the combobox.
-	 *
-	 * @return {number|string} The currently selected physical venue term ID or 'loading'.
-	 */
-	const setValue = () => {
-		return physicalVenueIds?.[ 0 ] || 'loading';
-	};
-
 	return (
-		<ComboboxControl
+		<VenueCombobox
 			label={ comboBoxLabel }
-			__next40pxDefaultSize
+			venueId={ venueId }
+			venuePostType={ venuePostType }
+			search={ search }
+			setSearch={ setSearch }
 			onChange={ update }
-			onFilterValueChange={ setSearchDebounced }
-			options={ venueOptions }
-			value={ setValue() }
 		/>
 	);
 };

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An RSVP that asks to be anonymous is no longer saved with the attendee's name when the event doesn't allow anonymous RSVPs. The attendee is told why instead, and attendees who are already anonymous stay that way.

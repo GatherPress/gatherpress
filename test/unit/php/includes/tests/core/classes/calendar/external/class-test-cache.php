@@ -12,9 +12,12 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP;
 
 /**
@@ -134,29 +137,28 @@ class Test_Cache extends Base {
 		$this->assertSame( $stamp, $instance->filter_last_post_modified( false, 'gmt' ) );
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'server' ), 'Only core\'s GMT lookup.' );
 
+		$wp->query_vars = array( 'feed' => Setup::ICAL_SLUG );
+
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'?feed=ical alone gets the stamp.'
+		);
+
 		$wp->query_vars = array( 'feed' => 'rss2' );
 
 		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'Another feed is left alone.' );
 
-		$calendars = array(
-			'no calendar'      => null,
-			'another calendar' => 'rss2',
+		$wp->query_vars = array(
+			'feed'           => Setup::ICAL_SLUG,
+			Setup::QUERY_VAR => 'rss2',
 		);
 
-		foreach ( $calendars as $label => $calendar ) {
-			$wp->query_vars = array_filter(
-				array(
-					'feed'           => Setup::ICAL_SLUG,
-					Setup::QUERY_VAR => $calendar,
-				)
-			);
-
-			$this->assertSame(
-				'x',
-				$instance->filter_last_post_modified( 'x', 'gmt' ),
-				sprintf( 'An iCal feed with %s is left alone.', $label )
-			);
-		}
+		$this->assertSame(
+			'x',
+			$instance->filter_last_post_modified( 'x', 'gmt' ),
+			'An iCal feed with another calendar is left alone.'
+		);
 
 		$this->assertSame( 'x', $instance->filter_last_post_modified( 'x', 'gmt' ), 'A value from elsewhere stays.' );
 
@@ -167,6 +169,48 @@ class Test_Cache extends Base {
 
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp = $original;
+	}
+
+	/**
+	 * Only an iCal feed scope that an endpoint serves gets the stamp, so another one isn't answered with a 304.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::filter_last_post_modified
+	 *
+	 * @return void
+	 */
+	public function test_filter_last_post_modified_for_feed_scopes(): void {
+		$this->set_permalink_structure( '' );
+
+		$instance = Cache::get_instance();
+		$stamp    = $instance->get_last_modified();
+		$cat_id   = $this->factory->category->create();
+		$term_id  = $this->factory->term->create( array( 'taxonomy' => Topic::TAXONOMY ) );
+
+		// Term feed links come HTML-escaped (&amp;) with plain permalinks, and go_to() needs a raw URL.
+		$this->go_to( html_entity_decode( get_term_feed_link( $cat_id, 'category', Setup::ICAL_SLUG ) ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A category feed is left alone.' );
+
+		$this->go_to( get_search_feed_link( 'a', Setup::ICAL_SLUG ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A search feed is left alone.' );
+
+		$this->go_to( home_url( '/?feed=ical&p=' . $this->factory->post->create() ) );
+		$this->assertFalse( $instance->filter_last_post_modified( false, 'gmt' ), 'A post\'s feed is left alone.' );
+
+		$this->go_to( html_entity_decode( get_term_feed_link( $term_id, Topic::TAXONOMY, Setup::ICAL_SLUG ) ) );
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'A topic feed gets the stamp.'
+		);
+
+		$this->go_to( get_post_type_archive_feed_link( Event::POST_TYPE, Setup::ICAL_SLUG ) );
+		$this->assertSame(
+			$stamp,
+			$instance->filter_last_post_modified( false, 'gmt' ),
+			'The event archive feed gets the stamp.'
+		);
 	}
 
 	/**
@@ -260,6 +304,63 @@ class Test_Cache extends Base {
 	}
 
 	/**
+	 * The stamp seeds itself with microseconds, and one an older version stored in whole seconds still works.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stamp
+	 * @covers ::get_last_modified
+	 *
+	 * @return void
+	 */
+	public function test_get_stamp(): void {
+		$instance = Cache::get_instance();
+
+		delete_option( Cache::LAST_MODIFIED_OPTION );
+
+		$seeded = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$/', $seeded );
+		$this->assertSame( $seeded, get_option( Cache::LAST_MODIFIED_OPTION ), 'The seed should be stored.' );
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2026-01-02 03:04:05', false );
+
+		$this->assertSame( '2026-01-02 03:04:05', Utility::invoke_hidden_method( $instance, 'get_stamp' ) );
+		$this->assertSame( '2026-01-02 03:04:05', $instance->get_last_modified() );
+	}
+
+	/**
+	 * A seed that can't be stored still gives a date, and a new cache key each time.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_stamp
+	 * @covers ::create_stamp
+	 *
+	 * @return void
+	 */
+	public function test_get_stamp_when_the_seed_is_not_stored(): void {
+		$instance = Cache::get_instance();
+
+		delete_option( Cache::LAST_MODIFIED_OPTION );
+		// The new value matches the old one, so WordPress skips the write.
+		add_filter( 'pre_update_option_' . Cache::LAST_MODIFIED_OPTION, '__return_false' );
+
+		$created = Utility::invoke_hidden_method( $instance, 'create_stamp' );
+		$first   = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+		$second  = Utility::invoke_hidden_method( $instance, 'get_stamp' );
+
+		$this->assertFalse( get_option( Cache::LAST_MODIFIED_OPTION ), 'The seed should not be stored.' );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}$/', $created );
+		$this->assertGreaterThan( $created, $first );
+		$this->assertGreaterThan( $first, $second );
+		$this->assertMatchesRegularExpression(
+			'/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/',
+			$instance->get_last_modified()
+		);
+	}
+
+	/**
 	 * Marking the calendar changed moves the key namespace, which is what
 	 * makes every cached response unreachable at once.
 	 *
@@ -279,6 +380,70 @@ class Test_Cache extends Base {
 			$instance->get_versioned_key( 'ics:example' ),
 			'A new version stamp should produce a different cache key.'
 		);
+	}
+
+	/**
+	 * Each change is a new version, also when several come in one second, and
+	 * the date clients see stays in whole seconds.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed
+	 * @covers ::get_last_modified
+	 * @covers ::get_stamp
+	 * @covers ::get_versioned_key
+	 *
+	 * @return void
+	 */
+	public function test_changes_in_one_second_are_separate_versions(): void {
+		$instance = Cache::get_instance();
+		$keys     = array();
+		$before   = time();
+
+		for ( $i = 0; $i < 5; $i++ ) {
+			$instance->mark_changed();
+
+			$keys[] = $instance->get_versioned_key( 'ics:example' );
+		}
+
+		$last_modified = $instance->get_last_modified();
+
+		$this->assertCount( 5, array_unique( $keys ), 'Five changes should give five keys.' );
+		$this->assertMatchesRegularExpression( '/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $last_modified );
+		$this->assertGreaterThanOrEqual( $before, strtotime( $last_modified . ' GMT' ), 'The time should be GMT.' );
+		$this->assertLessThanOrEqual( time(), strtotime( $last_modified . ' GMT' ), 'It should not be in the future.' );
+	}
+
+	/**
+	 * A feed read between two changes in one second still shows the second change on the next read.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 * @covers ::mark_changed_for_post
+	 *
+	 * @return void
+	 */
+	public function test_a_feed_read_between_two_changes_is_built_again(): void {
+		$instance = Cache::get_instance();
+		$titles   = static fn(): string => $instance->remember(
+			'ics:between',
+			static fn(): string => implode(
+				',',
+				wp_list_pluck( get_posts( array( 'post_type' => Event::POST_TYPE ) ), 'post_title' )
+			)
+		);
+
+		foreach ( array( 'First', 'Second' ) as $title ) {
+			$this->factory->post->create(
+				array(
+					'post_type'  => Event::POST_TYPE,
+					'post_title' => $title,
+				)
+			);
+
+			$this->assertStringContainsString( $title, $titles() );
+		}
 	}
 
 	/**
@@ -446,6 +611,32 @@ class Test_Cache extends Base {
 			'2029-01-01 00:00:00',
 			$instance->get_last_modified(),
 			'An event should stamp the calendar.'
+		);
+	}
+
+	/**
+	 * An occurrence's own values are part of its event's VEVENT, so saving an occurrence override stamps too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed_for_post
+	 * @covers ::is_calendar_post_type
+	 *
+	 * @return void
+	 */
+	public function test_mark_changed_for_post_fires_for_occurrence_overrides(): void {
+		$instance = Cache::get_instance();
+
+		update_option( Cache::LAST_MODIFIED_OPTION, '2029-01-01 00:00:00', false );
+
+		$instance->mark_changed_for_post(
+			$this->factory()->post->create( array( 'post_type' => Occurrence_Overrides::POST_TYPE ) )
+		);
+
+		$this->assertNotSame(
+			'2029-01-01 00:00:00',
+			$instance->get_last_modified(),
+			'An occurrence override should stamp the calendar.'
 		);
 	}
 
@@ -814,5 +1005,22 @@ class Test_Cache extends Base {
 		$this->go_to( get_permalink( $open ) );
 
 		$this->assertSame( 'public', $instance->get_cacheability(), 'An open event\'s calendar stays public.' );
+	}
+
+	/**
+	 * A preview can show unpublished changes, so shared caches don't keep it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_cacheability
+	 *
+	 * @return void
+	 */
+	public function test_get_cacheability_for_a_preview(): void {
+		$post_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $post_id ) ) );
+
+		$this->assertSame( 'private', Cache::get_instance()->get_cacheability() );
 	}
 }

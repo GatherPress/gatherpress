@@ -11,6 +11,8 @@ import {
 	clearFormErrors,
 	reportSubmissionError,
 } from './form-errors';
+import { NO_RSVP_RULES, isNotice } from './visibility';
+
 const { state } = store( 'gatherpress', {
 	state: {
 		posts: {},
@@ -254,7 +256,7 @@ const { state } = store( 'gatherpress', {
 			const urlParams = new URLSearchParams( window.location.search );
 			const isSuccess = 'true' === urlParams.get( 'gatherpress_rsvp_success' );
 			const isPast = 'past' === form.dataset.gatherpressEventState;
-			const isCanceled = 'canceled' === form.dataset.gatherpressEventState;
+			const noRsvpRule = NO_RSVP_RULES[ form.dataset.gatherpressEventState ];
 
 			// Set initial visibility for blocks based on their attributes and current state.
 			const blocksWithVisibility = form.querySelectorAll( '[data-gatherpress-rsvp-form-visibility]' );
@@ -271,21 +273,21 @@ const { state } = store( 'gatherpress', {
 					visibility = {};
 				}
 
-				const { onSuccess, whenPast, whenCanceled } = visibility;
+				const { onSuccess, whenPast } = visibility;
 
 				let shouldShow = null; // null = default (always visible)
 
-				if ( isCanceled ) {
-					// A canceled event takes no RSVPs, so blocks tied to the RSVP flow hide by default.
-					if ( whenCanceled ) {
-						shouldShow = 'show' === whenCanceled;
-					} else if ( onSuccess || whenPast ) {
+				if ( noRsvpRule ) {
+					// The event takes no RSVPs, so blocks tied to the RSVP flow hide by default.
+					if ( visibility[ noRsvpRule ] ) {
+						shouldShow = 'show' === visibility[ noRsvpRule ];
+					} else if ( onSuccess || whenPast || isNotice( visibility ) ) {
 						shouldShow = false;
 					}
-				} else if ( 'show' === whenCanceled ) {
-					shouldShow = false;
 				} else if ( isPast && whenPast ) {
 					shouldShow = 'show' === whenPast;
+				} else if ( isNotice( visibility ) ) {
+					shouldShow = false;
 				} else if ( ! isPast && whenPast && ! onSuccess ) {
 					// When not past but block has ONLY whenPast setting (no onSuccess).
 					shouldShow = 'show' !== whenPast;

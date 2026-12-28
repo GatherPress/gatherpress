@@ -108,7 +108,7 @@ abstract class Base {
 		if ( ! $this->has() ) {
 			add_action( 'added_term_relationship', array( $this, 'record_insertion' ), 10, 3 );
 			$stored = wp_set_object_terms( $this->rsvp_id, static::SLUG, self::TAXONOMY, true );
-			remove_action( 'added_term_relationship', array( $this, 'record_insertion' ), 10 );
+			remove_action( 'added_term_relationship', array( $this, 'record_insertion' ) );
 
 			$inserted       = $this->inserted;
 			$this->inserted = false;

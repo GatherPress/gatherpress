@@ -66,13 +66,19 @@ final class Sitewide_Feed extends Endpoint {
 	 * Build the regular expression pattern for matching the custom endpoint URL structure,
 	 * based on the rewrite base for the site.
 	 *
+	 * It starts with the rewrite root, `index.php/` with index permalinks and
+	 * empty otherwise, so it matches whether or not the server sets `PATH_INFO`.
+	 *
 	 * @since 0.34.0
+	 * @since TBD The pattern starts with the rewrite root.
 	 *
 	 * @return string The compiled regex pattern.
 	 */
 	protected function get_regex_pattern(): string {
+		global $wp_rewrite;
+
 		$slugs = join( '|', $this->get_slugs() );
-		return sprintf(
+		return $wp_rewrite->root . sprintf(
 			$this->reg_ex,
 			$slugs
 		);
@@ -82,11 +88,12 @@ final class Sitewide_Feed extends Endpoint {
 	 * Determines whether the current request is valid.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Leaves out every archive and search, as `?cat=1&feed=ical` is one.
 	 *
 	 * @return bool True if this is a valid feed request.
 	 */
 	public function is_valid(): bool {
-		return is_feed() && ! is_singular() && ! is_tax() && ! is_post_type_archive();
+		return is_feed() && ! is_singular() && ! is_archive() && ! is_search();
 	}
 
 	/**

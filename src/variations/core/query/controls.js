@@ -287,7 +287,7 @@ export const EventQueryControlsPanel = ( props ) => {
 		const hasEventOnlyVars =
 			undefined !== query.gatherpress_event_query ||
 			undefined !== query.include_unfinished ||
-			undefined !== query.gatherpress_occurrences ||
+			undefined !== query.gatherpress_event_per_occurrence ||
 			undefined !== query.gatherpress_date_range ||
 			undefined !== query.gatherpress_date_after ||
 			undefined !== query.gatherpress_date_before ||
@@ -311,7 +311,7 @@ export const EventQueryControlsPanel = ( props ) => {
 		if ( ! queryPostTypeSupportsEvents ) {
 			delete remainingQuery.gatherpress_event_query;
 			delete remainingQuery.include_unfinished;
-			delete remainingQuery.gatherpress_occurrences;
+			delete remainingQuery.gatherpress_event_per_occurrence;
 			delete remainingQuery.gatherpress_date_range;
 			delete remainingQuery.gatherpress_date_after;
 			delete remainingQuery.gatherpress_date_before;
@@ -432,8 +432,11 @@ const withEventQueryControls = ( BlockEdit ) => ( props ) => {
 /**
  * Registers the withEventQueryControls HOC as a filter to extend core/query blocks
  * with custom InspectorControls for GatherPress event queries.
+ *
+ * Registered under a GatherPress name, so removing a callback named for core
+ * doesn't remove this one.
  */
-addFilter( 'editor.BlockEdit', 'core/query', withEventQueryControls );
+addFilter( 'editor.BlockEdit', 'gatherpress/event-query-controls', withEventQueryControls );
 
 /**
  * Registers the Query Controls SlotFills for the plugin interface, allowing

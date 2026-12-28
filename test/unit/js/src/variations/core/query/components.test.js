@@ -69,6 +69,7 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
+	useDispatch: () => ( { __unstableMarkNextChangeAsNotPersistent: jest.fn() } ),
 	useSelect: jest.fn( () => ( { id: 1 } ) ),
 } ) );
 
@@ -1238,7 +1239,7 @@ describe( 'shadow-source sync', () => {
 describe( 'EventShowOnceControls', () => {
 	const toggle = () => screen.getByLabelText( 'Show Repeating Events Once' );
 
-	it( 'lists each date until the block shows repeating events once', () => {
+	it( 'lists each occurrence until the block shows repeating events once', () => {
 		const setAttributes = jest.fn();
 
 		render(
@@ -1250,13 +1251,13 @@ describe( 'EventShowOnceControls', () => {
 
 		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'false' );
 		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
-			'Lists repeating Events once for each date.',
+			'Lists repeating Events once for each occurrence.',
 		);
 
 		fireEvent.click( toggle() );
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 },
+			query: { postType: 'gatherpress_event', gatherpress_event_per_occurrence: 0 },
 		} );
 	} );
 
@@ -1265,14 +1266,14 @@ describe( 'EventShowOnceControls', () => {
 
 		render(
 			<EventShowOnceControls
-				attributes={ { query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 } } }
+				attributes={ { query: { postType: 'gatherpress_event', gatherpress_event_per_occurrence: 0 } } }
 				setAttributes={ setAttributes }
 			/>,
 		);
 
 		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
 		expect( screen.getByTestId( 'toggle-help' ) ).toHaveTextContent(
-			'Lists repeating Events once each, on their next date.',
+			'Lists repeating Events once each, on their next occurrence.',
 		);
 
 		fireEvent.click( toggle() );
@@ -1285,7 +1286,7 @@ describe( 'EventShowOnceControls', () => {
 	it( 'shows on for a block saved with false, as the server reads it', () => {
 		render(
 			<EventShowOnceControls
-				attributes={ { query: { gatherpress_occurrences: false } } }
+				attributes={ { query: { gatherpress_event_per_occurrence: false } } }
 				setAttributes={ jest.fn() }
 			/>,
 		);
@@ -1293,7 +1294,7 @@ describe( 'EventShowOnceControls', () => {
 		expect( toggle() ).toHaveAttribute( 'aria-pressed', 'true' );
 	} );
 
-	it( 'reads a block without a query as each date', () => {
+	it( 'reads a block without a query as each occurrence', () => {
 		const setAttributes = jest.fn();
 
 		render(
@@ -1305,7 +1306,7 @@ describe( 'EventShowOnceControls', () => {
 		fireEvent.click( toggle() );
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { gatherpress_occurrences: 0 },
+			query: { gatherpress_event_per_occurrence: 0 },
 		} );
 	} );
 } );

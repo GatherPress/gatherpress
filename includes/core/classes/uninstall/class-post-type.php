@@ -63,24 +63,27 @@ abstract class Post_Type extends Base {
 	 * Remove the current site's posts of this type.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Takes another post type, for one that only exists alongside this one.
 	 *
 	 * @global \wpdb $wpdb WordPress database abstraction object.
 	 *
+	 * @param string|null $post_type The post type to remove, or null for this task's.
+	 *
 	 * @return void
 	 */
-	protected function remove_posts(): void {
+	protected function remove_posts( ?string $post_type = null ): void {
 		global $wpdb;
 
-		$post_type = $this->post_type();
-		$counts    = $this->count_published_relationships( $post_type );
+		$post_type ??= $this->post_type();
+		$counts      = $this->count_published_relationships( $post_type );
 
 		// Comment meta for every comment on a post that is about to go.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE cm FROM %i AS cm'
-				. ' INNER JOIN %i AS c ON c.comment_ID = cm.comment_id'
-				. ' INNER JOIN %i AS p ON p.ID = c.comment_post_ID'
+				'DELETE cm FROM %i cm'
+				. ' INNER JOIN %i c ON c.comment_ID = cm.comment_id'
+				. ' INNER JOIN %i p ON p.ID = c.comment_post_ID'
 				. ' WHERE p.post_type = %s',
 				$wpdb->commentmeta,
 				$wpdb->comments,
@@ -93,8 +96,8 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE c FROM %i AS c'
-				. ' INNER JOIN %i AS p ON p.ID = c.comment_post_ID'
+				'DELETE c FROM %i c'
+				. ' INNER JOIN %i p ON p.ID = c.comment_post_ID'
 				. ' WHERE p.post_type = %s',
 				$wpdb->comments,
 				$wpdb->posts,
@@ -106,9 +109,9 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE pm FROM %i AS pm'
-				. ' INNER JOIN %i AS p ON p.ID = pm.post_id'
-				. ' LEFT JOIN %i AS parent ON parent.ID = p.post_parent'
+				'DELETE pm FROM %i pm'
+				. ' INNER JOIN %i p ON p.ID = pm.post_id'
+				. ' LEFT JOIN %i parent ON parent.ID = p.post_parent'
 				. ' WHERE p.post_type = %s'
 				. ' OR ( p.post_type = %s AND parent.post_type = %s )',
 				$wpdb->postmeta,
@@ -126,8 +129,8 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE r FROM %i AS r'
-				. ' INNER JOIN %i AS parent ON parent.ID = r.post_parent'
+				'DELETE r FROM %i r'
+				. ' INNER JOIN %i parent ON parent.ID = r.post_parent'
 				. ' WHERE r.post_type = %s AND parent.post_type = %s',
 				$wpdb->posts,
 				$wpdb->posts,
@@ -147,6 +150,37 @@ abstract class Post_Type extends Base {
 		);
 
 		$this->decrement_term_counts( $counts );
+	}
+
+	/**
+	 * Remove post meta by key, whatever type of post it is on.
+	 *
+	 * For the posts another plugin owns. They stay, and only GatherPress's own
+	 * meta goes. Matched by key, because neither the other plugin's post types
+	 * nor their GatherPress supports are registered during an uninstall. That
+	 * also covers revisions, which keep a copy of the venue details.
+	 *
+	 * @since TBD
+	 *
+	 * @global \wpdb $wpdb WordPress database abstraction object.
+	 *
+	 * @param string[] $meta_keys The meta keys to remove.
+	 *
+	 * @return void
+	 */
+	protected function remove_meta( array $meta_keys ): void {
+		global $wpdb;
+
+		foreach ( $meta_keys as $meta_key ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
+			$wpdb->query(
+				$wpdb->prepare(
+					'DELETE FROM %i WHERE meta_key = %s',
+					$wpdb->postmeta,
+					$meta_key
+				)
+			);
+		}
 	}
 
 	/**
@@ -224,9 +258,9 @@ abstract class Post_Type extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk delete on uninstall; not a read path.
 		$wpdb->query(
 			$wpdb->prepare(
-				'DELETE tr FROM %i AS tr'
-				. ' INNER JOIN %i AS tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
-				. ' INNER JOIN %i AS p ON p.ID = tr.object_id'
+				'DELETE tr FROM %i tr'
+				. ' INNER JOIN %i tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+				. ' INNER JOIN %i p ON p.ID = tr.object_id'
 				. ' WHERE p.post_type = %s'
 				. ' AND tt.taxonomy NOT IN ( %s, %s, %s )',
 				$wpdb->term_relationships,

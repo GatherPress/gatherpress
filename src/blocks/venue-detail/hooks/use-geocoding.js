@@ -33,16 +33,16 @@ import {
  * @since 0.34.0
  * @since TBD Takes the venue's ID, whether it has loaded, and whether it has any coordinate.
  *
- * @param {string}   fieldType                  - The type of field (only 'address' triggers geocoding).
- * @param {string}   fieldValue                 - The current field value.
- * @param {Function} updateVenueField           - Function to update venue meta fields.
- * @param {boolean}  [enabled=true]             - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
- * @param {boolean}  [hasCoordinates]           - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
- * @param {Object}   [options]                  - More about the venue.
- * @param {number}   [options.venueId]          - The venue's post ID. A different venue's address is its own saved address, not an edit.
- * @param {boolean}  [options.isLoaded]         - Whether the venue's meta has loaded, so an empty address is its saved one.
- * @param {boolean}  [options.hasAnyCoordinate] - Whether the venue has a latitude or a longitude, even without the other, which removing coordinates clears.
- * @param {string}   [options.coordinates]      - The venue's coordinates as one value, such as "52.5,13.4", to tell when they change while another venue is shown.
+ * @param {string}   fieldType                - The type of field (only 'address' triggers geocoding).
+ * @param {string}   fieldValue               - The current field value.
+ * @param {Function} updateVenueField         - Function to update venue meta fields.
+ * @param {boolean}  enabled                  - When false, the hook skips firing geocode requests. Callers pass false in contexts where another component (e.g. the VenueInformation sidebar panel) already geocodes the same address, to avoid double requests, and when the venue sets its coordinates by hand.
+ * @param {boolean}  hasCoordinates           - Whether the venue already has saved coordinates. A saved address with coordinates is not geocoded again on load.
+ * @param {Object}   options                  - More about the venue.
+ * @param {number}   options.venueId          - The venue's post ID. A different venue's address is its own saved address, not an edit.
+ * @param {boolean}  options.isLoaded         - Whether the venue's meta has loaded, so an empty address is its saved one.
+ * @param {boolean}  options.hasAnyCoordinate - Whether the venue has a latitude or a longitude, even without the other, which removing coordinates clears.
+ * @param {string}   options.coordinates      - The venue's coordinates as one value, such as "52.5,13.4", to tell when they change while another venue is shown.
  *
  * @return {void}
  */
@@ -50,9 +50,9 @@ export function useGeocoding(
 	fieldType,
 	fieldValue,
 	updateVenueField,
-	enabled = true,
-	hasCoordinates = false,
-	{ venueId = 0, isLoaded = false, hasAnyCoordinate = hasCoordinates, coordinates = '' } = {},
+	enabled,
+	hasCoordinates,
+	{ venueId, isLoaded, hasAnyCoordinate, coordinates },
 ) {
 	// Get dispatch functions for venue store.
 	const { updateVenueLatitude, updateVenueLongitude } =

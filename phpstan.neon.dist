@@ -33,3 +33,4 @@ parameters:
         - '#^Path in require_once\(\) "\./wp-admin/includes/upgrade\.php" is not a file or it does not exist\.$#'
         - '#^Path in require_once\(\) "\./wp-admin/includes/plugin\.php" is not a file or it does not exist\.$#'
         - '#^Path in require_once\(\) "\./wp-admin/includes/file\.php" is not a file or it does not exist\.$#'
+        - '#^Path in require_once\(\) "\./wp-admin/includes/admin\.php" is not a file or it does not exist\.$#'

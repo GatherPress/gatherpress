@@ -7,17 +7,41 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { EVENT_REST_API, RSVP_COUNTS_STORE } from '../helpers/namespace';
+import { RSVP_COUNTS_STORE } from '../helpers/namespace';
+import { getRsvpResponsesPath } from '../helpers/event';
 
 const DEFAULT_STATE = {
 	counts: {},
 };
 
+/**
+ * The key an event's counts are kept under, one per occurrence of a repeating event.
+ *
+ * @since TBD
+ *
+ * @param {number}      postId       The event post ID.
+ * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
+ *
+ * @return {number|string} The key.
+ */
+const countsKey = ( postId, recurrenceId ) => ( recurrenceId ? `${ postId }:${ recurrenceId }` : postId );
+
 const actions = {
-	receiveCounts( postId, counts ) {
+	/**
+	 * Store the counts of an event, or of one of its occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @param {number}      postId       The event post ID.
+	 * @param {Object}      counts       Counts keyed by status.
+	 * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
+	 *
+	 * @return {Object} The action.
+	 */
+	receiveCounts( postId, counts, recurrenceId = null ) {
 		return {
 			type: 'RECEIVE_RSVP_COUNTS',
-			postId,
+			key: countsKey( postId, recurrenceId ),
 			counts,
 		};
 	},
@@ -30,7 +54,7 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				...state,
 				counts: {
 					...state.counts,
-					[ action.postId ]: action.counts,
+					[ action.key ]: action.counts,
 				},
 			};
 		default:
@@ -43,36 +67,40 @@ const selectors = {
 	 * Response counts for one post, keyed by status.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Takes the occurrence.
 	 *
-	 * @param {Object} state  Store state.
-	 * @param {number} postId The event post ID.
+	 * @param {Object}      state        Store state.
+	 * @param {number}      postId       The event post ID.
+	 * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
 	 *
 	 * @return {Object|null} Counts keyed by status, or null before they resolve.
 	 */
-	getCounts( state, postId ) {
-		return state.counts[ postId ] ?? null;
+	getCounts( state, postId, recurrenceId = null ) {
+		return state.counts[ countsKey( postId, recurrenceId ) ] ?? null;
 	},
 
 	/**
 	 * Count for a single status on one post.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Takes the occurrence.
 	 *
-	 * @param {Object} state  Store state.
-	 * @param {number} postId The event post ID.
-	 * @param {string} status The response status key.
+	 * @param {Object}      state        Store state.
+	 * @param {number}      postId       The event post ID.
+	 * @param {string}      status       The response status key.
+	 * @param {string|null} recurrenceId The occurrence's recurrence ID, or null for the event's usual occurrence.
 	 *
 	 * @return {number|null} The count, or null before it resolves.
 	 */
-	getCount( state, postId, status ) {
-		return state.counts[ postId ]?.[ status ]?.count ?? null;
+	getCount( state, postId, status, recurrenceId = null ) {
+		return state.counts[ countsKey( postId, recurrenceId ) ]?.[ status ]?.count ?? null;
 	},
 };
 
 const resolvers = {
 	// Both selectors resolve from the same request, so getCount delegates
 	// rather than fetching the same endpoint once per status.
-	*getCounts( postId ) {
+	*getCounts( postId, recurrenceId = null ) {
 		if ( ! postId ) {
 			return;
 		}
@@ -81,27 +109,28 @@ const resolvers = {
 			const response = yield {
 				type: 'FETCH_RSVP_COUNTS',
 				postId,
+				recurrenceId,
 			};
 
-			yield actions.receiveCounts( postId, response?.data ?? {} );
+			yield actions.receiveCounts( postId, response?.data ?? {}, recurrenceId );
 		} catch {
 			// An unreachable endpoint leaves the counts unresolved, which
 			// callers render as an unsubstituted placeholder.
-			yield actions.receiveCounts( postId, {} );
+			yield actions.receiveCounts( postId, {}, recurrenceId );
 		}
 	},
 
 	getCount:
-		( postId ) =>
+		( postId, status, recurrenceId = null ) =>
 			async ( { resolveSelect } ) => {
-				await resolveSelect.getCounts( postId );
+				await resolveSelect.getCounts( postId, recurrenceId );
 			},
 };
 
 const controls = {
 	FETCH_RSVP_COUNTS( action ) {
 		return apiFetch( {
-			path: `${ EVENT_REST_API }/rsvp-responses?post_id=${ action.postId }`,
+			path: getRsvpResponsesPath( action.postId, action.recurrenceId ),
 		} );
 	},
 };

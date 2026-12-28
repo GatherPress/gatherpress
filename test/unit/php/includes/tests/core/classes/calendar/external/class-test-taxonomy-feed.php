@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\Taxonomy_Feed;
 use GatherPress\Core\Calendar\External\Template;
+use GatherPress\Core\Event\Event;
 use GatherPress\Tests\Base;
 
 /**
@@ -120,6 +121,123 @@ class Test_Taxonomy_Feed extends Base {
 			$instance->is_valid(),
 			'Failed to assert that is_valid returns false outside a taxonomy feed request.'
 		);
+
+		// Negative branch: the sitewide feed, which has no queried term.
+		$GLOBALS['wp_query']->is_feed = true;
+
+		$this->assertFalse(
+			$instance->is_valid(),
+			'Failed to assert that is_valid returns false for the sitewide feed.'
+		);
+	}
+
+	/**
+	 * A nested term's feed is found by the term's own slug, with its parents' slugs before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_nested_term(): void {
+		global $wp_rewrite;
+
+		$rules = $wp_rewrite->extra_rules_top;
+
+		$this->set_permalink_structure( '/%postname%/' );
+		register_taxonomy(
+			'gp_nested',
+			Event::POST_TYPE,
+			array(
+				'hierarchical' => true,
+				'rewrite'      => array(
+					'slug'         => 'nested',
+					'hierarchical' => true,
+				),
+			)
+		);
+
+		try {
+			$types    = array( new Template( 'ical', static fn(): array => array() ) );
+			$instance = ( new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'gp_nested' ) )->init();
+			$parent   = $this->factory->term->create( array( 'taxonomy' => 'gp_nested' ) );
+			$child    = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_nested',
+					'parent'   => $parent,
+				)
+			);
+
+			$wp_rewrite->flush_rules( false );
+
+			foreach ( array( $parent, $child ) as $term_id ) {
+				$this->go_to( get_term_feed_link( $term_id, 'gp_nested', 'ical' ) );
+
+				$this->assertSame( $term_id, get_queried_object_id() );
+				$this->assertTrue( $instance->is_valid_query() );
+			}
+		} finally {
+			unregister_taxonomy( 'gp_nested' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+			$this->set_permalink_structure( '' );
+		}
+	}
+
+	/**
+	 * A taxonomy that isn't registered gets no endpoint and no fatal error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_unregistered_taxonomy(): void {
+		$types = array( new Template( 'ical', static fn(): array => array() ) );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The warning is expected.
+		$instance = @new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'gp_missing' );
+
+		$this->assertFalse( $instance->type_object );
+		$this->assertSame( $instance, $instance->init() );
+		$this->assertFalse( has_action( 'template_redirect', array( $instance, 'template_redirect' ) ) );
+	}
+
+	/**
+	 * WordPress's own categories and tags are valid too, each only for its own endpoint.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_is_valid_for_categories_and_tags(): void {
+		$types    = array( new Template( 'ical', static fn(): array => array() ) );
+		$category = new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'category' );
+		$tag      = new Taxonomy_Feed( $types, 'gatherpress_ext_calendar', 'post_tag' );
+
+		foreach ( array( 'category', 'post_tag' ) as $taxonomy ) {
+			$term = $this->factory->term->create_and_get( array( 'taxonomy' => $taxonomy ) );
+
+			$this->go_to(
+				add_query_arg(
+					array(
+						'taxonomy' => $taxonomy,
+						'term'     => $term->slug,
+					),
+					home_url( '/' )
+				)
+			);
+
+			$this->assertFalse( $category->is_valid() || $tag->is_valid(), 'An archive page is not a feed.' );
+
+			$GLOBALS['wp_query']->is_feed = true;
+
+			$this->assertSame( 'category' === $taxonomy, $category->is_valid(), $taxonomy );
+			$this->assertSame( 'post_tag' === $taxonomy, $tag->is_valid(), $taxonomy );
+		}
 	}
 
 	/**
@@ -144,10 +262,10 @@ class Test_Taxonomy_Feed extends Base {
 
 		$this->assertSame(
 			array(
-				'taxonomy'          => 'gatherpress_topic',
-				'gatherpress_topic' => '$matches[1]',
-				'feed'              => '$matches[2]',
-				$query_var          => '$matches[2]',
+				'taxonomy' => 'gatherpress_topic',
+				'term'     => '$matches[1]',
+				'feed'     => '$matches[2]',
+				$query_var => '$matches[2]',
 			),
 			$instance->get_rewrite_atts(),
 			'Failed to assert that rewrite attributes match the taxonomy feed shape.'

@@ -10,7 +10,9 @@
 	"description": "Allows visitors to RSVP to an event without requiring a site account.",
 	"usesContext": [
 		"postId",
-		"queryId"
+		"postType",
+		"queryId",
+		"gatherpress/occurrence"
 	],
 	"attributes": {
 		"patternPicked": {

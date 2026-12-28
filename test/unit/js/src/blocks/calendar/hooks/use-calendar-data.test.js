@@ -9,7 +9,9 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 } ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
-jest.mock( '@wordpress/date', () => ( { getSettings: () => ( { l10n: { startOfWeek: 1 } } ) } ) );
+let mockStartOfWeek = 1;
+
+jest.mock( '@wordpress/date', () => ( { getSettings: () => ( { l10n: { startOfWeek: mockStartOfWeek } } ) } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 /**
@@ -67,20 +69,20 @@ describe( 'useCalendarData', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'gives an event an entry for each date in the range once they load', async () => {
+	it( 'gives an event an entry for each occurrence in the range once they load', async () => {
 		const getEntityRecords = giveStore();
 		let resolve;
 		apiFetch.mockReturnValue( new Promise( ( yes ) => ( resolve = yes ) ) );
 
 		const { result } = renderHook( () => useCalendarData( { postType: 'gatherpress_event' }, DECEMBER ) );
 
-		// The stored records keep the event's own date; the range's dates come apart from them.
+		// The stored records keep the event's own occurrence; the range's occurrences come apart from them.
 		expect( getEntityRecords.mock.calls[ 0 ][ 2 ] ).not.toHaveProperty( '_fields' );
 		expect( result.current.posts ).toBe( RECORDS );
 
 		const path = apiFetch.mock.calls[ 0 ][ 0 ].path;
 		expect( path ).toContain( '/wp/v2/gatherpress_events?' );
-		expect( path ).toContain( '_fields=id%2Cgatherpress_dates' );
+		expect( path ).toContain( '_fields=id%2Cgatherpress_occurrences' );
 		expect( path ).toContain( 'start_date=2026-12-01' );
 		expect( path ).not.toContain( '_embed' );
 
@@ -88,7 +90,7 @@ describe( 'useCalendarData', () => {
 			resolve( [
 				{
 					id: 5,
-					gatherpress_dates: [
+					gatherpress_occurrences: [
 						{ recurrence_id: '20261216T180000', start: '2026-12-16 18:00:00', end: '2026-12-16 19:00:00' },
 						{ recurrence_id: '20261223T180000', start: '2026-12-23 18:00:00', end: '2026-12-23 19:00:00' },
 					],
@@ -104,7 +106,7 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts[ 1 ].gatherpress_recurrence_id ).toBe( '20261223T180000' );
 	} );
 
-	it( 'keeps each event as it is when the dates fail to load', async () => {
+	it( 'keeps each event as it is when the occurrences fail to load', async () => {
 		giveStore();
 		apiFetch.mockRejectedValue( new Error( 'rest_forbidden' ) );
 
@@ -115,7 +117,7 @@ describe( 'useCalendarData', () => {
 		expect( result.current.posts ).toEqual( RECORDS );
 	} );
 
-	it( 'fetches the dates again when an event is saved, and only then', async () => {
+	it( 'fetches the occurrences again when an event is saved, and only then', async () => {
 		const getEntityRecords = giveStore();
 		apiFetch.mockResolvedValue( [] );
 
@@ -138,7 +140,7 @@ describe( 'useCalendarData', () => {
 		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
-	it( 'asks for no dates for a post type that is not an event, or without a range', () => {
+	it( 'asks for no occurrences for a post type that is not an event, or without a range', () => {
 		giveStore( { rest_base: 'posts', supports: {} } );
 		renderHook( () => useCalendarData( { postType: 'post' }, DECEMBER ) );
 
@@ -146,5 +148,68 @@ describe( 'useCalendarData', () => {
 		renderHook( () => useCalendarData( { postType: 'gatherpress_event' }, null ) );
 
 		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'asks for what the Query Loop filters by', async () => {
+		const getEntityRecords = giveStore();
+		apiFetch.mockResolvedValue( [] );
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecords,
+				getTaxonomies: () => [ { slug: 'gatherpress_topic', rest_base: 'topics' } ],
+				getPostType: () => EVENT_TYPE,
+			} ) ),
+		);
+
+		renderHook( () =>
+			useCalendarData(
+				{
+					postType: 'gatherpress_event',
+					taxQuery: { include: { gatherpress_topic: [ 3 ] } },
+					shadow_filter: true,
+					gatherpress_shadow_source_post_id: 9,
+					gatherpress_shadow_source_post_type: 'gatherpress_venue',
+					author: '2',
+					search: 'jazz',
+					orderBy: 'datetime',
+					order: 'asc',
+				},
+				DECEMBER,
+				true,
+			),
+		);
+		await act( async () => {} );
+
+		expect( getEntityRecords.mock.calls[ 0 ] ).toEqual( [
+			'postType',
+			'gatherpress_event',
+			expect.objectContaining( {
+				status: [ 'publish', 'future' ],
+				topics: [ 3 ],
+				shadow_filter: true,
+				gatherpress_shadow_source_post_id: 9,
+				gatherpress_shadow_source_post_type: 'gatherpress_venue',
+				author: '2',
+				search: 'jazz',
+				orderBy: 'datetime',
+				order: 'asc',
+			} ),
+		] );
+	} );
+
+	it( 'shows posts without a post type, and none while they load', () => {
+		const getEntityRecords = jest.fn( () => null );
+		const getTaxonomies = jest.fn( () => null );
+		mockStartOfWeek = undefined;
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( { getEntityRecords, getTaxonomies, getPostType: () => undefined } ) ),
+		);
+
+		const { result } = renderHook( () => useCalendarData( { taxQuery: { category: [ 1 ] } }, DECEMBER ) );
+		mockStartOfWeek = 1;
+
+		expect( getEntityRecords.mock.calls[ 0 ].slice( 0, 2 ) ).toEqual( [ 'postType', 'post' ] );
+		expect( getTaxonomies ).toHaveBeenCalledWith( expect.objectContaining( { type: 'post' } ) );
+		expect( result.current ).toEqual( { posts: [], startOfWeek: 0 } );
 	} );
 } );

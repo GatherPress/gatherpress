@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Switching the changes of one occurrence of a repeating event back to a draft now moves people up from its waiting list when that frees spots, such as when the occurrence is no longer canceled.

@@ -112,6 +112,31 @@ final class Venue {
 	}
 
 	/**
+	 * Whether the current viewer could open a venue.
+	 *
+	 * A venue's details show on the same terms as a direct visit: its password,
+	 * if it has one, must be entered, and an unpublished venue shows only to a
+	 * viewer allowed to read it. Every block that prints a venue's details
+	 * asks here, so the answer is the same wherever the block is placed.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param int $post_id The venue post ID.
+	 *
+	 * @return bool True when the viewer could open the venue.
+	 */
+	public static function is_viewable( int $post_id ): bool {
+		$post = get_post( $post_id );
+
+		return $post instanceof WP_Post
+			&& ! post_password_required( $post )
+			&& (
+				is_post_publicly_viewable( $post )
+				|| current_user_can( self::read_capability(), $post->ID )
+			);
+	}
+
+	/**
 	 * Returns the venue post ID, or 0 when this instance does not wrap a real venue.
 	 *
 	 * @since 0.34.0

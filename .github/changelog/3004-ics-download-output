@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The iCal and Outlook downloads of an event now contain only the calendar when a theme or another plugin prints something while WordPress chooses the page's template. Before, the file started with that text and could be cut off, or the browser showed a web page instead of downloading it.

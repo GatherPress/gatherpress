@@ -7,8 +7,8 @@ import { store as coreStore } from '@wordpress/core-data';
 import { getRestPath, recordsSignature, useOnReplace, useRestRecords } from '../../../helpers/rest';
 import {
 	buildTaxQueryArgs,
-	datesById,
-	expandEventDates,
+	occurrencesById,
+	expandEventOccurrences,
 	getPostsPerPage,
 } from '../utils/calendar-utils';
 
@@ -17,7 +17,7 @@ const EMPTY_ARRAY = [];
 /**
  * Hook to fetch posts and site settings for calendar rendering.
  *
- * @since TBD Gives a repeating event an entry for each of its dates.
+ * @since TBD Gives a repeating event an entry for each of its occurrences.
  *
  * @param {Object|null} query         Query Loop configuration.
  * @param {Object}      dateQuery     Date query parameters.
@@ -31,7 +31,7 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 	const data = useSelect(
 		( select ) => {
 			if ( ! query ) {
-				return { posts: [], saved: null, startOfWeek: 0, datesPath: null };
+				return { posts: [], saved: null, startOfWeek: 0, occurrencesPath: null };
 			}
 
 			const { getEntityRecords, getTaxonomies } = select( coreStore );
@@ -112,29 +112,29 @@ export function useCalendarData( query, dateQuery, showScheduled = false ) {
 			);
 			const postType = select( coreStore ).getPostType( query?.postType || 'post' );
 
-			const { _embed: embed, ...datesArgs } = queryArgs;
+			const { _embed: embed, ...occurrencesArgs } = queryArgs;
 
-			// The dates depend on the range, so they come apart from the records the editor stores per post.
-			const datesPath =
+			// The occurrences depend on the range, so they come apart from the records the editor stores per post.
+			const occurrencesPath =
 				queryArgs.gatherpress_calendar_query && postType?.supports?.[ 'gatherpress-event-date' ] && getRestPath( postType )
-					? addQueryArgs( getRestPath( postType ), { ...datesArgs, _fields: 'id,gatherpress_dates' } )
+					? addQueryArgs( getRestPath( postType ), { ...occurrencesArgs, _fields: 'id,gatherpress_occurrences' } )
 					: null;
 
 			return {
 				posts: records ?? EMPTY_ARRAY,
 				saved: recordsSignature( records ),
 				startOfWeek: weekStartsOn,
-				datesPath,
+				occurrencesPath,
 			};
 		},
 		[ query, dateQuery, showScheduled ],
 	);
-	const { records, refetch } = useRestRecords( data.datesPath );
+	const { records, refetch } = useRestRecords( data.occurrencesPath );
 
-	// Saving an event, such as its repeat schedule, changes its modified time, so its dates are fetched again.
+	// Saving an event, such as its repeat schedule, changes its modified time, so its occurrences are fetched again.
 	useOnReplace( data.saved, refetch );
-	const dates = useMemo( () => records && datesById( records ), [ records ] );
-	const posts = useMemo( () => expandEventDates( data.posts, dates ), [ data.posts, dates ] );
+	const dates = useMemo( () => records && occurrencesById( records ), [ records ] );
+	const posts = useMemo( () => expandEventOccurrences( data.posts, dates ), [ data.posts, dates ] );
 
 	return { posts, startOfWeek: data.startOfWeek };
 }

@@ -28,7 +28,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/venue/map/provider/class-osm.php:467](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/venue/map/provider/class-osm.php#L467)
+- [includes/core/classes/map/provider/class-osm.php:467](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/map/provider/class-osm.php#L467)
 ```php
 apply_filters( 'gatherpress_static_map_marker_colors', self::DEFAULT_MARKER_COLORS )
 ```

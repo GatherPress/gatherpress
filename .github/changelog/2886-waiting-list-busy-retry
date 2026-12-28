@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Saving an event while another request is changing its RSVPs no longer skips moving the waiting list up. It is tried again a minute later.

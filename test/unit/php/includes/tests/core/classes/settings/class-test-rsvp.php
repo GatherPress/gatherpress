@@ -86,7 +86,7 @@ class Test_Rsvp extends Base {
 		$instance = Rsvp::get_instance();
 		$priority = Utility::invoke_hidden_method( $instance, 'get_priority' );
 
-		$this->assertEquals( 2, $priority, 'Failed to assert correct priority.' );
+		$this->assertEquals( 3, $priority, 'Failed to assert correct priority.' );
 	}
 
 	/**
@@ -183,6 +183,8 @@ class Test_Rsvp extends Base {
 			'enable_open_rsvp',
 			'capacity',
 			'guest_limit',
+			'rsvp_opens_before',
+			'rsvp_closes_before',
 			'enable_anonymous_rsvp',
 			'author_as_attendee',
 		);
@@ -193,6 +195,23 @@ class Test_Rsvp extends Base {
 				sprintf( '%s should hide when RSVP Mode is disabled.', $option )
 			);
 		}
+
+		$this->assertSame(
+			array(
+				'rsvp_mode'         => array( 'not' => 'disabled' ),
+				'rsvp_opens_before' => array( 'not' => '' ),
+			),
+			$sections['rsvp_defaults']['options']['rsvp_opens_unit']['show_if'],
+			'The unit should also hide while there is no number.'
+		);
+
+		$this->assertSame(
+			array(
+				'rsvp_mode'          => array( 'not' => 'disabled' ),
+				'rsvp_closes_before' => array( 'not' => '' ),
+			),
+			$sections['rsvp_defaults']['options']['rsvp_closes_unit']['show_if']
+		);
 
 		foreach ( array( 'rsvp_cleanup_frequency', 'rsvp_cleanup_multiplier' ) as $option ) {
 			$this->assertSame(

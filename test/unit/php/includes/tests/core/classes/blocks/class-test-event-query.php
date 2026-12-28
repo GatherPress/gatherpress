@@ -12,9 +12,14 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Blocks\Event_Query;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Topic;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
+use PasswordHash;
 use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Post;
@@ -155,7 +160,7 @@ class Test_Event_Query extends Base {
 		$this->assertArrayNotHasKey(
 			'gatherpress_occurrence',
 			$data( $post ),
-			'Failed to assert a row without a date is left as it is.'
+			'Failed to assert a row without an occurrence is left as it is.'
 		);
 
 		$row    = clone $post;
@@ -181,12 +186,104 @@ class Test_Event_Query extends Base {
 				'timezone'      => 'UTC',
 			),
 			$data( $row )['gatherpress_occurrence'],
-			'Failed to assert a dated row carries its date.'
+			'Failed to assert a dated row carries its occurrence.'
 		);
 	}
 
 	/**
-	 * The REST API lists a repeating event once for each date, each row with its date.
+	 * A dated row whose occurrence has its own values carries them in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_prepare_occurrence_with_an_override(): void {
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Weekly Huddle',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Occurrence_Overrides::get_instance()->save( $series, '20990112T190000' );
+
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Huddle with Nilo',
+			)
+		);
+
+		$row        = clone get_post( $series );
+		$occurrence = ( new Event( $series ) )->occurrences()->find( '20990112T190000' );
+
+		foreach ( Current_Occurrence::from_occurrence( $occurrence ) as $field => $value ) {
+			$row->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$data = (array) Event_Query::get_instance()
+			->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row )
+			->get_data();
+
+		$this->assertSame( '20990112T190000', $data['gatherpress_occurrence']['recurrence_id'] );
+		$this->assertSame(
+			array( 'title' => 'Huddle with Nilo' ),
+			$data['gatherpress_occurrence']['override'],
+			'Failed to assert the row carries its occurrence\'s own title.'
+		);
+		// Only rendered for a request whose fields ask for it.
+		$fields = static function ( string $fields, string $context = 'view' ) use ( $series, $row ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( '_fields', $fields );
+			$request->set_param( 'context', $context );
+
+			return (array) Event_Query::get_instance()
+				->rest_prepare_occurrence( new WP_REST_Response( array( 'id' => $series ) ), $row, $request )
+				->get_data();
+		};
+
+		$this->assertArrayNotHasKey(
+			'override',
+			$fields( 'id,gatherpress_occurrence.start' )['gatherpress_occurrence'],
+			"Failed to assert a request that doesn't ask for the occurrence's values doesn't get them."
+		);
+		$this->assertArrayHasKey( 'override', $fields( 'id,gatherpress_occurrence' )['gatherpress_occurrence'] );
+		$nested = $fields( 'gatherpress_occurrence.override.title' );
+
+		$this->assertArrayHasKey( 'override', $nested['gatherpress_occurrence'] );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$this->assertSame(
+			'Weekly Huddle',
+			$fields( 'id,title', 'edit' )['title']['raw'] ?? null,
+			"Failed to assert an edit response's own fields stay the event's without the occurrence's values."
+		);
+	}
+
+	/**
+	 * The REST API lists a repeating event once for each occurrence, each row with its occurrence.
 	 *
 	 * @since TBD
 	 * @covers ::rest_query
@@ -194,7 +291,7 @@ class Test_Event_Query extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_rest_lists_each_date(): void {
+	public function test_rest_lists_each_occurrence(): void {
 		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
@@ -232,7 +329,7 @@ class Test_Event_Query extends Base {
 		$request->set_param( 'gatherpress_event_query', 'upcoming' );
 		$request->set_param( 'orderby', 'datetime' );
 		$request->set_param( 'order', 'asc' );
-		$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
 		$rows = wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' );
 
@@ -243,7 +340,308 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
-	 * Lists each date when the request asks to.
+	 * In an edit response, a row's own fields are its event's, and its occurrence's values come in `override`.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::own_rest_fields
+	 *
+	 * @return void
+	 */
+	public function test_rest_edit_response_keeps_the_event_fields(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => Event::POST_TYPE,
+				'post_status'  => 'draft',
+				'post_title'   => 'Weekly Huddle',
+				'post_excerpt' => 'Every Wednesday.',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $first->format( 'Ymd' ) . 'T180000' );
+
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_title'   => 'Holiday Huddle',
+				'post_excerpt' => 'Holiday party.',
+			)
+		);
+
+		$rows = array();
+
+		foreach ( array( 'view', 'edit' ) as $context ) {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( 'orderby', 'datetime' );
+			$request->set_param( 'order', 'asc' );
+
+			$rows[ $context ] = rest_do_request( $request )->get_data()[0];
+		}
+
+		$this->assertSame(
+			'Holiday Huddle',
+			$rows['view']['title']['rendered'],
+			'Failed to assert a view response shows the occurrence\'s own title.'
+		);
+		$this->assertSame(
+			'Weekly Huddle',
+			$rows['edit']['title']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own title.'
+		);
+		$this->assertSame(
+			"<p>Every Wednesday.</p>\n",
+			$rows['edit']['excerpt']['rendered'],
+			'Failed to assert an edit response keeps the event\'s own excerpt.'
+		);
+		$this->assertSame(
+			array(
+				'title'   => 'Holiday Huddle',
+				'excerpt' => 'Holiday party.',
+			),
+			$rows['edit']['gatherpress_occurrence']['override'],
+			'Failed to assert the occurrence\'s own values still come in its override.'
+		);
+	}
+
+	/**
+	 * Through the REST route, an occurrence's edit-only meta is given only to an edit request.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Fields::rest_meta
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_keeps_edit_only_meta_to_edit_requests(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		register_post_meta(
+			Event::POST_TYPE,
+			'meetup_secret',
+			array(
+				'type'         => 'string',
+				'single'       => true,
+				'show_in_rest' => array( 'schema' => array( 'context' => array( 'edit' ) ) ),
+			)
+		);
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $date );
+
+		$this->assertIsInt( $override_id );
+		update_post_meta( $override_id, 'meetup_secret', 'Door code 1234.' );
+
+		$meta = static function ( string $context ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'context', $context );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override']['meta'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $meta( 'view' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$edit = $meta( 'edit' );
+
+		unregister_post_meta( Event::POST_TYPE, 'meetup_secret' );
+
+		$this->assertArrayNotHasKey( 'meetup_secret', $public, 'Failed to assert a public view request hides it.' );
+		$this->assertSame( 'Door code 1234.', $edit['meetup_secret'] ?? null, 'Given to an edit request.' );
+	}
+
+	/**
+	 * Through the REST route, an occurrence's own values hide what its event's response hides.
+	 *
+	 * @since TBD
+	 * @covers ::rest_prepare_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_rest_override_hides_what_the_event_hides(): void {
+		$first   = new DateTimeImmutable( 'next wednesday', new DateTimeZone( 'UTC' ) );
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
+		$hall    = $this->factory()->post->create(
+			array(
+				'post_type'   => Venue::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Secret Hall',
+				'post_name'   => 'secret-hall',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+1 week' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '18:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+		Occurrence_Overrides::get_instance()->register_taxonomies();
+
+		$date        = $first->format( 'Ymd' ) . 'T180000';
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $date );
+		$topic       = wp_insert_term( 'Jazz', Topic::TAXONOMY );
+
+		$this->assertIsInt( $override_id );
+		wp_update_post(
+			array(
+				'ID'           => $override_id,
+				'post_title'   => 'Huddle with Nilo',
+				'post_excerpt' => 'Room 4.',
+			)
+		);
+		wp_set_object_terms( $override_id, '_secret-hall', Venue::TAXONOMY );
+		wp_set_object_terms( $override_id, array( $topic['term_id'] ), Topic::TAXONOMY );
+
+		$override = static function ( string $password = '' ) use ( $date ): array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+			$request->set_param( 'gatherpress_event_query', 'upcoming' );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
+
+			if ( '' !== $password ) {
+				$request->set_param( 'password', $password );
+			}
+
+			$rows = array_column(
+				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
+				null,
+				'recurrence_id'
+			);
+
+			return $rows[ $date ]['override'] ?? array();
+		};
+
+		wp_set_current_user( 0 );
+		$public = $override();
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => 'venue-secret',
+			)
+		);
+		$venue_locked = $override();
+
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new PasswordHash( 8, true ) )->HashPassword( 'venue-secret' );
+
+		try {
+			$venue_unlocked = $override();
+		} finally {
+			unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+		}
+
+		wp_update_post(
+			array(
+				'ID'            => $hall,
+				'post_password' => '',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$event_locked = $override();
+		$unlocked     = $override( 'secret' );
+
+		$this->assertSame( 'Huddle with Nilo', $public['title'] );
+		$this->assertSame( 'Room 4.', $public['excerpt'] );
+		$this->assertArrayHasKey( Venue::TAXONOMY, $public['terms'] );
+		$this->assertArrayNotHasKey(
+			Venue::TAXONOMY,
+			$venue_locked['terms'],
+			"The occurrence's own venue's password hides it."
+		);
+		$this->assertSame( array( $topic['term_id'] ), $venue_locked['terms'][ Topic::TAXONOMY ], 'Other terms stay.' );
+		$this->assertSame(
+			$public['terms'][ Venue::TAXONOMY ],
+			$venue_unlocked['terms'][ Venue::TAXONOMY ],
+			"The venue's password unlocks it."
+		);
+		$this->assertArrayNotHasKey( 'title', $event_locked, "The event's password hides the title." );
+		$this->assertSame( 'Huddle with Nilo', $unlocked['title'], 'The password unlocks the title.' );
+		$this->assertArrayNotHasKey( 'excerpt', $event_locked, "The event's password hides the excerpt." );
+		$this->assertSame( 'Room 4.', $unlocked['excerpt'], 'The password unlocks it.' );
+	}
+
+	/**
+	 * Lists each occurrence when the request asks to.
 	 *
 	 * @since TBD
 	 * @covers ::rest_query
@@ -256,18 +654,18 @@ class Test_Event_Query extends Base {
 		$args     = array( 'post_type' => Event::POST_TYPE );
 
 		$this->assertArrayNotHasKey(
-			Query::OCCURRENCES_PARAM,
+			Query::PER_OCCURRENCE_PARAM,
 			$instance->rest_query( $args, $request ),
 			'Failed to assert nothing is added when the request does not say.'
 		);
 
-		$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
-		$this->assertTrue( $instance->rest_query( $args, $request )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertTrue( $instance->rest_query( $args, $request )[ Query::PER_OCCURRENCE_PARAM ] );
 
-		$request->set_param( Query::OCCURRENCES_PARAM, 0 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 0 );
 
-		$this->assertFalse( $instance->rest_query( $args, $request )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertFalse( $instance->rest_query( $args, $request )[ Query::PER_OCCURRENCE_PARAM ] );
 	}
 
 	/**
@@ -373,7 +771,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 0 ), // Integer 0 - the critical test case.
-			array( 'gatherpress_occurrences', 0 ), // An explicit off, as the editor sends it.
+			array( 'gatherpress_event_per_occurrence', 0 ), // An explicit off, as the editor sends it.
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -414,7 +812,7 @@ class Test_Event_Query extends Base {
 
 		$result = $instance->rest_query( $initial_args, $request );
 
-		$this->assertFalse( $result['gatherpress_occurrences'], 'An explicit 0 turns each date off.' );
+		$this->assertFalse( $result['gatherpress_event_per_occurrence'], 'An explicit 0 turns each occurrence off.' );
 
 		// Verify that integer 0 value survives array_filter and is in final result.
 		$this->assertArrayHasKey( 'include_unfinished', $result );
@@ -452,8 +850,11 @@ class Test_Event_Query extends Base {
 		$this->assertArrayHasKey( 'include_unfinished', $result );
 		$this->assertSame( 'integer', $result['include_unfinished']['type'] );
 		$this->assertSame( array( 0, 1 ), $result['include_unfinished']['enum'] );
-		$this->assertSame( 'integer', $result['gatherpress_occurrences']['type'] );
-		$this->assertSame( array( 0, 1 ), $result['gatherpress_occurrences']['enum'] );
+		$this->assertSame( 'integer', $result['gatherpress_event_per_occurrence']['type'] );
+		$this->assertSame( array( 0, 1 ), $result['gatherpress_event_per_occurrence']['enum'] );
+
+		// The calendar's list of occurrence rows has this name, so the flag must not.
+		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result );
 
 		// Verify gatherpress_event_query parameter is registered.
 		$this->assertArrayHasKey( 'gatherpress_event_query', $result );
@@ -872,15 +1273,15 @@ class Test_Event_Query extends Base {
 		$this->assertSame( array( 'datetime' ), $result['orderby'] );
 		$this->assertSame( 'ASC', $result['order'] );
 		$this->assertArrayNotHasKey(
-			'gatherpress_occurrences',
+			'gatherpress_event_per_occurrence',
 			$result,
-			'Unset, so the list shows each date where it does by default.'
+			'Unset, so the list shows each occurrence where it does by default.'
 		);
 
-		$block->context['query']['gatherpress_occurrences'] = 0;
+		$block->context['query']['gatherpress_event_per_occurrence'] = 0;
 
 		$this->assertFalse(
-			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_occurrences'],
+			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_event_per_occurrence'],
 			'Each event once, when the block shows repeating events once.'
 		);
 	}
@@ -901,15 +1302,15 @@ class Test_Event_Query extends Base {
 		);
 
 		$this->assertArrayNotHasKey(
-			Query::OCCURRENCES_PARAM,
+			Query::PER_OCCURRENCE_PARAM,
 			$args( array() ),
-			'Unset, so the list shows each date where it does by default.'
+			'Unset, so the list shows each occurrence where it does by default.'
 		);
 		$this->assertFalse(
-			$args( array( Query::OCCURRENCES_PARAM => 0 ) )[ Query::OCCURRENCES_PARAM ],
+			$args( array( Query::PER_OCCURRENCE_PARAM => 0 ) )[ Query::PER_OCCURRENCE_PARAM ],
 			'Each event once, when the block shows repeating events once.'
 		);
-		$this->assertTrue( $args( array( Query::OCCURRENCES_PARAM => 1 ) )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertTrue( $args( array( Query::PER_OCCURRENCE_PARAM => 1 ) )[ Query::PER_OCCURRENCE_PARAM ] );
 	}
 
 	/**
@@ -1056,6 +1457,41 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * An event's page excludes that event, whichever event the block was copied from.
+	 *
+	 * @since TBD
+	 * @covers ::query_loop_block_query_vars
+	 * @covers ::get_exclude_ids
+	 *
+	 * @return void
+	 */
+	public function test_get_exclude_ids_excludes_the_viewed_event_in_a_copied_block(): void {
+		$original_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$copy_id     = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$page_id     = $this->factory->post->create( array( 'post_type' => 'page' ) );
+
+		$block          = $this->createMock( WP_Block::class );
+		$block->context = array(
+			'query' => array(
+				'gatherpress_event_query' => 'upcoming',
+				'exclude_current'         => $original_id,
+			),
+		);
+
+		$this->go_to( get_permalink( $copy_id ) );
+		$result = Event_Query::get_instance()->query_loop_block_query_vars( array(), $block );
+		$this->assertSame( array( $copy_id ), $result['post__not_in'], 'The copy leaves out itself.' );
+
+		$this->go_to( get_permalink( $page_id ) );
+		$result = Event_Query::get_instance()->query_loop_block_query_vars( array(), $block );
+		$this->assertSame(
+			array( $original_id ),
+			$result['post__not_in'],
+			'A page that is not an event keeps the saved event.'
+		);
+	}
+
+	/**
 	 * A baked template identifier in `exclude_current` is dropped (not
 	 * excluded) when there is no singular post to resolve it against — e.g. an
 	 * archive or the REST editor preview. This keeps the editor best-effort
@@ -1090,6 +1526,108 @@ class Test_Event_Query extends Base {
 	}
 
 	/**
+	 * On the page of one date of a repeating event, "Exclude Current Event" hides all of that event's dates (#3238).
+	 *
+	 * Every date of a repeating event is listed under the event's own post ID,
+	 * so excluding the event leaves none of them in the list, while other
+	 * events stay.
+	 *
+	 * @since TBD
+	 * @covers ::query_loop_block_query_vars
+	 * @covers ::get_exclude_ids
+	 *
+	 * @return void
+	 */
+	public function test_get_exclude_ids_excludes_every_date_of_a_repeating_event(): void {
+		$first  = new DateTimeImmutable( 'next tuesday', new DateTimeZone( 'UTC' ) );
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Book club',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+3 weeks' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		$other = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $other ) )->save_datetimes(
+			array(
+				'datetime_start' => $first->modify( '+1 day' )->format( 'Y-m-d 18:00:00' ),
+				'datetime_end'   => $first->modify( '+1 day' )->format( 'Y-m-d 20:00:00' ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$block          = $this->createMock( WP_Block::class );
+		$block->context = array(
+			'query' => array(
+				'gatherpress_event_query'          => 'upcoming',
+				'gatherpress_event_per_occurrence' => 1,
+			),
+		);
+		$listed         = static fn(): array => array_map(
+			'intval',
+			wp_list_pluck(
+				( new WP_Query( Event_Query::get_instance()->query_loop_block_query_vars( array(), $block ) ) )->posts,
+				'ID'
+			)
+		);
+
+		// The page of the second date, so the first and the later ones are other dates of the same event.
+		$this->go_to(
+			add_query_arg(
+				Occurrence_Pages::QUERY_VAR,
+				$first->modify( '+1 week' )->format( 'Ymd\THis' ),
+				get_permalink( $series )
+			)
+		);
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertSame(
+			$series,
+			get_queried_object_id(),
+			'Failed to assert the page is one of the event\'s dates.'
+		);
+		$this->assertCount(
+			4,
+			array_keys( $listed(), $series, true ),
+			'Failed to assert the list has each date of the event without the toggle.'
+		);
+
+		$block->context['query']['exclude_current'] = $series;
+
+		$this->assertSame(
+			array( $series ),
+			Event_Query::get_instance()->query_loop_block_query_vars( array(), $block )['post__not_in'],
+			'Failed to assert the event itself is excluded, not one of its dates.'
+		);
+		$this->assertSame(
+			array( $other ),
+			$listed(),
+			'Failed to assert none of the event\'s dates are listed, and the other event still is.'
+		);
+	}
+
+	/**
 	 * Test rest_query with exclude_current parameter.
 	 *
 	 * @since 0.33.0
@@ -1108,7 +1646,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', 456 ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1157,7 +1695,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 1 ),
-			array( 'gatherpress_occurrences', 1 ),
+			array( 'gatherpress_event_per_occurrence', 1 ),
 			array( 'orderby', 'date' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1190,7 +1728,10 @@ class Test_Event_Query extends Base {
 			'Should not have post__not_in when exclude_current is null.'
 		);
 		$this->assertSame( 1, $result['include_unfinished'] );
-		$this->assertTrue( $result['gatherpress_occurrences'], 'The preview lists each date when the block asks.' );
+		$this->assertTrue(
+			$result['gatherpress_event_per_occurrence'],
+			'The preview lists each occurrence when the block asks.'
+		);
 	}
 
 	/**
@@ -1211,7 +1752,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1236,7 +1777,11 @@ class Test_Event_Query extends Base {
 		$this->assertSame( Event::POST_TYPE, $result['post_type'] );
 		$this->assertArrayNotHasKey( 'gatherpress_event_query', $result );
 		$this->assertArrayNotHasKey( 'include_unfinished', $result );
-		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Unset, the REST default of once each.' );
+		$this->assertArrayNotHasKey(
+			'gatherpress_event_per_occurrence',
+			$result,
+			'Unset, the REST default of once each.'
+		);
 		$this->assertArrayNotHasKey( 'orderby', $result );
 	}
 
@@ -1302,7 +1847,11 @@ class Test_Event_Query extends Base {
 
 		$this->assertSame( 'upcoming', $result['gatherpress_event_query'], 'Should pass through event query type.' );
 		$this->assertSame( 1, $result['include_unfinished'], 'Should pass through include_unfinished.' );
-		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Each date by default, so left unset.' );
+		$this->assertArrayNotHasKey(
+			'gatherpress_event_per_occurrence',
+			$result,
+			'Each occurrence by default, so left unset.'
+		);
 		$this->assertSame( array( 'datetime' ), $result['orderby'], 'Should pass through orderBy as array.' );
 		$this->assertSame( 'ASC', $result['order'], 'Should uppercase the order direction.' );
 		$this->assertSame( 10, $result['posts_per_page'], 'Should preserve original query args.' );
@@ -1321,17 +1870,17 @@ class Test_Event_Query extends Base {
 
 		$query_args  = array( 'posts_per_page' => 5 );
 		$block_query = array(
-			'postType'                => 'gatherpress_event',
-			'gatherpress_event_query' => 'past',
-			'include_unfinished'      => 0,
-			'gatherpress_occurrences' => 0,
-			'orderBy'                 => 'datetime',
-			'order'                   => 'desc',
+			'postType'                         => 'gatherpress_event',
+			'gatherpress_event_query'          => 'past',
+			'include_unfinished'               => 0,
+			'gatherpress_event_per_occurrence' => 0,
+			'orderBy'                          => 'datetime',
+			'order'                            => 'desc',
 		);
 
 		$result = $instance->aql_query_vars( $query_args, $block_query, false );
 
-		$this->assertFalse( $result['gatherpress_occurrences'], 'Should pass through the show-once choice.' );
+		$this->assertFalse( $result['gatherpress_event_per_occurrence'], 'Should pass through the show-once choice.' );
 
 		$this->assertSame( 'past', $result['gatherpress_event_query'], 'Should pass through past event query type.' );
 		$this->assertSame( 0, $result['include_unfinished'], 'Should preserve integer 0 value.' );
@@ -1403,7 +1952,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', '' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', '' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1474,7 +2023,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1526,7 +2075,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
@@ -1892,7 +2441,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
@@ -2164,7 +2713,7 @@ class Test_Event_Query extends Base {
 					'inclusive' => true,
 				),
 			),
-			'no dates'        => array( array(), array() ),
+			'no occurrences'  => array( array(), array() ),
 			'wrong format'    => array( array( 'gatherpress_date_after' => '03/01/2026' ), array() ),
 			'relative string' => array( array( 'gatherpress_date_after' => 'next month' ), array() ),
 			'not a string'    => array( array( 'gatherpress_date_after' => array( '2026-03-01' ) ), array() ),
@@ -2314,7 +2863,7 @@ class Test_Event_Query extends Base {
 			),
 		);
 
-		// Build the query first and date the events from the year it resolved,
+		// Build the query first and occurrence the events from the year it resolved,
 		// so the test never depends on the clock between the two steps.
 		$args      = Event_Query::get_instance()->query_loop_block_query_vars( array( 'fields' => 'ids' ), $block );
 		$year      = (int) $args['date_query']['year'];

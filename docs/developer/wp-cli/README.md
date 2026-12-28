@@ -7,6 +7,7 @@ Three command groups ship with the plugin today:
 | Command | What it does |
 |---|---|
 | [`wp gatherpress event rsvp`](#wp-gatherpress-event-rsvp) | Record or change a person's RSVP to an event |
+| [`wp gatherpress event recount-rsvps`](#wp-gatherpress-event-recount-rsvps) | Count every event's RSVPs again, for sorting the events list by RSVPs |
 | [`wp gatherpress settings export`](#wp-gatherpress-settings-export) | Write the plugin's settings out as JSON |
 | [`wp gatherpress settings import`](#wp-gatherpress-settings-import) | Read settings back in, with a dry run by default |
 | [`wp gatherpress venue-map cleanup`](#wp-gatherpress-venue-map-cleanup) | Delete static-map images no venue uses anymore, with a dry run by default |
@@ -20,7 +21,7 @@ Run `wp help gatherpress event rsvp` for the same reference from your terminal. 
 Records an RSVP, or changes one that already exists. This is the same path the front-end RSVP block takes, so the same rules apply: the waiting list fills when the event is at capacity, and promotions happen automatically when somebody drops out.
 
 ```bash
-wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--guests=<n>] [--date=<recurrence_id>] [--anonymous=<0|1>]
+wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--guests=<n>] [--occurrence=<recurrence_id>] [--anonymous=<0|1>]
 ```
 
 | Option | Default | Notes |
@@ -29,8 +30,8 @@ wp gatherpress event rsvp --event_id=<id> --user_id=<id> [--status=<status>] [--
 | `--user_id` | none | The person RSVPing |
 | `--status` | `attending` | One of `attending`, `not_attending`, `waiting_list` |
 | `--guests` | `0` | How many people they are bringing |
-| `--date` | the first date | For a repeating event, the date to RSVP to, as its recurrence ID, such as `20261207T190000` |
-| `--anonymous` | `0` | `1` hides them from the public response list |
+| `--occurrence` | the first occurrence | For a repeating event, the occurrence to RSVP to, as its recurrence ID, such as `20261207T190000` |
+| `--anonymous` | what they chose, or `0` for a new RSVP | `1` hides them from the public response list, `0` lists them by name, unless they are anonymous already and the event no longer allows it |
 
 ```bash
 # RSVP as attending.
@@ -39,8 +40,8 @@ wp gatherpress event rsvp --event_id=525 --user_id=1
 # Cancel.
 wp gatherpress event rsvp --event_id=525 --user_id=1 --status=not_attending
 
-# RSVP to one date of a repeating event.
-wp gatherpress event rsvp --event_id=525 --user_id=1 --date=20261207T190000
+# RSVP to one occurrence of a repeating event.
+wp gatherpress event rsvp --event_id=525 --user_id=1 --occurrence=20261207T190000
 
 # Bring two guests, without appearing in the public list.
 wp gatherpress event rsvp --event_id=525 --user_id=1 --guests=2 --anonymous=1
@@ -52,14 +53,22 @@ The command targets any post type that declares the `gatherpress-rsvp` support, 
 Error: Event ID "525" does not exist or does not support RSVPs.
 ```
 
-A `--date` the event doesn't have, or a `--date` on an event that doesn't repeat, is refused:
+An `--occurrence` the event doesn't have, or an `--occurrence` on an event that doesn't repeat, is refused:
 
 ```text
-Error: Event ID "525" has no date "20261208T190000".
+Error: Event ID "525" has no occurrence "20261208T190000".
 ```
 
 > [!IMPORTANT]
-> **`--guests` and `--anonymous` are subject to the event's own settings**, exactly as they are on the front end. Guests are clamped to the event's `gatherpress_guest_limit`, which is `0` unless somebody raised it, and `--anonymous=1` is ignored unless the event has `gatherpress_enable_anonymous_rsvp` turned on. In both cases the command still reports success. It has recorded the RSVP, just not the part the event does not allow. If a guest count silently comes back as zero, check the event before suspecting the command.
+> **`--guests` and `--anonymous` are subject to the event's own settings**, exactly as they are on the front end. Guests are clamped to the event's `gatherpress_guest_limit`, which is `0` unless somebody raised it, and the command still reports success. `--anonymous=1` fails, and saves nothing, unless the event has `gatherpress_enable_anonymous_rsvp` turned on or the attendee is anonymous already. If a guest count silently comes back as zero, check the event before suspecting the command.
+
+## `wp gatherpress event recount-rsvps`
+
+Counts every event's approved RSVPs again. The admin list of events is sorted by [stored counts](../data-model/README.md#rsvp-counts), which GatherPress keeps current, so this is only needed after RSVPs were changed directly in the database.
+
+```bash
+wp gatherpress event recount-rsvps
+```
 
 ## `wp gatherpress settings export`
 
@@ -122,7 +131,7 @@ wp gatherpress venue-map cleanup --apply --limit=200
 | `--limit` | `1000` | Stops after this many files. Must be a positive whole number |
 | `--force` | off | Runs even if another cleanup holds the lock |
 
-GatherPress also runs this cleanup on WP-Cron (`gatherpress_venue_map_cleanup`), with `--apply` and the default limit, at the frequency set under Settings > Venues > Maps (weekly by default). The command is for previewing or for running it now. Images changed in the last five minutes are skipped, so a map being saved is never removed mid-write. Only one cleanup runs at a time, through a lock that expires after a minute. If a run reaches `--limit` with `--apply`, run it again to continue.
+GatherPress also runs this cleanup on WP-Cron (`gatherpress_venue_map_cleanup`), with `--apply` and the default limit, at the frequency set under Settings > Maps (weekly by default). The command is for previewing or for running it now. Images changed in the last five minutes are skipped, so a map being saved is never removed mid-write. Only one cleanup runs at a time, through a lock that expires after a minute. If a run reaches `--limit` with `--apply`, run it again to continue.
 
 ## Commands from companion plugins
 

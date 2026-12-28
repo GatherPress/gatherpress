@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A custom event post type registered with `rewrite => false`, or with the default `rewrite` on a site with plain permalinks, no longer causes a fatal error. Without rewrites, its events' calendar links work as query args.

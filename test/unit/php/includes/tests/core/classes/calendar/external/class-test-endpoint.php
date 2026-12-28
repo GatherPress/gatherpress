@@ -184,11 +184,72 @@ class Test_Endpoint extends Base {
 
 		$this->assertSame(
 			array(
-				'gatherpress_event' => '$matches[1]',
-				'query_var'         => '$matches[2]',
+				'post_type' => 'gatherpress_event',
+				'name'      => '$matches[1]',
+				'query_var' => '$matches[2]',
 			),
 			$instance->get_rewrite_atts(),
 			'Failed to assert that rewrite attributes match.'
+		);
+	}
+
+	/**
+	 * The requested post or term is found whatever its type's own query var is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_object_atts
+	 *
+	 * @return void
+	 */
+	public function test_get_object_atts(): void {
+		$cases = array(
+			'a renamed query var'                 => array( 'meetup', false, 'name' ),
+			'a disabled query var'                => array( false, false, 'name' ),
+			'a hierarchical type'                 => array( 'meetup', true, 'meetup' ),
+			'a hierarchical type, var turned off' => array( false, true, 'name' ),
+		);
+		$types = array( new Template( 'ical', static fn(): array => array() ) );
+
+		try {
+			foreach ( $cases as $label => list( $query_var, $hierarchical, $expected ) ) {
+				register_post_type(
+					'gp_renamed',
+					array(
+						'public'       => true,
+						'query_var'    => $query_var,
+						'hierarchical' => $hierarchical,
+					)
+				);
+
+				$this->assertSame(
+					array(
+						'post_type' => 'gp_renamed',
+						$expected   => '$matches[1]',
+					),
+					Utility::invoke_hidden_method(
+						new Endpoint( 'query_var', 'gp_renamed', '__return_true', $types, 'reg_ex' ),
+						'get_object_atts'
+					),
+					sprintf( 'Unexpected attributes for %s.', $label )
+				);
+
+				unregister_post_type( 'gp_renamed' );
+			}
+		} finally {
+			unregister_post_type( 'gp_renamed' );
+		}
+
+		$this->assertSame(
+			array(
+				'taxonomy' => 'category',
+				'term'     => '$matches[1]',
+			),
+			Utility::invoke_hidden_method(
+				new Endpoint( 'query_var', 'category', '__return_true', $types, 'reg_ex', 'taxonomy' ),
+				'get_object_atts'
+			),
+			'A taxonomy should not use its own query var, which is category_name here.'
 		);
 	}
 
@@ -433,6 +494,71 @@ class Test_Endpoint extends Base {
 		);
 
 		$this->mock->wp()->reset();
+	}
+
+	/**
+	 * A feed endpoint answers `?feed=ical` without its query var, and nothing else does.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_valid_query
+	 * @covers ::get_requested_slug
+	 * @covers ::template_redirect
+	 *
+	 * @return void
+	 */
+	public function test_feed_requested_with_a_query_string(): void {
+		$cases = array(
+			'a feed endpoint'             => array( 'reg_ex/feed/', array( 'feed' => 'ical' ), true ),
+			'another feed'                => array( 'reg_ex/feed/', array( 'feed' => 'rss2' ), false ),
+			'a single endpoint'           => array( 'reg_ex', array( 'feed' => 'ical' ), false ),
+			'a feed endpoint, junk slug'  => array(
+				'reg_ex/feed/',
+				array(
+					'feed'                 => 'ical',
+					'gatherpress_calendar' => 'junk',
+				),
+				false,
+			),
+			'a feed endpoint, array slug' => array(
+				'reg_ex/feed/',
+				array(
+					'feed'                 => 'ical',
+					'gatherpress_calendar' => array( 'x' ),
+				),
+				false,
+			),
+		);
+
+		foreach ( $cases as $label => list( $reg_ex, $query_vars, $activates ) ) {
+			$template       = $this->getMockBuilder( Template::class )
+				->disableOriginalConstructor()
+				->onlyMethods( array( 'activate' ) )
+				->getMock();
+			$template->slug = 'ical';
+			$template->expects( $activates ? $this->once() : $this->never() )->method( 'activate' );
+
+			$instance = new Endpoint(
+				'gatherpress_calendar',
+				'gatherpress_event',
+				'__return_true',
+				array( $template ),
+				$reg_ex
+			);
+
+			$this->mock->wp( array( 'query_vars' => $query_vars ) );
+
+			// Only a feed with no slug of its own is valid; junk is valid and finds no type.
+			$this->assertSame(
+				'junk' === ( $query_vars['gatherpress_calendar'] ?? '' ) || $activates,
+				$instance->is_valid_query(),
+				sprintf( 'Failed to assert the query of %s.', $label )
+			);
+
+			$instance->template_redirect();
+
+			$this->mock->wp()->reset();
+		}
 	}
 
 	/**
@@ -694,13 +820,45 @@ class Test_Endpoint extends Base {
 	}
 
 	/**
-	 * Coverage for is_valid_registration when the post type has rewrites disabled.
+	 * An endpoint whose registration failed is left alone by init, rather than a fatal error.
 	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_registered
+	 *
+	 * @return void
+	 */
+	public function test_init_skips_a_failed_registration(): void {
+		$instance = @new Endpoint( // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			'gatherpress_missing_pt',
+			'unregistered_post_type',
+			function () {},
+			array( new Template( 'foo', function () {} ) ),
+			'reg_ex',
+		);
+
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
+		$this->assertSame( $instance, $instance->init() );
+		$this->assertFalse( has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) ) );
+		$this->assertFalse( has_action( 'template_redirect', array( $instance, 'template_redirect' ) ) );
+	}
+
+	/**
+	 * A post type with rewrites disabled gets no rule, but its endpoint still answers as a query arg.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::init
+	 * @covers ::is_registered
+	 * @covers ::has_rewrites
 	 * @covers ::is_valid_registration
 	 *
 	 * @return void
 	 */
-	public function test_is_valid_registration_bails_when_rewrites_disabled(): void {
+	public function test_init_without_rewrites(): void {
+		global $wp_rewrite;
+
 		register_post_type(
 			'no_rewrite_pt',
 			array(
@@ -709,20 +867,81 @@ class Test_Endpoint extends Base {
 			)
 		);
 
-		$instance = @new Endpoint( // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$rules    = $wp_rewrite->extra_rules_top;
+		$instance = new Endpoint(
 			'gatherpress_no_rewrite',
 			'no_rewrite_pt',
 			function () {},
 			array( new Template( 'foo', function () {} ) ),
-			'reg_ex',
+			'%s/([^/]+)/(%s)/?$',
 		);
 
-		unregister_post_type( 'no_rewrite_pt' );
+		try {
+			$instance->init();
 
-		$this->assertEndpointDidNotRegister(
-			$instance,
-			'Post type with rewrite=false should short-circuit registration.'
+			$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_registered' ) );
+			$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+			$this->assertSame( $rules, $wp_rewrite->extra_rules_top, 'No rule is added.' );
+			$this->assertSame(
+				10,
+				has_filter( 'query_vars', array( $instance, 'allow_query_vars' ) ),
+				'The query var is allowed.'
+			);
+			$this->assertSame(
+				10,
+				has_action( 'template_redirect', array( $instance, 'template_redirect' ) ),
+				'The endpoint answers requests.'
+			);
+		} finally {
+			unregister_post_type( 'no_rewrite_pt' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
+	}
+
+	/**
+	 * With plain permalinks, core leaves a post type's default `rewrite` as true, so the slug is its name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_rewrites
+	 * @covers ::add_rule
+	 * @covers ::get_rewrite_slug
+	 *
+	 * @return void
+	 */
+	public function test_add_rule_with_default_rewrites_and_plain_permalinks(): void {
+		global $wp_rewrite;
+
+		$wp_rewrite->set_permalink_structure( '' );
+		register_post_type( 'default_rewrite_pt', array( 'public' => true ) );
+
+		$rules    = $wp_rewrite->extra_rules_top;
+		$rewrite  = get_post_type_object( 'default_rewrite_pt' )->rewrite;
+		$instance = new Endpoint(
+			'gatherpress_default_rewrite',
+			'default_rewrite_pt',
+			function () {},
+			array( new Template( 'foo', function () {} ) ),
+			'%s/([^/]+)/(%s)/?$',
 		);
+
+		try {
+			// What WordPress saves with plain permalinks, so there are no rules to outdate.
+			update_option( 'rewrite_rules', '' );
+			Utility::invoke_hidden_method( $instance, 'add_rule' );
+
+			$added = array_diff_key( $wp_rewrite->extra_rules_top, $rules );
+
+			$this->assertTrue( $rewrite, 'Core leaves the default as it is.' );
+			$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_rewrites' ) );
+			$this->assertSame( array( 'default_rewrite_pt/([^/]+)/(foo)/?$' ), array_keys( $added ) );
+			$this->assertSame( '', get_option( 'rewrite_rules' ), 'The empty rules are left alone.' );
+		} finally {
+			unregister_post_type( 'default_rewrite_pt' );
+
+			$wp_rewrite->extra_rules_top = $rules;
+		}
 	}
 
 	/**

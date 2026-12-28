@@ -9,6 +9,7 @@
 namespace GatherPress\Tests;
 
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Token;
 use PMC\Unit_Test\Base as PMC_Base;
 use ReflectionException;
@@ -184,6 +185,24 @@ abstract class Base extends PMC_Base {
 	}
 
 	/**
+	 * Give a comment a status `wp_set_comment_status()` doesn't know.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The comment ID.
+	 * @param string $status     The `comment_approved` value.
+	 *
+	 * @return void
+	 */
+	public function set_comment_status( int $comment_id, string $status ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One row, with its cache cleared.
+		$wpdb->update( $wpdb->comments, array( 'comment_approved' => $status ), array( 'comment_ID' => $comment_id ) );
+		clean_comment_cache( $comment_id );
+	}
+
+	/**
 	 * Run every queued Mailer job, including the batches they queue, as cron would.
 	 *
 	 * @since 0.37.0
@@ -225,6 +244,52 @@ abstract class Base extends PMC_Base {
 			10,
 			3
 		);
+	}
+
+	/**
+	 * Run a callback as if the browser sent the request with a method and origin.
+	 *
+	 * @since 0.37.3
+	 *
+	 * @param string   $method   The real HTTP method.
+	 * @param callable $callback The callback to run.
+	 * @param string   $origin   Optional. The `Origin` header. Default none.
+	 *
+	 * @return mixed The callback's result.
+	 */
+	public function with_request_method( string $method, callable $callback, string $origin = '' ): mixed {
+		$server = $_SERVER;
+
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_SERVER['HTTP_ORIGIN']    = $origin;
+
+		try {
+			return $callback();
+		} finally {
+			$_SERVER = $server;
+		}
+	}
+
+	/**
+	 * Put the fixed occurrences tests use, in 2099, within the occurrence index's horizon.
+	 *
+	 * An occurrence of a repeating event past the horizon takes no RSVPs, so a
+	 * test that responds to one first extends the horizon. WordPress removes
+	 * the filter after the test.
+	 *
+	 * Only as far as a test needs, and only in tests that need it: each save
+	 * of a repeating event without an end stores every occurrence up to the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $year The last year to include.
+	 *
+	 * @return void
+	 */
+	public function extend_index_horizon( int $year = 2099 ): void {
+		$months = ( $year + 1 - (int) gmdate( 'Y' ) ) * 12;
+
+		add_filter( 'gatherpress_event_occurrence_index_horizon', static fn(): int => $months );
 	}
 
 	/**
@@ -291,5 +356,108 @@ abstract class Base extends PMC_Base {
 	 */
 	public function unset_fn_return( string $function_name ): void {
 		unset( $GLOBALS[ 'gatherpress_test_' . $function_name . '_mock' ] );
+	}
+
+	/**
+	 * Save someone's choice to be anonymous as another request would, just before the next lock is taken.
+	 *
+	 * Written to the database only, since another request doesn't clear what this one cached.
+	 *
+	 * @since TBD
+	 *
+	 * @param int  $post_id   The event's post ID.
+	 * @param int  $user_id   The user. One without an RSVP gets a new one.
+	 * @param bool $anonymous Whether they choose to be anonymous.
+	 *
+	 * @return void
+	 */
+	protected function choose_anonymity_before_lock( int $post_id, int $user_id, bool $anonymous ): void {
+		$choose = static function () use ( $post_id, $user_id, $anonymous ): void {
+			global $wpdb;
+
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery -- As another request writes it.
+			$comment_id = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND user_id = %d",
+					$post_id,
+					$user_id
+				)
+			);
+
+			if ( ! $comment_id ) {
+				$wpdb->insert(
+					$wpdb->comments,
+					array(
+						'comment_post_ID'  => $post_id,
+						'user_id'          => $user_id,
+						'comment_type'     => Rsvp::COMMENT_TYPE,
+						'comment_approved' => '1',
+						'comment_content'  => '',
+						'comment_author'   => 'Someone',
+					)
+				);
+
+				$comment_id = (int) $wpdb->insert_id;
+			}
+
+			$meta = array(
+				'comment_id' => $comment_id,
+				'meta_key'   => Rsvp::ANONYMOUS_META_KEY,
+			);
+
+			$wpdb->delete( $wpdb->commentmeta, $meta );
+
+			if ( $anonymous ) {
+				$wpdb->insert( $wpdb->commentmeta, $meta + array( 'meta_value' => '1' ) );
+			}
+			// phpcs:enable
+		};
+
+		$this->run_before_lock( $choose );
+	}
+
+	/**
+	 * Run a callback once, just before the next lock is taken, as another request could.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback The code to run.
+	 *
+	 * @return void
+	 */
+	protected function run_before_lock( callable $callback ): void {
+		$run = static function ( string $query ) use ( &$run, $callback ): string {
+			if ( str_starts_with( $query, 'SELECT GET_LOCK(' ) ) {
+				remove_filter( 'query', $run );
+				$callback();
+			}
+
+			return $query;
+		};
+
+		add_filter( 'query', $run );
+	}
+
+	/**
+	 * Remove every hook an object registered.
+	 *
+	 * @since TBD
+	 *
+	 * @param object $instance The object.
+	 *
+	 * @return void
+	 */
+	protected function remove_hooks_of( object $instance ): void {
+		global $wp_filter;
+
+		foreach ( $wp_filter as $hook => $filters ) {
+			foreach ( $filters->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					if ( is_array( $callback['function'] ) && $instance === $callback['function'][0] ) {
+						remove_filter( $hook, $callback['function'], $priority );
+					}
+				}
+			}
+		}
 	}
 }

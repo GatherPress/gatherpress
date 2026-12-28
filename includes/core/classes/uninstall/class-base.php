@@ -21,6 +21,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * class owns whether the task runs and how it fans out across a network,
  * so no subclass ever calls `is_multisite()`.
  *
+ * A joined DELETE names its tables without AS (`FROM %i tr`, not `FROM %i AS tr`).
+ * With it, the SQLite integration WordPress Playground uses rejects the
+ * statement and the rows stay.
+ *
  * @since 0.36.0
  */
 abstract class Base {

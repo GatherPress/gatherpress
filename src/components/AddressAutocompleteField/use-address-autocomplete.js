@@ -132,9 +132,7 @@ export function useAddressAutocomplete( {
 						return;
 					}
 					setIsLoadingSuggestions( false );
-					if ( abortControllerRef.current === controller ) {
-						abortControllerRef.current = null;
-					}
+					abortControllerRef.current = null;
 				} );
 			// Everything this callback closes over is stable: `abortControllerRef` is a ref,
 			// the state setters are stable by React guarantee, and `fetchAddressSuggestions` /

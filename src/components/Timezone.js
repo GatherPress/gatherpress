@@ -28,7 +28,7 @@ import { useIsStartedSeries } from '../helpers/repeat';
  * @return {JSX.Element} The rendered React component.
  */
 const Timezone = () => {
-	// A started series keeps its first date's timezone, so it can't change here.
+	// A started series keeps its first occurrence's timezone, so it can't change here.
 	const frozen = useIsStartedSeries();
 	const { timezone } = useSelect(
 		( select ) => ( {
@@ -43,16 +43,11 @@ const Timezone = () => {
 		<SelectControl
 			__next40pxDefaultSize
 			label={ __( 'Time Zone', 'gatherpress' ) }
-			// Not `disabled`, which takes it out of the tab order, so keyboard users still reach the reason.
-			aria-disabled={ frozen || undefined }
+			disabled={ frozen }
 			// SelectControl ties its own help to the field, so the reason goes there.
 			help={ frozen ? __( 'The first date has passed, so this can\'t change.', 'gatherpress' ) : undefined }
 			value={ maybeConvertUtcOffsetForSelect( timezone ) }
 			onChange={ ( value ) => {
-				if ( frozen ) {
-					return;
-				}
-
 				value = maybeConvertUtcOffsetForDatabase( value );
 				setTimezone( value );
 				enableSave();

@@ -15,9 +15,9 @@ namespace GatherPress\Core\Rsvp;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp_Form;
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Response\Status;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
@@ -160,7 +160,7 @@ final class Form {
 	 * filters and actions to process them correctly as specialized comment objects.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. No longer replaces core's duplicate comment
+	 * @since TBD    Handles the occurrence of a repeating event. No longer replaces core's duplicate comment
 	 *               message: a repeat RSVP never reaches core's duplicate check now.
 	 * @return void
 	 */
@@ -231,7 +231,13 @@ final class Form {
 			);
 		}
 
-		if ( ! ( new Rsvp( $post_id ) )->allows_open_rsvp() ) {
+		// Only a form shown for the event carries its signature.
+		$signature = Utility::get_http_input( INPUT_POST, Rsvp_Form::SIGNATURE_FIELD );
+
+		if (
+			! ( new Rsvp( $post_id ) )->allows_open_rsvp()
+			|| ! Rsvp_Form::accepts_submission( $post_id, $signature )
+		) {
 			wp_die(
 				esc_html__( 'Open RSVP is disabled for this site.', 'gatherpress' ),
 				esc_html__( 'Open RSVP Disabled', 'gatherpress' ),
@@ -242,7 +248,7 @@ final class Form {
 		$event = new Event( $post_id );
 
 		// Prevent RSVPs to canceled events.
-		if ( ( new Event_Status( $post_id ) )->is_canceled() ) {
+		if ( ( new Rsvp( $post_id ) )->is_canceled() ) {
 			$singular = Utility::post_type_label( 'singular_name', (string) get_post_type( $post_id ) );
 			wp_die(
 				esc_html(
@@ -285,13 +291,27 @@ final class Form {
 			);
 		}
 
+		$window  = ( new Rsvp( $post_id ) )->window();
+		$message = $window->message();
+
+		// An event outside its RSVP window says when RSVPs open or closed.
+		if ( '' !== $message ) {
+			wp_die(
+				esc_html( $message ),
+				Window::CLOSED === $window->state()
+					? esc_html__( 'RSVPs Closed', 'gatherpress' )
+					: esc_html__( 'RSVPs Not Open Yet', 'gatherpress' ),
+				403
+			);
+		}
+
 		// Validate custom fields before the comment is created. The `required`
 		// attribute in the markup is browser-side only, so anything submitting
 		// past the browser reaches this gate instead of storing an RSVP with
 		// answers missing.
 		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields_from_post(
 			$post_id,
-			Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' )
+			Utility::get_http_input( INPUT_POST, Rsvp_Form::SCHEMA_ID_FIELD )
 		);
 
 		// No form on the page has an unknown schema id, so that one stays an error page.
@@ -304,6 +324,23 @@ final class Form {
 				esc_html( implode( ' ', $field_errors ) ),
 				esc_html__( 'RSVP Incomplete', 'gatherpress' ),
 				400
+			);
+		}
+
+		// Refused rather than saved with the name of someone who asked to hide it.
+		$anonymous = Utility::get_http_input( INPUT_POST, 'gatherpress_rsvp_form_anonymous' );
+
+		if ( $this->refuses_anonymous( $post_id, $anonymous ) ) {
+			$message = $this->get_anonymous_refusal();
+
+			$this->return_to_form( $post_id, array(), $message );
+			wp_die(
+				esc_html( $message ),
+				esc_html__( 'RSVP not saved', 'gatherpress' ),
+				array(
+					'response'  => 400,
+					'back_link' => true,
+				)
 			);
 		}
 
@@ -349,7 +386,7 @@ final class Form {
 	 * after a successful RSVP comment creation.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event.
+	 * @since TBD    Handles the occurrence of a repeating event.
 	 *
 	 * @param int $comment_id The comment ID.
 	 *
@@ -383,8 +420,8 @@ final class Form {
 			}
 			// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-			// An RSVP without its date would count toward the first date, so it isn't kept or confirmed.
-			if ( ! Occurrence_Link::get_instance()->link_to_shown_date( $comment_id ) ) {
+			// An RSVP without its occurrence would count toward the first occurrence, so it isn't kept or confirmed.
+			if ( ! Occurrence_Link::get_instance()->link_to_shown_occurrence( $comment_id ) ) {
 				wp_delete_comment( $comment_id, true );
 				wp_die(
 					esc_html__( 'Your RSVP could not be saved. Please try again.', 'gatherpress' ),
@@ -452,12 +489,12 @@ final class Form {
 		}
 
 		// A submission that succeeds after being sent back carries the earlier
-		// token, which has nothing left to show.
+		// token, which has nothing left to show. An open dropdown closes.
 		$redirect_url = add_query_arg(
 			array(
 				'gatherpress_rsvp_success' => 'true',
 			),
-			remove_query_arg( self::RETURN_QUERY_ARG, $referer )
+			remove_query_arg( array( self::RETURN_QUERY_ARG, Dropdown::OPEN_QUERY_ARG ), $referer )
 		);
 
 		if ( ! empty( $form_id ) ) {
@@ -471,7 +508,7 @@ final class Form {
 	 * Answers a repeat comment-form submission the way a first one is answered.
 	 *
 	 * Hooked to `pre_comment_approved` when the submitted address already has
-	 * an RSVP for the event and date. Core runs that filter after its own
+	 * an RSVP for the event and occurrence. Core runs that filter after its own
 	 * checks, the 15-second limit among them, and before it saves the
 	 * comment. The address gets an email with a link to the RSVP it has, no
 	 * second RSVP is saved, and the submitter gets the cookies and redirect
@@ -566,7 +603,7 @@ final class Form {
 			return '';
 		}
 
-		$form_schema_id = Utility::get_http_input( INPUT_POST, 'gatherpress_form_schema_id' );
+		$form_schema_id = Utility::get_http_input( INPUT_POST, Rsvp_Form::SCHEMA_ID_FIELD );
 		$token          = wp_generate_password( 20, false );
 
 		set_transient(
@@ -586,7 +623,10 @@ final class Form {
 		return add_query_arg(
 			self::RETURN_QUERY_ARG,
 			$token,
-			remove_query_arg( array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success' ), $referer )
+			remove_query_arg(
+				array( self::RETURN_QUERY_ARG, 'gatherpress_rsvp_success', Dropdown::OPEN_QUERY_ARG ),
+				$referer
+			)
 		);
 	}
 
@@ -735,6 +775,7 @@ final class Form {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Applies the comment form's 15-second limit, and answers a repeat submission as a first one.
+	 * @since TBD    Refuses an anonymous RSVP the event does not allow.
 	 *
 	 * @param array<string, mixed> $data RSVP submission data containing post_id, author, email, and optional fields.
 	 *
@@ -762,7 +803,7 @@ final class Form {
 		// missing and confirmed by email.
 		$field_errors = Rsvp_Form::get_instance()->validate_custom_fields(
 			$post_id,
-			(string) ( $data['gatherpress_form_schema_id'] ?? '' ),
+			(string) ( $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '' ),
 			$data
 		);
 
@@ -776,17 +817,25 @@ final class Form {
 			);
 		}
 
+		// Before the repeat check, so the answer doesn't tell whether the address has an RSVP.
+		if ( $this->refuses_anonymous( $post_id, $data['gatherpress_rsvp_anonymous'] ?? '' ) ) {
+			return array(
+				'success'    => false,
+				'message'    => $this->get_anonymous_refusal(),
+				'comment_id' => 0,
+				'error_code' => 400,
+			);
+		}
+
 		// Prepare comment data. wp_filter_comment() and wp_insert_comment()
 		// expect slashed data, as wp_new_comment() passes it, so slash it to
 		// keep backslashes.
 		$comment_data = wp_slash( $this->prepare_comment_data( $post_id, $author, $email ) );
 
-		// Run WordPress-native comment filters so sites can honor
-		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
-		$comment_data = wp_filter_comment( $comment_data );
-
 		// The comment form's 15-second limit. It comes before the repeat
-		// check, so a repeat submission and its email wait too.
+		// check, so a repeat submission and its email wait too, and before
+		// the filters below, as in core, so everyone on a site that redacts
+		// IP addresses isn't limited as one person.
 		if ( $this->is_flood( $comment_data ) ) {
 			return array(
 				'success'    => false,
@@ -798,6 +847,10 @@ final class Form {
 				'error_code' => 429,
 			);
 		}
+
+		// Run WordPress-native comment filters so sites can honor
+		// pre_comment_user_ip, pre_comment_user_agent, etc. for privacy.
+		$comment_data = wp_filter_comment( $comment_data );
 
 		// A repeat submission gets the same answer as a first one, and the
 		// address gets an email with a link to the RSVP it already has.
@@ -816,6 +869,35 @@ final class Form {
 	}
 
 	/**
+	 * Whether a submission asks to be anonymous at an event that doesn't allow it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int   $post_id   The event post ID.
+	 * @param mixed $anonymous The submitted anonymous field.
+	 *
+	 * @return bool True when saving it would publish a name the person wanted hidden.
+	 */
+	private function refuses_anonymous( int $post_id, mixed $anonymous ): bool {
+		return (bool) $anonymous && ! ( new Anonymity( new Rsvp( $post_id ) ) )->is_allowed();
+	}
+
+	/**
+	 * What someone is told when the event doesn't allow the anonymous RSVP they asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @return string The message.
+	 */
+	private function get_anonymous_refusal(): string {
+		return __(
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			'This event doesn’t allow anonymous RSVPs, so your RSVP was not saved. To RSVP with your name, send the form again without the anonymous option.',
+			'gatherpress'
+		);
+	}
+
+	/**
 	 * Checks a submission against the comment form's 15-second limit.
 	 *
 	 * Runs the two hooks wp_allow_comment() runs, so core's own check, and
@@ -824,7 +906,7 @@ final class Form {
 	 *
 	 * @since 0.37.2
 	 *
-	 * @param array<string, mixed> $comment_data The filtered comment data, slashed as wp_allow_comment() gets it.
+	 * @param array<string, mixed> $comment_data The unfiltered comment data, slashed as wp_allow_comment() gets it.
 	 *
 	 * @return bool True when the submission comes too soon after the last one.
 	 */
@@ -890,7 +972,8 @@ final class Form {
 			return false;
 		}
 
-		$key  = 'gatherpress_rsvp_last_' . md5( $ip );
+		// Salted, since a plain hash of an IP address is easily reversed.
+		$key  = 'gatherpress_rsvp_last_' . wp_hash( $ip );
 		$last = (int) get_transient( $key );
 		$now  = time();
 
@@ -927,10 +1010,11 @@ final class Form {
 	 * link only once one was never issued or has expired. Until the queued
 	 * email goes out, Mailer keeps one job per RSVP. An RSVP made with a
 	 * site account sends nothing, since its member logs in to change it,
-	 * and nor does one a moderator removed (neither pending nor approved),
+	 * and nor does one a moderator marked as spam, trashed or unapproved,
 	 * since the link would approve it again.
 	 *
 	 * @since 0.37.2
+	 * @since 0.37.3 Sends nothing for an RSVP a moderator unapproved.
 	 *
 	 * @param int $comment_id The RSVP's comment ID.
 	 *
@@ -938,12 +1022,13 @@ final class Form {
 	 */
 	private function send_rsvp_link( int $comment_id ): void {
 		$comment = get_comment( $comment_id );
+		$token   = new Token( $comment_id );
 
 		if (
 			$comment instanceof WP_Comment &&
 			0 === (int) $comment->user_id &&
-			in_array( $comment->comment_approved, array( '0', '1' ), true ) &&
-			'' === ( new Token( $comment_id ) )->get_token()
+			! $token->is_moderated() &&
+			'' === $token->get_token()
 		) {
 			Email::get_instance()->queue_confirmation( $comment_id );
 		}
@@ -975,7 +1060,7 @@ final class Form {
 	 * Also finds the RSVP of an existing user whose email was submitted.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. Reads the RSVP with get_existing_rsvp_id().
+	 * @since TBD    Handles the occurrence of a repeating event. Reads the RSVP with get_existing_rsvp_id().
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $email   The email address to check.
@@ -987,7 +1072,7 @@ final class Form {
 	}
 
 	/**
-	 * Gets the RSVP an email address, or the account that has it, already has for an event and date.
+	 * Gets the RSVP an email address, or the account that has it, already has for an event and occurrence.
 	 *
 	 * Uses direct SQL for the OR across the email and user ID, which
 	 * WP_Comment_Query does not support. An RSVP made without an account
@@ -1005,11 +1090,18 @@ final class Form {
 
 		$existing_user = get_user_by( 'email', $email );
 		$link          = Occurrence_Link::get_instance();
-		$date          = $link->resolve( $post_id );
-		$scope         = null === $date ? array(
+		$recurrence_id = $link->resolve( $post_id );
+		$scope         = null === $recurrence_id ? array(
 			'join'  => '',
 			'where' => '',
-		) : $link->scope_sql( $post_id, $date );
+		) : $link->scope_sql( $post_id, $recurrence_id );
+
+		// One a schedule change moved or canceled is a record, so it doesn't stop a new RSVP.
+		$scope['where'] .= $wpdb->prepare(
+			' AND comment_approved NOT IN ( %s, %s )',
+			Schedule_Change::MOVED,
+			Schedule_Change::CANCELED
+		);
 
 		if ( $existing_user instanceof WP_User ) {
 			$query          = "SELECT {$wpdb->comments}.comment_ID FROM {$wpdb->comments}{$scope['join']}
@@ -1153,12 +1245,14 @@ final class Form {
 			$guest_count = intval( $data['gatherpress_rsvp_guests'] );
 			$guest_limit = intval( get_post_meta( $post_id, 'gatherpress_guest_limit', true ) );
 
-			// Cap guest count at the maximum allowed.
-			if ( $guest_limit > 0 && $guest_count > $guest_limit ) {
-				$guest_count = $guest_limit;
-			}
+			// Keep the count between zero and the event's limit. A limit of 0 means no guests.
+			$guest_count = max( 0, min( $guest_count, $guest_limit ) );
 
-			update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			if ( $guest_count ) {
+				update_comment_meta( $comment_id, 'gatherpress_rsvp_guests', $guest_count );
+			} else {
+				delete_comment_meta( $comment_id, 'gatherpress_rsvp_guests' );
+			}
 		}
 
 		// Handle anonymous field.
@@ -1189,7 +1283,7 @@ final class Form {
 	 */
 	private function process_custom_fields( int $comment_id, array $data ): void {
 		// Check if we have a form schema ID in the data.
-		$form_schema_id = $data['gatherpress_form_schema_id'] ?? '';
+		$form_schema_id = $data[ Rsvp_Form::SCHEMA_ID_FIELD ] ?? '';
 		if ( empty( $form_schema_id ) ) {
 			// For traditional form submissions, delegate to the blocks class.
 			$rsvp_form = Rsvp_Form::get_instance();
@@ -1248,7 +1342,7 @@ final class Form {
 	 * On failure, returns an error response.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Handles the date of a repeating event. Builds the success answer with get_success_result().
+	 * @since TBD    Handles the occurrence of a repeating event. Builds the success answer with get_success_result().
 	 *
 	 * @param int|false            $comment_id_result The result from wp_insert_comment (comment ID or false).
 	 * @param array<string, mixed> $data              RSVP submission data.
@@ -1257,9 +1351,9 @@ final class Form {
 	 */
 	private function handle_rsvp_creation( $comment_id_result, array $data ): array {
 		$comment_id = (int) $comment_id_result;
-		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_date( $comment_id );
+		$linked     = $comment_id && Occurrence_Link::get_instance()->link_to_shown_occurrence( $comment_id );
 
-		// An insert that failed, or an RSVP without its date, which would count toward the first date.
+		// An insert that failed, or an RSVP without its occurrence, which would count toward the first occurrence.
 		if ( ! $linked ) {
 			if ( $comment_id ) {
 				wp_delete_comment( $comment_id, true );

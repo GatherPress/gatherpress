@@ -7,6 +7,7 @@ import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals
  * WordPress dependencies
  */
 import { dispatch, select } from '@wordpress/data';
+import { getSettings, setSettings } from '@wordpress/date';
 
 // Mock WordPress modules before importing internal dependencies.
 // `useSelect` is invoked synchronously so reactive helpers like
@@ -30,6 +31,7 @@ import {
 	getEditorDocument,
 	getPostTypeLabel,
 	getStartOfWeek,
+	is12HourTime,
 	hasValidBlockContext,
 	isInFSETemplate,
 	usePostTypeLabel,
@@ -129,6 +131,23 @@ describe( 'Editor helper functions', () => {
 			const result = getEditorDocument();
 
 			expect( result ).toBe( global.document );
+		} );
+	} );
+
+	describe( 'is12HourTime', () => {
+		const { formats } = getSettings();
+
+		afterEach( () => setSettings( { ...getSettings(), formats } ) );
+
+		it.each( [
+			[ 'g:i a', true ],
+			[ 'g:i A', true ],
+			[ 'H:i', false ],
+			[ 'H:i \\a', false ],
+		] )( 'reads the time format %s', ( time, expected ) => {
+			setSettings( { ...getSettings(), formats: { ...formats, time } } );
+
+			expect( is12HourTime() ).toBe( expected );
 		} );
 	} );
 

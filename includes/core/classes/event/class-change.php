@@ -12,7 +12,13 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
+use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use WP_Error;
@@ -23,7 +29,7 @@ use WP_Post;
  *
  * When the date, the time, the time zone, the venue, or the status changes
  * on a published event that has not started, or a repeating event whose last
- * date has not ended, the change is stored on the event as a `Stored_Change`.
+ * occurrence has not ended, the change is stored on the event as a `Stored_Change`.
  * The editor reads it from the save response and offers to tell the
  * attendees. Until the message is sent, the stored change keeps the values
  * from before the first change, so later saves add to it: two moves of the
@@ -35,6 +41,12 @@ use WP_Post;
  * opt-in. Sending it uses the change up, so the opt-in can be skipped once
  * per detected change and never for a message that is not about one.
  *
+ * One occurrence of a repeating event can have a status and dates of its own. A
+ * change to them is stored on the occurrence's override, the post that holds what the
+ * occurrence sets for itself, and only the RSVPs to that occurrence hear of
+ * it. It's compared with the status viewers saw, so publishing a draft that
+ * cancels the occurrence is a change.
+ *
  * @since TBD
  *
  * @phpstan-type Description array{
@@ -45,7 +57,9 @@ use WP_Post;
  *     attendees: int,
  *     offer_not_attending: bool,
  *     show_notice: bool,
- *     token: string
+ *     token: string,
+ *     post_id: int,
+ *     recurrence_id: string|null
  * }
  */
 final class Change {
@@ -170,6 +184,7 @@ final class Change {
 		add_action( 'add_term_relationship', array( $this, 'snapshot_before_terms' ), 10, 3 );
 		add_action( 'delete_term_relationships', array( $this, 'snapshot_before_terms' ), 10, 3 );
 		add_filter( 'update_post_metadata', array( $this, 'snapshot_before_meta' ), 10, 3 );
+		add_filter( 'delete_post_metadata', array( $this, 'snapshot_before_meta' ), 10, 3 );
 		// 11: after `Event\Setup::set_datetimes()`, which writes the dates at 10.
 		add_action( 'wp_after_insert_post', array( $this, 'compare' ), 11 );
 		add_action( 'shutdown', array( $this, 'finish' ) );
@@ -227,9 +242,9 @@ final class Change {
 	/**
 	 * Take the snapshot when a date write comes first.
 	 *
-	 * Covers `Event::save_datetimes()` called without a post update. The
-	 * filter fires before the meta is written and its return value is passed
-	 * through unchanged.
+	 * Covers `Event::save_datetimes()` and `Occurrence\Move::set()` called
+	 * without a post update. The filters fire before the meta is written or
+	 * deleted, and their return value is passed through unchanged.
 	 *
 	 * @since TBD
 	 *
@@ -240,7 +255,7 @@ final class Change {
 	 * @return mixed The short-circuit value, unchanged.
 	 */
 	public function snapshot_before_meta( $check, int $object_id, string $meta_key ) {
-		if ( in_array( $meta_key, self::DATETIME_META_KEYS, true ) ) {
+		if ( in_array( $meta_key, array( ...self::DATETIME_META_KEYS, Occurrence_Move::META_KEY ), true ) ) {
 			$this->maybe_snapshot( $object_id );
 		}
 
@@ -307,7 +322,8 @@ final class Change {
 			 *
 			 * @since TBD
 			 *
-			 * @param int      $post_id The event post ID.
+			 * @param int      $post_id The event post ID, or for a change to one occurrence's status or dates,
+			 *                          the ID of its `gatherpress_override` post, a child of the event.
 			 * @param string[] $keys    What changed since the last message: `datetime_start`,
 			 *                          `datetime_end`, `timezone`, `venue`, `status`.
 			 */
@@ -327,11 +343,12 @@ final class Change {
 	 * @return void
 	 */
 	public function register_rest_field(): void {
-		foreach ( get_post_types_by_support( Rsvp::SUPPORT ) as $post_type ) {
-			if ( ! post_type_supports( $post_type, Event::SUPPORT ) ) {
-				continue;
-			}
+		$post_types = array_intersect(
+			get_post_types_by_support( Rsvp::SUPPORT ),
+			get_post_types_by_support( Event::SUPPORT )
+		);
 
+		foreach ( array( ...$post_types, Occurrence_Overrides::POST_TYPE ) as $post_type ) {
 			register_rest_field(
 				$post_type,
 				self::REST_FIELD,
@@ -394,7 +411,7 @@ final class Change {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int $post_id The event post ID, or the ID of an occurrence's override.
 	 *
 	 * @return Description|null The description, or null when there is no stored change.
 	 */
@@ -405,17 +422,32 @@ final class Change {
 			return null;
 		}
 
-		// Who the message goes to, on every date of a repeating event, each person once.
-		$attendees = count(
-			Email::get_instance()->every_date_recipients(
-				array(
+		$occurrence = Occurrences::of_override( get_post( $post_id ) );
+		$event_id   = $occurrence->series_post_id ?? $post_id;
+		$date       = $occurrence?->recurrence_id;
+
+		// Who the message reaches, on every occurrence of a repeating event, each person once. Counted
+		// by Mailer, so an attendee their RSVP provider can't reach, or one it leaves to another
+		// channel, isn't counted.
+		$attendees = Mailer::get_instance()->count(
+			Email::CHANGE_TYPE,
+			// As the change message is queued, so a provider or filter sees the same payload.
+			array(
+				'post_id' => $event_id,
+				'send'    => array(
 					'attending'    => true,
 					'waiting_list' => true,
 				),
-				$post_id
-			)
+			) + Email::change_payload( $date )
 		);
-		$headline  = $change->headline();
+		$headline = $occurrence
+			? $change->occurrence_headline( Occurrence_Editor::label( $occurrence ) )
+			: $change->headline();
+		$title    = Occurrence_Link::get_instance()->with_occurrence(
+			$event_id,
+			$date,
+			static fn(): string => get_the_title( $event_id )
+		);
 
 		return array(
 			'keys'                => $change->keys,
@@ -425,10 +457,10 @@ final class Change {
 				_x( '%1$s: %2$s', 'Event change email subject', 'gatherpress' ),
 				// The editor shows the subject as plain text, so decode the
 				// entities that `get_the_title()` adds, as the mailer does.
-				html_entity_decode( get_the_title( $post_id ), ENT_QUOTES, 'UTF-8' ),
+				html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ),
 				$headline
 			),
-			'message'             => $change->message(),
+			'message'             => $change->message( (string) get_post_type( $event_id ) ),
 			'attendees'           => $attendees,
 			'offer_not_attending' => $change->has_datetime_change(),
 			// A save that the site sends on its own at shutdown leaves nothing for
@@ -437,6 +469,9 @@ final class Change {
 				&& 0 < $attendees
 				&& ! ( isset( $this->changed[ $post_id ] ) && $this->sends_automatically( $post_id, $change->keys ) ),
 			'token'               => self::token( get_post_meta( $post_id, self::META_KEY, true ) ),
+			// Where the editor sends the message: the event, and the occurrence when only it changed.
+			'post_id'             => $event_id,
+			'recurrence_id'       => $date,
 		);
 	}
 
@@ -450,7 +485,7 @@ final class Change {
 	 *
 	 * @since TBD
 	 *
-	 * @param int         $post_id       The event post ID.
+	 * @param int         $post_id       The event post ID, or the ID of an occurrence's override.
 	 * @param bool        $not_attending Whether to also tell the people who said they are not attending.
 	 * @param string      $message       The message.
 	 * @param string      $subject       The subject line.
@@ -507,7 +542,8 @@ final class Change {
 		 *
 		 * @param array{attending: bool, waiting_list: bool, not_attending: bool} $send    The groups to send to.
 		 * @param string[]                                                         $keys    What changed.
-		 * @param int                                                              $post_id The event post ID.
+		 * @param int                                                              $post_id The event post ID, or an
+		 *                                                                                  occurrence's override.
 		 */
 		$send = (array) apply_filters(
 			'gatherpress_event_logistics_change_recipients',
@@ -516,15 +552,17 @@ final class Change {
 			$post_id
 		);
 
-		$queued = Email::get_instance()->send_change_emails(
-			$post_id,
+		$occurrence = Occurrences::of_override( get_post( $post_id ) );
+		$queued     = Email::get_instance()->send_change_emails(
+			$occurrence->series_post_id ?? $post_id,
 			array(
 				'attending'     => ! empty( $send['attending'] ),
 				'waiting_list'  => ! empty( $send['waiting_list'] ),
 				'not_attending' => ! empty( $send['not_attending'] ),
 			),
 			$message,
-			$subject
+			$subject,
+			$occurrence?->recurrence_id
 		);
 
 		if ( $queued ) {
@@ -633,49 +671,59 @@ final class Change {
 	 * Whether a change to this post can matter to people who RSVP'd.
 	 *
 	 * An event with no start date yet is one being created, so filling in
-	 * its first date is not a change.
+	 * its first occurrence is not a change.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The post ID.
 	 *
-	 * @return bool True for a published event that takes RSVPs, has a start date, and has a date to come.
+	 * @return bool True for a published event that takes RSVPs, has a start date, and has an occurrence to come,
+	 *              and for the override of an occurrence of one that hasn't ended.
 	 */
 	private function is_eligible( int $post_id ): bool {
 		$post = get_post( $post_id );
+
+		// A draft counts too, since publishing it is what changes the occurrence.
+		if ( $post instanceof WP_Post && Occurrence_Overrides::POST_TYPE === $post->post_type ) {
+			$occurrence = Occurrences::of_override( get_post( $post_id ) );
+
+			return null !== $occurrence
+				&& $occurrence->end->getTimestamp() > time()
+				&& $this->is_eligible( $occurrence->series_post_id );
+		}
 
 		return $post instanceof WP_Post
 			&& post_type_supports( $post->post_type, Event::SUPPORT )
 			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
 			&& 'publish' === $post->post_status
 			&& '' !== (string) get_post_meta( $post_id, 'gatherpress_datetime_start', true )
-			&& $this->has_date_to_come( $post_id );
+			&& $this->has_occurrence_to_come( $post_id );
 	}
 
 	/**
-	 * Whether the event has a date that attendees can still go to.
+	 * Whether the event has an occurrence that attendees can still go to.
 	 *
 	 * A one-off event counts until it starts. A repeating event keeps its
-	 * first start date after that date passes, so it counts until its last
-	 * date ends, the same dates `Email::every_date_recipients()` sends to.
-	 * A date in progress counts, so a daily all-day series is never left out.
+	 * first start date after that occurrence passes, so it counts until its last
+	 * occurrence ends, the same occurrences `Email::every_occurrence_recipients()` sends to.
+	 * An occurrence in progress counts, so a daily all-day series is never left out.
 	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True when a date of the event is still to come.
+	 * @return bool True when an occurrence of the event is still to come.
 	 */
-	private function has_date_to_come( int $post_id ): bool {
+	private function has_occurrence_to_come( int $post_id ): bool {
 		$event = new Event( $post_id );
 
-		// By the valid rules, the ones that make dates: rows that aren't rules
+		// By the valid rules, the ones that make occurrences: rows that aren't rules
 		// leave the event a one-off.
 		if ( ! $event->rules()->all() ) {
 			return ! $event->has_event_started();
 		}
 
-		// The first date that hasn't ended, or the last date once all have.
+		// The first occurrence that hasn't ended, or the last occurrence once all have.
 		$next = $event->occurrences()->primary();
 
 		return null !== $next && $next->end->getTimestamp() > time();
@@ -701,12 +749,16 @@ final class Change {
 	private function store( int $post_id ): array {
 		$after = Logistics::from_post( $post_id );
 
-		// The post can stop being published later in the same request.
-		if ( 'publish' !== get_post_status( $post_id ) ) {
+		// The post can stop being published later in the same request. A published override has its own status.
+		$post_status = get_post_field( 'post_status', $post_id );
+
+		if ( ! in_array( $post_status, array( 'publish', Occurrence_Overrides::STATUS ), true ) ) {
 			delete_post_meta( $post_id, self::META_KEY );
 
 			return array();
 		}
+
+		$this->leave_emailed_dates( $post_id, $after );
 
 		$request_changed = ! empty( $this->snapshots[ $post_id ]->changed_keys( $after ) );
 
@@ -734,7 +786,7 @@ final class Change {
 		 *                          `datetime_end`, `timezone`, `venue`, `status`.
 		 * @param string[] $found   Every value that changed since the last message, including
 		 *                          a status change that does not count by default.
-		 * @param int      $post_id The event post ID.
+		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );
 		$keys = array_values( array_intersect( $found, $keys ) );
@@ -756,7 +808,7 @@ final class Change {
 		 *
 		 * @param bool     $show_notice Whether the editor shows the notice. Default true.
 		 * @param string[] $keys        What changed.
-		 * @param int      $post_id     The event post ID.
+		 * @param int      $post_id     The event post ID, or an occurrence's override, a child of the event.
 		 */
 		$show_notice = (bool) apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id );
 
@@ -765,6 +817,33 @@ final class Change {
 		update_post_meta( $post_id, self::META_KEY, $change->to_meta() );
 
 		return $request_changed ? $keys : array();
+	}
+
+	/**
+	 * Leave a repeating event's new dates, or one occurrence's, out of the comparison when attendees are emailed about
+	 * them.
+	 *
+	 * `Schedule_Notifier` emails each attendee their own old and new date, so the
+	 * new dates count as told, in this save and later ones. A change of only
+	 * the length moves nobody's date, so it's left in.
+	 *
+	 * @since TBD
+	 *
+	 * @param int       $post_id The event post ID.
+	 * @param Logistics $after   The event's values now.
+	 *
+	 * @return void
+	 */
+	private function leave_emailed_dates( int $post_id, Logistics $after ): void {
+		$snapshot = $this->snapshots[ $post_id ];
+
+		if (
+			Schedule_Notifier::get_instance()->take_recorded( $post_id )
+			&& array_intersect( array( 'datetime_start', 'timezone' ), $snapshot->changed_keys( $after ) )
+		) {
+			$this->snapshots[ $post_id ] = $snapshot->with_dates( $after );
+			$this->baselines[ $post_id ] = $this->baselines[ $post_id ]->with_dates( $after );
+		}
 	}
 
 	/**
@@ -812,7 +891,7 @@ final class Change {
 		 *
 		 * @param bool     $send    Whether to send now. Default false.
 		 * @param string[] $keys    What changed.
-		 * @param int      $post_id The event post ID.
+		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
 		return (bool) apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id );
 	}
@@ -827,6 +906,7 @@ final class Change {
 	 * @return string The fingerprint.
 	 */
 	private static function token( mixed $meta ): string {
-		return md5( (string) maybe_serialize( $meta ) );
+		// md5() here only tells two stored changes apart.
+		return md5( (string) maybe_serialize( $meta ) ); // NOSONAR.
 	}
 }

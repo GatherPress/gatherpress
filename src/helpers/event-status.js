@@ -58,6 +58,22 @@ export function getDefaultStatus() {
 }
 
 /**
+ * The status one occurrence of a repeating event shows.
+ *
+ * Its own status, or its event's when it sets none, as `Occurrence\Overrides::terms()` does.
+ *
+ * @since TBD
+ *
+ * @param {string|undefined} ownStatus   The status the occurrence sets, if any.
+ * @param {string|undefined} eventStatus The event's status.
+ *
+ * @return {string|undefined} The status slug.
+ */
+export function getOccurrenceStatus( ownStatus, eventStatus ) {
+	return ownStatus || eventStatus;
+}
+
+/**
  * The sentence explaining what a status means.
  *
  * @since 0.37.0

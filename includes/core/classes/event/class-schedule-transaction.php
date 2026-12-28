@@ -1,6 +1,6 @@
 <?php
 /**
- * Runs a write of an event's repeat rules, and what follows its dates, as one.
+ * Runs a write of an event's repeat rules, and what follows its occurrences, as one.
  *
  * @package GatherPress\Core
  * @since TBD
@@ -11,12 +11,14 @@ namespace GatherPress\Core\Event;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Repeat\Venues;
 use WP_Error;
 
 /**
  * Class Schedule_Transaction.
  *
- * A schedule change, its aliases and the RSVPs' date links are one write:
+ * A schedule change, its aliases and the RSVPs' occurrence links are one write:
  * a savepoint, inside a transaction of its own unless the request already
  * has one. Anything that fails undoes all of it.
  *
@@ -208,6 +210,7 @@ final class Schedule_Transaction {
 	 */
 	protected function forget_undone(): void {
 		clean_post_cache( $this->post_id );
+		Venues::get_instance()->forget_undone( $this->post_id );
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 
