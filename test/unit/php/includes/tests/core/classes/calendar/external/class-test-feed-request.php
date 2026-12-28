@@ -325,6 +325,37 @@ class Test_Feed_Request extends Base {
 	}
 
 	/**
+	 * A taxonomy is routable with rewrites, or without them unless it is a shadow taxonomy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_routable_taxonomy
+	 *
+	 * @return void
+	 */
+	public function test_is_routable_taxonomy(): void {
+		$instance = Feed_Request::get_instance();
+		$cases    = array(
+			'gp_test_with_rewrites' => array( array(), true ),
+			'gp_test_no_rewrites'   => array( array( 'rewrite' => false ), true ),
+			'_gp_test_shadow'       => array( array( 'rewrite' => false ), false ),
+			'_gp_test_shadow_rule'  => array( array(), true ),
+		);
+
+		foreach ( $cases as $name => list( $args, $expected ) ) {
+			$taxonomy = register_taxonomy( $name, 'post', $args );
+
+			$this->assertSame(
+				$expected,
+				$instance->is_routable_taxonomy( $taxonomy ),
+				sprintf( 'Unexpected result for %s.', $name )
+			);
+
+			unregister_taxonomy( $name );
+		}
+	}
+
+	/**
 	 * With plain permalinks, every feed link WordPress builds reaches its own endpoint.
 	 *
 	 * @since TBD

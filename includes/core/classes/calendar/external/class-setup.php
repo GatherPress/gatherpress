@@ -1189,9 +1189,8 @@ final class Setup {
 	 *
 	 * Only a public, viewable taxonomy of an event post type gets a feed
 	 * endpoint. No other taxonomy's feed is linked to. A taxonomy with rewrites
-	 * disabled has one too, which answers to its `?feed=ical` query string link.
-	 * A shadow taxonomy, such as the venues', needs rewrites, as the feed of its
-	 * source post is the one linked to otherwise.
+	 * disabled has one too, which answers to its `?feed=ical` query string link,
+	 * unless it is a shadow taxonomy (see `Feed_Request::is_routable_taxonomy()`).
 	 *
 	 * @since TBD
 	 *
@@ -1205,10 +1204,7 @@ final class Setup {
 		return $taxonomy_object instanceof WP_Taxonomy
 			&& $taxonomy_object->public
 			&& is_taxonomy_viewable( $taxonomy_object )
-			&& (
-				false !== $taxonomy_object->rewrite
-				|| ! Shadow_Source::get_instance()->is_shadow_term_slug( $taxonomy )
-			)
+			&& Feed_Request::get_instance()->is_routable_taxonomy( $taxonomy_object )
 			&& $this->has_post_type_for_taxonomy( $taxonomy );
 	}
 

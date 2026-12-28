@@ -16,8 +16,10 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
+use WP_Taxonomy;
 use WP_Term;
 
 /**
@@ -116,6 +118,25 @@ final class Feed_Request {
 		}
 
 		return add_query_arg( 'feed', Setup::ICAL_SLUG, substr( $trimmed, 0, -strlen( $suffix ) ) );
+	}
+
+	/**
+	 * Checks if a taxonomy's term feeds can be reached by a link.
+	 *
+	 * A taxonomy with rewrites gets a rule. One without is reached by its query
+	 * string link, which `fix_query_string_feed_link()` repairs. A shadow
+	 * taxonomy without rewrites, such as the venues', is left without a term feed,
+	 * as the feed of its source post is the one linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Taxonomy $taxonomy The taxonomy.
+	 *
+	 * @return bool True if its term feeds can be linked to.
+	 */
+	public function is_routable_taxonomy( WP_Taxonomy $taxonomy ): bool {
+		return false !== $taxonomy->rewrite
+			|| ! Shadow_Source::get_instance()->is_shadow_term_slug( $taxonomy->name );
 	}
 
 	/**
