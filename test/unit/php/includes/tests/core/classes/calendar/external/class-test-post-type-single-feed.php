@@ -120,6 +120,7 @@ class Test_Post_Type_Single_Feed extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::__construct
 	 * @covers ::is_valid
 	 *
 	 * @return void
@@ -158,6 +159,11 @@ class Test_Post_Type_Single_Feed extends Base {
 		remove_filter( 'post_password_required', '__return_false' );
 
 		$this->assertTrue( $entered, 'A viewer who entered the password should get the venue feed.' );
+
+		$this->go_to( home_url( '/?feed=ical&p=' . $venue_id ) );
+
+		$this->assertTrue( is_singular( 'gatherpress_venue' ), 'The plain feed URL finds the venue.' );
+		$this->assertFalse( $instance->is_valid(), 'Nor through the plain feed URL.' );
 	}
 
 	/**
