@@ -877,6 +877,11 @@ final class Rsvp {
 	/**
 	 * Applies business rules to a request.
 	 *
+	 * When the event does not allow anonymous RSVPs, there's no field to choose
+	 * with, so a response keeps the anonymity it has.
+	 *
+	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
+	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
 	 *
@@ -894,10 +899,9 @@ final class Rsvp {
 			$guests = $guest_limit;
 		}
 
-		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true );
-		if ( ! $enable_anonymous_rsvp ) {
-			$anonymous = false;
+		// Turning the option off must not publish the name of someone who is anonymous already.
+		if ( ! get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true ) ) {
+			$anonymous = null !== $current_response && $current_response->data->anonymous;
 		}
 
 		// Constrain based on prior/current response.

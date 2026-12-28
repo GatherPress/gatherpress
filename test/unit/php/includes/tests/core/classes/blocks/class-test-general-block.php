@@ -455,6 +455,23 @@ class Test_General_Block extends Base {
 			$result,
 			'Anonymous field should have hidden class when anonymous RSVP is disabled.'
 		);
+
+		foreach ( array( 'gatherpress_rsvp_anonymous', 'gatherpress_rsvp_form_anonymous' ) as $name ) {
+			$result = $general_block->process_anonymous_field(
+				sprintf(
+					'<div class="gatherpress-rsvp-field-anonymous"><input name="%s" checked></div><input name="email">',
+					$name
+				),
+				$block
+			);
+
+			$this->assertMatchesRegularExpression(
+				sprintf( '/<input (?=[^>]*disabled)[^>]*name="%s"/', $name ),
+				$result,
+				'A hidden field must not be sent.'
+			);
+			$this->assertStringContainsString( '<input name="email">', $result, 'Other fields are left alone.' );
+		}
 	}
 
 	/**

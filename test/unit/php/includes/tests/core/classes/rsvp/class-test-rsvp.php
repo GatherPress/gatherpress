@@ -1188,8 +1188,8 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * The save pipeline clamps guests to the event's guest limit and
-	 * forces anonymity off unless the event enables anonymous RSVPs.
+	 * The save pipeline clamps guests to the event's guest limit, and a
+	 * first RSVP isn't anonymous unless the event enables anonymous RSVPs.
 	 *
 	 * @covers ::save
 	 * @covers ::process
@@ -1214,6 +1214,45 @@ class Test_Rsvp extends Base {
 		$anonymous = $rsvp->save( $this->factory->user->create(), 'attending', 1 );
 
 		$this->assertTrue( (bool) $anonymous['anonymous'], 'Anonymity persists once the event allows it.' );
+	}
+
+	/**
+	 * Someone anonymous stays so when they change their RSVP after the event stops allowing it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::constrain_rsvp_intent
+	 *
+	 * @return void
+	 */
+	public function test_anonymous_attendee_stays_anonymous_once_not_allowed(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$rsvp    = new Rsvp( $post_id );
+
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		$rsvp->save( $user_id, 'attending', 1 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '' );
+
+		// The page sends the saved anonymity. A form without the field sends none.
+		foreach ( array( 1, 0 ) as $anonymous ) {
+			$saved = $rsvp->save( $user_id, 'attending', $anonymous, 1 + $anonymous );
+
+			$this->assertSame( 1 + $anonymous, $saved['guests'], 'The change is saved.' );
+			$this->assertTrue( $rsvp->find( $user_id )->data->anonymous, 'The name stays hidden.' );
+		}
+
+		$named_id = $this->factory()->user->create();
+		$rsvp->save( $named_id, 'attending' );
+		$rsvp->save( $named_id, 'attending', 1 );
+
+		$this->assertFalse( $rsvp->find( $named_id )->data->anonymous, 'A named attendee stays named.' );
+
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+		$rsvp->save( $user_id, 'attending' );
+
+		$this->assertFalse( $rsvp->find( $user_id )->data->anonymous, 'With the option on, it is their choice.' );
 	}
 
 	/**
