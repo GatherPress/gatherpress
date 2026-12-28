@@ -22,6 +22,8 @@ use GatherPress\Core\Utility as GatherPress_Utility;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Site_Query;
+use WPDieException;
 
 /**
  * Class Test_Setup.
@@ -710,6 +712,100 @@ class Test_Setup extends Base {
 
 			restore_current_blog();
 		}
+	}
+
+	/**
+	 * Network activation asks for every site, because get_sites() stops at 100 unless told otherwise.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::activate_gatherpress_plugin
+	 *
+	 * @return void
+	 */
+	public function test_activate_gatherpress_plugin_covers_every_site(): void {
+		$numbers = array();
+		$record  = static function ( WP_Site_Query $query ) use ( &$numbers ): void {
+			// The size check only counts the sites.
+			if ( ! $query->query_vars['count'] ) {
+				$numbers[] = $query->query_vars['number'];
+			}
+		};
+
+		add_action( 'pre_get_sites', $record );
+		Setup::get_instance()->activate_gatherpress_plugin( true );
+		remove_action( 'pre_get_sites', $record );
+
+		$this->assertSame(
+			array( 0 ),
+			$numbers,
+			'Failed to assert that network activation is not limited to a number of sites.'
+		);
+	}
+
+	/**
+	 * A network with more sites than the limit isn't activated from the browser, and nothing is set up.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::activate_gatherpress_plugin
+	 * @covers ::is_too_large_to_activate
+	 * @covers ::network_activation_site_limit
+	 *
+	 * @return void
+	 */
+	public function test_activate_gatherpress_plugin_refuses_a_large_network(): void {
+		$queries = array();
+		$record  = static function ( WP_Site_Query $query ) use ( &$queries ): void {
+			$queries[] = $query->query_vars['count'] ? 'count' : 'sites';
+		};
+		$limit   = static fn(): int => 0;
+
+		add_action( 'pre_get_sites', $record );
+		add_filter( 'gatherpress_network_activation_site_limit', $limit );
+
+		try {
+			Setup::get_instance()->activate_gatherpress_plugin( true );
+			$this->fail( 'Failed to assert that a large network is refused.' );
+		} catch ( WPDieException $exception ) {
+			$this->assertStringContainsString( 'more than 0 sites', $exception->getMessage() );
+			$this->assertStringContainsString( '<code>wp plugin activate ', $exception->getMessage() );
+		} finally {
+			remove_action( 'pre_get_sites', $record );
+			remove_filter( 'gatherpress_network_activation_site_limit', $limit );
+		}
+
+		$this->assertSame( array( 'count' ), $queries, 'Failed to assert that no site was set up.' );
+	}
+
+	/**
+	 * Network activation empties the in-memory cache every 100 sites, so thousands of sites don't fill memory.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::activate_gatherpress_plugin
+	 *
+	 * @return void
+	 */
+	public function test_activate_gatherpress_plugin_empties_the_runtime_cache(): void {
+		$sites = static fn( $result, WP_Site_Query $query ) => $query->query_vars['count']
+			? $result
+			: array_fill( 0, 100, get_current_blog_id() );
+
+		add_filter( 'sites_pre_query', $sites, 10, 2 );
+		wp_cache_set( 'probe', 'kept', 'gatherpress_test' );
+
+		Setup::get_instance()->activate_gatherpress_plugin( true );
+
+		remove_filter( 'sites_pre_query', $sites );
+
+		$this->assertFalse(
+			wp_cache_get( 'probe', 'gatherpress_test' ),
+			'Failed to assert the cache was emptied after 100 sites.'
+		);
 	}
 
 	/**
