@@ -194,7 +194,7 @@ final class Transfer {
 	 * @since TBD
 	 *
 	 * @param int    $comment_id The imported comment's ID.
-	 * @param string $meta_key   The key it travelled under.
+	 * @param string $meta_key   The key it traveled under.
 	 * @param mixed  $value      The value in the file.
 	 *
 	 * @return bool False when it's valid but couldn't be saved.
