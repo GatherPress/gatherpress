@@ -226,7 +226,7 @@ class Test_Rsvp extends Base {
 	/**
 	 * Someone anonymous stays so when they change their RSVP after the event stops allowing it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::constrain_rsvp_intent
 	 * @covers \GatherPress\Core\Rsvp\Anonymity

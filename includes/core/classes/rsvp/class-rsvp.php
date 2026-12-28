@@ -1131,8 +1131,8 @@ final class Rsvp {
 	 * waiting list when the event is full, and keeps the anonymity someone
 	 * has when the event does not allow anonymous RSVPs.
 	 *
+	 * @since 0.37.4 Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 * @since TBD Checks the capacity with the guests the guest limit allows.
-	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
