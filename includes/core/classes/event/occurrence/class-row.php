@@ -316,7 +316,7 @@ final class Row {
 	 */
 	public function occurrences( WP_REST_Request $request ): WP_REST_Response {
 		$post_id     = (int) $request['post_id'];
-		$search      = Editor::normalize( (string) $request['search'] );
+		$search      = Search::normalize( (string) $request['search'] );
 		$occurrences = self::indexed_occurrences( $post_id );
 		$at          = array_search(
 			(string) $request['recurrence_id'],
@@ -331,7 +331,7 @@ final class Row {
 					static fn( array $occurrence ): string => self::label( $post_id, $occurrence ),
 					$occurrences
 				),
-				static fn( string $label ): bool => str_contains( Editor::normalize( $label ), $search )
+				static fn( string $label ): bool => str_contains( Search::normalize( $label ), $search )
 			);
 			$occurrences = array_intersect_key( $occurrences, $labels );
 		}

@@ -15,7 +15,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Search as Occurrence_Search;
 use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Fields;
@@ -401,7 +401,7 @@ final class Rest_Api {
 			'route' => 'occurrences',
 			'args'  => array(
 				'methods'             => WP_REST_Server::READABLE,
-				'callback'            => array( Occurrence_Editor::get_instance(), 'occurrences' ),
+				'callback'            => array( Occurrence_Search::class, 'occurrences' ),
 				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can(
 					Event::edit_capability(),
 					(int) $request['post_id']
