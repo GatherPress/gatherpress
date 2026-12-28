@@ -489,6 +489,48 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Tests a caller who can't read the event's attendee list gets only its counts back.
+	 *
+	 * The route lets in only callers who can, so this calls the method directly.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_gives_only_counts_to_who_cannot_read_the_attendee_list(): void {
+		$event_id = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $event_id ) )->save_datetimes(
+			array(
+				'datetime_start' => gmdate( Event::DATETIME_FORMAT, strtotime( '+1 day' ) ),
+				'datetime_end'   => gmdate( Event::DATETIME_FORMAT, strtotime( '+2 day' ) ),
+				'timezone'       => 'America/New_York',
+			)
+		);
+		( new Rsvp( $event_id ) )->save( $this->factory->user->create(), 'attending' );
+		wp_update_post(
+			array(
+				'ID'          => $event_id,
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_query_params(
+			array(
+				'post_id' => $event_id,
+				'status'  => 'attending',
+			)
+		);
+
+		$responses = Rest_Api::get_instance()->update_rsvp( $request )->get_data()['responses'];
+
+		$this->assertSame( array( 'count' => 1 ), $responses['attending'], 'Failed to assert only the count.' );
+	}
+
+	/**
 	 * A failed save stores no order, so the same save sent again is saved, not answered as if it was.
 	 *
 	 * @since TBD
