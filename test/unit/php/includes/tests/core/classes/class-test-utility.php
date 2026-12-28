@@ -721,6 +721,9 @@ class Test_Utility extends Base {
 	 * @return void
 	 */
 	public function test_list_timezone_and_utc_offsets(): void {
+		// Forget the list an earlier test built, so it's built here.
+		PMC_Utility::set_and_get_hidden_static_property( Utility::class, 'timezones', null );
+
 		$list      = Utility::list_timezone_and_utc_offsets();
 		$timezones = array(
 			'America/Belem',
@@ -736,6 +739,7 @@ class Test_Utility extends Base {
 			$this->assertContains( $timezone, $list, 'Failed to assert timezone is in list.' );
 		}
 
+		$this->assertSame( $list, PMC_Utility::get_hidden_static_property( Utility::class, 'timezones' ) );
 		$this->assertSame( $list, Utility::list_timezone_and_utc_offsets(), 'The list is the same when read again.' );
 	}
 
