@@ -567,10 +567,11 @@ class Test_Email extends Base {
 
 		add_filter(
 			'gatherpress_email_strings',
-			static fn(): array => array(
+			// Reads a default, as the documented example does, and leaves `promotion_message` out.
+			static fn( array $strings ): array => array(
 				'rsvp_button'        => 'Attend',
 				'change_rsvp_button' => 'Change attendance',
-				'promotion_subject'  => 'You are attending %s',
+				'promotion_subject'  => str_replace( 'RSVP', 'place', $strings['promotion_subject'] ),
 			)
 		);
 
@@ -578,8 +579,19 @@ class Test_Email extends Base {
 
 		$this->assertMatchesRegularExpression( '#>\s*Attend\s*</a>#', $compose( 'event' )['body'] );
 		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $compose( 'reminder' )['body'] );
-		$this->assertSame( 'You are attending Standup', $promotion['subject'] );
-		$this->assertStringContainsString( 'your RSVP for Standup is now confirmed', $promotion['body'] );
+		$this->assertSame( 'Your place for Standup is confirmed', $promotion['subject'] );
+		$this->assertStringContainsString(
+			'your RSVP for Standup is now confirmed',
+			$promotion['body'],
+			'A string left out keeps its default.'
+		);
+
+		add_filter(
+			'gatherpress_email_strings',
+			static fn(): array => array( 'promotion_message' => 'A place opened up at %s.' )
+		);
+
+		$this->assertStringContainsString( 'A place opened up at Standup.', $compose( 'promotion' )['body'] );
 	}
 
 	/**

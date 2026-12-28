@@ -971,6 +971,7 @@ class Test_Schedule_Change extends Base {
 		$this->respond( $post_id, '12', 'ann@example.test' );
 		$this->change( $post_id, array( 'occurrences' => array( '20990112T190000' => 'next' ) ) );
 
+		// Added after the change is queued: the wording is read when the email is composed, for its recipient.
 		add_filter(
 			'gatherpress_email_strings',
 			static fn(): array => array( 'change_rsvp_button' => 'Change attendance' )

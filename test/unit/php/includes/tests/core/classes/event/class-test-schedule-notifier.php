@@ -220,6 +220,7 @@ class Test_Schedule_Notifier extends Base {
 		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
 		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
 
+		// Added after the change is queued: the wording is read when the email is composed, for its recipient.
 		add_filter(
 			'gatherpress_email_strings',
 			static fn(): array => array( 'change_rsvp_button' => 'Change attendance' )
