@@ -133,6 +133,14 @@ final class Overrides {
 	const SERIES_META_PREFIXES = array( '_edit_', '_wp_' );
 
 	/**
+	 * The series whose overrides' posts, meta and terms this request has loaded, by blog ID and then post ID.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, true>>
+	 */
+	private array $primed = array();
+
+	/**
 	 * Whether an occurrence's title is being run through the title filters, so `title()` leaves it alone.
 	 *
 	 * @since TBD
@@ -324,16 +332,19 @@ final class Overrides {
 	 * @return mixed The posts.
 	 */
 	public function prime( mixed $posts ): mixed {
-		$events  = array_filter(
+		$events = array_filter(
 			is_array( $posts ) ? $posts : array(),
 			static fn( mixed $post ): bool => $post instanceof WP_Post
 				&& post_type_supports( $post->post_type, Event::SUPPORT )
 		);
+
+		if ( ! $events ) {
+			return $posts;
+		}
+
 		$ids     = array_unique( array_map( 'intval', array_column( $events, 'ID' ) ) );
-		$missing = array_filter(
-			$ids,
-			static fn( int $id ): bool => ! is_array( wp_cache_get( $id, self::CACHE_GROUP ) )
-		);
+		$cached  = array_filter( wp_cache_get_multiple( $ids, self::CACHE_GROUP ), 'is_array' );
+		$missing = array_diff( $ids, array_keys( $cached ) );
 
 		// One event is looked up when it's asked about.
 		if ( count( $missing ) > 1 ) {
@@ -342,7 +353,40 @@ final class Overrides {
 			}
 		}
 
+		// A lookup loads the overrides it finds, but a cached one has only their IDs. Counts rows rather than events,
+		// since a list of each occurrence can have many rows of one event.
+		if ( count( $events ) > 1 ) {
+			$this->prime_posts( $cached );
+		}
+
 		return $posts;
+	}
+
+	/**
+	 * Load the posts, meta and terms of series' overrides together, once per request.
+	 *
+	 * With a persistent object cache, a series' override IDs can be cached while
+	 * nothing has loaded the overrides, and each would then be read by itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, int>> $lookups For each event, its overrides' post IDs by slug.
+	 *
+	 * @return void
+	 */
+	private function prime_posts( array $lookups ): void {
+		$blog_id = get_current_blog_id();
+		$primed  = $this->primed[ $blog_id ] ?? array();
+		$lookups = array_diff_key( $lookups, $primed );
+
+		if ( ! $lookups ) {
+			return;
+		}
+
+		// Without their slugs, which series share, so merging keeps every ID.
+		_prime_post_caches( array_merge( ...array_map( 'array_values', array_values( $lookups ) ) ) );
+
+		$this->primed[ $blog_id ] = $primed + array_fill_keys( array_keys( $lookups ), true );
 	}
 
 	/**
@@ -378,9 +422,26 @@ final class Overrides {
 	 */
 	public function published( int $series_id ): array {
 		return array_filter(
-			array_map( 'get_post', $this->overrides_of( $series_id ) ),
+			$this->all_of( $series_id ),
 			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
 		);
+	}
+
+	/**
+	 * A series' overrides, drafts included, by slug, loaded together.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, WP_Post|null> The overrides, with null for one that no longer exists.
+	 */
+	private function all_of( int $series_id ): array {
+		$overrides = $this->overrides_of( $series_id );
+
+		$this->prime_posts( array( $series_id => $overrides ) );
+
+		return array_map( 'get_post', $overrides );
 	}
 
 	/**
@@ -460,8 +521,8 @@ final class Overrides {
 	 */
 	public function latest_change( int $post_id ): string {
 		$changes = array_map(
-			static fn( int $override_id ): string => (string) ( get_post( $override_id )->post_modified_gmt ?? '' ),
-			$this->overrides_of( $post_id )
+			static fn( ?WP_Post $override ): string => (string) ( $override->post_modified_gmt ?? '' ),
+			$this->all_of( $post_id )
 		);
 
 		return $changes ? max( $changes ) : '';

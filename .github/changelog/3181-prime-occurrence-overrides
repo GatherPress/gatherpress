@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Recurring events: On sites with a persistent object cache, such as Redis or Memcached, pages that show a repeating event load all of its changed occurrences together instead of one at a time.
