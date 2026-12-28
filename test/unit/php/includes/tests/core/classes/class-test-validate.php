@@ -240,6 +240,42 @@ class Test_Validate extends Base {
 	}
 
 	/**
+	 * Coverage for date method.
+	 *
+	 * @since TBD
+	 * @covers ::date
+	 *
+	 * @return void
+	 */
+	public function test_date(): void {
+		foreach ( array( '2026-10-01', '2028-02-29', '0001-01-01', '9999-12-31' ) as $date ) {
+			$this->assertTrue( Validate::date( $date ), "Failed to assert {$date} is valid." );
+		}
+
+		$invalid = array(
+			'unit-test',
+			'',
+			'-100 years',
+			'2027-02',
+			'2027-13-45',
+			'2027-02-29',
+			'0000-01-01',
+			"2027-02-01\n",
+			'2027-02-01 00:00:00',
+			20270201,
+			null,
+			array( '2027-02-01' ),
+		);
+
+		foreach ( $invalid as $value ) {
+			$this->assertFalse(
+				Validate::date( $value ),
+				sprintf( 'Failed to assert %s is invalid.', wp_json_encode( $value ) )
+			);
+		}
+	}
+
+	/**
 	 * Coverage for timezone method.
 	 *
 	 * @since 0.33.0

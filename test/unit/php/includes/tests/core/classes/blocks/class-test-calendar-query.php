@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use GatherPress\Core\Blocks\Calendar_Query;
+use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
@@ -673,6 +674,173 @@ class Test_Calendar_Query extends Base {
 			$instance->rest_post_type_query( array(), $request ),
 			'Failed to assert no date query without an end date.'
 		);
+	}
+
+	/**
+	 * Get the date clause that a calendar REST request for a range of events gets.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $start_date The `start_date` parameter.
+	 * @param string $end_date   The `end_date` parameter.
+	 *
+	 * @return array<string, mixed>|null The date clause, or null without one.
+	 */
+	private function get_rest_date_clause( string $start_date, string $end_date ): ?array {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', $start_date );
+		$request->set_param( 'end_date', $end_date );
+
+		$args = Calendar_Query::get_instance()->rest_post_type_query(
+			array( 'post_type' => Event::POST_TYPE ),
+			$request
+		);
+
+		return $args['date_query'][0] ?? null;
+	}
+
+	/**
+	 * Get the starts of a weekly event's occurrences that a calendar REST request for a range lists.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $start_date The `start_date` parameter.
+	 * @param string $end_date   The `end_date` parameter.
+	 *
+	 * @return string[]|null The starts, or null without `gatherpress_occurrences`.
+	 */
+	private function get_rest_occurrence_starts( string $start_date, string $end_date ): ?array {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2027-01-06',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=WE',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 90,
+				),
+			)
+		);
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'contributor' ) ) );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( '_fields', 'gatherpress_occurrences' );
+		$request->set_param( 'start_date', $start_date );
+		$request->set_param( 'end_date', $end_date );
+
+		$data = Calendar_Query::get_instance()
+			->add_rest_occurrences( new WP_REST_Response( array() ), get_post( $post_id ), $request )
+			->get_data();
+
+		return isset( $data['gatherpress_occurrences'] )
+			? array_column( $data['gatherpress_occurrences'], 'start' )
+			: null;
+	}
+
+	/**
+	 * Ranges that a calendar REST request ignores.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: string}> Start and end dates.
+	 */
+	public function data_ignored_rest_ranges(): array {
+		return array(
+			'relative start'  => array( '-100 years', '2027-12-31' ),
+			'relative end'    => array( '2027-01-01', '+100 years' ),
+			'impossible date' => array( '2027-01-01', '2027-13-45' ),
+			'month only'      => array( '2027-02', '2027-12-31' ),
+			'reversed range'  => array( '2027-02-28', '2027-02-01' ),
+		);
+	}
+
+	/**
+	 * Dates that aren't Y-m-d, or that are in reverse, give no date clause and no occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @dataProvider data_ignored_rest_ranges
+	 * @covers ::add_rest_occurrences
+	 * @covers ::build_rest_date_clause
+	 * @covers ::resolve_rest_date_param
+	 *
+	 * @param string $start_date The `start_date` parameter.
+	 * @param string $end_date   The `end_date` parameter.
+	 *
+	 * @return void
+	 */
+	public function test_rest_range_ignores_invalid_dates( string $start_date, string $end_date ): void {
+		$this->assertNull(
+			$this->get_rest_date_clause( $start_date, $end_date ),
+			'Failed to assert no date clause.'
+		);
+		$this->assertNull(
+			$this->get_rest_occurrence_starts( $start_date, $end_date ),
+			'Failed to assert no occurrences.'
+		);
+	}
+
+	/**
+	 * A range of centuries ends after the 12 months that the longest calendar view shows.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_occurrences
+	 * @covers ::build_rest_date_clause
+	 *
+	 * @return void
+	 */
+	public function test_rest_range_is_capped_at_the_longest_view(): void {
+		$clause = $this->get_rest_date_clause( '1000-01-01', '9999-12-31' );
+
+		$this->assertSame( '1000-01-01 00:00:00', $clause['after'] );
+		$this->assertSame( '1000-12-31 23:59:59', $clause['before'] );
+
+		$starts = $this->get_rest_occurrence_starts( '2027-01-01', '9999-12-31' );
+
+		$this->assertCount( 52, $starts, 'Failed to assert the occurrences of 12 months.' );
+		$this->assertSame( '2027-12-29 19:00:00', end( $starts ) );
+
+		// Year 10000 sorts before 9999 as a string, so the cap must compare dates.
+		$clause = $this->get_rest_date_clause( '9999-12-01', '9999-12-31' );
+
+		$this->assertSame( '9999-12-31 23:59:59', $clause['before'] );
+	}
+
+	/**
+	 * Every view and number of units that a calendar offers keeps its whole range.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::build_rest_date_clause
+	 *
+	 * @return void
+	 */
+	public function test_rest_range_keeps_every_calendar_view(): void {
+		foreach ( Date_Range::MAX_UNITS as $view_type => $max_units ) {
+			for ( $unit_count = 1; $unit_count <= $max_units; $unit_count++ ) {
+				// From this month, 12 months include February 29.
+				$range  = Date_Range::from_attributes(
+					array(
+						'viewType'     => $view_type,
+						'unitCount'    => $unit_count,
+						'selectedDate' => '2027-03-31',
+					)
+				);
+				$clause = $this->get_rest_date_clause( $range->start_date, $range->end_date );
+
+				$this->assertSame(
+					array( $range->start_date . ' 00:00:00', $range->end_date . ' 23:59:59' ),
+					array( $clause['after'], $clause['before'] ),
+					"Failed to assert the range of {$unit_count} units of the {$view_type} view."
+				);
+			}
+		}
 	}
 
 	/**

@@ -212,6 +212,23 @@ final class Validate {
 	}
 
 	/**
+	 * Validate a date string.
+	 *
+	 * Validates whether the given value is a day of the calendar in the 'Y-m-d' format.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $param The value to validate.
+	 *
+	 * @return bool True if the parameter is a valid date string, false otherwise.
+	 */
+	public static function date( mixed $param ): bool {
+		return is_string( $param )
+			&& 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/D', $param, $parts )
+			&& checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] );
+	}
+
+	/**
 	 * Validate a timezone identifier.
 	 *
 	 * Validates whether the given timezone identifier parameter is valid.

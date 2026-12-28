@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The editor preview of an event calendar accepts only valid dates and lists at most 12 months at a time, so one request can't make the server work through centuries of a repeating event.
