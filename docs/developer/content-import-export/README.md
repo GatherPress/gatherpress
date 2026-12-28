@@ -46,7 +46,7 @@ The marker exists because WordPress's exporter has no per-post action to hook. W
 
 Both sides gate on **post type support**, not on the `gatherpress_event` slug. A companion plugin's own event post type round-trips its dates too, as long as it declares `gatherpress-event-date`.
 
-An event that is already on the site keeps its own repeat rules and earlier titles. The importer adds an existing event's post meta again, which would otherwise repeat each of its rules.
+An event, occurrence or venue that is already on the site keeps its own dates, repeat rules and settings, as the importer leaves its title and content alone too. The importer adds an existing post's meta again, which would otherwise store each setting twice and put back the dates in the file. So on `wp_import_post_meta`, `Core\Import` leaves out every key registered for the post type and every key that starts with `gatherpress_` or `_gatherpress_`. Meta of other plugins that isn't registered, and other plugins' pseudo post metas, are still added.
 
 ## What GatherPress adds to a comment
 

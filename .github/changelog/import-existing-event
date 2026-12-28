@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Importing an event, occurrence or venue that is already on the site keeps its own dates and settings, instead of putting back the ones in the file and storing each setting twice.

@@ -2,6 +2,7 @@ const { readFileSync } = require( 'fs' );
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { deletePerson } = require( '../helpers/people' );
+const { createEvent } = require( '../helpers/rsvp-event' );
 const { deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 
 const IMPORTER = '/wp/v2/plugins/wordpress-importer/wordpress-importer';
@@ -43,6 +44,24 @@ test.describe( 'Exporting and importing RSVPs', () => {
 				`${ name }: ${ label }`,
 			).toHaveCount( 1 );
 		}
+	};
+
+	/**
+	 * Export the events on the Tools > Export screen.
+	 *
+	 * @param {Object} page The page.
+	 *
+	 * @return {Promise<string>} The file's path.
+	 */
+	const exportEvents = async ( page ) => {
+		await page.goto( '/wp-admin/export.php' );
+		await page.getByRole( 'radio', { name: 'Events', exact: true } ).check();
+
+		const download = page.waitForEvent( 'download' );
+
+		await page.getByRole( 'button', { name: 'Download Export File' } ).click();
+
+		return ( await download ).path();
 	};
 
 	/**
@@ -105,13 +124,7 @@ test.describe( 'Exporting and importing RSVPs', () => {
 		} );
 
 		await test.step( 'export the events', async () => {
-			await page.goto( '/wp-admin/export.php' );
-			await page.getByRole( 'radio', { name: 'Events', exact: true } ).check();
-
-			const download = page.waitForEvent( 'download' );
-
-			await page.getByRole( 'button', { name: 'Download Export File' } ).click();
-			file = await ( await download ).path();
+			file = await exportEvents( page );
 		} );
 
 		await test.step( 'delete the event and its RSVPs', async () => {
@@ -151,5 +164,35 @@ test.describe( 'Exporting and importing RSVPs', () => {
 			await expectRsvps( page, rsvps );
 			expect( await repeat() ).toEqual( before );
 		} );
+	} );
+
+	test( 'should keep the new date of an event that is imported again after it moved', async ( { page } ) => {
+		const title = `Moved picnic ${ Date.now() }`;
+		const id = await createEvent( requestUtils, { title, content: '<!-- wp:gatherpress/event-date /-->' } );
+		const path = `/wp/v2/gatherpress_events/${ id }`;
+
+		try {
+			const file = await exportEvents( page );
+
+			await requestUtils.rest( {
+				path,
+				method: 'POST',
+				data: {
+					meta: {
+						gatherpress_datetime: JSON.stringify( {
+							dateTimeStart: '2031-05-20 18:00:00',
+							dateTimeEnd: '2031-05-20 20:00:00',
+							timezone: 'America/New_York',
+						} ),
+					},
+				},
+			} );
+			await importFile( page, file );
+
+			await page.goto( `/?p=${ id }` );
+			await expect( page.locator( '.wp-block-gatherpress-event-date' ).first() ).toContainText( 'May 20, 2031' );
+		} finally {
+			await requestUtils.rest( { path, method: 'DELETE', params: { force: true } } );
+		}
 	} );
 } );

@@ -185,7 +185,10 @@ final class Transfer {
 			Provider::TAXONOMY,
 			Flag::TAXONOMY,
 			$wpdb->terms
-		) . $rsvps . $wpdb->prepare( ' ORDER BY tt.taxonomy <> %s, c.comment_ID', Provider::TAXONOMY );
+		) . $rsvps . $wpdb->prepare(
+			' ORDER BY tt.taxonomy <> %s, c.comment_ID, tt.term_taxonomy_id',
+			Provider::TAXONOMY
+		);
 
 		return $selects;
 	}
