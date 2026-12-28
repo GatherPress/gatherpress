@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Sorting the events list by RSVPs no longer reads every approved comment on the site when the stored RSVP counts are filled again.

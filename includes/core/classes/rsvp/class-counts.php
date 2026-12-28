@@ -459,7 +459,11 @@ final class Counts {
 	}
 
 	/**
-	 * The events that have approved RSVPs.
+	 * Every event that can have RSVPs, whether or not it has any.
+	 *
+	 * Read from the posts, which are indexed by type. Comments aren't, so finding
+	 * the events that have RSVPs would read every approved comment on the site.
+	 * `comment_count` isn't used to skip events, since it can be out of date.
 	 *
 	 * @since TBD
 	 *
@@ -468,14 +472,23 @@ final class Counts {
 	protected function events(): ?array {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read once a day at most.
+		$post_types = array_values( get_post_types_by_support( Rsvp::SUPPORT ) );
+
+		if ( ! $post_types ) {
+			return array();
+		}
+
+		$placeholders = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders -- Read once a day at most. Only placeholders are interpolated.
 		$post_ids = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT DISTINCT comment_post_ID FROM %i WHERE comment_type = %s AND comment_approved = '1'",
-				$wpdb->comments,
-				Rsvp::COMMENT_TYPE
+				"SELECT ID FROM %i WHERE post_type IN ( {$placeholders} )",
+				$wpdb->posts,
+				...$post_types
 			)
 		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders
 
 		return '' === $wpdb->last_error ? array_map( 'intval', $post_ids ) : null;
 	}

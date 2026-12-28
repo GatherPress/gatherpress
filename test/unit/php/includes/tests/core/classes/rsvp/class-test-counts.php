@@ -225,6 +225,106 @@ class Test_Counts extends Base {
 	}
 
 	/**
+	 * Filling finds the events without reading every comment on the site.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::fill
+	 * @covers ::events
+	 *
+	 * @return void
+	 */
+	public function test_fill_reads_comments_by_event_only(): void {
+		global $wpdb;
+
+		$event   = $this->event();
+		$queries = array();
+		$record  = static function ( string $query ) use ( &$queries ): string {
+			$queries[] = $query;
+
+			return $query;
+		};
+
+		$this->rsvp( $event );
+
+		add_filter( 'query', $record );
+		$this->assertTrue( Counts::get_instance()->fill() );
+		remove_filter( 'query', $record );
+
+		$reads = array_filter(
+			$queries,
+			static fn( string $query ): bool => str_contains( $query, "`{$wpdb->comments}`" )
+		);
+
+		$this->assertNotEmpty( $reads );
+
+		foreach ( $reads as $query ) {
+			$this->assertStringContainsString( 'comment_post_ID IN (', $query );
+		}
+
+		$this->assertSame( array( '' => 1 ), $this->stored( $event ) );
+	}
+
+	/**
+	 * Only posts of the types that take RSVPs are counted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::events
+	 *
+	 * @return void
+	 */
+	public function test_events_are_of_types_with_rsvps(): void {
+		$counts = Counts::get_instance();
+		$event  = $this->event();
+		$post   = $this->factory()->post->create();
+
+		$this->rsvp( $post, array( 'comment_type' => 'comment' ) );
+
+		$events = Utility::invoke_hidden_method( $counts, 'events' );
+
+		$this->assertContains( $event, $events );
+		$this->assertNotContains( $post, $events );
+
+		$types = get_post_types_by_support( Rsvp::SUPPORT );
+
+		try {
+			foreach ( $types as $type ) {
+				remove_post_type_support( $type, Rsvp::SUPPORT );
+			}
+
+			$this->assertSame( array(), Utility::invoke_hidden_method( $counts, 'events' ), 'No type takes RSVPs.' );
+			$this->assertTrue( $counts->fill() );
+		} finally {
+			foreach ( $types as $type ) {
+				add_post_type_support( $type, Rsvp::SUPPORT );
+			}
+		}
+	}
+
+	/**
+	 * An event whose comment count is out of date is still counted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::events
+	 *
+	 * @return void
+	 */
+	public function test_fill_ignores_a_stale_comment_count(): void {
+		global $wpdb;
+
+		$event = $this->event();
+
+		$this->rsvp( $event );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress keeps this column current otherwise.
+		$wpdb->update( $wpdb->posts, array( 'comment_count' => 0 ), array( 'ID' => $event ) );
+
+		$this->assertTrue( Counts::get_instance()->fill() );
+		$this->assertSame( array( '' => 1 ), $this->stored( $event ) );
+	}
+
+	/**
 	 * Counts are filled again after a day, so one that a stopped request missed doesn't stay wrong.
 	 *
 	 * @since TBD
@@ -270,7 +370,7 @@ class Test_Counts extends Base {
 
 		$this->rsvp( $this->event() );
 
-		$reads = array( 'SELECT DISTINCT comment_post_ID', 'SELECT c.comment_post_ID' );
+		$reads = array( 'SELECT ID FROM', 'SELECT c.comment_post_ID' );
 
 		foreach ( array( $delete, "{$delete} WHERE", $insert, ...$reads ) as $query ) {
 			$this->assertFalse( $this->refusing( $query, $missing, array( $counts, 'fill' ) ), $query );
