@@ -133,6 +133,14 @@ final class Overrides {
 	const SERIES_META_PREFIXES = array( '_edit_', '_wp_' );
 
 	/**
+	 * The series whose overrides' posts, meta and terms this request has loaded, by blog ID and then post ID.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, true>>
+	 */
+	private array $primed = array();
+
+	/**
 	 * Whether an occurrence's title is being run through the title filters, so `title()` leaves it alone.
 	 *
 	 * @since TBD
@@ -330,10 +338,8 @@ final class Overrides {
 				&& post_type_supports( $post->post_type, Event::SUPPORT )
 		);
 		$ids     = array_unique( array_map( 'intval', array_column( $events, 'ID' ) ) );
-		$missing = array_filter(
-			$ids,
-			static fn( int $id ): bool => ! is_array( wp_cache_get( $id, self::CACHE_GROUP ) )
-		);
+		$cached  = array_filter( wp_cache_get_multiple( $ids, self::CACHE_GROUP ), 'is_array' );
+		$missing = array_diff( $ids, array_keys( $cached ) );
 
 		// One event is looked up when it's asked about.
 		if ( count( $missing ) > 1 ) {
@@ -342,7 +348,39 @@ final class Overrides {
 			}
 		}
 
+		// A lookup loads the overrides it finds, but a cached one has only their IDs.
+		if ( count( $cached ) > 1 ) {
+			$this->prime_posts( $cached );
+		}
+
 		return $posts;
+	}
+
+	/**
+	 * Load the posts, meta and terms of series' overrides together, once per request.
+	 *
+	 * With a persistent object cache, a series' override IDs can be cached while
+	 * nothing has loaded the overrides, and each would then be read by itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, int>> $lookups For each event, its overrides' post IDs by slug.
+	 *
+	 * @return void
+	 */
+	private function prime_posts( array $lookups ): void {
+		$blog_id = get_current_blog_id();
+		$primed  = $this->primed[ $blog_id ] ?? array();
+		$lookups = array_diff_key( $lookups, $primed );
+
+		if ( ! $lookups ) {
+			return;
+		}
+
+		// Without their slugs, which series share, so merging keeps every ID.
+		_prime_post_caches( array_merge( ...array_map( 'array_values', array_values( $lookups ) ) ) );
+
+		$this->primed[ $blog_id ] = $primed + array_fill_keys( array_keys( $lookups ), true );
 	}
 
 	/**
@@ -377,8 +415,12 @@ final class Overrides {
 	 * @return array<string, WP_Post> The overrides.
 	 */
 	public function published( int $series_id ): array {
+		$overrides = $this->overrides_of( $series_id );
+
+		$this->prime_posts( array( $series_id => $overrides ) );
+
 		return array_filter(
-			array_map( 'get_post', $this->overrides_of( $series_id ) ),
+			array_map( 'get_post', $overrides ),
 			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
 		);
 	}
