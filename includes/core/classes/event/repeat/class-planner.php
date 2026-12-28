@@ -494,6 +494,11 @@ final class Planner {
 			return null;
 		}
 
+		// A rule's dates stop at the latest year, so stopping it after that would change nothing.
+		if ( self::is_too_late( $draft['ends_on'] ) ) {
+			return $this->too_late();
+		}
+
 		$stop = $this->day_after( (string) $draft['ends_on'] );
 
 		if ( null === $stop ) {
@@ -783,27 +788,50 @@ final class Planner {
 		$rule        = Rule::from_meta( $row );
 		$early       = null !== ( $row['ends_on'] ?? null ) && (string) $row['ends_on'] < (string) $row['starts_on'];
 		$too_early ??= __( 'The end date is before the first date. Choose a later end date.', 'gatherpress' );
-		// Dates compare as strings, since `Y-m-d` sorts in date order.
-		$latest = Rule::MAX_YEAR . '-12-31';
-		$late   = (string) $row['starts_on'] > $latest || (string) ( $row['ends_on'] ?? '' ) > $latest;
+		$late        = self::is_too_late( $row['starts_on'] ) || self::is_too_late( $row['ends_on'] ?? null );
 
 		if ( null === $rule ) {
-			$too_late = sprintf(
-				/* translators: %d: A year. */
-				__( 'A repeating event\'s dates can\'t be after the year %d. Choose an earlier date.', 'gatherpress' ),
-				Rule::MAX_YEAR
-			);
-
-			return $this->error(
-				match ( true ) {
-					$early  => $too_early,
-					$late   => $too_late,
-					default => __( 'The repeating schedule is not valid.', 'gatherpress' ),
-				}
-			);
+			// A date past the latest year is named first, since moving it is what fixes the rule.
+			return match ( true ) {
+				$late   => $this->too_late(),
+				$early  => $this->error( $too_early ),
+				default => $this->error( __( 'The repeating schedule is not valid.', 'gatherpress' ) ),
+			};
 		}
 
 		return $this->without_change_id( $rule->to_meta() );
+	}
+
+	/**
+	 * Whether a rule date is past the latest year a rule's dates can be in.
+	 *
+	 * Dates compare as strings, since `Y-m-d` sorts in date order.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $date The date, as `Y-m-d`, or null.
+	 *
+	 * @return bool True when it is past `Rule::MAX_YEAR`.
+	 */
+	protected static function is_too_late( mixed $date ): bool {
+		return is_string( $date ) && $date > Rule::MAX_YEAR . '-12-31';
+	}
+
+	/**
+	 * The error for a date past the latest year a rule's dates can be in.
+	 *
+	 * @since TBD
+	 *
+	 * @return WP_Error The error, with a 400 status.
+	 */
+	protected function too_late(): WP_Error {
+		return $this->error(
+			sprintf(
+				/* translators: %d: A year. */
+				__( 'A repeating event\'s dates can\'t be after the year %d. Choose an earlier date.', 'gatherpress' ),
+				Rule::MAX_YEAR
+			)
+		);
 	}
 
 	/**

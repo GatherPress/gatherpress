@@ -129,26 +129,27 @@ class Test_Preview extends Base {
 				'weekdays'  => array(),
 			)
 		);
-		$starts  = $this->preview(
-			$post_id,
-			array( 'pattern' => $yearly ),
-			array(
-				'gatherpress_datetime' => (string) wp_json_encode(
-					array(
-						'dateTimeStart' => '9999-06-15 19:00:00',
-						'dateTimeEnd'   => '9999-06-15 20:00:00',
-						'timezone'      => 'America/New_York',
-					)
-				),
-			)
+		$far     = array(
+			'gatherpress_datetime' => (string) wp_json_encode(
+				array(
+					'dateTimeStart' => '9999-06-15 19:00:00',
+					'dateTimeEnd'   => '9999-06-15 20:00:00',
+					'timezone'      => 'America/New_York',
+				)
+			),
 		);
+		$starts  = $this->preview( $post_id, array( 'pattern' => $yearly ), $far );
 		$ends    = $this->preview(
 			$post_id,
 			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '9001-01-01' ) ) ),
 			$this->meta()
 		);
 
-		foreach ( array( $starts, $ends ) as $response ) {
+		// An end before that first date is named second, since a later end wouldn't fix it.
+		$early = array_merge( $yearly, array( 'ends_on' => '2100-01-01' ) );
+		$both  = $this->preview( $post_id, array( 'pattern' => $early ), $far );
+
+		foreach ( array( $starts, $both, $ends ) as $response ) {
 			$this->assertSame( 400, $response->get_status() );
 			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
 			$this->assertSame( $message, $response->get_data()['message'] );

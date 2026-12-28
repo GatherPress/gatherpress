@@ -53,11 +53,12 @@ jest.mock( '@wordpress/data', () => {
 	} );
 } );
 
-// Only the config is replaced, so the datetime helpers still read the real settings.
-jest.mock( '@src/helpers/editor-settings', () => ( {
-	...jest.requireActual( '@src/helpers/editor-settings' ),
-	getFromConfig: jest.fn(),
-} ) );
+// The config is spied on, and reads the real editor settings unless a test says otherwise.
+jest.mock( '@src/helpers/editor-settings', () => {
+	const mockActual = jest.requireActual( '@src/helpers/editor-settings' );
+
+	return { ...mockActual, getFromConfig: jest.fn( mockActual.getFromConfig ) };
+} );
 
 describe( 'repeat helpers', () => {
 	it( 'names weekdays and reads a date\'s weekday', () => {
@@ -273,6 +274,8 @@ describe( 'repeat helpers', () => {
 	} );
 
 	it( 'makes no date past the latest year the server allows', () => {
+		const { getFromConfig: realGetFromConfig } = jest.requireActual( '@src/helpers/editor-settings' );
+
 		getFromConfig.mockReturnValue( 8000 );
 
 		try {
@@ -281,7 +284,7 @@ describe( 'repeat helpers', () => {
 			expect( typedDate( { day: 31, month: 12, year: 8000 } ) ).toBe( '8000-12-31' );
 			expect( typedDate( { day: 1, month: 1, year: 8001 } ) ).toBeNull();
 		} finally {
-			getFromConfig.mockReset();
+			getFromConfig.mockImplementation( realGetFromConfig );
 		}
 
 		// Without the editor's settings, the server's own limit.
