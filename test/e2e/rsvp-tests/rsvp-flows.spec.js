@@ -515,6 +515,73 @@ test.describe( 'RSVP flows', () => {
 		await expect( attendees( visitor ) ).toContainText( 'Sam' );
 	} );
 
+	test( 'an organizer removes one member, and removes and blocks another, in the attendee manager', async ( {
+		browser,
+		page,
+	} ) => {
+		const eventId = await seedEvent();
+		const people = {};
+
+		for ( const name of [ 'Ada', 'Ben' ] ) {
+			people[ name ] = await createPerson( requestUtils, name );
+			userIds.push( people[ name ].id );
+
+			await requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: people[ name ].id, status: 'attending' },
+			} );
+		}
+
+		await test.step( 'remove Ada, and remove and block Ben', async () => {
+			await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+
+			const editor = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const members = editor.locator( '.components-form-token-field' );
+			const token = ( name ) => members.locator( '.components-form-token-field__token' ).filter( { hasText: name } );
+
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Ada' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Attending (2)' );
+			await editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first().click( { position: { x: 5, y: 5 } } );
+			await page.locator( '.block-editor-block-toolbar' ).getByRole( 'button', { name: 'Edit', exact: true } ).click();
+
+			await token( 'Ada' ).getByRole( 'button' ).click();
+			await page.getByRole( 'dialog', { name: 'Remove Ada?' } ).getByRole( 'button', { name: 'Remove', exact: true } ).click();
+			await expect( token( 'Ada' ) ).toHaveCount( 0 );
+
+			await token( 'Ben' ).getByRole( 'button' ).click();
+			await page.getByRole( 'dialog', { name: 'Remove Ben?' } ).getByRole( 'button', { name: 'Remove and block' } ).click();
+			await expect( token( 'Ben' ) ).toHaveCount( 0 );
+
+			// The preview shows the change without reloading the editor. The toggle keeps its "Edit" label.
+			await page.locator( '.block-editor-block-toolbar' ).getByRole( 'button', { name: 'Edit', exact: true } ).click();
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).not.toContainText( 'Ada' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).not.toContainText( 'Ben' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Attending (0)' );
+		} );
+
+		await test.step( 'Ada can RSVP again', async () => {
+			const ada = await openPageAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }`, people.Ada );
+
+			contexts.push( ada.context() );
+			await attend( ada );
+		} );
+
+		await test.step( 'Ben cannot', async () => {
+			const ben = await openPageAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }`, people.Ben );
+			const refusal = ben.waitForEvent( 'dialog' );
+
+			contexts.push( ben.context() );
+			ben.on( 'dialog', ( dialog ) => dialog.dismiss() );
+			await rsvpBlock( ben ).getByRole( 'button', { name: 'RSVP', exact: true } ).click();
+			await ben.getByRole( 'dialog', { name: 'RSVP to this event' } ).getByRole( 'button', { name: 'Attend', exact: true } ).click();
+
+			expect( ( await refusal ).message() ).toContain( 'there was an issue processing your RSVP' );
+			await ben.reload();
+			await expect( attendees( ben ) ).not.toContainText( 'Ben' );
+		} );
+	} );
+
 	for ( const action of [ 'Unapprove', 'Spam', 'Delete' ] ) {
 		test( `the next in line moves up when an organizer uses ${ action } on an attendee`, async ( {
 			browser,

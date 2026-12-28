@@ -223,6 +223,11 @@ final class Rest_Api {
 						'minimum' => 1,
 					),
 					'recurrence_id' => self::recurrence_id_arg(),
+					// The attendee manager sends it with a removal that keeps the member from RSVPing again.
+					'block'         => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
 				),
 			),
 		);
@@ -567,6 +572,9 @@ final class Rest_Api {
 	 * It checks the user's permissions and the event's status to ensure a valid update. If the update is successful,
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
+	 * An organizer's removal deletes the RSVP, so the member can RSVP again. With `block`, from someone who
+	 * moderates RSVPs, it goes to the trash instead and keeps the member from RSVPing again.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
@@ -598,6 +606,11 @@ final class Rest_Api {
 
 		if ( $is_organizer ) {
 			$rsvp->as_organizer();
+		}
+
+		// Only someone who moderates RSVPs can keep a removed member from RSVPing again.
+		if ( $is_organizer && true === ( $params['block'] ?? false ) && current_user_can( Rsvp::CAPABILITY ) ) {
+			$rsvp->set_blocking();
 		}
 
 		$this->maybe_join_site( $user_id, $rsvp, $is_managing_other );

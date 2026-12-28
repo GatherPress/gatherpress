@@ -248,6 +248,7 @@ final class Setup {
 	 * hardcoding a post type slug.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Tells the editor whether the user moderates RSVPs.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -279,6 +280,10 @@ final class Setup {
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
 		);
+
+		// Lets the RSVP manager offer to keep a removed member from RSVPing again, which the RSVP route allows
+		// only to someone who moderates RSVPs.
+		$settings['gatherpress']['config']['canModerateRsvps'] = current_user_can( Rsvp::CAPABILITY );
 
 		return $settings;
 	}
