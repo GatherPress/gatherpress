@@ -119,7 +119,8 @@ final class Import extends Migrate {
 	/**
 	 * Import all custom data.
 	 *
-	 * @since TBD Imports the occurrence each comment on a repeating event is for.
+	 * @since 0.30.0
+	 * @since TBD    Imports the occurrence each comment on a repeating event is for.
 	 *
 	 * @return void
 	 */
@@ -135,6 +136,9 @@ final class Import extends Migrate {
 	 * event has the occurrence can't be checked here. The site keeps the links of
 	 * occurrences an event no longer has, so an import does too.
 	 *
+	 * If the link can't be saved, the comment keeps its occurrence as meta
+	 * instead of losing it.
+	 *
 	 * Hooked to `add_comment_metadata`.
 	 *
 	 * @since TBD
@@ -144,7 +148,8 @@ final class Import extends Migrate {
 	 * @param  string $meta_key   Metadata key.
 	 * @param  mixed  $meta_value Metadata value.
 	 *
-	 * @return mixed              False for a comment's occurrence, so it isn't saved as meta, otherwise unchanged.
+	 * @return mixed              False for a comment's occurrence, so it isn't saved as meta. Unchanged for other
+	 *                            meta, and for an occurrence that couldn't be linked.
 	 */
 	public function link_comment( mixed $check, int $comment_id, string $meta_key, mixed $meta_value ): mixed {
 		if ( Occurrence_Link::EXPORT_META !== $meta_key ) {
@@ -158,7 +163,9 @@ final class Import extends Migrate {
 			&& 1 === preg_match( '/^' . Occurrence_Pages::KEY_PATTERN . '$/D', $meta_value )
 			&& Validate::event_post_id( $post_id )
 		) {
-			Occurrence_Link::get_instance()->link( $comment_id, $post_id, $meta_value );
+			$link = Occurrence_Link::get_instance();
+
+			return $link->is_ready() && $link->link( $comment_id, $post_id, $meta_value ) ? false : $check;
 		}
 
 		return false;

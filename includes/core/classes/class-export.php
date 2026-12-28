@@ -41,6 +41,30 @@ final class Export extends Migrate {
 	const POST_META = 'gatherpress_extend_export';
 
 	/**
+	 * Start of the temporary comment meta key of each export, before the time it started and a random part.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const COMMENT_META_PREFIX = '_gatherpress_exporting_recurrence_id_';
+
+	/**
+	 * This export's temporary comment meta key, which no other export has.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	protected string $comment_meta_key = '';
+
+	/**
+	 * Whether this export has temporary comment meta to remove.
+	 *
+	 * @since TBD
+	 * @var bool
+	 */
+	protected bool $has_comment_meta = false;
+
+	/**
 	 * Class constructor.
 	 *
 	 * This method initializes the object and sets up necessary hooks.
@@ -76,12 +100,15 @@ final class Export extends Migrate {
 	 * @return void
 	 */
 	public function export(): void {
-		// Left behind by an export that was interrupted.
-		delete_metadata( 'comment', 0, Occurrence_Link::EXPORT_META, '', true );
+		$this->remove_comment_meta();
+		$this->remove_abandoned_comment_meta();
+
+		$this->comment_meta_key = self::COMMENT_META_PREFIX . time() . '_' . wp_generate_password( 12, false );
 
 		add_action( 'the_post', array( $this, 'prepare' ) );
 		add_filter( 'wxr_export_skip_postmeta', array( $this, 'extend' ), 10, 3 );
-		add_filter( 'wxr_export_skip_commentmeta', array( $this, 'remove_comment_meta' ), 10, 3 );
+		add_filter( 'wxr_export_skip_commentmeta', array( $this, 'name_comment_meta' ), 10, 3 );
+		add_action( 'shutdown', array( $this, 'remove_comment_meta' ) );
 	}
 
 	/**
@@ -102,34 +129,92 @@ final class Export extends Migrate {
 	public function prepare( WP_Post $post ): void {
 		if ( Validate::event_post_id( $post->ID ) ) {
 			add_post_meta( $post->ID, self::POST_META, true );
-			Occurrence_Link::get_instance()->add_export_meta( $post->ID );
+
+			$this->remove_comment_meta();
+			$this->has_comment_meta = Occurrence_Link::get_instance()->add_export_meta(
+				$post->ID,
+				$this->comment_meta_key
+			);
 		}
 	}
 
 	/**
-	 * Removes a comment's temporary meta once the export has read it.
+	 * Names the temporary meta of this export's comments as it's written to the file.
 	 *
 	 * WordPress has no action for each exported comment, and no filter for one
-	 * without meta. So the occurrence is saved as meta just before the event's
-	 * comments are read, and WordPress writes it to the file like any other.
+	 * without meta. So each occurrence is saved as meta just before the event's
+	 * comments are read. Its key belongs to this export alone, and WordPress
+	 * writes the key this sets on the meta object instead. Meta of another
+	 * export that is running is left out.
 	 *
 	 * Hooked to `wxr_export_skip_commentmeta`.
 	 *
 	 * @since TBD
 	 *
-	 * @param  mixed  $skip     Whether to skip the current comment meta.
-	 * @param  string $meta_key Current meta key.
-	 * @param  object $meta     Current meta object.
-	 * @phpstan-param object{meta_id: int|string} $meta
+	 * @param  mixed       $skip     Whether to skip the current comment meta.
+	 * @param  string|null $meta_key Current meta key, which the database allows to be null.
+	 * @param  object      $meta     Current meta object.
+	 * @phpstan-param \stdClass $meta
 	 *
-	 * @return mixed            Whether to skip the current comment meta, unchanged.
+	 * @return mixed                 True for another export's temporary meta, otherwise unchanged.
 	 */
-	public function remove_comment_meta( mixed $skip, string $meta_key, object $meta ): mixed {
-		if ( Occurrence_Link::EXPORT_META === $meta_key ) {
-			delete_metadata_by_mid( 'comment', (int) $meta->meta_id );
+	public function name_comment_meta( mixed $skip, ?string $meta_key, object $meta ): mixed {
+		if ( ! str_starts_with( (string) $meta_key, self::COMMENT_META_PREFIX ) ) {
+			return $skip;
 		}
 
+		if ( $this->comment_meta_key !== $meta_key ) {
+			return true;
+		}
+
+		$meta->meta_key = Occurrence_Link::EXPORT_META;
+
 		return $skip;
+	}
+
+	/**
+	 * Removes this export's temporary comment meta.
+	 *
+	 * Runs before the next event's is saved, and on `shutdown`, which also
+	 * comes when the browser disconnects or the time limit is reached.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function remove_comment_meta(): void {
+		if ( $this->has_comment_meta ) {
+			delete_metadata( 'comment', 0, $this->comment_meta_key, '', true );
+			$this->has_comment_meta = false;
+		}
+	}
+
+	/**
+	 * Removes temporary comment meta of exports that ended without removing it, such as when the server stopped.
+	 *
+	 * A key says when its export started. One from the last day may still be running, so its meta stays.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function remove_abandoned_comment_meta(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WordPress can't look up meta keys by prefix.
+		$meta_keys = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT meta_key FROM %i WHERE meta_key LIKE %s',
+				$wpdb->commentmeta,
+				$wpdb->esc_like( self::COMMENT_META_PREFIX ) . '%'
+			)
+		);
+
+		foreach ( $meta_keys as $meta_key ) {
+			if ( (int) substr( $meta_key, strlen( self::COMMENT_META_PREFIX ) ) < time() - DAY_IN_SECONDS ) {
+				delete_metadata( 'comment', 0, $meta_key, '', true );
+			}
+		}
 	}
 
 	/**

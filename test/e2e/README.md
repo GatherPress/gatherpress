@@ -65,6 +65,8 @@ Test what GatherPress does for the people who use it: attendees, visitors and or
 
 `custom-event-type.spec.js` covers an event type another plugin registers ([#3007](https://github.com/GatherPress/gatherpress/issues/3007)). An organizer sets a capacity and an online event link in the editor. Both are still there after a reload, the event fills up, and only its attendee gets the link. `plugins/event-type/` registers the type. The spec activates it in `beforeAll` and deactivates it in `afterAll`.
 
+`export-import.spec.js` moves a repeating event with WordPress's **Tools > Export** and **Tools > Import** screens, and checks on the RSVPs screen that each RSVP is still for its own occurrence ([#2940](https://github.com/GatherPress/gatherpress/issues/2940)). `.wp-env.test.json` installs the WordPress Importer, inactive, and the spec activates it in `beforeAll` and deactivates it in `afterAll`.
+
 The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test has the same one, so a test that sends the form may wait for the one before it.
 
 ## Reading emails

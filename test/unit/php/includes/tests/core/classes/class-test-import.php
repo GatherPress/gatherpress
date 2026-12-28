@@ -278,6 +278,85 @@ class Test_Import extends Base {
 	}
 
 	/**
+	 * A comment that doesn't exist gets no link, and its occurrence isn't saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link_comment
+	 *
+	 * @return void
+	 */
+	public function test_link_comment_missing(): void {
+		$link       = Occurrence_Link::get_instance();
+		$comment_id = (int) $this->factory()->comment->create();
+
+		wp_delete_comment( $comment_id, true );
+		$link->maybe_install();
+
+		$this->assertFalse(
+			Import::get_instance()->link_comment( null, $comment_id, Occurrence_Link::EXPORT_META, '20270111T190000' )
+		);
+		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ) );
+	}
+
+	/**
+	 * A comment keeps its occurrence as meta when the link can't be saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::link_comment
+	 *
+	 * @dataProvider data_link_comment_failed
+	 *
+	 * @param bool $is_ready Whether the links' table exists.
+	 *
+	 * @return void
+	 */
+	public function test_link_comment_failed( bool $is_ready ): void {
+		global $wpdb;
+
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$refuse     = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO' )
+			? 'REPLACE INTO gatherpress_no_such_table VALUES (1)'
+			: $query;
+
+		Occurrence_Link::get_instance()->maybe_install();
+		Import::get_instance()->extend();
+
+		if ( $is_ready ) {
+			add_filter( 'query', $refuse );
+		} else {
+			delete_option( Occurrence_Link::SCHEMA_OPTION );
+		}
+
+		$suppressed = $wpdb->suppress_errors();
+
+		add_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, '20270111T190000' );
+		$wpdb->suppress_errors( $suppressed );
+		remove_filter( 'query', $refuse );
+
+		$this->assertSame(
+			'20270111T190000',
+			get_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, true )
+		);
+	}
+
+	/**
+	 * Data provider for test_link_comment_failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public static function data_link_comment_failed(): array {
+		return array(
+			'the write fails'        => array( true ),
+			'the table is not there' => array( false ),
+		);
+	}
+
+	/**
 	 * Data provider for test_link_comment_refused.
 	 *
 	 * @since TBD

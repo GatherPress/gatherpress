@@ -14,7 +14,7 @@ Everything WordPress already handles comes along for free, because events and ve
 - What single occurrences of a repeating event change, when you export **All content**. An export of only events leaves them out. See [Per-occurrence overrides](../data-model/README.md#per-occurrence-overrides)
 - All the post meta listed in the [data model](../data-model/README.md): RSVP limits, the online-event link, venue address and coordinates
 
-**RSVPs do only in part.** They are comments, so WordPress carries the comment itself, its meta, and the occurrence of a repeating event it's for (see [Which occurrence a comment is for](#which-occurrence-a-comment-is-for)). It does not carry a comment's terms, and an RSVP's status is one. So an imported RSVP has no status, and an imported event shows no attendees.
+**RSVPs do only in part.** They are comments, so WordPress carries the comment itself, its meta, and the occurrence of a repeating event it's for (see [Which occurrence a comment is for](#which-occurrence-a-comment-is-for)). It does not carry a comment's terms, and an RSVP's status is one. So an imported RSVP has no status, and an imported event shows no attendees. The importer also links a comment only to the account of someone who wrote one of the exported posts, so most imported RSVPs have the attendee's name but not their account.
 
 The interesting case is the one in between: an event's dates.
 
@@ -46,12 +46,16 @@ Both sides gate on **post type support**, not on the `gatherpress_event` slug. A
 
 ## Which occurrence a comment is for
 
-An RSVP to a repeating event, and any other comment on one, belongs to one of its occurrences. The link is in the [`gatherpress_occurrence_comments` table](../data-model/README.md#comment-occurrences), so it travels as if it were comment meta, `gatherpress_recurrence_id`:
+An RSVP to a repeating event, and any other comment on one, belongs to one of its occurrences. The link is in the [`gatherpress_occurrence_comments` table](../data-model/README.md#comment-occurrences), so it travels as if it were comment meta, `_gatherpress_recurrence_id`:
 
-- **Exporting.** `wxr_export_skip_commentmeta` only fires for a comment that has meta, so there is nothing to hook for one without. Instead, `Core\Export` saves each linked comment's recurrence ID as real comment meta on `the_post`, just before WordPress reads the event's comments, and deletes each one as it is exported. An export that is interrupted can leave some behind, which the next one deletes before it starts.
-- **Importing.** `Core\Import` hooks `add_comment_metadata`, links the new comment to that occurrence, and stops WordPress from saving the meta.
+- **Exporting.** `wxr_export_skip_commentmeta` only fires for a comment that has meta, so there is nothing to hook for one without. Instead, `Core\Export` saves each linked comment's recurrence ID as real comment meta on `the_post`, just before WordPress reads the event's comments. It does so under a key only that export uses, so two exports at once don't disturb each other, and the filter gives it its real key as it's written to the file. The meta is deleted before the next event, and on `shutdown`. If the server stops before that, an export a day or more later deletes it.
+- **Importing.** `Core\Import` hooks `add_comment_metadata`, links the new comment to that occurrence, and stops WordPress from saving the meta. If the link can't be saved, the comment keeps the meta, so the occurrence isn't lost and the site's next export carries it. Until it's imported again from that file, the comment belongs to the event's first occurrence.
 
 The importer adds an event's comments before its repeat rules, so the occurrence can't be checked against them. A link to an occurrence the event doesn't have is kept, as it is on the original site. A comment without a link has no meta in the file, and belongs to the event's first occurrence on both sites.
+
+An imported RSVP counts as one even though its status is missing. So an imported event can refuse to stop repeating because its later occurrences have RSVPs, while it shows no attendees. Delete those RSVPs first, on the RSVPs screen.
+
+`wp export` is not covered. It doesn't fire `export_wp`, so its files have neither these occurrences nor an event's [datetimes](#how-it-hangs-together). Use **Tools > Export** instead.
 
 ## Carrying your own data
 

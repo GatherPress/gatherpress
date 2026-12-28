@@ -65,20 +65,41 @@ class Test_Export extends Base {
 			'Failed to assert that the "wxr_export_skip_postmeta" filter is not already added.'
 		);
 		$this->assertFalse(
-			has_filter( 'wxr_export_skip_commentmeta', array( $instance, 'remove_comment_meta' ) ),
+			has_filter( 'wxr_export_skip_commentmeta', array( $instance, 'name_comment_meta' ) ),
 			'Failed to assert that the "wxr_export_skip_commentmeta" filter is not already added.'
 		);
 
-		// Left behind by an export that was interrupted.
 		$comment_id = $this->factory()->comment->create();
+		$abandoned  = Export::COMMENT_META_PREFIX . ( time() - DAY_IN_SECONDS - 1 ) . '_abandoned';
+		$running    = Export::COMMENT_META_PREFIX . ( time() - HOUR_IN_SECONDS ) . '_running';
+
+		add_comment_meta( $comment_id, $abandoned, '20270104T190000' );
+		add_comment_meta( $comment_id, $running, '20270104T190000' );
 		add_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, '20270104T190000' );
 
 		$instance->export();
 
 		$this->assertSame(
-			array(),
-			get_comment_meta( $comment_id, Occurrence_Link::EXPORT_META, false ),
-			'Failed to assert that an interrupted export\'s comment meta was removed.'
+			array( $running, Occurrence_Link::EXPORT_META ),
+			array_keys( get_comment_meta( $comment_id ) ),
+			'Only the meta of an export that ended long ago should be removed.'
+		);
+
+		$key = Utility::get_hidden_property( $instance, 'comment_meta_key' );
+
+		$instance->export();
+
+		$this->assertStringStartsWith( Export::COMMENT_META_PREFIX . time(), $key );
+		$this->assertNotSame(
+			$key,
+			Utility::get_hidden_property( $instance, 'comment_meta_key' ),
+			'Two exports in the same second should not share a key.'
+		);
+
+		$this->assertSame(
+			10,
+			has_action( 'shutdown', array( $instance, 'remove_comment_meta' ) ),
+			'Failed to assert that the "shutdown" action was added.'
 		);
 
 		$this->assertSame(
@@ -95,56 +116,26 @@ class Test_Export extends Base {
 
 		$this->assertSame(
 			10,
-			has_filter( 'wxr_export_skip_commentmeta', array( $instance, 'remove_comment_meta' ) ),
+			has_filter( 'wxr_export_skip_commentmeta', array( $instance, 'name_comment_meta' ) ),
 			'Failed to assert that the "wxr_export_skip_commentmeta" filter was added.'
 		);
 	}
 
 	/**
-	 * A repeating event's comments have their occurrences as meta while the event is exported.
+	 * Create a weekly event with comments on later occurrences, and an RSVP without a row.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::prepare
-	 * @covers ::remove_comment_meta
-	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::add_export_meta
-	 *
-	 * @return void
+	 * @return array{post_id: int, rsvp: int, ordinary: int, spam: int, unlinked: int} The post ID and comment IDs.
 	 */
-	public function test_comment_occurrences(): void {
-		global $wpdb;
-
-		$instance = Export::get_instance();
-		$link     = Occurrence_Link::get_instance();
-		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$comment  = fn( array $args ): int => (int) $this->factory()->comment->create(
+	private function create_repeating_event(): array {
+		$link    = Occurrence_Link::get_instance();
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment = fn( array $args ): int => (int) $this->factory()->comment->create(
 			array( 'comment_post_ID' => $post_id ) + $args
-		);
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$rows = static fn(): array => $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT * FROM %i WHERE meta_key = %s ORDER BY comment_id',
-				$wpdb->commentmeta,
-				Occurrence_Link::EXPORT_META
-			)
 		);
 
 		$link->maybe_install();
-
-		$rsvp     = $comment( array( 'comment_type' => Rsvp::COMMENT_TYPE ) );
-		$ordinary = $comment( array() );
-		$spam     = $comment( array( 'comment_approved' => 'spam' ) );
-
-		// Without a row, so it's the first occurrence's.
-		$comment( array( 'comment_type' => Rsvp::COMMENT_TYPE ) );
-
-		$link->link( $rsvp, $post_id, '20270111T190000' );
-		$link->link( $ordinary, $post_id, '20270118T190000' );
-		$link->link( $spam, $post_id, '20270118T190000' );
-
-		$instance->prepare( get_post( $post_id ) );
-		$this->assertSame( array(), $rows(), 'An event that does not repeat has no occurrences to export.' );
-
 		( new Event( $post_id ) )->rules()->replace(
 			array(
 				array(
@@ -156,36 +147,117 @@ class Test_Export extends Base {
 				),
 			)
 		);
-		$link->unlink( $rsvp );
-		$link->link( $rsvp, $post_id, '20270111T190000' );
-		$link->link( $ordinary, $post_id, '20270118T190000' );
-		$link->link( $spam, $post_id, '20270118T190000' );
 
-		$instance->prepare( get_post( $post_id ) );
+		$event = array(
+			'post_id'  => $post_id,
+			'rsvp'     => $comment( array( 'comment_type' => Rsvp::COMMENT_TYPE ) ),
+			'ordinary' => $comment( array() ),
+			'spam'     => $comment( array( 'comment_approved' => 'spam' ) ),
+			'unlinked' => $comment( array( 'comment_type' => Rsvp::COMMENT_TYPE ) ),
+		);
 
-		$exported = array_column( $rows(), 'meta_value', 'comment_id' );
+		$link->link( $event['rsvp'], $post_id, '20270111T190000' );
+		$link->link( $event['ordinary'], $post_id, '20270118T190000' );
+		$link->link( $event['spam'], $post_id, '20270125T190000' );
+		$link->unlink( $event['unlinked'] );
 
-		$this->assertSame( '20270111T190000', $exported[ $rsvp ] ?? '', 'An RSVP should have its occurrence.' );
-		$this->assertSame( '20270118T190000', $exported[ $ordinary ] ?? '', 'So should any other comment.' );
-		$this->assertArrayNotHasKey( $spam, $exported, 'Spam is not exported, so its meta would stay behind.' );
+		return $event;
+	}
 
-		foreach ( $rows() as $meta ) {
-			$this->assertFalse(
-				$instance->remove_comment_meta( false, $meta->meta_key, $meta ),
-				'The occurrence should be exported.'
-			);
-		}
+	/**
+	 * The temporary comment meta in the database, as each comment's occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int|string, string> The occurrences, by comment ID.
+	 */
+	private function temporary_comment_meta(): array {
+		global $wpdb;
 
-		$this->assertSame( array(), $rows(), 'Nothing should stay behind once it is exported.' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT comment_id, meta_value FROM %i WHERE meta_key LIKE %s ORDER BY comment_id',
+				$wpdb->commentmeta,
+				$wpdb->esc_like( Export::COMMENT_META_PREFIX ) . '%'
+			)
+		);
 
-		add_comment_meta( $rsvp, 'other', 'value' );
+		return array_column( $rows, 'meta_value', 'comment_id' );
+	}
 
-		$other = (object) array( 'meta_id' => (int) $wpdb->insert_id );
+	/**
+	 * A repeating event's comments have their occurrences as meta only while the event is exported.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare
+	 * @covers ::remove_comment_meta
+	 * @covers \GatherPress\Core\Rsvp\Occurrence_Link::add_export_meta
+	 *
+	 * @return void
+	 */
+	public function test_prepare_comment_meta(): void {
+		$instance = Export::get_instance();
+		$event    = $this->create_repeating_event();
+		$once     = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment  = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $once ) );
 
-		$this->assertTrue( $instance->remove_comment_meta( true, 'other', $other ), 'Other meta is left as it was.' );
-		$this->assertSame( 'value', get_comment_meta( $rsvp, 'other', true ), 'Other meta should not be removed.' );
+		Occurrence_Link::get_instance()->link( $comment, $once, '20270111T190000' );
+		$instance->export();
+		$instance->prepare( get_post( $event['post_id'] ) );
 
-		delete_post_meta( $post_id, Export::POST_META );
+		$this->assertSame(
+			array(
+				$event['rsvp']     => '20270111T190000',
+				$event['ordinary'] => '20270118T190000',
+			),
+			$this->temporary_comment_meta(),
+			'Linked comments should have their occurrence, except spam, which is not exported.'
+		);
+
+		$instance->prepare( get_post( $once ) );
+
+		$this->assertSame(
+			array(),
+			$this->temporary_comment_meta(),
+			'The next event should remove it, and one that does not repeat should add none.'
+		);
+
+		$instance->prepare( get_post( $event['post_id'] ) );
+		$instance->remove_comment_meta();
+
+		$this->assertSame( array(), $this->temporary_comment_meta(), 'Nothing should stay after the last event.' );
+	}
+
+	/**
+	 * Only this export's comment meta gets the name an import reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_comment_meta
+	 *
+	 * @return void
+	 */
+	public function test_name_comment_meta(): void {
+		$instance = Export::get_instance();
+
+		$instance->export();
+
+		$own    = Utility::get_hidden_property( $instance, 'comment_meta_key' );
+		$others = Export::COMMENT_META_PREFIX . time() . '_other';
+		$name   = static function ( mixed $skip, ?string $meta_key ) use ( $instance ): array {
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			$meta = (object) array( 'meta_key' => $meta_key );
+
+			return array( $instance->name_comment_meta( $skip, $meta_key, $meta ), $meta->meta_key );
+		};
+
+		$this->assertSame( array( false, Occurrence_Link::EXPORT_META ), $name( false, $own ) );
+		$this->assertSame( array( true, $others ), $name( false, $others ), 'Another export\'s meta is left out.' );
+		$this->assertSame( array( false, 'other' ), $name( false, 'other' ), 'Other meta is left as it was.' );
+		$this->assertSame( array( true, 'other' ), $name( true, 'other' ), 'It can still be skipped.' );
+		$this->assertSame( array( false, null ), $name( false, null ), 'The database allows a key to be null.' );
 	}
 
 	/**
@@ -284,8 +356,12 @@ class Test_Export extends Base {
 	/**
 	 * Coverage for run & render.
 	 *
+	 * Also exports a repeating event's comments while another export runs, since WordPress's
+	 * `export_wp()` declares functions and so can run only once per process.
+	 *
 	 * @covers ::run
 	 * @covers ::render
+	 * @covers ::name_comment_meta
 	 *
 	 * @return void
 	 */
@@ -310,6 +386,12 @@ class Test_Export extends Base {
 			require_once ABSPATH . 'wp-admin/includes/export.php';
 		}
 
+		$repeating = $this->create_repeating_event();
+		$running   = Export::COMMENT_META_PREFIX . time() . '_running';
+
+		add_comment_meta( $repeating['rsvp'], $running, '20270201T190000' );
+		add_comment_meta( $repeating['rsvp'], 'other', 'value' );
+
 		$output = Utility::buffer_and_return( 'export_wp', array( array( 'content' => 'gatherpress_event' ) ) );
 
 		$this->assertStringContainsString( '<wp:post_name><![CDATA[unit-test-event]]></wp:post_name>', $output );
@@ -327,6 +409,43 @@ class Test_Export extends Base {
 		$this->assertStringContainsString( '<wp:meta_key><![CDATA[gatherpress_datetimes]]></wp:meta_key>', $output );
 		// phpcs:ignore Generic.Files.LineLength.TooLong
 		$this->assertStringContainsString( '<wp:meta_value><![CDATA[a:5:{s:14:"datetime_start";s:19:"2020-05-11 15:00:00";s:18:"datetime_start_gmt";s:19:"2020-05-11 19:00:00";s:12:"datetime_end";s:19:"2020-05-12 17:00:00";s:16:"datetime_end_gmt";s:19:"2020-05-12 21:00:00";s:8:"timezone";s:16:"America/New_York";}]]></wp:meta_value>', $output );
+
+		preg_match_all( '#<wp:comment>.*?</wp:comment>#s', $output, $comments );
+
+		$occurrences = array();
+
+		foreach ( $comments[0] as $comment ) {
+			preg_match( '#<wp:comment_id>(\d+)</wp:comment_id>#', $comment, $id );
+			preg_match_all(
+				'#<wp:meta_key><!\[CDATA\[' . Occurrence_Link::EXPORT_META
+					. '\]\]></wp:meta_key>\s*<wp:meta_value><!\[CDATA\[(.*?)\]\]></wp:meta_value>#',
+				$comment,
+				$values
+			);
+
+			$occurrences[ (int) $id[1] ] = $values[1];
+		}
+
+		$this->assertSame(
+			array(
+				$repeating['rsvp']     => array( '20270111T190000' ),
+				$repeating['ordinary'] => array( '20270118T190000' ),
+				$repeating['unlinked'] => array(),
+			),
+			$occurrences,
+			'Each comment in the file should have its own occurrence, and one without a row none.'
+		);
+		$this->assertStringContainsString( '<wp:meta_key><![CDATA[other]]></wp:meta_key>', $output );
+		$this->assertStringNotContainsString( Export::COMMENT_META_PREFIX, $output, 'No temporary key is exported.' );
+
+		$export->remove_comment_meta();
+
+		$this->assertSame(
+			'20270201T190000',
+			get_comment_meta( $repeating['rsvp'], $running, true ),
+			'The meta of an export that is still running should stay.'
+		);
+		$this->assertCount( 1, $this->temporary_comment_meta(), 'This export\'s own meta should be gone.' );
 	}
 
 	/**
