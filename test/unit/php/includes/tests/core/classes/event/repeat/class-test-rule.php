@@ -943,7 +943,7 @@ class Test_Rule extends Base {
 	}
 
 	/**
-	 * A key whose date overflows or is past the latest year is not found, and the last day a rule has is.
+	 * A recurrence ID whose date overflows or is past the latest year is not found, and the last day a rule has is.
 	 *
 	 * @since TBD
 	 *
