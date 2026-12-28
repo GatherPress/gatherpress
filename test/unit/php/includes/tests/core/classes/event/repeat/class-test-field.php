@@ -683,7 +683,7 @@ class Test_Field extends Base {
 	 * @covers \GatherPress\Core\Event\Repeat\Planner::same_pattern
 	 * @covers \GatherPress\Core\Event\Repeat\Planner::change_or_less
 	 * @covers \GatherPress\Core\Event\Repeat\Planner::change_row
-	 * @covers \GatherPress\Core\Event\Repeat\Planner::day_after
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::day_after
 	 *
 	 * @return void
 	 */
@@ -1969,6 +1969,12 @@ class Test_Field extends Base {
 		);
 		$this->assertSame( $before, $this->rules( $post_id ), 'The rule is unchanged.' );
 
+		// The last day a rule can have is kept as its end, though the rule has no date after it.
+		$last = $this->save( $post_id, $ending( '9000-12-31' ) );
+
+		$this->assertSame( 200, $last->get_status() );
+		$this->assertStringContainsString( ' 9000-12-31 ', implode( "\n", $this->rules( $post_id ) ) );
+
 		$response = $this->save( $post_id, $ending( $this->day( 1 ) ) );
 
 		$this->assertSame( 200, $response->get_status() );
@@ -2507,7 +2513,7 @@ class Test_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Repeat\Planner::shortened
-	 * @covers \GatherPress\Core\Event\Repeat\Planner::day_after
+	 * @covers \GatherPress\Core\Event\Repeat\Rules::day_after
 	 *
 	 * @return void
 	 */

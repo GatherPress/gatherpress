@@ -271,6 +271,28 @@ class Test_Rules extends Base {
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'gatherpress_invalid_rule', $result->get_error_code() );
 		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+
+		// Reading takes an end past the latest year as its last day, but a new rule can't have one.
+		$rules = ( new Event( $post_id ) )->rules();
+		$late  = $rules->replace( array( $this->row( array( 'ends_on' => '9001-01-01' ) ) ) );
+
+		$this->assertSame( 'gatherpress_invalid_rule', $late->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written for a late end either.' );
+	}
+
+	/**
+	 * The day after a rule date, or null for one that isn't on the calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::day_after
+	 *
+	 * @return void
+	 */
+	public function test_day_after(): void {
+		$this->assertSame( '2027-03-01', Rules::day_after( '2027-02-28' ) );
+		$this->assertSame( '2029-01-01', Rules::day_after( '2028-12-31' ) );
+		$this->assertNull( Rules::day_after( '2027-02-30' ), 'Not rolled into March.' );
 	}
 
 	/**

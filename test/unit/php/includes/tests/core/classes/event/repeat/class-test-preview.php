@@ -115,7 +115,7 @@ class Test_Preview extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::preview
-	 * @covers \GatherPress\Core\Event\Repeat\Planner::valid_row
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::plan
 	 *
 	 * @return void
 	 */
@@ -149,7 +149,16 @@ class Test_Preview extends Base {
 		$early = array_merge( $yearly, array( 'ends_on' => '2100-01-01' ) );
 		$both  = $this->preview( $post_id, array( 'pattern' => $early ), $far );
 
-		foreach ( array( $starts, $both, $ends ) as $response ) {
+		$from = $this->preview(
+			$post_id,
+			array(
+				'pattern' => $this->weekly(),
+				'from'    => '9500-01-01',
+			),
+			$this->meta()
+		);
+
+		foreach ( array( $starts, $both, $ends, $from ) as $response ) {
 			$this->assertSame( 400, $response->get_status() );
 			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
 			$this->assertSame( $message, $response->get_data()['message'] );

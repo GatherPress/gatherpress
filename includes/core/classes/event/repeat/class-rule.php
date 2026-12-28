@@ -101,18 +101,6 @@ final class Rule {
 	const MAX_TIMES = 24;
 
 	/**
-	 * Latest year a rule's dates can be in.
-	 *
-	 * PHP can't parse a date string with a five-digit year, and code that
-	 * walks a rule reads years past the dates it asks for. The limit is far
-	 * enough below 9999 that no such read gets there.
-	 *
-	 * @since TBD
-	 * @var int
-	 */
-	const MAX_YEAR = 9000;
-
-	/**
 	 * The date pattern: `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, or null for one date.
 	 *
 	 * @since TBD
@@ -548,8 +536,8 @@ final class Rule {
 	 * The first date the rule produces on or after a date.
 	 *
 	 * The start date always counts, as RFC 5545 counts `DTSTART`, and the end
-	 * date is the last that can. No date is past `MAX_YEAR`, so a rule without
-	 * an end date stops there.
+	 * date is the last that can. No date is past `Year_Limit::MAX_YEAR`, so a
+	 * rule without an end date stops there.
 	 *
 	 * @since TBD
 	 *
@@ -604,16 +592,14 @@ final class Rule {
 	}
 
 	/**
-	 * The last date the rule can produce: its end date, or the last one of `MAX_YEAR` if that is earlier.
+	 * The last date the rule can produce: its end date, or the last day of `Year_Limit::MAX_YEAR` if that is earlier.
 	 *
 	 * @since TBD
 	 *
 	 * @return DateTimeImmutable The date at midnight UTC.
 	 */
 	protected function last_date(): DateTimeImmutable {
-		$limit = self::utc_date( self::MAX_YEAR . '-12-31' );
-
-		return $this->ends_on ? min( $this->ends_on, $limit ) : $limit;
+		return Year_Limit::cap( $this->ends_on );
 	}
 
 	/**
@@ -1057,7 +1043,8 @@ final class Rule {
 	protected static function parse_row( array $row ): ?array {
 		$starts_on = self::parse_date( $row['starts_on'] ?? null );
 
-		if ( ! $starts_on ) {
+		// A rule that starts past the latest year has no date to give.
+		if ( ! $starts_on || Year_Limit::is_past( $starts_on ) ) {
 			return null;
 		}
 
@@ -1070,6 +1057,10 @@ final class Rule {
 			if ( ! $ends_on || $ends_on < $starts_on ) {
 				return null;
 			}
+
+			// A stored end past the latest year, such as an imported one, reads as the last day of it, so the
+			// dates before are kept. `Rules` and the planner refuse such an end in a new rule.
+			$ends_on = Year_Limit::cap( $ends_on );
 		}
 
 		$timezone = is_string( $row['timezone'] ?? null ) ? $row['timezone'] : '';
@@ -1210,8 +1201,7 @@ final class Rule {
 	 *
 	 * @param mixed $date The date, as `Y-m-d`.
 	 *
-	 * @return DateTimeImmutable|null The date at midnight UTC, or null if it is not a real date or is
-	 *                                past `MAX_YEAR`.
+	 * @return DateTimeImmutable|null The date at midnight UTC, or null if it is not a real date.
 	 */
 	protected static function parse_date( mixed $date ): ?DateTimeImmutable {
 		if ( ! is_string( $date ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
@@ -1221,9 +1211,7 @@ final class Rule {
 		$parsed = DateTimeImmutable::createFromFormat( '!' . self::DATE_FORMAT, $date, new DateTimeZone( 'UTC' ) );
 
 		// The round trip rejects month 13 and overflowing dates such as 2026-02-31.
-		$is_real = $parsed && $parsed->format( self::DATE_FORMAT ) === $date;
-
-		return $is_real && self::MAX_YEAR >= (int) $parsed->format( 'Y' ) ? $parsed : null;
+		return $parsed && $parsed->format( self::DATE_FORMAT ) === $date ? $parsed : null;
 	}
 
 	/**

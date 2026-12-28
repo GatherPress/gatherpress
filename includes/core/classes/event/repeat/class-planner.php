@@ -60,6 +60,12 @@ final class Planner {
 			);
 		}
 
+		// A first date, end or change date past the latest year a rule can have is refused before anything
+		// is worked out, so every kind of change gets the same message.
+		if ( Year_Limit::is_past( $dates['start'] ?? null, $pattern['ends_on'] ?? null, $value['from'] ?? null ) ) {
+			return $this->error( Year_Limit::message() );
+		}
+
 		// A save could only drop the rules a schedule the editor can't show has beyond its pattern.
 		if ( $post_id && ! $this->is_showable( new Event( $post_id ) ) ) {
 			return $this->error(
@@ -494,12 +500,7 @@ final class Planner {
 			return null;
 		}
 
-		// A rule's dates stop at the latest year, so stopping it after that would change nothing.
-		if ( self::is_too_late( $draft['ends_on'] ) ) {
-			return $this->too_late();
-		}
-
-		$stop = $this->day_after( (string) $draft['ends_on'] );
+		$stop = Rules::day_after( (string) $draft['ends_on'] );
 
 		if ( null === $stop ) {
 			return $this->error( __( 'The end date is not a valid date.', 'gatherpress' ) );
@@ -788,50 +789,12 @@ final class Planner {
 		$rule        = Rule::from_meta( $row );
 		$early       = null !== ( $row['ends_on'] ?? null ) && (string) $row['ends_on'] < (string) $row['starts_on'];
 		$too_early ??= __( 'The end date is before the first date. Choose a later end date.', 'gatherpress' );
-		$late        = self::is_too_late( $row['starts_on'] ) || self::is_too_late( $row['ends_on'] ?? null );
 
 		if ( null === $rule ) {
-			// A date past the latest year is named first, since moving it is what fixes the rule.
-			return match ( true ) {
-				$late   => $this->too_late(),
-				$early  => $this->error( $too_early ),
-				default => $this->error( __( 'The repeating schedule is not valid.', 'gatherpress' ) ),
-			};
+			return $this->error( $early ? $too_early : __( 'The repeating schedule is not valid.', 'gatherpress' ) );
 		}
 
 		return $this->without_change_id( $rule->to_meta() );
-	}
-
-	/**
-	 * Whether a rule date is past the latest year a rule's dates can be in.
-	 *
-	 * Dates compare as strings, since `Y-m-d` sorts in date order.
-	 *
-	 * @since TBD
-	 *
-	 * @param mixed $date The date, as `Y-m-d`, or null.
-	 *
-	 * @return bool True when it is past `Rule::MAX_YEAR`.
-	 */
-	protected static function is_too_late( mixed $date ): bool {
-		return is_string( $date ) && $date > Rule::MAX_YEAR . '-12-31';
-	}
-
-	/**
-	 * The error for a date past the latest year a rule's dates can be in.
-	 *
-	 * @since TBD
-	 *
-	 * @return WP_Error The error, with a 400 status.
-	 */
-	protected function too_late(): WP_Error {
-		return $this->error(
-			sprintf(
-				/* translators: %d: A year. */
-				__( 'A repeating event\'s dates can\'t be after the year %d. Choose an earlier date.', 'gatherpress' ),
-				Rule::MAX_YEAR
-			)
-		);
 	}
 
 	/**
@@ -984,22 +947,6 @@ final class Planner {
 		$local = ( new DateTimeImmutable( 'now', $timezone ) )->format( Rule::DATE_FORMAT );
 
 		return new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) );
-	}
-
-	/**
-	 * The day after a rule date.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $date The date, as `Y-m-d`.
-	 *
-	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
-	 */
-	protected function day_after( string $date ): ?string {
-		// Strictly parsed, so a date like February 30th isn't rolled into March.
-		$day = Rules::parse_date( $date );
-
-		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
 	}
 
 	/**

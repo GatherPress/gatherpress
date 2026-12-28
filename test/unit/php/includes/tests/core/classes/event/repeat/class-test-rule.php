@@ -975,7 +975,7 @@ class Test_Rule extends Base {
 	}
 
 	/**
-	 * A date past the latest year is not a rule's date.
+	 * A rule can't start past the latest year, and a stored end past it reads as its last day.
 	 *
 	 * @since TBD
 	 *
@@ -985,11 +985,14 @@ class Test_Rule extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_dates_past_the_latest_year_are_invalid(): void {
-		$this->assertSame( 9000, Rule::MAX_YEAR );
+	public function test_dates_past_the_latest_year(): void {
 		$this->assertNull( Rule::from_meta( $this->row( array( 'starts_on' => '9001-01-01' ) ) ) );
 		$this->assertNull( Rule::from_meta( $this->row( array( 'starts_on' => '9999-06-15' ) ) ) );
-		$this->assertNull( Rule::from_meta( $this->row( array( 'ends_on' => '9001-01-01' ) ) ) );
+		$this->assertSame(
+			'9000-12-31',
+			$this->rule( array( 'ends_on' => '9001-01-01' ) )->ends_on->format( 'Y-m-d' ),
+			'A stored end past the latest year.'
+		);
 		$this->assertInstanceOf(
 			Rule::class,
 			Rule::from_meta(
@@ -1002,6 +1005,37 @@ class Test_Rule extends Base {
 			),
 			'The last day of the latest year.'
 		);
+	}
+
+	/**
+	 * A stored rule that ends past the latest year, such as an imported one, keeps its dates before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_meta
+	 * @covers ::parse_row
+	 * @covers ::next_date
+	 * @covers ::to_meta
+	 *
+	 * @return void
+	 */
+	public function test_stored_end_past_the_latest_year_keeps_earlier_dates(): void {
+		$utc   = new DateTimeZone( 'UTC' );
+		$daily = $this->rule(
+			array(
+				'starts_on' => '2020-01-01',
+				'ends_on'   => '9999-12-31',
+				'rrule'     => 'FREQ=DAILY',
+			)
+		);
+
+		$next = static fn( string $day ): ?string =>
+			$daily->next_date( new DateTimeImmutable( $day, $utc ) )?->format( 'Y-m-d' );
+
+		$this->assertSame( '2027-01-01', $next( '2027-01-01' ), 'A date before the latest year is kept.' );
+		$this->assertSame( '9000-12-31', $next( '9000-12-31' ) );
+		$this->assertNull( $next( '9001-01-01' ) );
+		$this->assertSame( '9000-12-31', $daily->to_meta()['ends_on'], 'Written again, it ends on the last day.' );
 	}
 
 	/**

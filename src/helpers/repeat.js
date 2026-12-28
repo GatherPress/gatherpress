@@ -53,7 +53,7 @@ export const WEEKDAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
 const PUBLISHED_STATUSES = [ 'publish', 'private' ];
 
 /**
- * The latest year a repeating event's dates can be in, as the server sends it from `Rule::MAX_YEAR`.
+ * The latest year a repeating event's dates can be in, as the server sends it from `Year_Limit::MAX_YEAR`.
  *
  * Without the editor's settings it's 9000, the server's own limit, so the field never
  * takes a year a save would refuse.

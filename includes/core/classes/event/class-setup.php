@@ -37,7 +37,7 @@ use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
-use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
@@ -295,7 +295,7 @@ final class Setup {
 		);
 
 		// The Repeat schedule panel's year field stops where a rule's dates do, so the limit is stated once.
-		$settings['gatherpress']['config']['repeatMaxYear'] = Repeat_Rule::MAX_YEAR;
+		$settings['gatherpress']['config']['repeatMaxYear'] = Repeat_Year_Limit::MAX_YEAR;
 
 		return $settings;
 	}

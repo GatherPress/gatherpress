@@ -24,7 +24,7 @@ use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
-use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -538,7 +538,7 @@ class Test_Setup extends Base {
 	public function test_add_editor_settings_exposes_the_repeat_max_year(): void {
 		$settings = Setup::get_instance()->add_editor_settings( array() );
 
-		$this->assertSame( Repeat_Rule::MAX_YEAR, $settings['gatherpress']['config']['repeatMaxYear'] );
+		$this->assertSame( Repeat_Year_Limit::MAX_YEAR, $settings['gatherpress']['config']['repeatMaxYear'] );
 	}
 
 	/**
