@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 /**
  * Internal dependencies
@@ -10,6 +10,10 @@ import { getConfig } from '@src/helpers/config';
 import { printConfig } from '../../print-config';
 
 describe( 'getConfig', () => {
+	afterEach( () => {
+		jest.restoreAllMocks();
+	} );
+
 	it( 'returns the value PHP sent', () => {
 		printConfig( { mapTypes: [ 'roadmap' ], limit: 0 } );
 
@@ -39,8 +43,12 @@ describe( 'getConfig', () => {
 		expect( getConfig( 'limit', 5 ) ).toBe( 7 );
 		expect( getConfig( 'other', 5 ) ).toBe( 8 );
 		expect( parse ).toHaveBeenCalledTimes( 1 );
+	} );
 
-		parse.mockRestore();
+	it( 'returns the fallback when the tag has no values', () => {
+		printConfig( null );
+
+		expect( getConfig( 'limit', 5 ) ).toBe( 5 );
 	} );
 
 	it( 'returns the fallback when the tag is not JSON', () => {

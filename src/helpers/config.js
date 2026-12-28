@@ -53,7 +53,7 @@ export function getConfig( key, fallback ) {
 		read.tag = tag;
 
 		try {
-			read.values = JSON.parse( tag.textContent );
+			read.values = JSON.parse( tag.textContent ) ?? {};
 		} catch {
 			// Not JSON, so every value is its fallback.
 			read.values = {};
