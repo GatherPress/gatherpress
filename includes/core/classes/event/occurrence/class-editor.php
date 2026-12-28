@@ -278,7 +278,11 @@ final class Editor {
 	 *
 	 * Hooked to `map_meta_cap`. Removing an override only puts the occurrence back
 	 * to following the event, so it takes the right to edit the event, not to
-	 * delete it.
+	 * delete it. Viewing takes it too, not the right to read the event, which
+	 * every logged-in user has for a published one: core's terms endpoints list
+	 * a post's terms, `/wp/v2/<taxonomy>?post=<id>`, for whoever can read it,
+	 * which would name the venue and topics of a draft override, or of an
+	 * occurrence of a password-protected event.
 	 *
 	 * @since TBD
 	 *
@@ -293,7 +297,7 @@ final class Editor {
 		$mapped = array(
 			'edit_post'   => 'edit_post',
 			'delete_post' => 'edit_post',
-			'read_post'   => 'read_post',
+			'read_post'   => 'edit_post',
 		);
 		$series = isset( $mapped[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
