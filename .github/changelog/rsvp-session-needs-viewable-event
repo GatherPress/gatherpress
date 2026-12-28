@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-A magic-link RSVP session only changes the RSVP or shows the online link to someone who can view the event. It stops working once the event is set back to draft or trashed, on a private event the visitor may not read, and on a password-protected event until the password is entered. The emailed link to a password-protected event now says to enter the password and open the link again.

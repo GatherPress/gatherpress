@@ -9,6 +9,16 @@ Pending entries for the next release live as individual files under
 [`.github/changelog/`](.github/changelog/) and get rolled up into a new
 version section by `composer changelog:write` at release time.
 
+## [0.37.4] - 2026-12-28
+### Security
+- A magic-link RSVP session only changes the RSVP or shows the online link to someone who can view the event. It stops working once the event is set back to draft or trashed, on a private event the visitor may not read, and on a password-protected event until the password is entered. The emailed link to a password-protected event now says to enter the password and open the link again. [#3274](https://github.com/GatherPress/gatherpress/pull/3274)
+- A member whose RSVP a moderator unapproved, marked as spam or trashed can no longer RSVP again by themselves. An organizer can still add them back, which brings back their RSVP rather than adding a second one. Removing a member in the attendee manager lets them RSVP again, and someone who moderates RSVPs can choose "Remove and block" instead. [#3274](https://github.com/GatherPress/gatherpress/pull/3274)
+- A password-protected venue's calendar feed now needs the venue's password, like the venue's page. [#3274](https://github.com/GatherPress/gatherpress/pull/3274)
+
+### Fixed
+- The RSVP Response block's preview in the editor shows the attendee manager's changes without reloading. [#3274](https://github.com/GatherPress/gatherpress/pull/3274)
+- Turning off anonymous RSVPs for an event no longer shows the names of attendees who are already anonymous when they change their RSVP. [#3177](https://github.com/GatherPress/gatherpress/pull/3177)
+
 ## [0.37.3] - 2026-12-21
 ### Fixed
 - A block bound to an event's online link now shows the link only to people the Online Event block would show it to. [#2916](https://github.com/GatherPress/gatherpress/pull/2916)
@@ -778,6 +788,7 @@ Initial public release. Represents 18+ months of pre-1.0 development and ships t
 - Initial unit test suite with code coverage via SonarCloud.
 - Multilingual screenshots and i18n scaffolding.
 
+[0.37.4]: https://github.com/GatherPress/gatherpress/compare/0.37.3...0.37.4
 [0.37.3]: https://github.com/GatherPress/gatherpress/compare/0.37.2...0.37.3
 [0.37.2]: https://github.com/GatherPress/gatherpress/compare/0.37.1...0.37.2
 [0.37.1]: https://github.com/GatherPress/gatherpress/compare/0.37.0...0.37.1
