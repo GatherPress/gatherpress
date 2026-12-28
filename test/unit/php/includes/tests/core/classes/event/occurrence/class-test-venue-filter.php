@@ -345,7 +345,7 @@ class Test_Venue_Filter extends Base {
 		$this->assertSame( array(), $this->dates( $at( 'cafe' ) ) );
 		$this->assertCount( 4, $this->dates( array() ) );
 
-		$once = array( Query::OCCURRENCES_PARAM => false );
+		$once = array( Query::PER_OCCURRENCE_PARAM => false );
 		$this->assertSame( array( $this->day( 1 ) ), $this->dates( $at( 'hall' ) + $once ) );
 		$this->assertSame( array( $this->day( 15 ) ), $this->dates( $at( 'park' ) + $once ), 'Its first one there.' );
 	}

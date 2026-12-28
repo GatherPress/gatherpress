@@ -52,8 +52,8 @@ function isDate( value ) {
  * It does when the query filters by date: upcoming or past, which an Event
  * Query without the setting defaults to, or a date range. Any other type with
  * no range lists each event once, and so does a block set to show each
- * repeating event once. A block that saves `gatherpress_occurrences` as on
- * lists each occurrence whatever it filters by, as the server does.
+ * repeating event once. A block that saves `gatherpress_event_per_occurrence` as
+ * on lists each occurrence whatever it filters by, as the server does.
  *
  * @since TBD
  *
@@ -72,7 +72,7 @@ export function listsEachOccurrence( query ) {
 		( 'custom' === range && ( isDate( query.gatherpress_date_after ) || isDate( query.gatherpress_date_before ) ) );
 
 	return (
-		[ 1, '1', true ].includes( query.gatherpress_occurrences ) ||
+		[ 1, '1', true ].includes( query.gatherpress_event_per_occurrence ) ||
 		[ 'upcoming', 'past' ].includes( query.gatherpress_event_query ?? 'upcoming' ) ||
 		hasRange
 	);
@@ -131,7 +131,7 @@ export function buildEventOccurrencesArgs( query, postId, taxonomies = [] ) {
 		...stickyArgs,
 		...restQueryArgs,
 		// Always sent, since REST requests otherwise list each event once.
-		gatherpress_occurrences: listsEachOccurrence( query ) ? 1 : 0,
+		gatherpress_event_per_occurrence: listsEachOccurrence( query ) ? 1 : 0,
 		_fields: 'id,type,class_list,gatherpress_occurrence',
 	};
 }

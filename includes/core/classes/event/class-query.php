@@ -86,7 +86,7 @@ final class Query {
 	 * @since TBD
 	 * @var string
 	 */
-	const OCCURRENCES_PARAM = 'gatherpress_occurrences';
+	const PER_OCCURRENCE_PARAM = 'gatherpress_event_per_occurrence';
 
 	/**
 	 * Class constructor.
@@ -878,7 +878,7 @@ final class Query {
 	 * @return bool|null True for each occurrence, false for each event, null when it doesn't say.
 	 */
 	private function requested_occurrences( WP_Query $query ): ?bool {
-		$requested = $query->get( self::OCCURRENCES_PARAM );
+		$requested = $query->get( self::PER_OCCURRENCE_PARAM );
 
 		return is_scalar( $requested ) && '' !== $requested
 			? filter_var( $requested, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE )

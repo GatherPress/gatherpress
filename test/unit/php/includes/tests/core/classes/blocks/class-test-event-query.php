@@ -329,7 +329,7 @@ class Test_Event_Query extends Base {
 		$request->set_param( 'gatherpress_event_query', 'upcoming' );
 		$request->set_param( 'orderby', 'datetime' );
 		$request->set_param( 'order', 'asc' );
-		$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
 		$rows = wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' );
 
@@ -395,7 +395,7 @@ class Test_Event_Query extends Base {
 		foreach ( array( 'view', 'edit' ) as $context ) {
 			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 			$request->set_param( 'context', $context );
-			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 			$request->set_param( 'gatherpress_event_query', 'upcoming' );
 			$request->set_param( 'orderby', 'datetime' );
 			$request->set_param( 'order', 'asc' );
@@ -484,7 +484,7 @@ class Test_Event_Query extends Base {
 			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 			$request->set_param( 'context', $context );
 			$request->set_param( 'gatherpress_event_query', 'upcoming' );
-			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
 			$rows = array_column(
 				wp_list_pluck( rest_do_request( $request )->get_data(), 'gatherpress_occurrence' ),
@@ -570,7 +570,7 @@ class Test_Event_Query extends Base {
 		$override = static function ( string $password = '' ) use ( $date ): array {
 			$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
 			$request->set_param( 'gatherpress_event_query', 'upcoming' );
-			$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+			$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
 			if ( '' !== $password ) {
 				$request->set_param( 'password', $password );
@@ -654,18 +654,18 @@ class Test_Event_Query extends Base {
 		$args     = array( 'post_type' => Event::POST_TYPE );
 
 		$this->assertArrayNotHasKey(
-			Query::OCCURRENCES_PARAM,
+			Query::PER_OCCURRENCE_PARAM,
 			$instance->rest_query( $args, $request ),
 			'Failed to assert nothing is added when the request does not say.'
 		);
 
-		$request->set_param( Query::OCCURRENCES_PARAM, 1 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 1 );
 
-		$this->assertTrue( $instance->rest_query( $args, $request )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertTrue( $instance->rest_query( $args, $request )[ Query::PER_OCCURRENCE_PARAM ] );
 
-		$request->set_param( Query::OCCURRENCES_PARAM, 0 );
+		$request->set_param( Query::PER_OCCURRENCE_PARAM, 0 );
 
-		$this->assertFalse( $instance->rest_query( $args, $request )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertFalse( $instance->rest_query( $args, $request )[ Query::PER_OCCURRENCE_PARAM ] );
 	}
 
 	/**
@@ -771,7 +771,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 0 ), // Integer 0 - the critical test case.
-			array( 'gatherpress_occurrences', 0 ), // An explicit off, as the editor sends it.
+			array( 'gatherpress_event_per_occurrence', 0 ), // An explicit off, as the editor sends it.
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -812,7 +812,7 @@ class Test_Event_Query extends Base {
 
 		$result = $instance->rest_query( $initial_args, $request );
 
-		$this->assertFalse( $result['gatherpress_occurrences'], 'An explicit 0 turns each occurrence off.' );
+		$this->assertFalse( $result['gatherpress_event_per_occurrence'], 'An explicit 0 turns each occurrence off.' );
 
 		// Verify that integer 0 value survives array_filter and is in final result.
 		$this->assertArrayHasKey( 'include_unfinished', $result );
@@ -850,8 +850,11 @@ class Test_Event_Query extends Base {
 		$this->assertArrayHasKey( 'include_unfinished', $result );
 		$this->assertSame( 'integer', $result['include_unfinished']['type'] );
 		$this->assertSame( array( 0, 1 ), $result['include_unfinished']['enum'] );
-		$this->assertSame( 'integer', $result['gatherpress_occurrences']['type'] );
-		$this->assertSame( array( 0, 1 ), $result['gatherpress_occurrences']['enum'] );
+		$this->assertSame( 'integer', $result['gatherpress_event_per_occurrence']['type'] );
+		$this->assertSame( array( 0, 1 ), $result['gatherpress_event_per_occurrence']['enum'] );
+
+		// The calendar's list of occurrence rows has this name, so the flag must not.
+		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result );
 
 		// Verify gatherpress_event_query parameter is registered.
 		$this->assertArrayHasKey( 'gatherpress_event_query', $result );
@@ -1270,15 +1273,15 @@ class Test_Event_Query extends Base {
 		$this->assertSame( array( 'datetime' ), $result['orderby'] );
 		$this->assertSame( 'ASC', $result['order'] );
 		$this->assertArrayNotHasKey(
-			'gatherpress_occurrences',
+			'gatherpress_event_per_occurrence',
 			$result,
 			'Unset, so the list shows each occurrence where it does by default.'
 		);
 
-		$block->context['query']['gatherpress_occurrences'] = 0;
+		$block->context['query']['gatherpress_event_per_occurrence'] = 0;
 
 		$this->assertFalse(
-			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_occurrences'],
+			$instance->query_loop_block_query_vars( $query, $block )['gatherpress_event_per_occurrence'],
 			'Each event once, when the block shows repeating events once.'
 		);
 	}
@@ -1299,15 +1302,15 @@ class Test_Event_Query extends Base {
 		);
 
 		$this->assertArrayNotHasKey(
-			Query::OCCURRENCES_PARAM,
+			Query::PER_OCCURRENCE_PARAM,
 			$args( array() ),
 			'Unset, so the list shows each occurrence where it does by default.'
 		);
 		$this->assertFalse(
-			$args( array( Query::OCCURRENCES_PARAM => 0 ) )[ Query::OCCURRENCES_PARAM ],
+			$args( array( Query::PER_OCCURRENCE_PARAM => 0 ) )[ Query::PER_OCCURRENCE_PARAM ],
 			'Each event once, when the block shows repeating events once.'
 		);
-		$this->assertTrue( $args( array( Query::OCCURRENCES_PARAM => 1 ) )[ Query::OCCURRENCES_PARAM ] );
+		$this->assertTrue( $args( array( Query::PER_OCCURRENCE_PARAM => 1 ) )[ Query::PER_OCCURRENCE_PARAM ] );
 	}
 
 	/**
@@ -1577,8 +1580,8 @@ class Test_Event_Query extends Base {
 		$block          = $this->createMock( WP_Block::class );
 		$block->context = array(
 			'query' => array(
-				'gatherpress_event_query' => 'upcoming',
-				'gatherpress_occurrences' => 1,
+				'gatherpress_event_query'          => 'upcoming',
+				'gatherpress_event_per_occurrence' => 1,
 			),
 		);
 		$listed         = static fn(): array => array_map(
@@ -1643,7 +1646,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', 456 ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', 'datetime' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1692,7 +1695,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'past' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', 1 ),
-			array( 'gatherpress_occurrences', 1 ),
+			array( 'gatherpress_event_per_occurrence', 1 ),
 			array( 'orderby', 'date' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1726,7 +1729,7 @@ class Test_Event_Query extends Base {
 		);
 		$this->assertSame( 1, $result['include_unfinished'] );
 		$this->assertTrue(
-			$result['gatherpress_occurrences'],
+			$result['gatherpress_event_per_occurrence'],
 			'The preview lists each occurrence when the block asks.'
 		);
 	}
@@ -1749,7 +1752,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -1774,7 +1777,11 @@ class Test_Event_Query extends Base {
 		$this->assertSame( Event::POST_TYPE, $result['post_type'] );
 		$this->assertArrayNotHasKey( 'gatherpress_event_query', $result );
 		$this->assertArrayNotHasKey( 'include_unfinished', $result );
-		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Unset, the REST default of once each.' );
+		$this->assertArrayNotHasKey(
+			'gatherpress_event_per_occurrence',
+			$result,
+			'Unset, the REST default of once each.'
+		);
 		$this->assertArrayNotHasKey( 'orderby', $result );
 	}
 
@@ -1840,7 +1847,11 @@ class Test_Event_Query extends Base {
 
 		$this->assertSame( 'upcoming', $result['gatherpress_event_query'], 'Should pass through event query type.' );
 		$this->assertSame( 1, $result['include_unfinished'], 'Should pass through include_unfinished.' );
-		$this->assertArrayNotHasKey( 'gatherpress_occurrences', $result, 'Each occurrence by default, so left unset.' );
+		$this->assertArrayNotHasKey(
+			'gatherpress_event_per_occurrence',
+			$result,
+			'Each occurrence by default, so left unset.'
+		);
 		$this->assertSame( array( 'datetime' ), $result['orderby'], 'Should pass through orderBy as array.' );
 		$this->assertSame( 'ASC', $result['order'], 'Should uppercase the order direction.' );
 		$this->assertSame( 10, $result['posts_per_page'], 'Should preserve original query args.' );
@@ -1859,17 +1870,17 @@ class Test_Event_Query extends Base {
 
 		$query_args  = array( 'posts_per_page' => 5 );
 		$block_query = array(
-			'postType'                => 'gatherpress_event',
-			'gatherpress_event_query' => 'past',
-			'include_unfinished'      => 0,
-			'gatherpress_occurrences' => 0,
-			'orderBy'                 => 'datetime',
-			'order'                   => 'desc',
+			'postType'                         => 'gatherpress_event',
+			'gatherpress_event_query'          => 'past',
+			'include_unfinished'               => 0,
+			'gatherpress_event_per_occurrence' => 0,
+			'orderBy'                          => 'datetime',
+			'order'                            => 'desc',
 		);
 
 		$result = $instance->aql_query_vars( $query_args, $block_query, false );
 
-		$this->assertFalse( $result['gatherpress_occurrences'], 'Should pass through the show-once choice.' );
+		$this->assertFalse( $result['gatherpress_event_per_occurrence'], 'Should pass through the show-once choice.' );
 
 		$this->assertSame( 'past', $result['gatherpress_event_query'], 'Should pass through past event query type.' );
 		$this->assertSame( 0, $result['include_unfinished'], 'Should preserve integer 0 value.' );
@@ -1941,7 +1952,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', '' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', '' ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -2012,7 +2023,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', null ),
@@ -2064,7 +2075,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', 'upcoming' ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', 1 ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),
@@ -2430,7 +2441,7 @@ class Test_Event_Query extends Base {
 			array( 'gatherpress_event_query', null ),
 			array( 'exclude_current', null ),
 			array( 'include_unfinished', null ),
-			array( 'gatherpress_occurrences', null ),
+			array( 'gatherpress_event_per_occurrence', null ),
 			array( 'orderby', null ),
 			array( 'shadow_filter', null ),
 			array( 'gatherpress_shadow_source_post_id', 42 ),

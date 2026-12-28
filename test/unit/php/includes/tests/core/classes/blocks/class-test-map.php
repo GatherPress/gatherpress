@@ -1151,7 +1151,7 @@ class Test_Map extends Base {
 		$html = do_blocks(
 			'<!-- wp:query {"queryId":31,"namespace":"gatherpress-event-query","query":{"postType":"gatherpress_event",'
 			. '"perPage":4,"inherit":false,"orderBy":"rand","gatherpress_event_query":"upcoming",'
-			. '"gatherpress_occurrences":1}} --><div class="wp-block-query">'
+			. '"gatherpress_event_per_occurrence":1}} --><div class="wp-block-query">'
 			. '<!-- wp:gatherpress/map {"showQueryLoop":true} /-->'
 			. '<!-- wp:post-template --><!-- wp:post-title /--><!-- /wp:post-template -->'
 			. '</div><!-- /wp:query -->'
@@ -1377,8 +1377,8 @@ class Test_Map extends Base {
 			);
 
 			// So does an upcoming loop set to show each event once.
-			$body['query']['gatherpress_event_query'] = 'upcoming';
-			$body['query']['gatherpress_occurrences'] = false;
+			$body['query']['gatherpress_event_query']          = 'upcoming';
+			$body['query']['gatherpress_event_per_occurrence'] = false;
 
 			$this->assertEqualsCanonicalizing(
 				array( 'Weekly', 'Later' ),
