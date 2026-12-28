@@ -11,6 +11,9 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event\Occurrence\Titles;
+use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -30,6 +33,22 @@ final class Import extends Migrate {
 	 * Enforces a single instance of this class.
 	 */
 	use Singleton;
+
+	/**
+	 * Post meta with one row for each of several values, which importing an event again would add once more.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const REPEATED_META = array( Rules::META_KEY, Titles::META_KEY );
+
+	/**
+	 * Whether each imported event already had each of those, by post ID and meta key.
+	 *
+	 * @since TBD
+	 * @var array<int, array<string, bool>>
+	 */
+	protected array $had_meta = array();
 
 	/**
 	 * Class constructor.
@@ -120,7 +139,80 @@ final class Import extends Migrate {
 	 * @return void
 	 */
 	public function extend(): void {
+		// Runs for each event in the file, which an earlier file of the same import can have added.
+		$this->had_meta = array();
+
 		add_filter( 'add_post_metadata', array( $this, 'run' ), 10, 4 );
+		add_filter( 'add_post_metadata', array( $this, 'keep_meta' ), 10, 3 );
+		add_filter( 'add_comment_metadata', array( $this, 'restore_comment' ), 10, 4 );
+		add_action( 'import_end', array( $this, 'finish' ) );
+	}
+
+	/**
+	 * Leave meta saved after the import alone, such as by a script that goes on to change an imported event.
+	 *
+	 * Hooked to `import_end`.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function finish(): void {
+		remove_filter( 'add_post_metadata', array( $this, 'run' ) );
+		remove_filter( 'add_post_metadata', array( $this, 'keep_meta' ) );
+		remove_filter( 'add_comment_metadata', array( $this, 'restore_comment' ) );
+	}
+
+	/**
+	 * Keep the schedule and earlier titles of an event that is on the site already.
+	 *
+	 * The importer adds the post meta of an event it finds here again, so its
+	 * repeat rules would each be there twice.
+	 *
+	 * Hooked to `add_post_metadata`.
+	 *
+	 * @since TBD
+	 *
+	 * @param  mixed  $check    Whether to allow adding metadata for the given type.
+	 * @param  int    $post_id  ID of the post the metadata is for.
+	 * @param  string $meta_key Metadata key.
+	 *
+	 * @return mixed            False for what the event had before the import, otherwise unchanged.
+	 */
+	public function keep_meta( mixed $check, int $post_id, string $meta_key ): mixed {
+		if ( ! in_array( $meta_key, self::REPEATED_META, true ) ) {
+			return $check;
+		}
+
+		// Looked up once, before the import adds the first of its own.
+		$this->had_meta[ $post_id ][ $meta_key ] ??= metadata_exists( 'post', $post_id, $meta_key );
+
+		return $this->had_meta[ $post_id ][ $meta_key ] ? false : $check;
+	}
+
+	/**
+	 * Give an imported comment back its occurrence, account and terms, instead of saving those as comment meta.
+	 *
+	 * If one can't be saved, the comment keeps it as meta instead of losing it.
+	 * A token in the file is ignored, since whoever made the file knows it.
+	 *
+	 * Hooked to `add_comment_metadata`.
+	 *
+	 * @since TBD
+	 *
+	 * @param  mixed  $check      Whether to allow adding metadata for the given type.
+	 * @param  int    $comment_id ID of the comment the metadata is for.
+	 * @param  string $meta_key   Metadata key.
+	 * @param  mixed  $meta_value Metadata value.
+	 *
+	 * @return mixed              False for those and for a token, so they aren't saved as meta. Unchanged for
+	 *                            other meta, and for one that couldn't be saved.
+	 */
+	public function restore_comment( mixed $check, int $comment_id, string $meta_key, mixed $meta_value ): mixed {
+		return Transfer::is_secret( $meta_key )
+			|| ( Transfer::is_key( $meta_key ) && Transfer::restore( $comment_id, $meta_key, $meta_value ) )
+			? false
+			: $check;
 	}
 
 	/**

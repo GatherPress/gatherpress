@@ -305,8 +305,8 @@ final class Comments {
 	/**
 	 * Record which occurrence a new comment belongs to.
 	 *
-	 * Hooked to `wp_insert_comment`. Imported comments are left to the
-	 * event's first occurrence, since the import can't say which they were for.
+	 * Hooked to `wp_insert_comment`. An imported comment gets its occurrence
+	 * from the file instead, in `Import::restore_comment()`.
 	 *
 	 * @since TBD
 	 *

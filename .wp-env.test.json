@@ -22,6 +22,7 @@
 		"wp-content/plugins/gatherpress-e2e-query-vars": "./test/e2e/plugins/query-vars",
 		"wp-content/plugins/gatherpress-e2e-rsvp-failure": "./test/e2e/plugins/rsvp-failure",
 		"wp-content/plugins/gatherpress-e2e-rsvp-interruption": "./test/e2e/plugins/rsvp-interruption",
-		"wp-content/plugins/gatherpress-e2e-rsvp-lock": "./test/e2e/plugins/rsvp-lock"
+		"wp-content/plugins/gatherpress-e2e-rsvp-lock": "./test/e2e/plugins/rsvp-lock",
+		"wp-content/plugins/wordpress-importer": "https://downloads.wordpress.org/plugin/wordpress-importer.zip"
 	}
 }

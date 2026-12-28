@@ -9,7 +9,12 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Titles;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Import;
+use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -176,6 +181,295 @@ class Test_Import extends Base {
 			10,
 			has_filter( 'add_post_metadata', array( $instance, 'run' ) ),
 			'Failed to assert that the "add_post_metadata" filter was added.'
+		);
+
+		$this->assertSame(
+			10,
+			has_filter( 'add_comment_metadata', array( $instance, 'restore_comment' ) ),
+			'Failed to assert that the "add_comment_metadata" filter was added.'
+		);
+	}
+
+	/**
+	 * Meta saved after the import is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend
+	 * @covers ::finish
+	 *
+	 * @return void
+	 */
+	public function test_finish(): void {
+		$instance = Import::get_instance();
+
+		$instance->extend();
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- As the importer does.
+		do_action( 'import_end' );
+
+		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'run' ) ) );
+		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'keep_meta' ) ) );
+		$this->assertFalse( has_filter( 'add_comment_metadata', array( $instance, 'restore_comment' ) ) );
+	}
+
+	/**
+	 * A token in the file can't be used to change the imported RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 *
+	 * @return void
+	 */
+	public function test_restore_comment_token(): void {
+		$comment_id = (int) $this->factory()->comment->create();
+
+		Import::get_instance()->extend();
+		add_comment_meta( $comment_id, '_gatherpress_rsvp_token', 'known' );
+		add_comment_meta( $comment_id, 'other', 'value' );
+
+		$this->assertSame( array( 'other' ), array_keys( get_comment_meta( $comment_id ) ) );
+	}
+
+	/**
+	 * Importing an event again leaves the schedule and earlier titles it already has.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_meta
+	 *
+	 * @return void
+	 */
+	public function test_keep_meta(): void {
+		$instance = Import::get_instance();
+		$new      = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$existing = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rule     = array(
+			'starts_on' => '2027-01-04',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			'times'     => array( '19:00' ),
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+		);
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $existing, Rules::META_KEY, $rule );
+		$instance->extend();
+
+		foreach ( array( $new, $existing ) as $post_id ) {
+			add_post_meta( $post_id, Rules::META_KEY, $rule );
+			add_post_meta( $post_id, Rules::META_KEY, array( 'starts_on' => '2027-02-01' ) + $rule );
+			add_post_meta( $post_id, Titles::META_KEY, array( 'title' => 'Before' ) );
+			add_post_meta( $post_id, 'other', 'value' );
+		}
+
+		$this->assertCount( 2, get_post_meta( $new, Rules::META_KEY, false ), 'A new event gets every rule.' );
+		$this->assertSame(
+			array( $rule ),
+			get_post_meta( $existing, Rules::META_KEY, false ),
+			'The site keeps its own.'
+		);
+		$this->assertCount( 1, get_post_meta( $existing, Titles::META_KEY, false ), 'It had no earlier titles.' );
+		$this->assertSame( array( 'value' ), get_post_meta( $existing, 'other', false ) );
+
+		$instance->extend();
+		add_post_meta( $new, Rules::META_KEY, $rule );
+		$this->assertCount(
+			2,
+			get_post_meta( $new, Rules::META_KEY, false ),
+			'A second file with the event should not add its rules again.'
+		);
+	}
+
+	/**
+	 * An imported comment is linked to its occurrence, which it keeps once the event's rules are imported.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_restore_occurrence(): void {
+		$link       = Occurrence_Link::get_instance();
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = (int) $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$link->maybe_install();
+		Import::get_instance()->extend();
+
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' );
+		add_comment_meta( $comment_id, 'other', 'value' );
+
+		$this->assertSame(
+			array(),
+			get_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, false ),
+			'The occurrence should not be saved as comment meta.'
+		);
+		$this->assertSame( 'value', get_comment_meta( $comment_id, 'other', true ), 'Other meta should be saved.' );
+
+		// The importer adds the event's dates and rules after its comments.
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2027-01-04 19:00:00',
+				'datetime_end'   => '2027-01-04 20:00:00',
+				'timezone'       => 'UTC',
+			)
+		);
+		add_post_meta(
+			$post_id,
+			Rules::META_KEY,
+			array(
+				'starts_on' => '2027-01-04',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+				'times'     => array( '19:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			)
+		);
+
+		$this->assertSame( '20270104T190000', $link->first_occurrence( $post_id ) );
+		$this->assertSame(
+			'20270111T190000',
+			$link->occurrence_of( $comment_id ),
+			'The RSVP should be for its own occurrence, not the first.'
+		);
+	}
+
+	/**
+	 * Values that aren't an occurrence, and comments that aren't on an event, get no link.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore_occurrence
+	 *
+	 * @dataProvider data_restore_occurrence_refused
+	 *
+	 * @param string $post_type The commented post's type.
+	 * @param mixed  $value     The value in the file.
+	 *
+	 * @return void
+	 */
+	public function test_restore_occurrence_refused( string $post_type, mixed $value ): void {
+		$link       = Occurrence_Link::get_instance();
+		$post_id    = $this->factory()->post->create( array( 'post_type' => $post_type ) );
+		$comment_id = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+
+		$link->maybe_install();
+
+		$this->assertFalse(
+			Import::get_instance()->restore_comment( null, $comment_id, Transfer::OCCURRENCE_KEY, $value ),
+			'The value should not be saved as comment meta.'
+		);
+		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ), 'There should be no link.' );
+	}
+
+	/**
+	 * A comment that doesn't exist gets no link, and its occurrence isn't saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_restore_occurrence_missing(): void {
+		$link       = Occurrence_Link::get_instance();
+		$comment_id = (int) $this->factory()->comment->create();
+
+		wp_delete_comment( $comment_id, true );
+		$link->maybe_install();
+
+		$this->assertFalse(
+			Import::get_instance()->restore_comment( null, $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' )
+		);
+		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ) );
+	}
+
+	/**
+	 * A comment keeps its occurrence as meta when the link can't be saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore
+	 * @covers \GatherPress\Core\Rsvp\Transfer::restore_occurrence
+	 *
+	 * @dataProvider data_restore_occurrence_failed
+	 *
+	 * @param bool $is_ready Whether the links' table exists.
+	 *
+	 * @return void
+	 */
+	public function test_restore_occurrence_failed( bool $is_ready ): void {
+		global $wpdb;
+
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = (int) $this->factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+		$refuse     = static fn( string $query ): string => str_starts_with( $query, 'REPLACE INTO' )
+			? 'REPLACE INTO gatherpress_no_such_table VALUES (1)'
+			: $query;
+
+		Occurrence_Link::get_instance()->maybe_install();
+		Import::get_instance()->extend();
+
+		if ( $is_ready ) {
+			add_filter( 'query', $refuse );
+		} else {
+			delete_option( Occurrence_Link::SCHEMA_OPTION );
+		}
+
+		$suppressed = $wpdb->suppress_errors();
+
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' );
+		$wpdb->suppress_errors( $suppressed );
+		remove_filter( 'query', $refuse );
+
+		$this->assertSame(
+			'20270111T190000',
+			get_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, true )
+		);
+	}
+
+	/**
+	 * Data provider for test_restore_occurrence_failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public static function data_restore_occurrence_failed(): array {
+		return array(
+			'the write fails'        => array( true ),
+			'the table is not there' => array( false ),
+		);
+	}
+
+	/**
+	 * Data provider for test_restore_occurrence_refused.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, mixed}>
+	 */
+	public static function data_restore_occurrence_refused(): array {
+		return array(
+			'not a date'      => array( Event::POST_TYPE, 'tomorrow' ),
+			'a trailing line' => array( Event::POST_TYPE, "20270111T190000\n" ),
+			'not a string'    => array( Event::POST_TYPE, array( '20270111T190000' ) ),
+			'not on an event' => array( 'post', '20270111T190000' ),
 		);
 	}
 
