@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Calendar feeds, and the iCal and Outlook downloads of a repeating event's own link, have the whole series as one repeating entry, rather than only its next occurrence. Canceled occurrences are left out of it, and moved or edited ones show their own details. The download of one occurrence no longer replaces the others in a calendar.

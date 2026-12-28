@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use GatherPress\Core\Calendar\External\Series as Calendar_Series;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -460,13 +461,33 @@ final class Pages {
 	}
 
 	/**
+	 * The link of the page an event's calendar links go under.
+	 *
+	 * On the plain URL, `link()` leaves the event's link as it is, whose
+	 * downloads are the whole series. The occurrence shown there has its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post The event.
+	 *
+	 * @return string The link.
+	 */
+	public function calendar_base( WP_Post $post ): string {
+		$link       = (string) get_permalink( $post );
+		$occurrence = $this->is_plain_page( $post->ID ) ? Current::get_instance()->get( $post->ID ) : null;
+
+		return $occurrence ? self::url( $link, Permalink::key( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
+	}
+
+	/**
 	 * Send a repeating event's plain URL to its next occurrence's page, or show an occurrence on it.
 	 *
 	 * The series isn't an event itself, but holds what its occurrences share, so
 	 * the plain URL, the one people share, goes to its next occurrence, or its last
 	 * once all have ended. A request that has to stay
 	 * on the plain URL, such as a preview, shows that occurrence there, instead of
-	 * the series' first, which for a running series has passed.
+	 * the series' first, which for a running series has passed. An iCal
+	 * download stays too, and gives the whole series.
 	 *
 	 * @since TBD
 	 *
@@ -475,7 +496,9 @@ final class Pages {
 	 * @return void
 	 */
 	protected function show_next( WP_Post $post ): void {
+		// An iCal download of the plain URL is the whole series.
 		$next = get_post_meta( $post->ID, Rules::META_KEY, false )
+			&& ! Calendar_Series::is_download_request()
 			? ( new Event( $post->ID ) )->occurrences()->primary()
 			: null;
 

@@ -988,7 +988,7 @@ class Test_Overrides extends Base {
 	}
 
 	/**
-	 * A change to an occurrence raises the sequence of its entry and of the later ones, which share its UID.
+	 * A change to an occurrence raises the sequence of all of its series' entries, which share a UID.
 	 *
 	 * @since TBD
 	 *
@@ -1001,25 +1001,31 @@ class Test_Overrides extends Base {
 	 * @return void
 	 */
 	public function test_calendar_sequence(): void {
-		$series = $this->series();
+		$series    = $this->series();
+		$overrides = Occurrence_Overrides::get_instance();
 
 		$this->modified( $series, '2030-01-01 10:00:00' );
-		$unchanged = $this->vevent( $series, self::FIRST );
-		$override  = $this->override( $series, self::SECOND );
+		$this->assertSame( '', $overrides->latest_change( $series ), 'No occurrence has changes.' );
+
+		$override = $this->override( $series, self::SECOND );
 
 		$this->modified( $override, '2030-02-01 10:00:00' );
 
-		$this->assertSame( $unchanged, $this->vevent( $series, self::FIRST ), 'An earlier occurrence is as it was.' );
+		$sequence = sprintf( "SEQUENCE:%d\r\n", strtotime( '2030-02-01 10:00:00 UTC' ) - 1577836800 );
 
-		foreach ( array( self::SECOND, self::THIRD ) as $date ) {
+		foreach ( array( self::FIRST, self::SECOND, self::THIRD ) as $date ) {
 			$vevent = $this->vevent( $series, $date );
 
 			$this->assertStringContainsString( 'LAST-MODIFIED:20300201T100000Z', $vevent );
-			$this->assertStringContainsString(
-				sprintf( 'SEQUENCE:%d', strtotime( '2030-02-01 10:00:00 UTC' ) - 1577836800 ),
-				$vevent
-			);
+			$this->assertStringContainsString( $sequence, $vevent );
 		}
+
+		Current_Occurrence::get_instance()->set( $series, array() );
+		$this->assertSame(
+			2,
+			substr_count( ( new External( $series ) )->get_ical_event_string(), $sequence ),
+			'So do the whole series and the changed occurrence in it.'
+		);
 
 		$this->modified( $series, '2030-03-01 10:00:00' );
 
@@ -1038,18 +1044,7 @@ class Test_Overrides extends Base {
 
 		// The first occurrence's changes are the newest, so the order they're looked up in doesn't decide.
 		$this->modified( $this->override( $series, self::FIRST ), '2030-05-01 10:00:00' );
-		$this->assertSame(
-			'2030-05-01 10:00:00',
-			Occurrence_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
-		);
-
-		// The row's own occurrence wins over the one shown for the event.
-		$this->show( $series, self::FIRST );
-		$this->modified( $override, '2030-06-01 10:00:00' );
-		$this->assertSame(
-			'2030-06-01 10:00:00',
-			Occurrence_Overrides::get_instance()->latest_change( $this->row( $series, self::SECOND ) )
-		);
+		$this->assertSame( '2030-05-01 10:00:00', $overrides->latest_change( $series ) );
 
 		// Unpublishing an occurrence's changes still counts.
 		wp_update_post(
@@ -1060,13 +1055,6 @@ class Test_Overrides extends Base {
 		);
 		$this->modified( $override, '2030-07-01 10:00:00' );
 		$this->assertStringContainsString( 'LAST-MODIFIED:20300701T100000Z', $this->vevent( $series, self::SECOND ) );
-
-		Current_Occurrence::get_instance()->set( $series, array() );
-		$this->assertSame(
-			'',
-			Occurrence_Overrides::get_instance()->latest_change( get_post( $series ) ),
-			'With no occurrence shown, no occurrence has changed.'
-		);
 	}
 
 	/**

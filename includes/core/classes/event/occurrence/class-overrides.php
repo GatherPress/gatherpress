@@ -444,52 +444,27 @@ final class Overrides {
 	}
 
 	/**
-	 * When the changes of the occurrence a series is showing, or of an earlier one, were last modified, in GMT.
+	 * When the changes of any of an event's occurrences were last modified, in GMT.
 	 *
-	 * For a calendar entry's sequence. A series' occurrences share one UID, so the
-	 * earlier occurrences count too: without them the sequence would drop as the
-	 * entry moves on from a changed occurrence, and a client ignores an entry whose
-	 * sequence dropped. A draft counts, so that unpublishing an occurrence's changes
-	 * raises the sequence too. Earlier is by the dates the occurrences have, since
-	 * the entry shows one that moved when its new date comes.
+	 * For a calendar entry's sequence. An occurrence with changes of its own is
+	 * part of its series' entry, and one canceled is left out of it, so a change to
+	 * one changes the series. All of its entries have the same sequence, so one
+	 * downloaded alone is never older than the copy a feed gave. A draft counts, so
+	 * that unpublishing an occurrence's changes raises the sequence too.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event post. One carrying an occurrence, as a list row does, shows that occurrence.
+	 * @param int $post_id The event post ID.
 	 *
-	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no occurrence has changes.
 	 */
-	public function latest_change( WP_Post $post ): string {
-		$occurrence = self::shown_occurrence( $post );
-
-		if ( null === $occurrence ) {
-			return '';
-		}
-
-		$own   = strtolower( $occurrence['recurrence_id'] );
-		$moves = array_map(
-			// Written as a slug is, so the two compare.
-			static fn( array $dates ): string => strtr(
-				$dates['start'],
-				array(
-					'-' => '',
-					':' => '',
-					' ' => 't',
-				)
-			),
-			Move::of_occurrences( $post->ID )
+	public function latest_change( int $post_id ): string {
+		$changes = array_map(
+			static fn( int $override_id ): string => (string) ( get_post( $override_id )->post_modified_gmt ?? '' ),
+			$this->overrides_of( $post_id )
 		);
-		$shown  = $moves[ $own ] ?? $own;
-		$latest = '';
 
-		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
-			// Local times, so occurrences in different timezones within a day of each other can sort out of order.
-			if ( (string) $slug === $own || strcmp( (string) ( $moves[ $slug ] ?? $slug ), $shown ) <= 0 ) {
-				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
-			}
-		}
-
-		return $latest;
+		return $changes ? max( $changes ) : '';
 	}
 
 	/**

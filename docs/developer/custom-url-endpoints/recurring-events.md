@@ -1,14 +1,8 @@
 # Recurring events in iCal output
 
-> [!NOTE]
-> GatherPress events can repeat
-> ([#80](https://github.com/GatherPress/gatherpress/issues/80)). The iCal
-> download and the subscribable feeds give a repeating event as one occurrence, its
-> next. This page describes how recurring events work and the shape a series
-> takes in iCal.
-> [#2729](https://github.com/GatherPress/gatherpress/issues/2729) changes the
-> iCal output to this shape and adds per-occurrence calendar links. Update this page
-> when it is merged.
+This page describes how repeating events
+([#80](https://github.com/GatherPress/gatherpress/issues/80)) work, and the
+shape one takes in the iCal downloads and the subscribable feeds.
 
 ## How recurring events work
 
@@ -136,36 +130,76 @@ whether it is canceled. `Event::rules()` returns the series' `Rules`.
 `Occurrence\Current` holds the occurrence a loop row stands for, so the occurrence blocks
 show that occurrence, and `Occurrence\Current::with()` runs code as of a given occurrence.
 The `gatherpress_event_datetimes_saved` action fires when an event's occurrences are
-saved. The iCal generator should read occurrences through this API.
+saved.
 
 ## The iCal shape
 
-When the generator writes rules, each rule becomes **one repeating `VEVENT`
-per time of day**, not one `VEVENT` per occurrence. A subscriber then sees "every Tuesday at 7pm" as a single series in
+Each rule becomes **one repeating `VEVENT` per time of day**, not one `VEVENT`
+per occurrence. A subscriber then sees "every Tuesday at 7pm" as a single series in
 their calendar app, and the feed stays the same size however far ahead the
 series runs. Most series have one rule with one time, so they are one `VEVENT`.
+`Calendar\External\Series_Entry` is one of these entries, and
+`Calendar\External\Series` writes them.
 
 | Model | RFC 5545 | Notes |
 |---|---|---|
 | A rule's date pattern | `RRULE` | One per `VEVENT`. A single-date rule has none. |
-| A rule's time of day | `DTSTART` | Local time with the rule's `TZID`, on the first occurrence the rule produces. |
-| A rule's end date | `UNTIL` in the `RRULE` | In UTC, at the end of the last occurrence. An open-ended rule has no `UNTIL`. |
+| A rule's time of day | `DTSTART` | Local time with the rule's `TZID`, on the first date the pattern gives. |
+| A start date the pattern doesn't give | A `VEVENT` of its own, without an `RRULE` | A rule that starts on a Wednesday and repeats on Fridays also counts the Wednesday. |
+| A rule's end date | `UNTIL` in the `RRULE` | In UTC, at the end of that day. An open-ended rule has no `UNTIL`. |
+| A rule's venue | `LOCATION` | The event's venue for a rule without its own. |
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
-| One occurrence on its own | `RECURRENCE-ID` | The occurrence's key, with the series' `UID`, as in a per-occurrence download. |
+| An occurrence canceled on its own | `EXDATE` | In the `VEVENT` it is left out of. |
+| An occurrence with other changes | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | `RECURRENCE-ID` is the start the rules give it. `DTSTART` and `DTEND` are its own dates, which differ when it moved. |
 
-A per-occurrence download of a canceled occurrence has `STATUS:CANCELLED`. It
-doesn't have the `RECURRENCE-ID` described above yet. When the generator writes rules,
-an occurrence canceled on its own maps to an `EXDATE` in the series' `VEVENT`,
-and an edited or moved one to a second `VEVENT` with the series' `UID` and its
-key as `RECURRENCE-ID`. For a moved one, the key is the start the rules give it,
-and `DTSTART` and `DTEND` are its new dates.
+An event that doesn't repeat is one `VEVENT` with its times in UTC, as before.
+
+### Which file has what
+
+| Request | Gives |
+|---|---|
+| A feed | The whole series, for as long as it has an occurrence that hasn't ended |
+| `/event/<slug>/ical/` and `/event/<slug>/outlook/` | The whole series |
+| `/event/<slug>/<key>/ical/` and `/event/<slug>/<key>/outlook/` | That occurrence, with its series' `UID` and its `RECURRENCE-ID`. A canceled one has `STATUS:CANCELLED`. |
+| `google-calendar` and `yahoo-calendar` | One occurrence, since those forms can't carry a rule. The plain URL's go to the next occurrence's. |
+
+The Add to Calendar block on an occurrence's page links to that occurrence's files.
+
+### `UID`
+
+A calendar finds an entry again by its `UID`, so each has one that stays the same
+for as long as its rule exists:
+
+- The entry that starts first has `gatherpress_{post_ID}`, as an event that
+  doesn't repeat has. An event that starts to repeat keeps its place in
+  subscribed calendars. Past rules are never rewritten, so that entry stays first
+  once the series is under way.
+- The others add their first local start, such as
+  `gatherpress_123_20270104T183000`, or `gatherpress_123_20270104` when all day.
+  Ending a rule doesn't change it. When two rules start at the same time, the later
+  one in the list also gets a number, such as `_2`.
+
+### `SEQUENCE`
+
+Calendars take a newer version of an entry by its `SEQUENCE`, which comes from
+when the event was last modified, or any of its occurrences' changes when those are
+later. All of a series' entries have the same one. Writing rules marks the event as
+modified, also when code does it.
+
+### Time zones
+
+`Calendar\External\Timezone` writes the `VTIMEZONE` for each `TZID` in a file, from
+PHP's time zone data. Clock changes that follow one yearly rule are one repeating
+part. Other changes, such as Morocco's, are listed one by one up to 10 years ahead.
+A fixed offset such as `+05:30` has no name in the time zone database, so its
+`TZID` is `UTC+0530`, with a `VTIMEZONE` that has that one offset. UTC needs no `TZID`.
 
 ### Example
 
 A meetup every Tuesday and Thursday at 7pm in New York, from Tuesday 27 October
 to Thursday 12 November 2026. US clocks go back on 1 November, so the series
-crosses a daylight saving change. `DESCRIPTION` and `LOCATION`, which the
-generator always writes, are left out.
+crosses a daylight saving change. `DESCRIPTION` and `LOCATION`, which GatherPress
+always writes, are left out.
 
 ```text
 BEGIN:VCALENDAR
@@ -177,14 +211,14 @@ BEGIN:DAYLIGHT
 TZOFFSETFROM:-0500
 TZOFFSETTO:-0400
 TZNAME:EDT
-DTSTART:20260308T020000
+DTSTART:20250309T020000
 RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
 END:DAYLIGHT
 BEGIN:STANDARD
 TZOFFSETFROM:-0400
 TZOFFSETTO:-0500
 TZNAME:EST
-DTSTART:20261101T020000
+DTSTART:20251102T020000
 RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
 END:STANDARD
 END:VTIMEZONE
@@ -193,11 +227,11 @@ URL:https://example.org/event/downtown-meetup/
 STATUS:CONFIRMED
 DTSTART;TZID=America/New_York:20261027T190000
 DTEND;TZID=America/New_York:20261027T210000
+RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261113T045959Z
 DTSTAMP:20261020T120000Z
 LAST-MODIFIED:20261020T120000Z
 SEQUENCE:214660800
 SUMMARY:Downtown Meetup
-RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261113T045959Z
 UID:gatherpress_123
 END:VEVENT
 END:VCALENDAR
@@ -232,50 +266,50 @@ These come from RFC 5545. Each one is easy to break by accident.
   start, so in practice it has to match too). A timed series uses
   `EXDATE;TZID=...:20261105T190000`. An all-day series uses
   `DTSTART;VALUE=DATE`, `EXDATE;VALUE=DATE` and an `UNTIL` that is a date, with no
-  `TZID`. The occurrence key is already in these forms, so the generator can
-  write it as it is.
+  `TZID`. The occurrence key is already in these forms, but isn't always the
+  value to write: when a clock change skips an occurrence's time, its key has the
+  time after the gap, and the `RRULE` gives the one in it. `Series_Entry::instance()`
+  has the value for a key.
 - **Give each repeating `VEVENT` its own stable `UID`.** Two `VEVENT`s with the
   same `UID` and no `RECURRENCE-ID` are not allowed, so a series with two rules,
-  or one rule with two times, needs one `UID` for each. A one-off and a
-  single-rule, single-time series keep `gatherpress_{post_ID}`, so existing
-  subscriptions are not duplicated.
-- **Fold every content line at 75 octets.** The generator already does this. An
+  or one rule with two times, needs one `UID` for each.
+- **Fold every content line at 75 octets.** `External::fold_ical_line()` does this. An
   `EXDATE` line with many canceled occurrences goes past the limit quickly.
 
-## What the current generator needs
+- **Don't end an entry at a local time that a clock change repeats.** Calendars read
+  it as the first of the two (§3.3.5), which can be before the start. Near a clock
+  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`.
 
-The iCal output comes from
-[`External::get_ical_event_string()`](../../../includes/core/classes/calendar/external/class-external.php)
-for one event, and
-[`Setup::get_ical_list()`](../../../includes/core/classes/calendar/external/class-setup.php)
-plus `Setup::get_ical_wrap()` for feeds. It emits one `VEVENT` per event, for
-one occurrence. That is right for single events, but these parts assume one event is
-one occurrence:
+## Extending the output
 
-| Now | What a series needs |
-|---|---|
-| Timed events are written in UTC: `DTSTART:20261027T230000Z`. | A named-timezone event writes `DTSTART;TZID=...` in local time. Single events land at the same moment either way, so this can change for every event, not only recurring ones. |
-| An event's or a rule's timezone can be a fixed offset, such as `+05:30`. | A fixed offset has no tz-database name to put in `TZID`, so such a series keeps the UTC form, where `BYDAY` is worked out in UTC and can land on the wrong local weekday near midnight. A repeating series should use a named timezone. |
-| `get_ical_wrap()` writes `VERSION`, `PRODID` and the events. | It also writes one `VTIMEZONE` per `TZID` found in the events. |
-| `get_ical_event_string()` returns one `VEVENT` for the event's current occurrence: the occurrence set with `Occurrence\Current`, or its saved dates. | It returns one `VEVENT` per rule and time of day, with occurrences from the rules and the occurrence API. |
-| `SEQUENCE` is read from `post_modified_gmt`. | A rule written in code may not change the post, so `SEQUENCE` must also move when the rules change. Otherwise subscribed calendars keep showing the old occurrences. |
-| Feeds list each upcoming event once and give a series its next occurrence, through `Occurrence\Current::with()` and `primary()`. | Each series gives its rule `VEVENT`s in place of the next occurrence. The query does not need to change. |
-| The calendar endpoints are per event. | Each occurrence's page gets its own endpoints, such as `/event/<slug>/<Ymd\THis>/ical/`. That file needs `RECURRENCE-ID`, or a calendar app may treat it as replacing the whole series. |
-| The Google and Yahoo links carry one occurrence. | They cannot carry a rule. They keep sending one occurrence, and the iCal and Outlook downloads carry the series. |
+`External::get_ical_event_string()` gives an event's `VEVENT` blocks: the whole
+series, or the one occurrence set with `Occurrence\Current`. `Setup::get_ical_wrap()`
+puts them in a `VCALENDAR` with their `VTIMEZONE`s.
 
-### Extension points
+The `gatherpress_calendar_external_vevent_properties` filter gets the lines of each
+`VEVENT`, so a companion plugin can add, change or remove some. It runs for every
+entry, so look for an `RRULE` or `RECURRENCE-ID` line to tell them apart. Lines are
+folded afterwards.
 
-Keep the signature of `get_ical_event_string()` as it is. The `External` object
-already holds the event, so it can read the rules and occurrences itself.
+```php
+use GatherPress\Core\Calendar\External\External;
 
-With the rule lines, add one filter over the finished list of
-`VEVENT` property lines, so a companion plugin can add, change or remove lines
-without copying the method. Under the
-[hook naming convention](../hooks-naming-convention.md) it belongs to the
-`calendar_external` area, for example
-`gatherpress_calendar_external_vevent_properties`, passing the lines and the
-event post ID. A rule-only filter such as `gatherpress_event_ical_rrule` is
-narrower and does not follow the convention.
+add_filter(
+    'gatherpress_calendar_external_vevent_properties',
+    static function ( array $properties, int $post_id ): array {
+        $topics = get_the_terms( $post_id, 'gatherpress_topic' );
+
+        if ( is_array( $topics ) ) {
+            $names        = array_map( array( External::class, 'escape_ical_text' ), wp_list_pluck( $topics, 'name' ) );
+            $properties[] = 'CATEGORIES:' . implode( ',', $names );
+        }
+
+        return $properties;
+    },
+    10,
+    2
+);
+```
 
 ## Alternatives considered
 
@@ -288,18 +322,20 @@ narrower and does not follow the convention.
   combination of hours and minutes, so it cannot express showtimes like 4:00 PM
   and 6:30 PM. That is why times of day are kept apart from the pattern.
 
-## Open questions
+## Known limits
 
-These change parts of the output and are open for #2729:
-
-- **The `UID` form for a series with several rules or times.** It has to stay
-  the same for as long as the rule exists.
-- **Downloading one occurrence of a series.** A file holding only a `RECURRENCE-ID`
-  component, with no series beside it, is handled differently by different
-  calendar apps. Test it before relying on it.
-- **Corrections that touch past occurrences.** A timezone fixed with the same
-  wall-clock time keeps every key. Whether such a correction may change past
-  occurrences, and so their `VEVENT`s, is not decided.
+- **One occurrence's file.** It holds only a `RECURRENCE-ID` component, with no
+  series beside it. RFC 5545 allows that, and calendar apps differ in how they
+  handle it.
+- **Past occurrences.** One that kept its title through a rename has the series'
+  title in the series' entry. A timezone corrected with the same wall-clock time
+  keeps every key, and changes the past occurrences in a subscriber's calendar.
+- **Rules that overlap.** Rules written in code can give the same occurrence twice.
+  GatherPress shows it once, and a calendar app shows one for each rule, unless the
+  occurrence has changes of its own. The same goes for a rule with times such as 2:30
+  and 3:30 am, on the night a clock change moves the first onto the second.
+- **Venue feeds.** A venue's feed has the whole series, also when some of its rules
+  are at another venue. `LOCATION` says where each is.
 
 ## Related
 

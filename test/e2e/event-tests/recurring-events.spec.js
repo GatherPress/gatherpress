@@ -945,6 +945,67 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 
+	test( "a visitor's calendar gets the whole series, or the one occurrence they download", async ( { page, browser } ) => {
+		await seed();
+
+		await test.step( 'an organizer cancels one occurrence and moves another', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await page.getByRole( 'combobox', { name: 'Occurrence status' } ).selectOption( 'Canceled' );
+			await publish( page );
+			await openOccurrence( page, event.eventId, label( 14 ) );
+			await moveOccurrence( page, scheduleDay( 15 ).label );
+			await publish( page );
+		} );
+
+		const visitor = await view( browser, occurrenceUrl( 21 ) );
+		const local = ( name, offset ) => `${ name };TZID=America/New_York:${ occurrenceKey( offset ) }`;
+		// The entries for this event, each as its lines, since a feed has the site's other events too.
+		const entries = async ( url ) => {
+			const response = await visitor.request.get( url );
+			const calendar = ( await response.text() ).replace( /\r\n[ \t]/g, '' );
+
+			expect( calendar ).toContain( 'BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n' );
+
+			return calendar
+				.split( 'BEGIN:VEVENT\r\n' )
+				.slice( 1 )
+				.map( ( entry ) => entry.split( '\r\n' ) )
+				.filter( ( lines ) => lines.includes( `SUMMARY:${ event.title }` ) );
+		};
+		const uid = `UID:gatherpress_${ event.eventId }`;
+
+		await test.step( "the event's own download and the feed have the series, with those changes", async () => {
+			const plain = new URL( '../ical/', visitor.url() ).href;
+
+			for ( const url of [ plain, '/feed/ical/' ] ) {
+				const [ series, moved, ...others ] = await entries( url );
+
+				expect( others, url ).toHaveLength( 0 );
+				expect( series ).toEqual(
+					expect.arrayContaining( [
+						local( 'DTSTART', 0 ),
+						'RRULE:FREQ=WEEKLY;BYDAY=MO',
+						local( 'EXDATE', 7 ),
+						uid,
+					] ),
+				);
+				expect( moved ).toEqual(
+					expect.arrayContaining( [ local( 'DTSTART', 15 ), local( 'RECURRENCE-ID', 14 ), uid ] ),
+				);
+			}
+		} );
+
+		await test.step( "an occurrence's download has that one alone, as part of its series", async () => {
+			const downloaded = await entries( new URL( 'ical/', visitor.url() ).href );
+
+			expect( downloaded ).toHaveLength( 1 );
+			expect( downloaded[ 0 ] ).toEqual(
+				expect.arrayContaining( [ local( 'DTSTART', 21 ), local( 'RECURRENCE-ID', 21 ), uid ] ),
+			);
+			expect( downloaded[ 0 ].join( '\n' ) ).not.toContain( 'RRULE' );
+		} );
+	} );
+
 	test( 'the frame of each embedded occurrence names its date', async ( { browser } ) => {
 		await seed();
 

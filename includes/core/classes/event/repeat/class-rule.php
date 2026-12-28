@@ -555,6 +555,21 @@ final class Rule {
 	}
 
 	/**
+	 * The first date the rule's pattern gives, which can be later than its start date.
+	 *
+	 * The rule counts its start date even when its pattern doesn't, such as one
+	 * that starts on a Wednesday and repeats on Fridays. It can also be after
+	 * the rule's end date.
+	 *
+	 * @since TBD
+	 *
+	 * @return DateTimeImmutable|null The date at midnight UTC, or null for a rule without a pattern.
+	 */
+	public function first_pattern_date(): ?DateTimeImmutable {
+		return $this->next_pattern_date( $this->starts_on );
+	}
+
+	/**
 	 * The last date the rule produces on or before a date.
 	 *
 	 * @since TBD
