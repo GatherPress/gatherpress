@@ -9,14 +9,16 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
-use GatherPress\Core\Event\Occurrence\Titles;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Import;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Transfer;
+use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
+use WP_Error;
 
 /**
  * Class Test_Import.
@@ -48,6 +50,18 @@ class Test_Import extends Base {
 				'name'     => 'gatherpress_import',
 				'priority' => 10,
 				'callback' => array( $instance, 'extend' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'wp_import_insert_post',
+				'priority' => 10,
+				'callback' => array( $instance, 'note_created' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'wp_import_post_meta',
+				'priority' => 10,
+				'callback' => array( $instance, 'keep_meta' ),
 			),
 		);
 
@@ -208,7 +222,6 @@ class Test_Import extends Base {
 		do_action( 'import_end' );
 
 		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'run' ) ) );
-		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'keep_meta' ) ) );
 		$this->assertFalse( has_filter( 'add_comment_metadata', array( $instance, 'restore_comment' ) ) );
 	}
 
@@ -232,53 +245,119 @@ class Test_Import extends Base {
 	}
 
 	/**
-	 * Importing an event again leaves the schedule and earlier titles it already has.
+	 * An event, occurrence or venue that is on the site already keeps its own dates and settings.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::keep_meta
+	 * @covers ::note_created
+	 *
+	 * @dataProvider data_keep_meta
+	 *
+	 * @param string   $post_type The post type.
+	 * @param string[] $expected  The keys to add to a post that is here already.
 	 *
 	 * @return void
 	 */
-	public function test_keep_meta(): void {
+	public function test_keep_meta( string $post_type, array $expected ): void {
+		$post_id  = $this->factory()->post->create( array( 'post_type' => $post_type ) );
+		$keys     = array(
+			'gatherpress_datetimes',
+			'gatherpress_rule',
+			'_gatherpress_private',
+			'geo_latitude',
+			'_thumbnail_id',
+			'other',
+		);
+		$postmeta = array_map(
+			static fn( string $key ): array => array(
+				'key'   => $key,
+				'value' => '1',
+			),
+			$keys
+		);
+		$kept     = static fn(): array => array_column(
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- As the importer does.
+			apply_filters( 'wp_import_post_meta', $postmeta, $post_id, array() ),
+			'key'
+		);
+
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- As the importer does.
+		do_action( 'wp_import_insert_post', $post_id, 1, array(), array() );
+
+		$this->assertSame( $keys, $kept(), 'A post the import created gets everything.' );
+		$this->assertSame( $expected, $kept(), 'In a second file, it is here already.' );
+	}
+
+	/**
+	 * Data provider for test_keep_meta.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string[]}>
+	 */
+	public function data_keep_meta(): array {
+		$all = array(
+			'gatherpress_datetimes',
+			'gatherpress_rule',
+			'_gatherpress_private',
+			'geo_latitude',
+			'_thumbnail_id',
+			'other',
+		);
+
+		return array(
+			'event'      => array( Event::POST_TYPE, array( '_thumbnail_id', 'other' ) ),
+			'venue'      => array( Venue::POST_TYPE, array( '_thumbnail_id', 'other' ) ),
+			'occurrence' => array( Overrides::POST_TYPE, array( 'geo_latitude', '_thumbnail_id', 'other' ) ),
+			'post'       => array( 'post', $all ),
+		);
+	}
+
+	/**
+	 * Meta that isn't a list is passed on, and a post that couldn't be created isn't remembered.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_meta
+	 * @covers ::note_created
+	 *
+	 * @return void
+	 */
+	public function test_keep_meta_unexpected(): void {
 		$instance = Import::get_instance();
-		$new      = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$existing = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
-		$rule     = array(
-			'starts_on' => '2027-01-04',
-			'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
-			'times'     => array( '19:00' ),
-			'timezone'  => 'UTC',
-			'duration'  => 60,
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$created  = Utility::get_hidden_property( $instance, 'created' );
+
+		$instance->note_created( new WP_Error( 'failed' ) );
+
+		$this->assertSame( $created, Utility::get_hidden_property( $instance, 'created' ) );
+		$this->assertNull( $instance->keep_meta( null, $post_id ) );
+	}
+
+	/**
+	 * An occurrence's setting is stored once, though GatherPress itself writes it while holding a lock.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::run
+	 *
+	 * @return void
+	 */
+	public function test_run_keeps_occurrence_setting_once(): void {
+		$event_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Overrides::POST_TYPE,
+				'post_parent' => $event_id,
+				'post_name'   => '20270111t190000',
+			)
 		);
 
-		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
-		add_post_meta( $existing, Rules::META_KEY, $rule );
-		$instance->extend();
+		Import::get_instance()->extend();
+		add_post_meta( $override_id, 'gatherpress_capacity', 7 );
 
-		foreach ( array( $new, $existing ) as $post_id ) {
-			add_post_meta( $post_id, Rules::META_KEY, $rule );
-			add_post_meta( $post_id, Rules::META_KEY, array( 'starts_on' => '2027-02-01' ) + $rule );
-			add_post_meta( $post_id, Titles::META_KEY, array( 'title' => 'Before' ) );
-			add_post_meta( $post_id, 'other', 'value' );
-		}
-
-		$this->assertCount( 2, get_post_meta( $new, Rules::META_KEY, false ), 'A new event gets every rule.' );
-		$this->assertSame(
-			array( $rule ),
-			get_post_meta( $existing, Rules::META_KEY, false ),
-			'The site keeps its own.'
-		);
-		$this->assertCount( 1, get_post_meta( $existing, Titles::META_KEY, false ), 'It had no earlier titles.' );
-		$this->assertSame( array( 'value' ), get_post_meta( $existing, 'other', false ) );
-
-		$instance->extend();
-		add_post_meta( $new, Rules::META_KEY, $rule );
-		$this->assertCount(
-			2,
-			get_post_meta( $new, Rules::META_KEY, false ),
-			'A second file with the event should not add its rules again.'
-		);
+		$this->assertCount( 1, get_post_meta( $override_id, 'gatherpress_capacity', false ) );
 	}
 
 	/**
@@ -490,10 +569,13 @@ class Test_Import extends Base {
 		$meta_value = 'data';
 		$unique     = true;
 
-		$this->assertNull(
-			$instance->run( $check, $object_id, 'unit-test', $meta_value, $unique ),
-			'Failed to assert that the import would not run for non-existing post_meta keys.'
-		);
+		foreach ( array( null, false, 42 ) as $answer ) {
+			$this->assertSame(
+				$answer,
+				$instance->run( $answer, $object_id, 'unit-test', $meta_value ),
+				'Failed to assert that the import leaves the answer for other post_meta keys as it was.'
+			);
+		}
 
 		$this->assertFalse(
 			$instance->run( $check, $object_id, 'gatherpress_datetimes', $meta_value, $unique ),
@@ -504,7 +586,7 @@ class Test_Import extends Base {
 	/**
 	 * Coverage for run method when import_callback is not set or not callable.
 	 *
-	 * Tests that the method returns null when a pseudopostmeta entry
+	 * Tests that the method returns `$check` when a pseudopostmeta entry
 	 * exists but has no import_callback or a non-callable callback.
 	 *
 	 * @covers ::run
@@ -529,12 +611,12 @@ class Test_Import extends Base {
 		$meta_value = 'test_data';
 		$unique     = true;
 
-		// Tests: return null; (when import_callback is not set).
+		// Tests: return $check; (when import_callback is not set).
 		$result = $instance->run( $check, $object_id, 'test_meta_no_callback', $meta_value, $unique );
 
-		$this->assertNull(
+		$this->assertTrue(
 			$result,
-			'Should return null when import_callback is not set.'
+			'Should return $check when import_callback is not set.'
 		);
 
 		remove_filter( 'gatherpress_pseudo_post_metas', $filter );
@@ -548,12 +630,12 @@ class Test_Import extends Base {
 		};
 		add_filter( 'gatherpress_pseudo_post_metas', $filter_noncallable );
 
-		// Tests: return null; (when import_callback is not callable).
+		// Tests: return $check; (when import_callback is not callable).
 		$result = $instance->run( $check, $object_id, 'test_meta_noncallable', $meta_value, $unique );
 
-		$this->assertNull(
+		$this->assertTrue(
 			$result,
-			'Should return null when import_callback is not callable.'
+			'Should return $check when import_callback is not callable.'
 		);
 
 		remove_filter( 'gatherpress_pseudo_post_metas', $filter_noncallable );

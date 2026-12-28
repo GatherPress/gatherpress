@@ -11,8 +11,7 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use GatherPress\Core\Event\Occurrence\Titles;
-use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Core\Traits\Singleton;
 
@@ -35,20 +34,12 @@ final class Import extends Migrate {
 	use Singleton;
 
 	/**
-	 * Post meta with one row for each of several values, which importing an event again would add once more.
+	 * Posts the import created and hasn't added the meta of yet, by post ID.
 	 *
 	 * @since TBD
-	 * @var string[]
+	 * @var array<int, true>
 	 */
-	const REPEATED_META = array( Rules::META_KEY, Titles::META_KEY );
-
-	/**
-	 * Whether each imported event already had each of those, by post ID and meta key.
-	 *
-	 * @since TBD
-	 * @var array<int, array<string, bool>>
-	 */
-	protected array $had_meta = array();
+	protected array $created = array();
 
 	/**
 	 * Class constructor.
@@ -89,6 +80,10 @@ final class Import extends Migrate {
 
 		add_filter( $hook_name, array( $this, 'prepare' ) );
 		add_action( 'gatherpress_import', array( $this, 'extend' ) );
+
+		// Version 2 of the importer adds no meta to a post that is here already.
+		add_action( 'wp_import_insert_post', array( $this, 'note_created' ) );
+		add_filter( 'wp_import_post_meta', array( $this, 'keep_meta' ), 10, 2 );
 	}
 
 	/**
@@ -139,11 +134,7 @@ final class Import extends Migrate {
 	 * @return void
 	 */
 	public function extend(): void {
-		// Runs for each event in the file, which an earlier file of the same import can have added.
-		$this->had_meta = array();
-
 		add_filter( 'add_post_metadata', array( $this, 'run' ), 10, 4 );
-		add_filter( 'add_post_metadata', array( $this, 'keep_meta' ), 10, 3 );
 		add_filter( 'add_comment_metadata', array( $this, 'restore_comment' ), 10, 4 );
 		add_action( 'import_end', array( $this, 'finish' ) );
 	}
@@ -159,35 +150,70 @@ final class Import extends Migrate {
 	 */
 	public function finish(): void {
 		remove_filter( 'add_post_metadata', array( $this, 'run' ) );
-		remove_filter( 'add_post_metadata', array( $this, 'keep_meta' ) );
 		remove_filter( 'add_comment_metadata', array( $this, 'restore_comment' ) );
 	}
 
 	/**
-	 * Keep the schedule and earlier titles of an event that is on the site already.
+	 * Remember a post the import created, whose meta is all to come from the file.
 	 *
-	 * The importer adds the post meta of an event it finds here again, so its
-	 * repeat rules would each be there twice.
+	 * Creating one can already save some meta, so its meta can't tell.
 	 *
-	 * Hooked to `add_post_metadata`.
+	 * Hooked to `wp_import_insert_post`.
 	 *
 	 * @since TBD
 	 *
-	 * @param  mixed  $check    Whether to allow adding metadata for the given type.
-	 * @param  int    $post_id  ID of the post the metadata is for.
-	 * @param  string $meta_key Metadata key.
+	 * @param mixed $post_id The new post's ID, or a `WP_Error` when it couldn't be created.
 	 *
-	 * @return mixed            False for what the event had before the import, otherwise unchanged.
+	 * @return void
 	 */
-	public function keep_meta( mixed $check, int $post_id, string $meta_key ): mixed {
-		if ( ! in_array( $meta_key, self::REPEATED_META, true ) ) {
-			return $check;
+	public function note_created( mixed $post_id ): void {
+		if ( is_int( $post_id ) ) {
+			$this->created[ $post_id ] = true;
+		}
+	}
+
+	/**
+	 * Keep the dates and settings of an event, occurrence or venue that is on the site already.
+	 *
+	 * The importer leaves the title and content of a post it finds here as they
+	 * are, but adds all its meta again. That would store each setting twice and
+	 * put back the dates the event had in the file.
+	 *
+	 * Hooked to `wp_import_post_meta`.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $postmeta The post's meta in the file, each with a `key` and `value`.
+	 * @param int   $post_id  The ID of the post on this site.
+	 *
+	 * @return mixed The meta to add, without what the post has of its own.
+	 */
+	public function keep_meta( mixed $postmeta, int $post_id ): mixed {
+		$post_type  = (string) get_post_type( $post_id );
+		$is_created = isset( $this->created[ $post_id ] );
+
+		// Another file of the same import can have the post again, and then it's here already.
+		unset( $this->created[ $post_id ] );
+
+		if (
+			$is_created
+			|| ! is_array( $postmeta )
+			|| ! (
+				Overrides::POST_TYPE === $post_type
+				|| post_type_supports( $post_type, Event::SUPPORT )
+				|| post_type_supports( $post_type, Venue::SUPPORT )
+			)
+		) {
+			return $postmeta;
 		}
 
-		// Looked up once, before the import adds the first of its own.
-		$this->had_meta[ $post_id ][ $meta_key ] ??= metadata_exists( 'post', $post_id, $meta_key );
+		$registered = get_registered_meta_keys( 'post', $post_type );
 
-		return $this->had_meta[ $post_id ][ $meta_key ] ? false : $check;
+		return array_filter(
+			$postmeta,
+			static fn( mixed $meta ): bool => ! isset( $registered[ $meta['key'] ?? '' ] )
+				&& ! str_starts_with( ltrim( (string) ( $meta['key'] ?? '' ), '_' ), 'gatherpress_' )
+		);
 	}
 
 	/**
@@ -230,28 +256,29 @@ final class Import extends Migrate {
 	 * @see https://developer.wordpress.org/reference/hooks/add_meta_type_metadata/
 	 * @see https://www.ibenic.com/hook-wordpress-metadata/
 	 *
-	 * @param  null|bool $check      Whether to allow adding metadata for the given type.
-	 * @param  int       $object_id  ID of the object metadata is for.
-	 * @param  string    $meta_key   Metadata key.
-	 * @param  mixed     $meta_value Metadata value. Must be serializable if non-scalar.
+	 * @param  mixed  $check      Null to save the metadata, or what another callback short-circuited it with.
+	 * @param  int    $object_id  ID of the object metadata is for.
+	 * @param  string $meta_key   Metadata key.
+	 * @param  mixed  $meta_value Metadata value. Must be serializable if non-scalar.
 	 *
-	 * @return null|bool             Returning a non-null value will effectively short-circuit the saving
-	 *                               of 'normal' meta data.
+	 * @return mixed              False for a pseudopostmeta, which short-circuits the saving of 'normal' meta data.
+	 *                            Unchanged for any other key, so a write another callback refused stays refused, and
+	 *                            one it did itself isn't done again.
 	 *
 	 * @SuppressWarnings(PHPMD.UnusedFormalParameter)
 	 */
-	public function run( ?bool $check, int $object_id, string $meta_key, $meta_value ): ?bool {
+	public function run( mixed $check, int $object_id, string $meta_key, $meta_value ): mixed {
 		$pseudopostmetas = $this->get_pseudopostmetas();
 
 		if ( ! isset( $pseudopostmetas[ $meta_key ] ) ) {
-			return null;
+			return $check;
 		}
 
 		if (
 			! isset( $pseudopostmetas[ $meta_key ]['import_callback'] ) ||
 			! is_callable( $pseudopostmetas[ $meta_key ]['import_callback'] )
 		) {
-			return null;
+			return $check;
 		}
 
 		/*
