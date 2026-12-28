@@ -119,9 +119,6 @@ final class Import extends Migrate {
 	/**
 	 * Import all custom data.
 	 *
-	 * @since 0.30.0
-	 * @since TBD    Imports the occurrence each comment on a repeating event is for.
-	 *
 	 * @return void
 	 */
 	public function extend(): void {
