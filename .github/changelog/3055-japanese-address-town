@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Address suggestions for a Japanese venue keep the town and chōme, such as 神南一丁目21-3, so two places no longer look alike and the saved address names its town.

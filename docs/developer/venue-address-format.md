@@ -45,7 +45,7 @@ wholesale.
 | Parameter | Type | Description |
 |---|---|---|
 | `$label` | `string` | The composed label (may be empty when the geocoder returned no usable components). |
-| `$components` | `array` | Raw components, each an empty string when absent: `house_number`, `street`, `name`, `locality`, `region`, `postcode`, `country`, `country_code`. |
+| `$components` | `array` | Raw components, each an empty string when absent: `house_number`, `street`, `name`, `locality`, `sublocality`, `region`, `postcode`, `country`, `country_code`. |
 
 The filter returns the label as a string. GatherPress trims the returned value;
 a suggestion whose label ends up empty is dropped from the autocomplete list.
@@ -56,6 +56,11 @@ Notes on the components:
   station, for example). It becomes the street line when the feature has no
   street data.
 - `locality` is the city, falling back to the district and then the county.
+- `sublocality` is a place within the city, Photon's own `locality`, such as a
+  Japanese town and chōme. For a Japanese address (`country_code` `JP`) that
+  has one, the street line is the town followed by the block and building
+  numbers, `神南一丁目21-3`, instead of the translated street line format, as
+  Japanese addresses number blocks within a town rather than name streets.
 - `region` is blanked when it duplicates the locality (city-states like
   Berlin), before either the format strings or this filter see it.
 
