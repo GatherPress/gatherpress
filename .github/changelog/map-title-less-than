@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Query Loop Map shows an event's full title when it has a `<`, such as in "I <3 WordPress".

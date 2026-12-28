@@ -237,4 +237,43 @@ test.describe( 'Venues', () => {
 		await expect( body ).toContainText( '7 Hidden Way' );
 		await visitor.context().close();
 	} );
+
+	test( 'a visitor finds an event on the map of an event list by its full title', async ( { browser } ) => {
+		const { termId } = await createVenue( requestUtils, { title: `Library ${ suffix }`, address: '1 Book Road' } );
+		const query = { postType: 'gatherpress_event', perPage: 5, search: String( suffix ), inherit: false };
+
+		await setVenue( termId );
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ eventId }`,
+			method: 'POST',
+			data: { title: `I <3 <em>Live</em> Q&A ${ suffix }` },
+		} );
+
+		const { id: pageId, link } = await requestUtils.rest( {
+			path: '/wp/v2/pages',
+			method: 'POST',
+			data: {
+				title: 'Where we meet',
+				status: 'publish',
+				content: `<!-- wp:query ${ JSON.stringify( { queryId: 1, query } ) } -->
+<div class="wp-block-query"><!-- wp:gatherpress/map {"showQueryLoop":true} /--></div>
+<!-- /wp:query -->`,
+			},
+		} );
+		const visitor = await visitEvent( browser );
+
+		try {
+			// The map's images come from an outside service, which the test doesn't need.
+			await visitor.route( /tile\.openstreetmap\.org/, ( route ) => route.abort() );
+			await visitor.goto( link );
+
+			const title = `I <3 Live Q&A ${ suffix }`;
+
+			await visitor.getByRole( 'button', { name: title, exact: true } ).click();
+			await expect( visitor.getByRole( 'link', { name: title, exact: true } ) ).toBeVisible();
+		} finally {
+			await visitor.context().close();
+			await requestUtils.rest( { path: `/wp/v2/pages/${ pageId }`, method: 'DELETE', params: { force: true } } );
+		}
+	} );
 } );
