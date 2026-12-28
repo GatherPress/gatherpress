@@ -24,7 +24,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-utility.php:501](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L501)
+- [includes/core/classes/class-utility.php:509](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-utility.php#L509)
 ```php
 apply_filters( 'gatherpress_date_formats', $formats )
 ```
