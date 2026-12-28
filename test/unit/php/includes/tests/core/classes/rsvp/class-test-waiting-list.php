@@ -337,8 +337,6 @@ class Test_Waiting_List extends Base {
 	 * @return void
 	 */
 	public function test_moderating_someone_just_moved_up_frees_their_spot( callable $moderate ): void {
-		global $wpdb;
-
 		$post_id = $this->single( '+1 day' );
 
 		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
@@ -349,14 +347,32 @@ class Test_Waiting_List extends Base {
 		$this->assertFalse( $this->is_attending( $waiting ) );
 		get_the_terms( $waiting, Status::TAXONOMY );
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->update(
-			$wpdb->term_relationships,
-			array( 'term_taxonomy_id' => get_term_by( 'slug', 'attending', Status::TAXONOMY )->term_taxonomy_id ),
-			array(
-				'object_id'        => $waiting,
-				'term_taxonomy_id' => get_term_by( 'slug', 'waiting_list', Status::TAXONOMY )->term_taxonomy_id,
-			)
+		$from = get_term_by( 'slug', 'waiting_list', Status::TAXONOMY )->term_taxonomy_id;
+		$to   = get_term_by( 'slug', 'attending', Status::TAXONOMY )->term_taxonomy_id;
+
+		// As late as another request can: a deletion has started, but the RSVP is still there.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( $from, &$to, $waiting ): string {
+				global $wpdb;
+
+				if ( $to && preg_match( "/^(UPDATE|DELETE FROM) `{$wpdb->comments}`/", $query ) ) {
+					$set = $to;
+					$to  = 0;
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$wpdb->update(
+						$wpdb->term_relationships,
+						array( 'term_taxonomy_id' => $set ),
+						array(
+							'object_id'        => $waiting,
+							'term_taxonomy_id' => $from,
+						)
+					);
+				}
+
+				return $query;
+			}
 		);
 
 		$moderate( $waiting );

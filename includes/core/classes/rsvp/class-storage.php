@@ -294,8 +294,12 @@ final class Storage {
 	 * @return bool True when saved, or false when it fails or the comment is gone.
 	 */
 	private function update_comment( array $args, string $approved ): bool {
-		$keep_moderation = static function ( mixed $data ) use ( $args, $approved ): mixed {
-			$comment_id = (int) $args['comment_ID'];
+		$comment_id  = (int) $args['comment_ID'];
+		$keep_status = static function ( mixed $data, array $comment ) use ( $args, $approved, $comment_id ): mixed {
+			// Another comment, which a plugin updates while this one is saved.
+			if ( $comment_id !== (int) $comment['comment_ID'] ) {
+				return $data;
+			}
 
 			wp_cache_delete( $comment_id, 'comment' );
 
@@ -304,8 +308,8 @@ final class Storage {
 				return new WP_Error( 'gatherpress_rsvp_deleted' );
 			}
 
-			// Unless a `gatherpress_save_rsvp` callback chose the status.
-			if ( is_array( $data ) && $approved === (string) $args['comment_approved'] ) {
+			// Unless a `gatherpress_save_rsvp` callback chose another status.
+			if ( is_array( $data ) && (string) ( $args['comment_approved'] ?? $approved ) === $approved ) {
 				unset( $data['comment_approved'] );
 			}
 
@@ -313,13 +317,13 @@ final class Storage {
 		};
 
 		// Last, so as little time as possible passes before the comment is saved.
-		add_filter( 'wp_update_comment_data', $keep_moderation, PHP_INT_MAX );
+		add_filter( 'wp_update_comment_data', $keep_status, PHP_INT_MAX, 2 );
 
-		$updated = wp_update_comment( $args );
-
-		remove_filter( 'wp_update_comment_data', $keep_moderation, PHP_INT_MAX );
-
-		return false !== $updated;
+		try {
+			return false !== wp_update_comment( $args );
+		} finally {
+			remove_filter( 'wp_update_comment_data', $keep_status, PHP_INT_MAX );
+		}
 	}
 
 	/**

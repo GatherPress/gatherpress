@@ -3198,6 +3198,76 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A comment that a plugin approves while an RSVP is saved is approved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @return void
+	 */
+	public function test_save_leaves_other_comments_alone(): void {
+		$user_id = $this->factory->user->create();
+		$post_id = $this->create_event_with_attendee( 5 );
+		$rsvp    = new Rsvp( $post_id );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+		$other   = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => 0,
+			)
+		);
+
+		add_action(
+			'edit_comment',
+			static function ( $comment_id ) use ( $id, $other ): void {
+				if ( $id === (int) $comment_id ) {
+					wp_update_comment(
+						array(
+							'comment_ID'       => $other,
+							'comment_approved' => 1,
+						)
+					);
+				}
+			}
+		);
+
+		$rsvp->save( $user_id, 'not_attending' );
+
+		$this->assertSame( '1', get_comment( $other )->comment_approved );
+	}
+
+	/**
+	 * A plugin that leaves the approval out as an RSVP is saved doesn't undo a moderator's change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @return void
+	 */
+	public function test_save_without_an_approval_keeps_a_moderators(): void {
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $this->create_event_with_attendee( 5 ) );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+
+		add_filter(
+			'gatherpress_save_rsvp',
+			function ( array $args ) use ( $id ): array {
+				$this->moderate_past_the_cache( $id, 'spam' );
+
+				unset( $args['comment_approved'] );
+
+				return $args;
+			}
+		);
+
+		$rsvp->save( $user_id, 'not_attending' );
+
+		$this->assertSame( 'spam', get_comment( $id )->comment_approved );
+	}
+
+	/**
 	 * A plugin can still hold an RSVP for approval as its attendee changes it.
 	 *
 	 * @since TBD
