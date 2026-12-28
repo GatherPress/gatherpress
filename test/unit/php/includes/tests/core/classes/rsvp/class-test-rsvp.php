@@ -1221,6 +1221,10 @@ class Test_Rsvp extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::save
+	 * @covers ::process
+	 * @covers ::process_locked
+	 * @covers ::find
 	 * @covers ::constrain_rsvp_intent
 	 *
 	 * @return void
