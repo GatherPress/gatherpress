@@ -263,7 +263,7 @@ final class Map {
 
 		// Unless the loop says, a page lists a repeating event once or for each occurrence
 		// on its own, which a REST request doesn't, so the editor's map says which.
-		$attrs['query'][ Query::OCCURRENCES_PARAM ] ??= self::lists_each_occurrence( $attrs['query'] );
+		$attrs['query'][ Query::PER_OCCURRENCE_PARAM ] ??= self::lists_each_occurrence( $attrs['query'] );
 
 		// The Event Query Loop sets up its query vars as the loop starts to render.
 		Event_Query::get_instance()->pre_render_block(

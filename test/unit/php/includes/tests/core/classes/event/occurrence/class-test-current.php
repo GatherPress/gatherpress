@@ -35,7 +35,7 @@ class Test_Current extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $key The occurrence key.
+	 * @param string $key The occurrence's recurrence ID.
 	 *
 	 * @return array<string, string> The occurrence.
 	 */
@@ -134,11 +134,11 @@ class Test_Current extends Base {
 
 		$dates = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'posts_per_page'         => 2,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'posts_per_page'            => 2,
 			)
 		);
 
@@ -571,13 +571,13 @@ class Test_Current extends Base {
 		$format = (string) get_option( 'date_format' );
 		$dates  = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'orderby'                => 'datetime',
-				'order'                  => 'ASC',
-				'posts_per_page'         => 2,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				'posts_per_page'            => 2,
 			)
 		);
 
@@ -640,17 +640,17 @@ class Test_Current extends Base {
 	}
 
 	/**
-	 * An occurrence key without a time is all day.
+	 * A recurrence ID without a time is an all-day occurrence's.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::is_all_day_key
+	 * @covers ::is_all_day_recurrence_id
 	 *
 	 * @return void
 	 */
-	public function test_is_all_day_key(): void {
-		$this->assertTrue( Current_Occurrence::is_all_day_key( '20261218' ) );
-		$this->assertFalse( Current_Occurrence::is_all_day_key( '20261218T190000' ) );
+	public function test_is_all_day_recurrence_id(): void {
+		$this->assertTrue( Current_Occurrence::is_all_day_recurrence_id( '20261218' ) );
+		$this->assertFalse( Current_Occurrence::is_all_day_recurrence_id( '20261218T190000' ) );
 	}
 
 	/**

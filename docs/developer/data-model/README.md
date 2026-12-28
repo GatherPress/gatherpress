@@ -180,9 +180,9 @@ Its state lives in four options: `gatherpress_occurrence_index_schema` (the sche
 
 Front-end event queries that join `gatherpress_events` join the index instead, so a repeating event comes back once per occurrence: upcoming and past lists, the month and date filters, and the calendar. Pagination counts occurrences. The index is joined under the events table's name and has its columns, so every condition on `gatherpress_events`, including one a plugin adds in a later `posts_clauses` callback, applies to each occurrence, and a query grouped by post, such as one filtering by several terms, is grouped by occurrence too. Rows that start at the same moment are ordered by post and occurrence key, in the list's direction.
 
-A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_occurrences` to true, which joins the index itself.
+A query joins the events table when it lists upcoming or past events or filters by event dates. An event query without either, such as a Query Loop listing every event, stays one row per event unless it sets `gatherpress_event_per_occurrence` to true, which joins the index itself.
 
-An Event Query block lists each occurrence as any other list does, unless its **Show Repeating Events Once** option is on, which saves `gatherpress_occurrences` as `0` in the block's `query` attribute. A block without the setting leaves the query's default alone. The editor preview sends REST the value the page uses, so it lists what the page does.
+An Event Query block lists each occurrence as any other list does, unless its **Show Repeating Events Once** option is on, which saves `gatherpress_event_per_occurrence` as `0` in the block's `query` attribute. A block without the setting leaves the query's default alone. The editor preview sends REST the value the page uses, so it lists what the page does.
 
 The calendar counts entries, each post or occurrence, against `gatherpress_calendar_posts_per_page` (500 by default). It selects only each entry's ID and occurrence and loads each post once. An event calendar that reads the occurrence index lists its entries earliest first, so a view past the limit loses its last occurrences. Any other calendar, including an event calendar before the index is built, keeps its Query block's order.
 
@@ -191,7 +191,7 @@ These stay one row per event:
 - Queries for IDs (`fields => ids`), since duplicate IDs carry no occurrences. Reminders, the iCal feed, abilities and `Event\Query::get_events_list()` query IDs.
 - The admin, REST and AJAX requests, feeds (every query while one is served), and an event's own page.
 - Queries for every event at once (`posts_per_page => -1` or `nopaging`), since a row per occurrence of every series can run out of memory.
-- Any query that sets `gatherpress_occurrences` to false (or `0`). Setting it to true (or `1`) turns the index on where it would otherwise be off, including for a query of every event.
+- Any query that sets `gatherpress_event_per_occurrence` to false (or `0`). Setting it to true (or `1`) turns the index on where it would otherwise be off, including for a query of every event.
 
 A one-row-per-event list still reads its upcoming or past filter, its month filter and its date window from the index, since the events table holds only a series' first occurrence: an event is upcoming while any of its occurrences is, and past once any of them is, so a running series appears in both, and it is in a month or window when any of its occurrences overlaps it. Upcoming orders by each event's next occurrence and past by its latest, and each row carries that occurrence as its `gatherpress_occurrence_*` properties, so the Event Date block shows the occurrence the list is about rather than a series' first. A list of every event filtered by a month or date window shows each event's earliest occurrence in it. Events that show the same occurrence are ordered by ID, so pages don't repeat or skip one. The admin's Upcoming and Past counts match.
 
@@ -204,12 +204,12 @@ Until a site's index is built, queries keep using `gatherpress_events`.
 An event post is a series, and an occurrence is one date it takes place. Without repeat rules, an event is a series of one. `Event::occurrences()` returns the event's `Event\Occurrence\Occurrences`, which is where code asks for its occurrences:
 
 - `in_range( $from, $to )` returns the `Event\Occurrence` objects that overlap a range, in start order.
-- `find( $recurrence_id )` returns one occurrence by its key, or `null`.
+- `find( $recurrence_id )` returns one occurrence by its recurrence ID, or `null`.
 - `on_day( $day )` returns the first occurrence that starts on a date in the event's timezone, or `null`.
 - `primary()` returns the series' primary occurrence, the one it shows by default: the first that has not ended, preferring one that is not canceled, or the last when all have ended.
-- The static `Occurrences::recurrence_id( $start, $is_all_day )` builds a key: the local start as `Ymd\THis` (the RFC 5545 `RECURRENCE-ID` form), or the local date as `Ymd` for an all-day occurrence.
+- The static `Occurrences::recurrence_id( $start, $is_all_day )` builds a recurrence ID: the local start as `Ymd\THis` (the RFC 5545 `RECURRENCE-ID` form), or the local date as `Ymd` for an all-day occurrence.
 
-Each occurrence carries its series post ID, its key, its start and end in the event's timezone, whether it lasts all day, and its status (an event status slug, so `is_canceled()` works per occurrence). Today the one occurrence is read from the event's saved dates, in the event's own timezone rather than a viewer's preference, and takes the event's status. The `gatherpress_event_occurrences`, `gatherpress_event_occurrence_by_key` and `gatherpress_event_primary_occurrence` filters let repeat rules supply more occurrences without callers changing.
+Each occurrence carries its series post ID, its recurrence ID, its start and end in the event's timezone, whether it lasts all day, and its status (an event status slug, so `is_canceled()` works per occurrence). Today the one occurrence is read from the event's saved dates, in the event's own timezone rather than a viewer's preference, and takes the event's status. The `gatherpress_event_occurrences`, `gatherpress_event_occurrence_by_recurrence_id` and `gatherpress_event_primary_occurrence` filters let repeat rules supply more occurrences without callers changing.
 
 ### Repeat rules
 
@@ -238,7 +238,7 @@ array(
 
 A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A rule has at most 24 times of day, a limit the `gatherpress_event_rule_max_times` filter can change. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce an occurrence after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
 
-Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A time in a spring-forward gap starts after the gap, and its key uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
+Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A time in a spring-forward gap starts after the gap, and its recurrence ID uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
 
 #### A rule's venue
 

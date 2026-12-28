@@ -738,9 +738,9 @@ final class Rest_Api {
 	 * Name the occurrence an RSVP was saved for, so the announcement can say it.
 	 *
 	 * Two occurrences of one repeating event can share a page. The label is the
-	 * saved occurrence's start, read from the occurrence rather than its key,
-	 * since a moved occurrence can keep its key, and a schedule change during
-	 * the request can move the RSVP to another key.
+	 * saved occurrence's start, read from the occurrence rather than its
+	 * recurrence ID, since a moved occurrence keeps its ID, and a schedule
+	 * change during the request can move the RSVP to another one.
 	 *
 	 * @since TBD
 	 *
@@ -751,7 +751,7 @@ final class Rest_Api {
 	 *                                                kept per occurrence.
 	 *
 	 * @return array<string, mixed> The response, with `occurrence_label` after a save for an occurrence: the start, or
-	 *                              null when no occurrence has the key or the label is empty.
+	 *                              null when no occurrence has the recurrence ID or the label is empty.
 	 */
 	protected function with_occurrence_label(
 		array $response,

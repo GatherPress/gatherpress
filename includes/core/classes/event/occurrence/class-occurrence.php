@@ -33,7 +33,7 @@ final class Occurrence {
 	 * @since TBD
 	 *
 	 * @param int               $series_post_id The event post the occurrence belongs to.
-	 * @param string            $recurrence_id  The occurrence's key within its series.
+	 * @param string            $recurrence_id  The occurrence's recurrence ID, which identifies it within its series.
 	 * @param DateTimeImmutable $start          The start, in the event's timezone.
 	 * @param DateTimeImmutable $end            The end, in the event's timezone.
 	 * @param bool              $is_all_day     Whether the occurrence lasts all day.

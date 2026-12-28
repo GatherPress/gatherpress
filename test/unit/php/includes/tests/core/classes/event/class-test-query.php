@@ -4237,11 +4237,11 @@ class Test_Query extends Base {
 
 		$parents = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'fields'                 => 'id=>parent',
-				'post__in'               => array( $post_id ),
+				'post_type'                 => Event::POST_TYPE,
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'fields'                    => 'id=>parent',
+				'post__in'                  => array( $post_id ),
 			)
 		);
 
@@ -4317,7 +4317,7 @@ class Test_Query extends Base {
 		$joined = array_merge( $pieces, array( 'join' => ' LEFT JOIN ' . Event::table() . ' ON 1=1' ) );
 		$query  = new WP_Query();
 
-		$query->set( Query::OCCURRENCES_PARAM, false );
+		$query->set( Query::PER_OCCURRENCE_PARAM, false );
 
 		$this->assertSame( $joined, $instance->join_occurrence_index( $joined, $query ), 'Turned off.' );
 
@@ -4325,7 +4325,7 @@ class Test_Query extends Base {
 
 		$ids->set( 'post_type', Event::POST_TYPE );
 		$ids->set( 'fields', 'ids' );
-		$ids->set( Query::OCCURRENCES_PARAM, true );
+		$ids->set( Query::PER_OCCURRENCE_PARAM, true );
 
 		$this->assertSame(
 			$pieces,
@@ -4362,20 +4362,20 @@ class Test_Query extends Base {
 		$this->assertFalse(
 			$uses(
 				array(
-					'fields'                 => 'id=>parent',
-					Query::OCCURRENCES_PARAM => true,
+					'fields'                    => 'id=>parent',
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			),
 			'Nor IDs with parents, even when each occurrence is asked for.'
 		);
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => false ) ), 'Turned off.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => false ) ), 'Turned off.' );
 		$this->assertFalse( $uses( array( 'posts_per_page' => -1 ) ), 'Every event at once lists each event once.' );
 		$this->assertFalse( $uses( array( 'nopaging' => true ) ), 'Without paging too.' );
 		$this->assertTrue(
 			$uses(
 				array(
-					'posts_per_page'         => -1,
-					Query::OCCURRENCES_PARAM => true,
+					'posts_per_page'            => -1,
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			),
 			'Unless each occurrence is asked for.'
@@ -4383,14 +4383,14 @@ class Test_Query extends Base {
 		$this->assertTrue(
 			$uses(
 				array(
-					'posts_per_page'         => -1,
-					Query::OCCURRENCES_PARAM => '1',
+					'posts_per_page'            => -1,
+					Query::PER_OCCURRENCE_PARAM => '1',
 				)
 			),
 			"Or '1'."
 		);
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => '0' ) ), "'0' turns it off." );
-		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => '0' ) ), "'0' turns it off." );
+		$this->assertTrue( $uses( array( Query::PER_OCCURRENCE_PARAM => 'maybe' ) ), 'Anything else leaves it on.' );
 
 		// Every query while a feed is served, not just the feed's own.
 		$this->go_to( get_feed_link() );
@@ -4405,11 +4405,11 @@ class Test_Query extends Base {
 
 		set_current_screen( 'edit.php' );
 		$this->assertFalse( $uses( array() ), 'The admin lists events once.' );
-		$this->assertTrue( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Unless asked to.' );
+		$this->assertTrue( $uses( array( Query::PER_OCCURRENCE_PARAM => true ) ), 'Unless asked to.' );
 		set_current_screen( 'front' );
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$this->assertFalse( $uses( array( Query::OCCURRENCES_PARAM => true ) ), 'Not before the index is built.' );
+		$this->assertFalse( $uses( array( Query::PER_OCCURRENCE_PARAM => true ) ), 'Not before the index is built.' );
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
 	}
 
@@ -4427,7 +4427,7 @@ class Test_Query extends Base {
 		$requested = static function ( $value ) use ( $instance ): ?bool {
 			$query = new WP_Query();
 
-			$query->set( Query::OCCURRENCES_PARAM, $value );
+			$query->set( Query::PER_OCCURRENCE_PARAM, $value );
 
 			return Utility::invoke_hidden_method( $instance, 'requested_occurrences', array( $query ) );
 		};
@@ -4543,10 +4543,10 @@ class Test_Query extends Base {
 		$shown = static function ( string $type ) use ( $newer ): string {
 			$rows = ( new WP_Query(
 				array(
-					'post_type'              => Event::POST_TYPE,
-					Query::EVENT_QUERY_PARAM => $type,
-					Query::OCCURRENCES_PARAM => false,
-					'post__in'               => array( $newer ),
+					'post_type'                 => Event::POST_TYPE,
+					Query::EVENT_QUERY_PARAM    => $type,
+					Query::PER_OCCURRENCE_PARAM => false,
+					'post__in'                  => array( $newer ),
 				)
 			) )->posts;
 
@@ -4600,10 +4600,10 @@ class Test_Query extends Base {
 		$series = $this->running_event( 14 );
 		$list   = static fn( bool $per_date ): array => ( new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $series ),
-				'posts_per_page'         => -1,
-				Query::OCCURRENCES_PARAM => $per_date,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $series ),
+				'posts_per_page'            => -1,
+				Query::PER_OCCURRENCE_PARAM => $per_date,
 			)
 		) )->posts;
 
@@ -4621,9 +4621,9 @@ class Test_Query extends Base {
 			1,
 			( new WP_Query(
 				array(
-					'post_type'              => 'page',
-					'post__in'               => array( $page ),
-					Query::OCCURRENCES_PARAM => true,
+					'post_type'                 => 'page',
+					'post__in'                  => array( $page ),
+					Query::PER_OCCURRENCE_PARAM => true,
 				)
 			) )->posts,
 			'Other post types are left alone.'
@@ -4824,11 +4824,11 @@ class Test_Query extends Base {
 		);
 		$window       = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
-				'date_query'             => array(
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
+				'date_query'                => array(
 					array(
 						'year'     => (int) $later->format( 'Y' ),
 						'monthnum' => (int) $later->format( 'n' ),
@@ -4877,10 +4877,10 @@ class Test_Query extends Base {
 		$post_id = $this->weekly_event();
 		$next    = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
 			)
 		);
 		$date    = Current_Occurrence::from_post( $next->posts[0] );
@@ -4902,10 +4902,10 @@ class Test_Query extends Base {
 
 		$again = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
 			)
 		);
 
@@ -4933,15 +4933,15 @@ class Test_Query extends Base {
 		$second = $this->weekly_event();
 		$page   = static fn( int $paged ): WP_Query => new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $first, $second ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
-				'orderby'                => 'datetime',
-				'order'                  => 'ASC',
-				'fields'                 => 'ids',
-				'posts_per_page'         => 1,
-				'paged'                  => $paged,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $first, $second ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				'fields'                    => 'ids',
+				'posts_per_page'            => 1,
+				'paged'                     => $paged,
 			)
 		);
 		$one    = $page( 1 );
@@ -4974,10 +4974,10 @@ class Test_Query extends Base {
 		$list    = static fn( array $args ): WP_Query => new WP_Query(
 			array_merge(
 				array(
-					'post_type'              => Event::POST_TYPE,
-					'post__in'               => array( $post_id ),
-					Query::EVENT_QUERY_PARAM => 'all',
-					Query::OCCURRENCES_PARAM => false,
+					'post_type'                 => Event::POST_TYPE,
+					'post__in'                  => array( $post_id ),
+					Query::EVENT_QUERY_PARAM    => 'all',
+					Query::PER_OCCURRENCE_PARAM => false,
 				),
 				$args
 			)
@@ -5263,12 +5263,12 @@ class Test_Query extends Base {
 
 		$this->assertSame(
 			array( $primary ),
-			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
 			'An upcoming list of each event once.'
 		);
 		$this->assertContains(
 			$next,
-			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => true ) ) ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => true ) ) ),
 			'A list of each occurrence keeps the canceled one.'
 		);
 
@@ -5317,7 +5317,7 @@ class Test_Query extends Base {
 		$this->assertSame( $later, ( new Event( $series ) )->occurrences()->primary()->recurrence_id );
 		$this->assertSame(
 			array( $later ),
-			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
 			'The one that goes ahead.'
 		);
 
@@ -5331,7 +5331,7 @@ class Test_Query extends Base {
 
 		$this->assertEqualsCanonicalizing(
 			array( $later, ( new Event( $other ) )->occurrences()->primary()->recurrence_id ),
-			$shown( new WP_Query( $list + array( Query::OCCURRENCES_PARAM => false ) ) ),
+			$shown( new WP_Query( $list + array( Query::PER_OCCURRENCE_PARAM => false ) ) ),
 			'Both rules in one list.'
 		);
 	}
@@ -5399,18 +5399,18 @@ class Test_Query extends Base {
 	protected function upcoming_once( array $post_ids, array $args = array() ): WP_Query {
 		return new WP_Query(
 			$args + array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => $post_ids,
-				'orderby'                => 'datetime',
-				'order'                  => 'ASC',
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => false,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => $post_ids,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => false,
 			)
 		);
 	}
 
 	/**
-	 * The occurrence each row of a list shows, by its key.
+	 * The occurrence each row of a list shows, by its recurrence ID.
 	 *
 	 * @since TBD
 	 *
@@ -5598,8 +5598,8 @@ class Test_Query extends Base {
 		$every = $this->upcoming_once(
 			array( $series ),
 			array(
-				Query::OCCURRENCES_PARAM => true,
-				'posts_per_page'         => 100,
+				Query::PER_OCCURRENCE_PARAM => true,
+				'posts_per_page'            => 100,
 			)
 		);
 

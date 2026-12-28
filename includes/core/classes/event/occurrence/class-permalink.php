@@ -18,15 +18,15 @@ use GatherPress\Core\Event;
 /**
  * Class Permalink.
  *
- * The key in an occurrence's URL is the date it has, so the URL of one that
- * moved shows its new date. Its recurrence ID, which its RSVPs, comments and
- * changes are kept by, stays the date its schedule gives it. The two differ only
- * for an occurrence that moved on its own.
+ * An occurrence's URL key is the date it has, so the URL of one that moved
+ * shows its new date. Its recurrence ID, which its RSVPs, comments and changes
+ * are kept by, stays the date its schedule gives it. The two differ only for an
+ * occurrence that moved on its own.
  *
- * A date's key belongs to the first occurrence that had it, as long as the
+ * A date's URL key belongs to the first occurrence that had it, as long as the
  * schedule has that one. So a link with it doesn't lead to another occurrence,
- * even once the first one moved on. One that moves to a date whose key is
- * another's keeps its recurrence ID in its URL.
+ * even once the first one moved on. One that moves to a date whose URL key
+ * is another's keeps its recurrence ID in its URL.
  *
  * @since TBD
  */
@@ -42,14 +42,14 @@ final class Permalink {
 	const META_KEY = 'gatherpress_occurrence_url_keys';
 
 	/**
-	 * The key in an occurrence's URL.
+	 * An occurrence's URL key.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return string The key: the date the occurrence moved to, if that is its own, or its recurrence ID.
+	 * @return string The URL key: the date the occurrence moved to, if that is its own, or its recurrence ID.
 	 */
 	public static function key( int $post_id, string $recurrence_id ): string {
 		$id       = strtolower( $recurrence_id );
@@ -70,7 +70,7 @@ final class Permalink {
 	}
 
 	/**
-	 * An occurrence's URL: the event's link with the occurrence's key.
+	 * An occurrence's URL: the event's link with the occurrence's URL key.
 	 *
 	 * @since TBD
 	 *
@@ -84,12 +84,12 @@ final class Permalink {
 	}
 
 	/**
-	 * The occurrence a key names: by its recurrence ID, the date it moved to, or one it had moved to before.
+	 * The occurrence a URL key names: by its recurrence ID, the date it moved to, or one it had moved to before.
 	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
-	 * @param string $key   The key from a URL.
+	 * @param string $key   The URL key.
 	 *
 	 * @return Occurrence|null The occurrence, or null if the key names none the event has.
 	 */
@@ -101,12 +101,12 @@ final class Permalink {
 	}
 
 	/**
-	 * The recurrence ID of the occurrence a key names.
+	 * The recurrence ID of the occurrence a URL key names.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id The event post ID.
-	 * @param string $key     The key from a URL.
+	 * @param string $key     The URL key.
 	 *
 	 * @return string The recurrence ID, or the key itself when it names none the event has.
 	 */
@@ -115,11 +115,11 @@ final class Permalink {
 	}
 
 	/**
-	 * The local day a key names.
+	 * The local day a URL key names.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $key A key, `Ymd` or `Ymd\THis`.
+	 * @param string $key A URL key, `Ymd` or `Ymd\THis`.
 	 *
 	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key or time.
 	 */
@@ -139,7 +139,7 @@ final class Permalink {
 	}
 
 	/**
-	 * Give an occurrence the key of the date it moved to, so links with it lead to the occurrence from now on.
+	 * Give an occurrence the URL key of the date it moved to, so links with it lead to the occurrence from now on.
 	 *
 	 * @since TBD
 	 *
@@ -164,12 +164,12 @@ final class Permalink {
 	}
 
 	/**
-	 * Keep each key with its occurrence after a schedule change gave occurrences new recurrence IDs.
+	 * Keep each URL key with its occurrence after a schedule change gave occurrences new recurrence IDs.
 	 *
 	 * @since TBD
 	 *
 	 * @param int                   $post_id The event post ID.
-	 * @param array<string, string> $map     Each carried occurrence's old ID to its new one.
+	 * @param array<string, string> $map     Each carried occurrence's old recurrence ID to its new one.
 	 *
 	 * @return void
 	 */
@@ -181,7 +181,7 @@ final class Permalink {
 			update_post_meta( $post_id, self::META_KEY, $carried );
 		}
 
-		// A change of timezone, or to all day, gives a moved occurrence another key.
+		// A change of timezone, or to all day, gives a moved occurrence another URL key.
 		foreach ( ( new Event( $post_id ) )->occurrences()->moved() as $occurrence ) {
 			self::remember( $occurrence );
 		}
@@ -194,7 +194,7 @@ final class Permalink {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return array<int|string, string> Each occurrence's recurrence ID, by the key of the date it moved to.
+	 * @return array<int|string, string> Each occurrence's recurrence ID, by the URL key of the date it moved to.
 	 */
 	private static function remembered( int $post_id ): array {
 		$url_keys = get_post_meta( $post_id, self::META_KEY, true );
@@ -204,13 +204,13 @@ final class Permalink {
 	}
 
 	/**
-	 * The key of the date an occurrence has.
+	 * The URL key of the date an occurrence has.
 	 *
 	 * @since TBD
 	 *
 	 * @param Occurrence $occurrence The occurrence.
 	 *
-	 * @return string The key, `Ymd` for an all-day occurrence or `Ymd\THis`.
+	 * @return string The URL key, `Ymd` for an all-day occurrence or `Ymd\THis`.
 	 */
 	private static function key_for( Occurrence $occurrence ): string {
 		return Occurrences::recurrence_id( $occurrence->start, $occurrence->is_all_day );

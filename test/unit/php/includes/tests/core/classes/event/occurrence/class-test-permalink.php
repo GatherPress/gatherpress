@@ -49,7 +49,7 @@ class Test_Permalink extends Base {
 	}
 
 	/**
-	 * A moved occurrence's key is its new date, and each it had still names it.
+	 * A moved occurrence's URL key is its new date, and each it had still names it.
 	 *
 	 * @since TBD
 	 *
@@ -203,7 +203,7 @@ class Test_Permalink extends Base {
 	}
 
 	/**
-	 * An all-day occurrence's key is a day.
+	 * An all-day occurrence's URL key is a day.
 	 *
 	 * @since TBD
 	 *

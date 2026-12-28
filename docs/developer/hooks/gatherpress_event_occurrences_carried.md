@@ -6,7 +6,7 @@ Filters whether what's bound to a repeating event's occurrences followed them ov
 Part of the schedule's write, so false or a WP_Error undoes it.
 
 
-moved.
+when none moved.
 
 ## Auto-generated Example
 
@@ -31,8 +31,8 @@ add_filter(
 
 - *`bool`* `true|WP_Error|false` $carried  True so far, or why something couldn't follow. Other variable names: `$true`
 - *`int`* `$post_id` The event post ID.
-- `array<string,` string> $map      Each carried occurrence's old ID to its new one. Empty when none Other variable names: `$map`
-- `string|null` $previous The first occurrence's ID before the change. Other variable names: `$first_id`
+- `array<string,` string> $map      Each carried occurrence's old recurrence ID to its new one. Empty Other variable names: `$map`
+- `string|null` $previous The first occurrence's recurrence ID before the change. Other variable names: `$first_id`
 
 ## Returns
 

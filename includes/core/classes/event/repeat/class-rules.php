@@ -852,8 +852,8 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first occurrence.
 	 *
-	 * Rows whose occurrences could share a key, or more rows than `gatherpress_event_rule_max_count` allows, are
-	 * refused.
+	 * Rows whose occurrences could share a recurrence ID, or more rows than `gatherpress_event_rule_max_count`
+	 * allows, are refused.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
 	 * are kept as they were. If the old rows can't be deleted, nothing
@@ -982,15 +982,15 @@ final class Rules {
 	}
 
 	/**
-	 * Whether two of the rows can give two different occurrences one key.
+	 * Whether two of the rows can give two different occurrences one recurrence ID.
 	 *
-	 * An occurrence's key is its link and its RSVPs' identity, so it must name one occurrence.
+	 * An occurrence's RSVPs, comments and changes are kept by its recurrence ID, so it must name one occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<int, array<string, mixed>> $rows The rows, already validated.
 	 *
-	 * @return bool True when two rows can share a key.
+	 * @return bool True when two rows can share a recurrence ID.
 	 */
 	protected function has_shared_keys( array $rows ): bool {
 		$rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) ) );
@@ -1008,10 +1008,10 @@ final class Rules {
 	}
 
 	/**
-	 * Whether two rules can give two different occurrences one key.
+	 * Whether two rules can give two different occurrences one recurrence ID.
 	 *
-	 * A key is a local date and time, so it names one moment only within one
-	 * timezone. Rules in different timezones can share a key when their occurrences
+	 * A recurrence ID is a local date and time, so it names one moment only within
+	 * one timezone. Rules in different timezones can share one when their occurrences
 	 * overlap. When one ends the day before the other starts, as after a
 	 * schedule change, only a skipped local time that moves the last date's
 	 * showtimes onto the next date can, so the dates around the change are
@@ -1022,7 +1022,7 @@ final class Rules {
 	 * @param Rule $a One rule.
 	 * @param Rule $b The other rule.
 	 *
-	 * @return bool True when the rules can share a key.
+	 * @return bool True when the rules can share a recurrence ID.
 	 */
 	protected static function can_share_key( Rule $a, Rule $b ): bool {
 		if ( $a->timezone->getName() === $b->timezone->getName() ) {
@@ -1046,7 +1046,7 @@ final class Rules {
 	}
 
 	/**
-	 * Whether two rules give a key to two different moments around a date.
+	 * Whether two rules give one recurrence ID to two different moments around a date.
 	 *
 	 * @since TBD
 	 *
@@ -1054,7 +1054,7 @@ final class Rules {
 	 * @param Rule              $second The other rule.
 	 * @param DateTimeImmutable $date   The date, at midnight UTC.
 	 *
-	 * @return bool True when a key names two moments.
+	 * @return bool True when a recurrence ID names two moments.
 	 */
 	protected static function shares_key_near( Rule $first, Rule $second, DateTimeImmutable $date ): bool {
 		$from    = $date->modify( '-1 day' );

@@ -855,6 +855,51 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( "a member can't read the venue an organizer drafts for one occurrence", async ( { page, browser } ) => {
+		const title = `Back Room ${ Date.now() }`;
+		const room = await createVenue( requestUtils, { title, address: '3 Side Alley' } );
+
+		venueIds.push( room.id );
+		await seed( [], { content: VENUE_BLOCK } );
+		await openOccurrence( page, event.eventId, label( 7 ) );
+		await openPanel( page, 'Venue settings' );
+
+		const picker = page.getByRole( 'combobox', { name: 'Choose a Venue' } );
+
+		await picker.click();
+		await picker.fill( title );
+		await page.getByRole( 'option', { name: title } ).click();
+		await page.getByRole( 'button', { name: 'Save draft' } ).click();
+		await expect( page.getByTestId( 'snackbar' ).filter( { hasText: /draft saved/i } ) ).toBeVisible();
+
+		// The draft's venue, as WordPress lists the terms of one post.
+		const path = '/wp/v2/_gatherpress_venue';
+		const post = await page.evaluate( () => window.wp.data.select( 'core/editor' ).getCurrentPostId() );
+		const organizers = await requestUtils.rest( { path, params: { post } } );
+
+		expect( organizers.map( ( { id } ) => id ) ).toEqual( [ room.termId ] );
+
+		const member = await view( browser, occurrenceUrl( 7 ), 'Member' );
+
+		await expect( member.getByText( title ) ).toHaveCount( 0 );
+
+		// Without its nonce, WordPress would answer the member as someone logged out.
+		const nonce = await ( await member.request.get( '/wp-admin/admin-ajax.php?action=rest-nonce' ) ).text();
+
+		expect( nonce, 'The member gets a REST nonce' ).toMatch( /^[0-9a-f]{10}$/ );
+
+		const response = await member.request.get( '/', {
+			params: { rest_route: path, post },
+			headers: { 'X-WP-Nonce': nonce },
+		} );
+		const body = await response.text();
+
+		expect( response.status() ).toBe( 403 );
+		// Refused for the post, not for the nonce, which WordPress answers with a 403 too.
+		expect( JSON.parse( body ).code ).toBe( 'rest_forbidden_context' );
+		expect( body ).not.toContain( title );
+	} );
+
 	test( 'an organizer renames a series under way, and chooses whether its past occurrences are renamed too', async ( { page, browser } ) => {
 		await seed( [], { first: -42 } );
 

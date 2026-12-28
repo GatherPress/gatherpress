@@ -592,16 +592,16 @@ class Test_Waiting_List extends Base {
 			array( $post_id, $date, 1 )
 		);
 		// One occurrence of the event that has already ended.
-		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
+		$past = static fn( ?Occurrence $occurrence, int $post_id, string $wanted ): ?Occurrence => $ended === $wanted
 			? new Occurrence(
 				$post_id,
-				$key,
+				$wanted,
 				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
 				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
 			)
 			: $occurrence;
 
-		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
+		add_filter( 'gatherpress_event_occurrence_by_recurrence_id', $past, 10, 3 );
 		add_filter( 'query', $deny );
 
 		foreach (
@@ -616,7 +616,7 @@ class Test_Waiting_List extends Base {
 		}
 
 		remove_filter( 'query', $deny );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
+		remove_filter( 'gatherpress_event_occurrence_by_recurrence_id', $past, 10 );
 
 		$this->assertTrue( $queued( $series, $first ), 'Failed to assert a busy fill is tried again.' );
 		$this->assertFalse(

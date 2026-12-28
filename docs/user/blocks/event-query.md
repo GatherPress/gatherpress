@@ -14,7 +14,7 @@ GatherPress includes a block-variation of the `core/query` block, called _Event 
 5. Allows to select for the inclusion or exclusion of **started, but not yet finished, events**.
 6. Allows to limit the list to a **date range**: this month, next month, this year, last year, or a custom start and end date. Presets follow the current date, so "Next month" always means the month after today. The range works together with the upcoming or past choice, so **Upcoming** with **This year** shows the rest of this year, and **Past** with **Last year** shows all of last year's events. Pair it with the **Query Total** block for a line like "We had 123 events in 2025".
 7. Allows to list a recurring event once, on its next date, with the **Show Repeating Events Once** toggle. When it is off, the list has an entry for each date. See [Recurring events](../recurring-events.md).
-8. If used within a `gatherpress_event` post, an editor can choose to **"Exclude** (the) **current Event"**
+8. If used within a `gatherpress_event` post, an editor can choose to **"Exclude** (the) **current Event"**. On the page of one date of a recurring event, this hides all of that event's dates from the list, not only the date shown, so the list shows other events only.
 9. Allows for **custom ordering** (`ORDER BY`) of the events by:
    - datetime (default)
    - random

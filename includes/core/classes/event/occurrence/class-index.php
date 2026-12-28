@@ -29,7 +29,7 @@ use WP_Post;
  * The index is a cache. Rules and the saved dates are the source of truth,
  * any event's rows can be rebuilt from them at any time, and nothing should
  * key on a row: per-occurrence pages and RSVPs find an occurrence by the series and its
- * key through `Occurrences::find()`, so an occurrence past the horizon needs no row.
+ * recurrence ID through `Occurrences::find()`, so an occurrence past the horizon needs no row.
  * Rows hold occurrences only, never post content. Past rows are kept as history,
  * and future rows reach only as far as the horizon, so an open-ended series
  * never fills the table. One row past it, marked `past_horizon`, holds the next occurrence
@@ -648,8 +648,8 @@ final class Index {
 	/**
 	 * Create or update the current site's index table.
 	 *
-	 * The key is the event, the occurrence's key and its start, so an
-	 * occurrence is stored once however often it is written.
+	 * The primary key is the event, the occurrence's recurrence ID and its
+	 * start, so an occurrence is stored once however often it is written.
 	 *
 	 * @since TBD
 	 *
@@ -686,7 +686,7 @@ final class Index {
 	 * Fill the index from the events table.
 	 *
 	 * An event without rules is exactly its row in the events table, so one
-	 * statement copies all of them, building each key from its local start
+	 * statement copies all of them, building each recurrence ID from its local start
 	 * with string functions that MySQL, MariaDB and SQLite share. Their
 	 * statuses follow, since which of several an event shows is known only to PHP.
 	 *
@@ -1315,7 +1315,7 @@ final class Index {
 		 *
 		 * Lists and calendars show a repeating event's occurrences up to this far
 		 * ahead. A longer horizon stores more rows; occurrences beyond it still
-		 * resolve by key for per-occurrence pages, show on calendars as projected occurrences, and
+		 * resolve by recurrence ID for per-occurrence pages, show on calendars as projected occurrences, and
 		 * take no RSVPs until the horizon reaches them. The Repeat schedule
 		 * panel's change preview lists occurrences this far ahead of the first occurrence
 		 * it compares.
