@@ -216,7 +216,7 @@ final class Setup {
 	 * hardcoding a post type slug.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Tells the editor whether the user moderates RSVPs.
+	 * @since 0.37.4    Tells the editor whether the user moderates RSVPs.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *

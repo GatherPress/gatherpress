@@ -857,7 +857,7 @@ class Test_Setup extends Base {
 	/**
 	 * A password-protected venue's page neither links nor negotiates to its feed without the password.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::alternate_links
 	 * @covers ::collect_singular_tax_like_alternate_links

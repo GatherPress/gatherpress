@@ -702,7 +702,7 @@ final class Rest_Api {
 	 *
 	 * Only someone who moderates RSVPs can keep a removed member from RSVPing again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param Rsvp $rsvp  The event's RSVPs.
 	 * @param bool $block Whether the request asks for a removal to keep the member from RSVPing again.
@@ -729,7 +729,7 @@ final class Rest_Api {
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.2 Sends the roster without IDs, times or identity details to whoever cannot edit the event.
-	 * @since TBD    With `block`, from someone who moderates RSVPs, an organizer's removal keeps the member from
+	 * @since 0.37.4    With `block`, from someone who moderates RSVPs, an organizer's removal keeps the member from
 	 *               RSVPing again.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.

@@ -2553,7 +2553,7 @@ class Test_Rest_Api extends Base {
 	 * The session works for whoever can view the event, so without the password
 	 * the change is refused, and once it is entered the change goes through.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::rsvp_route
 	 * @covers ::update_rsvp
 	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
@@ -2620,7 +2620,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests a session cannot change an RSVP once its event is set back to draft.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::rsvp_route
 	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
 	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
@@ -2930,7 +2930,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests a member cannot bring back an RSVP a moderator took off the list.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::update_rsvp
 	 * @dataProvider data_moderated_rsvp_statuses
 	 *
@@ -2966,7 +2966,7 @@ class Test_Rest_Api extends Base {
 	 *
 	 * The route lets in only callers who can, so this calls the method directly.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::update_rsvp
 	 *
 	 * @return void
@@ -2995,7 +2995,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests an organizer managing attendees adds back a member a moderator took off the list by bringing back the RSVP.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::update_rsvp
 	 *
 	 * @return void
@@ -3035,7 +3035,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Tests only someone who moderates RSVPs can keep a removed member from RSVPing again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 * @covers ::rsvp_route
 	 * @covers ::update_rsvp
 	 * @covers ::manage_as_organizer
@@ -3089,7 +3089,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Roles that remove a member with a block, and whether the RSVP goes to the trash.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return array<string, array{0: string, 1: bool}>
 	 */
@@ -3103,7 +3103,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Creates an upcoming event for the moderated member tests.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return int The event's post ID.
 	 */
@@ -3124,7 +3124,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * Posts an attending RSVP to the RSVP route.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param array<string, int> $params The request parameters besides the status.
 	 *
@@ -3141,7 +3141,7 @@ class Test_Rest_Api extends Base {
 	/**
 	 * The IDs of an event's RSVP comments, in any status.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param int $post_id The event's post ID.
 	 *

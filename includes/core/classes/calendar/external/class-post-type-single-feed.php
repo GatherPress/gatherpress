@@ -69,7 +69,7 @@ final class Post_Type_Single_Feed extends Endpoint {
 	 * A password-protected post's feed needs the password, like the post itself.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    A password-protected post's feed needs the password.
+	 * @since 0.37.4    A password-protected post's feed needs the password.
 	 *
 	 * @return bool True if the current request is a valid feed request for a post of the post type
 	 *              that the viewer may see.

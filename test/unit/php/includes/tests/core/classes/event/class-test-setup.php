@@ -517,7 +517,7 @@ class Test_Setup extends Base {
 	/**
 	 * Tests the editor learns whether the current user can moderate RSVPs.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::add_editor_settings
 	 *

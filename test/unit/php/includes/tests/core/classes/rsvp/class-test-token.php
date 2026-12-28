@@ -1278,7 +1278,7 @@ class Test_Token extends Base {
 	/**
 	 * A session only counts for an event its holder can view.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::from_cookie
 	 * @covers ::admits_session
@@ -1324,7 +1324,7 @@ class Test_Token extends Base {
 	/**
 	 * Ways an event stops being one anyone can view.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return array<string, array{0: array<string, string>|null}>
 	 */
@@ -1341,7 +1341,7 @@ class Test_Token extends Base {
 	/**
 	 * An event that isn't published or private takes no session, even from a user who may read it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::admits_session
 	 * @dataProvider data_unpublished_statuses
@@ -1378,7 +1378,7 @@ class Test_Token extends Base {
 	/**
 	 * Statuses that never take a session.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return array<string, array{0: string}>
 	 */
@@ -1394,7 +1394,7 @@ class Test_Token extends Base {
 	/**
 	 * A private event takes the session only from a logged-in user who may read it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::admits_session
 	 *
@@ -1424,7 +1424,7 @@ class Test_Token extends Base {
 	/**
 	 * A password-protected event takes the session once the viewer has entered the password.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::admits_session
 	 *

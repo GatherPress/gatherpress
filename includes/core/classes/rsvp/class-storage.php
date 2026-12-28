@@ -83,7 +83,7 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the comment status to look for.
+	 * @since 0.37.4    Takes the comment status to look for.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
@@ -123,7 +123,7 @@ final class Storage {
 	 * confirmed yet is unapproved too, but has no mark. An account and its email
 	 * address count as one person, as on the RSVP form.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -152,7 +152,7 @@ final class Storage {
 	 * Takes it out of the trash or spam the way the comments screens do, then
 	 * approves it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param State    $state    The moderated RSVP.
 	 * @param Provider $provider The provider of the save that brings it back.
@@ -181,7 +181,7 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
+	 * @since 0.37.4    Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
 	 *               without an RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
@@ -543,7 +543,7 @@ final class Storage {
 	/**
 	 * Remove an RSVP, if there is one.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param int|null $comment_id The RSVP's comment ID, or null when there is none.
 	 * @param bool     $to_trash   Whether to send it to the trash instead of deleting it.

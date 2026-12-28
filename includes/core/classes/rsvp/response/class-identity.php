@@ -51,7 +51,7 @@ final class Identity {
 	/**
 	 * The identities this person RSVPs under: an account and its email address.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return Identity[] This identity, or the account's user ID and email address.
 	 */

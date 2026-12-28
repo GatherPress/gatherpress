@@ -309,7 +309,7 @@ final class General_Block {
 	 * would otherwise be sent.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Disables the hidden field.
+	 * @since 0.37.4    Disables the hidden field.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The block data.

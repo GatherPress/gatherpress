@@ -620,7 +620,7 @@ class Test_Storage extends Base {
 	/**
 	 * A removal for someone without an RSVP has nothing to remove, and stores nothing.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::save
 	 * @covers ::remove

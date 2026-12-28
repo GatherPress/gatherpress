@@ -165,7 +165,7 @@ final class Rsvp {
 	/**
 	 * Whether someone who manages the event makes these saves.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @var bool
 	 */
@@ -174,7 +174,7 @@ final class Rsvp {
 	/**
 	 * Whether a removal saved through these RSVPs keeps the person from RSVPing again.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @var bool
 	 */
@@ -389,7 +389,7 @@ final class Rsvp {
 	 * An organizer can add back someone whose RSVP a moderator took off the
 	 * list. The caller checks that they may.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return self These RSVPs.
 	 */
@@ -407,7 +407,7 @@ final class Rsvp {
 	 * back. Without this, a removal deletes the RSVP and the person can RSVP
 	 * again. The caller checks that the current user may moderate RSVPs.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @return self These RSVPs.
 	 */
@@ -421,7 +421,7 @@ final class Rsvp {
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
-	 * @since TBD    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 * @since 0.37.4    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
 	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
@@ -940,7 +940,7 @@ final class Rsvp {
 	 * When the event does not allow anonymous RSVPs, there's no field to choose
 	 * with, so a response keeps the anonymity it has.
 	 *
-	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
+	 * @since 0.37.4 Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
@@ -1054,7 +1054,7 @@ final class Rsvp {
 	 * rather than starting a second one, so approving it later can't leave the
 	 * person with two. An organizer's removal leaves it where it is.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *

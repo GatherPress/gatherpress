@@ -815,7 +815,7 @@ final class Setup {
 	 *               and does nothing for an RSVP marked as spam or trashed.
 	 * @since 0.37.3    Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
-	 * @since TBD       Does nothing for an event a session may not act on, besides taking the token out of
+	 * @since 0.37.4       Does nothing for an event a session may not act on, besides taking the token out of
 	 *                  the address bar. For an event with a password, says to enter it and open the link again.
 	 *
 	 * @return void
@@ -898,7 +898,7 @@ final class Setup {
 	 * it isn't. A draft or private event gets no page, so the link says nothing
 	 * about it.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @param WP_Post $post   The event.
 	 * @param string  $status The RSVP comment's approval status.

@@ -118,7 +118,7 @@ class Test_Post_Type_Single_Feed extends Base {
 	/**
 	 * A password-protected venue's feed only opens once the viewer has entered its password.
 	 *
-	 * @since TBD
+	 * @since 0.37.4
 	 *
 	 * @covers ::__construct
 	 * @covers ::is_valid
