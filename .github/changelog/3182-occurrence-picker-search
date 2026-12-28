@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Searching a repeating event's occurrences in the admin events list no longer slows down as the series gets longer. A search looks through the 2,500 occurrences nearest the one shown.
