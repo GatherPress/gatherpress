@@ -52,6 +52,7 @@ import { getElement, store, withSyncEvent } from '@wordpress/interactivity';
  */
 // Import the actual module so its actions register on the shared store.
 import '@src/blocks/modal-manager/view';
+import { printConfig } from '../../../print-config';
 
 /**
  * Regression coverage for #1719 — openModal must not throw when it is
@@ -486,6 +487,18 @@ describe( 'modal-manager takeOverOpenedModal', () => {
 		jest.useRealTimers();
 		jest.restoreAllMocks();
 		window.history.replaceState( null, '', '/' );
+	} );
+
+	it( 'drops the query arg the server names', () => {
+		render();
+
+		const tag = printConfig( { modalQueryArg: 'ref' } );
+
+		callbacks.takeOverOpenedModal();
+		tag.remove();
+
+		expect( new URLSearchParams( window.location.search ).has( 'ref' ) ).toBe( false );
+		expect( window.location.search ).toContain( '=42-1' );
 	} );
 
 	it( 'reopens the modal with showModal() once hydration is done, and steps the overlay button aside', () => {

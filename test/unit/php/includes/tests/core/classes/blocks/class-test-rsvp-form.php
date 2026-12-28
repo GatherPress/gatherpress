@@ -8,7 +8,9 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Rsvp_Form;
+use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Rest_Api;
@@ -109,9 +111,34 @@ class Test_Rsvp_Form extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'process_form_field_attributes' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * JavaScript gets the rules for an event that takes no RSVPs, so they aren't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'       => 1,
+				'noRsvpRules' => Visibility::NO_RSVP_RULES,
+			),
+			Rsvp_Form::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

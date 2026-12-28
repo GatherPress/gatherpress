@@ -40,7 +40,7 @@ import {
 	weekdayName,
 	weekdayOf,
 } from '@src/helpers/repeat';
-import { getFromConfig } from '@src/helpers/editor-settings';
+import { printConfig } from '../../print-config';
 
 // A Proxy replaces only useSelect, since the datetime helpers need the real store.
 jest.mock( '@wordpress/data', () => {
@@ -51,13 +51,6 @@ jest.mock( '@wordpress/data', () => {
 		get: ( target, prop ) =>
 			prop in mockHooks ? mockHooks[ prop ] : target[ prop ],
 	} );
-} );
-
-// The config is spied on, and reads the real editor settings unless a test says otherwise.
-jest.mock( '@src/helpers/editor-settings', () => {
-	const mockActual = jest.requireActual( '@src/helpers/editor-settings' );
-
-	return { ...mockActual, getFromConfig: jest.fn( mockActual.getFromConfig ) };
 } );
 
 describe( 'repeat helpers', () => {
@@ -274,20 +267,15 @@ describe( 'repeat helpers', () => {
 	} );
 
 	it( 'makes no date past the latest year the server allows', () => {
-		const { getFromConfig: realGetFromConfig } = jest.requireActual( '@src/helpers/editor-settings' );
+		const tag = printConfig( { repeatMaxYear: 8000 } );
 
-		getFromConfig.mockReturnValue( 8000 );
+		expect( maxYear() ).toBe( 8000 );
+		expect( typedDate( { day: 31, month: 12, year: 8000 } ) ).toBe( '8000-12-31' );
+		expect( typedDate( { day: 1, month: 1, year: 8001 } ) ).toBeNull();
 
-		try {
-			expect( maxYear() ).toBe( 8000 );
-			expect( getFromConfig ).toHaveBeenCalledWith( 'repeatMaxYear' );
-			expect( typedDate( { day: 31, month: 12, year: 8000 } ) ).toBe( '8000-12-31' );
-			expect( typedDate( { day: 1, month: 1, year: 8001 } ) ).toBeNull();
-		} finally {
-			getFromConfig.mockImplementation( realGetFromConfig );
-		}
+		tag.remove();
 
-		// Without the editor's settings, the server's own limit.
+		// Without the server's value, the same limit.
 		expect( maxYear() ).toBe( 9000 );
 		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 	} );
