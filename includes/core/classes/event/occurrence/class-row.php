@@ -349,7 +349,8 @@ final class Row {
 	 * The occurrences whose label contains a search, nearest the occurrence shown.
 	 *
 	 * As many before the occurrence shown as from it on, or more of one where the other runs out. Occurrences are
-	 * labeled outward from it, one from each side in turn, only until the list is full.
+	 * labeled outward from it, one from each side in turn, until each side has its half. Until then a side keeps the
+	 * matches that would fill the list alone, in case the other side runs out or the cap stops it.
 	 *
 	 * @since TBD
 	 *
@@ -361,6 +362,7 @@ final class Row {
 	 * @return array<int, array{value: string, label: string}> The matches, at most `LIMIT`, in occurrence order.
 	 */
 	protected static function nearest_matches( int $post_id, array $before, array $after, string $search ): array {
+		$half    = intdiv( self::LIMIT, 2 );
 		$sides   = array( $after, $before );
 		$found   = array( array(), array() );
 		$next    = array( 0, 0 );
@@ -371,10 +373,10 @@ final class Row {
 
 			foreach ( $sides as $side => $occurrences ) {
 				$other = 1 - $side;
-				// Half the list, or all the other side leaves once it runs out.
+				// The whole list, or once the other side runs out, what it leaves, which is never less than half.
 				$room = isset( $sides[ $other ][ $next[ $other ] ] )
-					? intdiv( self::LIMIT, 2 )
-					: self::LIMIT - count( $found[ $other ] );
+					? self::LIMIT
+					: max( $half, self::LIMIT - count( $found[ $other ] ) );
 
 				if ( ! isset( $occurrences[ $next[ $side ] ] )
 					|| count( $found[ $side ] ) >= $room
@@ -396,9 +398,16 @@ final class Row {
 					);
 				}
 			}
-		} while ( $labeled > $previous );
 
-		return array_merge( array_reverse( $found[1] ), $found[0] );
+			$is_full = min( count( $found[0] ), count( $found[1] ) ) >= $half;
+		} while ( ! $is_full && $labeled > $previous );
+
+		$earlier = array_slice( $found[1], 0, max( $half, self::LIMIT - count( $found[0] ) ) );
+
+		return array_merge(
+			array_reverse( $earlier ),
+			array_slice( $found[0], 0, self::LIMIT - count( $earlier ) )
+		);
 	}
 
 	/**

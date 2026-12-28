@@ -666,6 +666,42 @@ class Test_Row extends Base {
 		$this->assertSame( Occurrence_Row::MAX_LABELED, $labeled );
 		$this->assertSame( array(), $search( $before[ $last + 1 ] ), 'The first left out.' );
 		$this->assertSame( 2 * Occurrence_Row::MAX_LABELED, $labeled );
+
+		// Every row on one side matches and none on the other, so the cap stops the search for the other's half.
+		$labeled = 0;
+		$found   = static fn( array $earlier, array $later, string $year ): array => array_column(
+			Utility::invoke_hidden_method(
+				Occurrence_Row::get_instance(),
+				'nearest_matches',
+				array( $post_id, $earlier, $later, $year )
+			),
+			'value'
+		);
+
+		$this->assertSame(
+			array_column( array_slice( $after, 0, 20 ), 'recurrence_id' ),
+			$found( $before, $after, ', 2050' ),
+			'The list is filled from the side with matches.'
+		);
+		$this->assertSame( Occurrence_Row::MAX_LABELED, $labeled );
+		$this->assertSame(
+			array_reverse( array_column( array_slice( $before, 0, 20 ), 'recurrence_id' ) ),
+			$found( $before, $after, ', 2049' ),
+			'The same, before the one shown.'
+		);
+		$this->assertSame(
+			array_column(
+				array_merge( array_reverse( array_slice( $before, 0, 10 ) ), array_slice( $after, 0, 10 ) ),
+				'recurrence_id'
+			),
+			$found(
+				// Fifteen that don't match come first, so the other side has run out by the time these do.
+				array_merge( array_fill( 0, 15, array( 'timezone' => 'Asia/Tokyo' ) + $after[0] ), $before ),
+				array_slice( $after, 0, 12 ),
+				' 7:00 pm to 8:00 pm utc'
+			),
+			'A side that runs out with more than half the list still leaves the other its half.'
+		);
 	}
 
 	/**

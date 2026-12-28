@@ -27,6 +27,7 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use stdClass;
 use WP_Query;
+use WP_REST_Request;
 use WP_User;
 
 /**
@@ -5605,15 +5606,21 @@ class Test_Query extends Base {
 
 		$this->assertNotEmpty( $every->posts );
 		$this->assertNotContains( $far->recurrence_id, $this->shown_keys( $every ), 'A list of each occurrence.' );
+
+		$picker = new WP_REST_Request();
+
+		$picker->set_query_params(
+			array(
+				'post_id'       => $series,
+				'recurrence_id' => $far->recurrence_id,
+			)
+		);
+
 		$this->assertContains(
 			$far->recurrence_id,
 			array_column(
-				Utility::invoke_hidden_method(
-					Occurrence_Row::get_instance(),
-					'indexed_occurrences',
-					array( $series )
-				),
-				'recurrence_id'
+				Occurrence_Row::get_instance()->occurrences( $picker )->get_data()['occurrences'],
+				'value'
 			),
 			"The admin list's picker offers it, as its row shows it."
 		);
