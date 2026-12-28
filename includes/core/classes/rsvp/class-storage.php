@@ -190,6 +190,40 @@ final class Storage {
 	}
 
 	/**
+	 * Get the person's RSVP that a save changes, as saved now.
+	 *
+	 * Someone whose RSVP a moderator took off the list is refused, unless an
+	 * organizer makes the save. An organizer's save brings that RSVP back
+	 * rather than starting a second one, so approving it later can't leave the
+	 * person with two. An organizer's removal leaves it where it is.
+	 *
+	 * @since TBD
+	 *
+	 * @param Intent $intent       The RSVP response/intent to save.
+	 * @param bool   $by_organizer Whether someone who manages the event makes the save.
+	 *
+	 * @return State|false|null The RSVP, null for none, or false when the save is refused.
+	 */
+	public function get_for_save( Intent $intent, bool $by_organizer ): State|false|null {
+		$current   = $this->get_fresh( $intent->data->identity, $intent->provider );
+		$moderated = null === $current ? $this->get_moderated( $intent ) : null;
+
+		if ( null === $moderated ) {
+			return $current;
+		}
+
+		if ( ! $by_organizer ) {
+			return false;
+		}
+
+		if ( Status::NO_STATUS === $intent->data->status ) {
+			return null;
+		}
+
+		return $this->restore( $moderated, $intent->provider ) ?? false;
+	}
+
+	/**
 	 * Put an RSVP a moderator took off the list back on it.
 	 *
 	 * Takes it out of the trash or spam the way the comments screens do, then

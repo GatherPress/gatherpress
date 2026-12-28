@@ -391,7 +391,7 @@ final class Rsvp {
 			return;
 		}
 
-		$default_value = ( 'per_event_disabled' === $rsvp_mode ) ? 0 : 1;
+		$default_value = (int) ( 'per_event_disabled' !== $rsvp_mode );
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', $default_value );
 	}
 
@@ -573,7 +573,7 @@ final class Rsvp {
 		$this->capacity = $this->fresh_capacity();
 
 		// The current/prior response, also as saved now, so a name its owner hid meanwhile stays hidden.
-		$current_response = $this->get_current_response( $intent );
+		$current_response = $this->storage->get_for_save( $intent, $this->is_organizer );
 
 		// Only an organizer brings back someone a moderator took off the list.
 		if ( false === $current_response ) {
@@ -1556,39 +1556,6 @@ final class Rsvp {
 	 */
 	private function has_place( ?State $response ): bool {
 		return in_array( $response?->data->status, array( Status::ATTENDING, Status::WAITING_LIST ), true );
-	}
-
-	/**
-	 * Get the person's RSVP that a save changes.
-	 *
-	 * Someone whose RSVP a moderator took off the list is refused, unless an
-	 * organizer makes the save. An organizer's save brings that RSVP back
-	 * rather than starting a second one, so approving it later can't leave the
-	 * person with two. An organizer's removal leaves it where it is.
-	 *
-	 * @since TBD
-	 *
-	 * @param Intent $intent The RSVP response/intent to save.
-	 *
-	 * @return State|false|null The RSVP, null for none, or false when the save is refused.
-	 */
-	private function get_current_response( Intent $intent ): State|false|null {
-		$current   = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
-		$moderated = null === $current ? $this->storage->get_moderated( $intent ) : null;
-
-		if ( null === $moderated ) {
-			return $current;
-		}
-
-		if ( ! $this->is_organizer ) {
-			return false;
-		}
-
-		if ( Status::NO_STATUS === $intent->data->status ) {
-			return null;
-		}
-
-		return $this->storage->restore( $moderated, $intent->provider ) ?? false;
 	}
 
 	/**

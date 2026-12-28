@@ -614,6 +614,26 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Lets an organizer save these RSVPs for someone else.
+	 *
+	 * Only someone who moderates RSVPs can keep a removed member from RSVPing again.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp  The event's RSVPs.
+	 * @param bool $block Whether the request asks for a removal to keep the member from RSVPing again.
+	 *
+	 * @return void
+	 */
+	private function manage_as_organizer( Rsvp $rsvp, bool $block ): void {
+		$rsvp->as_organizer();
+
+		if ( $block && current_user_can( Rsvp::CAPABILITY ) ) {
+			$rsvp->set_blocking();
+		}
+	}
+
+	/**
 	 * Update the RSVP status for a user to an event.
 	 *
 	 * This method handles the update of the RSVP status for a user to an event, including handling guest count.
@@ -654,15 +674,10 @@ final class Rest_Api {
 			&& current_user_can( Event::edit_capability(), $post_id );
 
 		if ( $is_organizer ) {
-			$rsvp->as_organizer();
+			$this->manage_as_organizer( $rsvp, (bool) ( $params['block'] ?? false ) );
 
 			// Left out, the save keeps what the attendee chose, which they can change until the save holds the lock.
 			$anonymous = null === $asked_hidden ? null : $anonymous;
-		}
-
-		// Only someone who moderates RSVPs can keep a removed member from RSVPing again.
-		if ( $is_organizer && true === ( $params['block'] ?? false ) && current_user_can( Rsvp::CAPABILITY ) ) {
-			$rsvp->set_blocking();
 		}
 
 		$user_identifier = $user_id;

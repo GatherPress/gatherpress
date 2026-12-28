@@ -2991,6 +2991,7 @@ class Test_Rest_Api extends Base {
 	 * @since TBD
 	 * @covers ::rsvp_route
 	 * @covers ::update_rsvp
+	 * @covers ::manage_as_organizer
 	 * @dataProvider data_blocking_roles
 	 *
 	 * @param string $role     The organizer's role.

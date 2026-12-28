@@ -3609,7 +3609,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::process
 	 * @covers ::locked
 	 * @covers ::process_locked
-	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
 	 *
@@ -3657,7 +3657,7 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::save
 	 * @covers ::process_locked
-	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
 	 *
@@ -3706,7 +3706,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::as_organizer
 	 * @covers ::save
 	 * @covers ::process_locked
-	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 * @covers \GatherPress\Core\Rsvp\Storage::restore
 	 *
@@ -3771,7 +3771,7 @@ class Test_Rsvp extends Base {
 	 * @covers ::set_blocking
 	 * @covers ::locked
 	 * @covers ::process_locked
-	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
 	 * @covers \GatherPress\Core\Rsvp\Storage::save
 	 * @covers \GatherPress\Core\Rsvp\Storage::remove
 	 *
@@ -3812,7 +3812,7 @@ class Test_Rsvp extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::process_locked
-	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_for_save
 	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 *
 	 * @return void

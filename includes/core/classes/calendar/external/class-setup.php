@@ -895,7 +895,7 @@ final class Setup {
 			$filename = $queried_object->slug;
 		} elseif ( is_post_type_archive() && $queried_object instanceof WP_Post_Type ) {
 			// `rewrite` is false when the post type opted out of rewrite rules.
-			$filename = is_array( $queried_object->rewrite ) ? $queried_object->rewrite['slug'] : $filename;
+			$filename = $queried_object->rewrite['slug'] ?? $filename;
 		} elseif ( is_feed() && ! is_singular() && ! is_tax() ) {
 			$host = wp_parse_url( home_url(), PHP_URL_HOST );
 
@@ -990,7 +990,7 @@ final class Setup {
 	public function get_ics_cache_key(): string {
 		$queried_object = get_queried_object();
 		$scope          = array(
-			'feed'       => is_feed() ? 1 : 0,
+			'feed'       => (int) is_feed(),
 			'paged'      => (int) get_query_var( 'paged' ),
 			'object'     => 0,
 			'type'       => '',
