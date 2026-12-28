@@ -66,7 +66,7 @@ A rename in Quick Edit or another tool works the same way, without the notice. O
 ## Where each occurrence shows
 
 * **A page for each occurrence.** Each occurrence has its own link, the event's link followed by its date, such as `/event/book-club/20270111T190000/`. The event's own link shows its next occurrence.
-* **Event lists and the calendar.** The Event Query block lists each occurrence as its own entry, and the Event Calendar shows each occurrence on its day. To list a recurring event once, on its next occurrence, turn on **Show Repeating Events Once** in the Event Query block. See [Event Query block](./blocks/event-query.md).
+* **Event lists and the calendar.** The Event Query block lists each occurrence as its own entry, and the Event Calendar shows each occurrence on its day. To list a recurring event once, on its next occurrence, turn on **Show Repeating Events Once** in the Event Query block. **Exclude Current Event** hides all of a recurring event's occurrences on any of their pages, not only the one shown. See [Event Query block](./blocks/event-query.md).
 * **Calendar apps.** A [calendar feed](./calendar-feeds.md) has the event as one repeating entry with all of its dates. The [Add to Calendar block](./blocks/add-to-calendar.md) adds the occurrence being viewed.
 * **The Occurrence Selector block** lists the event's occurrences, each linking to its page, so viewers can move between them. See [Occurrence Selector block](./blocks/occurrence-selector.md).
 * **The Event Date block** shows the repeat schedule under the occurrence. Turn off **Show repeat schedule** in the block's settings to hide it.

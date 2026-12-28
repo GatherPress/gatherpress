@@ -14,6 +14,7 @@ use GatherPress\Core\Blocks\Event_Query;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
@@ -1518,6 +1519,108 @@ class Test_Event_Query extends Base {
 			'post__not_in',
 			$result,
 			'A non-numeric template identifier with no singular context should not produce an exclusion.'
+		);
+	}
+
+	/**
+	 * On the page of one date of a repeating event, "Exclude Current Event" hides all of that event's dates (#3238).
+	 *
+	 * Every date of a repeating event is listed under the event's own post ID,
+	 * so excluding the event leaves none of them in the list, while other
+	 * events stay.
+	 *
+	 * @since TBD
+	 * @covers ::query_loop_block_query_vars
+	 * @covers ::get_exclude_ids
+	 *
+	 * @return void
+	 */
+	public function test_get_exclude_ids_excludes_every_date_of_a_repeating_event(): void {
+		$first  = new DateTimeImmutable( 'next tuesday', new DateTimeZone( 'UTC' ) );
+		$series = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+				'post_title'  => 'Book club',
+			)
+		);
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => $first->format( 'Y-m-d' ),
+					'ends_on'   => $first->modify( '+3 weeks' )->format( 'Y-m-d' ),
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		$other = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $other ) )->save_datetimes(
+			array(
+				'datetime_start' => $first->modify( '+1 day' )->format( 'Y-m-d 18:00:00' ),
+				'datetime_end'   => $first->modify( '+1 day' )->format( 'Y-m-d 20:00:00' ),
+				'timezone'       => 'UTC',
+			)
+		);
+
+		$block          = $this->createMock( WP_Block::class );
+		$block->context = array(
+			'query' => array(
+				'gatherpress_event_query' => 'upcoming',
+				'gatherpress_occurrences' => 1,
+			),
+		);
+		$listed         = static fn(): array => array_map(
+			'intval',
+			wp_list_pluck(
+				( new WP_Query( Event_Query::get_instance()->query_loop_block_query_vars( array(), $block ) ) )->posts,
+				'ID'
+			)
+		);
+
+		// The page of the second date, so the first and the later ones are other dates of the same event.
+		$this->go_to(
+			add_query_arg(
+				Occurrence_Pages::QUERY_VAR,
+				$first->modify( '+1 week' )->format( 'Ymd\THis' ),
+				get_permalink( $series )
+			)
+		);
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertSame(
+			$series,
+			get_queried_object_id(),
+			'Failed to assert the page is one of the event\'s dates.'
+		);
+		$this->assertCount(
+			4,
+			array_keys( $listed(), $series, true ),
+			'Failed to assert the list has each date of the event without the toggle.'
+		);
+
+		$block->context['query']['exclude_current'] = $series;
+
+		$this->assertSame(
+			array( $series ),
+			Event_Query::get_instance()->query_loop_block_query_vars( array(), $block )['post__not_in'],
+			'Failed to assert the event itself is excluded, not one of its dates.'
+		);
+		$this->assertSame(
+			array( $other ),
+			$listed(),
+			'Failed to assert none of the event\'s dates are listed, and the other event still is.'
 		);
 	}
 
