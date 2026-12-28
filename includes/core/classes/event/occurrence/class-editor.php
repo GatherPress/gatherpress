@@ -276,13 +276,15 @@ final class Editor {
 	/**
 	 * Let whoever can edit an event edit, view and remove its occurrences' overrides.
 	 *
-	 * Hooked to `map_meta_cap`. Removing an override only puts the occurrence back
-	 * to following the event, so it takes the right to edit the event, not to
-	 * delete it. Viewing takes it too, not the right to read the event, which
-	 * every logged-in user has for a published one: core's terms endpoints list
-	 * a post's terms, `/wp/v2/<taxonomy>?post=<id>`, for whoever can read it,
-	 * which would name the venue and topics of a draft override, or of an
-	 * occurrence of a password-protected event.
+	 * Hooked to `map_meta_cap`. An override is part of editing its event, not a
+	 * post of its own: viewers see an occurrence through the event's page, so
+	 * every check on an override is a check on editing the event. Removing one
+	 * only puts the occurrence back to following the event. Viewing one can't
+	 * take only the right to read the event, which every logged-in user has for
+	 * a published one: core's terms endpoints list a post's terms,
+	 * `/wp/v2/<taxonomy>?post=<id>`, for whoever can read it, which would name
+	 * the venue and topics of a draft override, or of an occurrence of a
+	 * password-protected event.
 	 *
 	 * @since TBD
 	 *
@@ -291,17 +293,13 @@ final class Editor {
 	 * @param int      $user_id The user ID.
 	 * @param mixed[]  $args    The arguments, the post ID first.
 	 *
-	 * @return string[] The event's capabilities for an override, or the capabilities.
+	 * @return string[] What editing the event takes, for an override, or the capabilities.
 	 */
 	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
-		$mapped = array(
-			'edit_post'   => 'edit_post',
-			'delete_post' => 'edit_post',
-			'read_post'   => 'edit_post',
-		);
-		$series = isset( $mapped[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
+		$is_post_cap = in_array( $cap, array( 'edit_post', 'delete_post', 'read_post' ), true );
+		$series      = $is_post_cap && isset( $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
-		return $series ? map_meta_cap( $mapped[ $cap ], $user_id, $series->ID ) : $caps;
+		return $series ? map_meta_cap( 'edit_post', $user_id, $series->ID ) : $caps;
 	}
 
 	/**
