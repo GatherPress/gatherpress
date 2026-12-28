@@ -1196,7 +1196,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Only a public, viewable taxonomy with rewrites on an event post type has term feeds.
+	 * Only a public, viewable taxonomy on an event post type has term feeds, a shadow one only with rewrites.
 	 *
 	 * @since TBD
 	 *
@@ -1208,6 +1208,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 
 		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+		register_taxonomy( '_gp_test_shadow', Event::POST_TYPE, array( 'rewrite' => false ) );
 		register_taxonomy( 'gp_test_unviewable', Event::POST_TYPE, array( 'publicly_queryable' => false ) );
 		register_taxonomy(
 			'gp_test_hidden',
@@ -1222,7 +1223,8 @@ class Test_Setup extends Base {
 			$cases = array(
 				Topic::TAXONOMY      => true,
 				'category'           => false,
-				'gp_test_genre'      => false,
+				'gp_test_genre'      => true,
+				'_gp_test_shadow'    => false,
 				'gp_test_unviewable' => false,
 				'gp_test_hidden'     => false,
 				'gp_test_none'       => false,
@@ -1238,12 +1240,13 @@ class Test_Setup extends Base {
 		} finally {
 			unregister_taxonomy( 'gp_test_hidden' );
 			unregister_taxonomy( 'gp_test_unviewable' );
+			unregister_taxonomy( '_gp_test_shadow' );
 			unregister_taxonomy( 'gp_test_genre' );
 		}
 	}
 
 	/**
-	 * A taxonomy with rewrites disabled has no feed endpoint, so nothing links or negotiates to one.
+	 * A taxonomy of no event post type has no feed endpoint, so nothing links or negotiates to one.
 	 *
 	 * @since TBD
 	 *
@@ -1257,7 +1260,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
 
-		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+		register_taxonomy( 'gp_test_genre', 'post', array( 'rewrite' => false ) );
 
 		try {
 			$term = $this->factory->term->create_and_get( array( 'taxonomy' => 'gp_test_genre' ) );
@@ -1276,6 +1279,54 @@ class Test_Setup extends Base {
 			);
 		} finally {
 			unregister_taxonomy( 'gp_test_genre' );
+		}
+	}
+
+	/**
+	 * A taxonomy with rewrites disabled links and negotiates to its query string feed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::collect_contextual_alternate_links
+	 * @covers ::collect_term_alternate_link
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_a_taxonomy_without_rewrites_offers_its_query_string_feed(): void {
+		$instance = Setup::get_instance();
+		$args     = Utility::invoke_hidden_method( $instance, 'alternate_link_label_args' );
+
+		$this->set_permalink_structure( '/%postname%/' );
+		register_taxonomy( 'gp_test_genre', Event::POST_TYPE, array( 'rewrite' => false ) );
+
+		try {
+			$term = $this->factory->term->create_and_get(
+				array(
+					'taxonomy' => 'gp_test_genre',
+					'slug'     => 'alpha',
+				)
+			);
+			$feed = home_url( '/?gp_test_genre=alpha&feed=ical' );
+
+			$this->go_to( home_url( '/?gp_test_genre=alpha' ) );
+
+			$this->assertSame( $feed, $instance->get_calendar_url_for_request() );
+
+			$links = Utility::invoke_hidden_method(
+				$instance,
+				'collect_term_alternate_link',
+				array( $term, $args )
+			);
+
+			$this->assertSame( $feed, $links[0]['url'] );
+			$this->assertSame(
+				$links,
+				Utility::invoke_hidden_method( $instance, 'collect_contextual_alternate_links', array( $args ) )
+			);
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
+			$this->set_permalink_structure( '' );
 		}
 	}
 

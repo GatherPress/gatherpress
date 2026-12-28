@@ -54,6 +54,9 @@ final class Feed_Request {
 	protected function setup_hooks(): void {
 		add_filter( 'request', array( $this, 'set_venue_feed_post_type' ) );
 		add_filter( 'post_comments_feed_link', array( $this, 'fix_query_string_feed_link' ) );
+		add_filter( 'category_feed_link', array( $this, 'fix_query_string_feed_link' ) );
+		add_filter( 'tag_feed_link', array( $this, 'fix_query_string_feed_link' ) );
+		add_filter( 'taxonomy_feed_link', array( $this, 'fix_query_string_feed_link' ) );
 	}
 
 	/**
@@ -91,15 +94,16 @@ final class Feed_Request {
 	}
 
 	/**
-	 * Turns a comment feed link that WordPress built as a path in a query string into a query string feed link.
+	 * Turns a feed link that WordPress built as a path in a query string into a query string feed link.
 	 *
-	 * A post type with rewrites disabled has a query string permalink, so core
-	 * appends `/feed/ical/` to it, such as `/?my_venue=slug/feed/ical/`, which
-	 * is no feed. The feed query arg is what WordPress understands there.
+	 * A post type or taxonomy with rewrites disabled has a query string
+	 * permalink, so core appends `/feed/ical/` to it for a post's comment feed
+	 * or a term's feed, such as `/?my_venue=slug/feed/ical/`, which is no feed.
+	 * The feed query arg is what WordPress understands there.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $url The comment feed link.
+	 * @param string $url The comment or term feed link.
 	 *
 	 * @return string The link with `feed=ical` as a query arg, or the link as it is.
 	 */

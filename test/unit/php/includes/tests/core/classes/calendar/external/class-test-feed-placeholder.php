@@ -998,7 +998,7 @@ class Test_Feed_Placeholder extends Base {
 	}
 
 	/**
-	 * The topic slug placeholder has no feed when topics have rewrites disabled, as they get no endpoint.
+	 * The topic slug placeholder links the query string feed when topics have rewrites disabled.
 	 *
 	 * @since TBD
 	 *
@@ -1006,7 +1006,7 @@ class Test_Feed_Placeholder extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_topic_slug_feed_stays_without_topic_rewrites(): void {
+	public function test_topic_slug_feed_without_topic_rewrites(): void {
 		$this->factory->term->create(
 			array(
 				'taxonomy' => Topic::TAXONOMY,
@@ -1024,7 +1024,17 @@ class Test_Feed_Placeholder extends Base {
 			$taxonomy->rewrite = $rewrite;
 		}
 
-		$this->assertSame( '', $href );
+		// Plain and pretty permalinks put the two args in a different order.
+		parse_str( (string) wp_parse_url( wp_specialchars_decode( $href ), PHP_URL_QUERY ), $query );
+		ksort( $query );
+
+		$this->assertSame(
+			array(
+				'feed'              => 'ical',
+				'gatherpress_topic' => 'unrouted-topic',
+			),
+			$query
+		);
 	}
 
 	/**

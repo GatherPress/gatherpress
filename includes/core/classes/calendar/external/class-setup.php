@@ -1187,8 +1187,11 @@ final class Setup {
 	/**
 	 * Checks if the terms of a taxonomy have a calendar feed.
 	 *
-	 * Only a public, viewable taxonomy of an event post type, with rewrites on,
-	 * gets a feed endpoint. No other taxonomy's feed is linked to.
+	 * Only a public, viewable taxonomy of an event post type gets a feed
+	 * endpoint. No other taxonomy's feed is linked to. A taxonomy with rewrites
+	 * disabled has one too, which answers to its `?feed=ical` query string link.
+	 * A shadow taxonomy, such as the venues', needs rewrites, as the feed of its
+	 * source post is the one linked to otherwise.
 	 *
 	 * @since TBD
 	 *
@@ -1202,7 +1205,10 @@ final class Setup {
 		return $taxonomy_object instanceof WP_Taxonomy
 			&& $taxonomy_object->public
 			&& is_taxonomy_viewable( $taxonomy_object )
-			&& false !== $taxonomy_object->rewrite
+			&& (
+				false !== $taxonomy_object->rewrite
+				|| ! Shadow_Source::get_instance()->is_shadow_term_slug( $taxonomy )
+			)
 			&& $this->has_post_type_for_taxonomy( $taxonomy );
 	}
 

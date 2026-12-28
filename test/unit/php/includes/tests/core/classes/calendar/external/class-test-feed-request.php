@@ -85,6 +85,24 @@ class Test_Feed_Request extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'fix_query_string_feed_link' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'category_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'tag_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'taxonomy_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -190,6 +208,7 @@ class Test_Feed_Request extends Base {
 				Feed_Request::get_instance()->set_venue_feed_post_type( $query_vars )
 			);
 		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
 			unregister_taxonomy( '_gp_test_venue' );
 			unregister_post_type( 'gp_test_venue' );
 		}
@@ -349,7 +368,7 @@ class Test_Feed_Request extends Base {
 	}
 
 	/**
-	 * A post type archive or venue registered without rewrites reaches its endpoint with pretty permalinks.
+	 * A post type archive, venue or taxonomy registered without rewrites reaches its endpoint with pretty permalinks.
 	 *
 	 * @since TBD
 	 *
@@ -380,8 +399,15 @@ class Test_Feed_Request extends Base {
 			)
 		);
 		register_taxonomy( '_gp_test_venue', 'gp_test_calendar', array( 'public' => false ) );
+		register_taxonomy( 'gp_test_genre', 'gp_test_calendar', array( 'rewrite' => false ) );
 
 		try {
+			$term_id  = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_test_genre',
+					'slug'     => 'alpha',
+				)
+			);
 			$venue_id = $this->factory->post->create(
 				array(
 					'post_type' => 'gp_test_venue',
@@ -405,14 +431,20 @@ class Test_Feed_Request extends Base {
 					),
 					get_post_comments_feed_link( $venue_id, Setup::ICAL_SLUG ),
 				),
+				'term'          => array(
+					new External\Taxonomy_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, 'gp_test_genre' ),
+					get_term_feed_link( $term_id, 'gp_test_genre', Setup::ICAL_SLUG ),
+				),
 			);
 
 			$this->assertStringContainsString( 'gp_test_venue=town-hall&feed=ical', (string) $cases['venue'][1] );
+			$this->assertStringContainsString( 'gp_test_genre=alpha&feed=ical', (string) $cases['term'][1] );
 
 			foreach ( $cases as $label => list( $endpoint, $link ) ) {
 				$this->assert_feed_link_activates( $endpoint, (string) $link, $label );
 			}
 		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
 			unregister_taxonomy( '_gp_test_venue' );
 			unregister_post_type( 'gp_test_venue' );
 			unregister_post_type( 'gp_test_calendar' );
