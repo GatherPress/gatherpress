@@ -37,6 +37,7 @@ use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
 use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
@@ -292,6 +293,9 @@ final class Setup {
 		$settings['gatherpress']['config']['canEmailAllUsers'] = Rest_Api::can_email_all_users(
 			(string) get_post_type()
 		);
+
+		// The Repeat schedule panel's year field stops where a rule's dates do, so the limit is stated once.
+		$settings['gatherpress']['config']['repeatMaxYear'] = Repeat_Rule::MAX_YEAR;
 
 		return $settings;
 	}

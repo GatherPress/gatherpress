@@ -25,6 +25,7 @@ import {
 	intervalLabel,
 	listOf,
 	matchingChoice,
+	maxYear,
 	monthlyChoices,
 	monthlyLabel,
 	onOrdinalWeekday,
@@ -39,6 +40,7 @@ import {
 	weekdayName,
 	weekdayOf,
 } from '@src/helpers/repeat';
+import { getFromConfig } from '@src/helpers/editor-settings';
 
 // A Proxy replaces only useSelect, since the datetime helpers need the real store.
 jest.mock( '@wordpress/data', () => {
@@ -50,6 +52,12 @@ jest.mock( '@wordpress/data', () => {
 			prop in mockHooks ? mockHooks[ prop ] : target[ prop ],
 	} );
 } );
+
+// Only the config is replaced, so the datetime helpers still read the real settings.
+jest.mock( '@src/helpers/editor-settings', () => ( {
+	...jest.requireActual( '@src/helpers/editor-settings' ),
+	getFromConfig: jest.fn(),
+} ) );
 
 describe( 'repeat helpers', () => {
 	it( 'names weekdays and reads a date\'s weekday', () => {
@@ -243,7 +251,7 @@ describe( 'repeat helpers', () => {
 
 	it( 'makes a date of a typed day, month and year', () => {
 		expect( typedDate( { day: 5, month: 3, year: 2029 } ) ).toBe( '2029-03-05' );
-		expect( typedDate( { day: 31, month: 12, year: 9000 } ) ).toBe( '9000-12-31' );
+		expect( typedDate( { day: 31, month: 12, year: 9999 } ) ).toBe( '9999-12-31' );
 		// A year before 1000 is the year typed, not one in the 1900s.
 		expect( typedDate( { day: 1, month: 1, year: 29 } ) ).toBe( '0029-01-01' );
 		// A day past the month's end is its last day.
@@ -261,9 +269,23 @@ describe( 'repeat helpers', () => {
 		expect( typedDate( { day: 5, month: 0, year: 2029 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 13, year: 2029 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 3, year: 0 } ) ).toBeNull();
-		// Past the latest year a repeating event's dates can be in.
-		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 3, year: 10000 } ) ).toBeNull();
+	} );
+
+	it( 'makes no date past the latest year the server allows', () => {
+		getFromConfig.mockReturnValue( 9000 );
+
+		try {
+			expect( maxYear() ).toBe( 9000 );
+			expect( getFromConfig ).toHaveBeenCalledWith( 'repeatMaxYear' );
+			expect( typedDate( { day: 31, month: 12, year: 9000 } ) ).toBe( '9000-12-31' );
+			expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
+		} finally {
+			getFromConfig.mockReset();
+		}
+
+		// Without the editor's settings, the latest year four digits hold.
+		expect( maxYear() ).toBe( 9999 );
 	} );
 
 	it( 'joins a list for a sentence', () => {

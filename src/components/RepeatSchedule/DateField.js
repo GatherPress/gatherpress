@@ -31,7 +31,7 @@ import moment from 'moment';
  * Internal dependencies
  */
 import { getStartOfWeek } from '../../helpers/editor';
-import { MAX_YEAR, dateFieldOrder, formatDate, typedDate } from '../../helpers/repeat';
+import { dateFieldOrder, formatDate, maxYear, typedDate } from '../../helpers/repeat';
 
 /**
  * A date's day, month and year, as the numbers its fields show.
@@ -171,7 +171,7 @@ const DateInputs = ( { value, min, onChange } ) => {
 				<NumberControl
 					{ ...numberProps }
 					label={ __( 'Year', 'gatherpress' ) }
-					max={ MAX_YEAR }
+					max={ maxYear() }
 					value={ typed.year }
 					onChange={ ( entry ) => enter( 'year', entry ) }
 				/>

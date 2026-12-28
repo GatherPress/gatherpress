@@ -14,6 +14,7 @@ import moment from 'moment';
  * Internal dependencies
  */
 import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
+import { getFromConfig } from './editor-settings';
 
 /**
  * The REST field the schedule is read and saved through.
@@ -52,13 +53,15 @@ export const WEEKDAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
 const PUBLISHED_STATUSES = [ 'publish', 'private' ];
 
 /**
- * The latest year a repeating event's dates can be in, as `Rule::MAX_YEAR` has it.
+ * The latest year a repeating event's dates can be in, as the server sends it from `Rule::MAX_YEAR`.
+ *
+ * Without the editor's settings it's 9999, the latest year a date's four digits hold.
  *
  * @since TBD
  *
- * @type {number}
+ * @return {number} The year.
  */
-export const MAX_YEAR = 9000;
+export const maxYear = () => getFromConfig( 'repeatMaxYear' ) ?? 9999;
 
 /**
  * A weekday's full name.
@@ -340,7 +343,7 @@ export function dateFieldOrder( format ) {
  * @param {Object} parts       The typed parts.
  * @param {number} parts.day   The day of the month, from 1.
  * @param {number} parts.month The month, from 1 to 12.
- * @param {number} parts.year  The year, from 1 to `MAX_YEAR`.
+ * @param {number} parts.year  The year, from 1 to `maxYear()`.
  *
  * @return {string|null} The date, as `YYYY-MM-DD`, or null when the parts don't make one.
  */
@@ -351,7 +354,7 @@ export function typedDate( { day, month, year } ) {
 		1 > month ||
 		12 < month ||
 		1 > year ||
-		MAX_YEAR < year
+		maxYear() < year
 	) {
 		return null;
 	}

@@ -24,6 +24,7 @@ use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -523,6 +524,21 @@ class Test_Setup extends Base {
 			$settings['gatherpress']['config']['eventPostTypes'],
 			'Failed to assert the post type list is a JSON array rather than an object.'
 		);
+	}
+
+	/**
+	 * The editor gets the latest year a repeating event's dates can be in, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_exposes_the_repeat_max_year(): void {
+		$settings = Setup::get_instance()->add_editor_settings( array() );
+
+		$this->assertSame( Repeat_Rule::MAX_YEAR, $settings['gatherpress']['config']['repeatMaxYear'] );
 	}
 
 	/**
