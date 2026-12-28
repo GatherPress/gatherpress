@@ -572,7 +572,7 @@ final class Schedule_Change {
 			ARRAY_FILTER_USE_BOTH
 		);
 
-		// An ID starts with its day.
+		// A recurrence ID starts with its day.
 		ksort( $pending, SORT_STRING );
 
 		return $pending;

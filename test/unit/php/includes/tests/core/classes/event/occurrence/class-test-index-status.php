@@ -87,7 +87,7 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
-	 * The status each of an event's rows holds, by key, earliest first.
+	 * The status each of an event's rows holds, by recurrence ID, earliest first.
 	 *
 	 * @since TBD
 	 *

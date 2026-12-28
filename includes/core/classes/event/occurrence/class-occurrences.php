@@ -34,8 +34,8 @@ use WP_Post;
 final class Occurrences {
 
 	/**
-	 * Key format for an occurrence with a time: its local start, as an
-	 * RFC 5545 `RECURRENCE-ID`.
+	 * Recurrence ID format for an occurrence with a time: its local start, as
+	 * an RFC 5545 `RECURRENCE-ID`.
 	 *
 	 * @since TBD
 	 * @var string
@@ -43,7 +43,7 @@ final class Occurrences {
 	const KEY_FORMAT = 'Ymd\THis';
 
 	/**
-	 * Key format for an all-day occurrence: its local date.
+	 * Recurrence ID format for an all-day occurrence: its local date.
 	 *
 	 * @since TBD
 	 * @var string
@@ -94,14 +94,14 @@ final class Occurrences {
 	public function __construct( protected readonly Event $event ) {}
 
 	/**
-	 * The key of an occurrence within its series.
+	 * The recurrence ID of an occurrence, which identifies it within its series.
 	 *
 	 * @since TBD
 	 *
 	 * @param DateTimeInterface $start   The occurrence's start, in the event's timezone.
 	 * @param bool              $is_all_day Whether the occurrence lasts all day.
 	 *
-	 * @return string The key, such as `20261211T200000`, or `20261211` for an all-day occurrence.
+	 * @return string The recurrence ID, such as `20261211T200000`, or `20261211` for an all-day occurrence.
 	 */
 	public static function recurrence_id( DateTimeInterface $start, bool $is_all_day = false ): string {
 		return $start->format( $is_all_day ? self::ALL_DAY_KEY_FORMAT : self::KEY_FORMAT );
@@ -252,7 +252,7 @@ final class Occurrences {
 		$date = $day->format( 'Ymd' );
 		$from = array_filter(
 			$this->moved(),
-			// The key keeps the date the schedule gives it.
+			// The recurrence ID keeps the date the schedule gives it.
 			static fn( Occurrence $occurrence ): bool => str_starts_with( $occurrence->recurrence_id, $date )
 		);
 
@@ -264,9 +264,9 @@ final class Occurrences {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $recurrence_id The occurrence's key.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return Occurrence|null The occurrence, or null if the schedule has none with that key.
+	 * @return Occurrence|null The occurrence, or null if the schedule has none with that recurrence ID.
 	 */
 	public function scheduled( string $recurrence_id ): ?Occurrence {
 		// Without the moves, which don't matter here and take a read each.
@@ -289,32 +289,32 @@ final class Occurrences {
 	}
 
 	/**
-	 * One of the event's occurrences, by its key.
+	 * One of the event's occurrences, by its recurrence ID.
 	 *
-	 * Saved rules can't give two occurrences one key, since `Rules` refuses
-	 * them. For rows stored another way, such as by an import, the earlier
-	 * one is returned.
+	 * Saved rules can't give two occurrences one recurrence ID, since `Rules`
+	 * refuses them. For rows stored another way, such as by an import, the
+	 * earlier one is returned.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $recurrence_id The occurrence's key.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return Occurrence|null The occurrence, or null if the event has none with that key.
+	 * @return Occurrence|null The occurrence, or null if the event has none with that recurrence ID.
 	 */
 	public function find( string $recurrence_id ): ?Occurrence {
 		return $this->find_all( array( $recurrence_id ) )[ $recurrence_id ] ?? null;
 	}
 
 	/**
-	 * Several of the event's occurrences, by their keys.
+	 * Several of the event's occurrences, by their recurrence IDs.
 	 *
-	 * Reads what each occurrence changes once, where `find()` reads it for every key.
+	 * Reads what each occurrence changes once, where `find()` reads it for every recurrence ID.
 	 *
 	 * @since TBD
 	 *
-	 * @param string[] $recurrence_ids The occurrences' keys.
+	 * @param string[] $recurrence_ids The occurrences' recurrence IDs.
 	 *
-	 * @return array<int|string, Occurrence> The occurrences by key, without those the event doesn't have.
+	 * @return array<int|string, Occurrence> The occurrences by recurrence ID, without those the event doesn't have.
 	 */
 	public function find_all( array $recurrence_ids ): array {
 		$schedule = $this->rules() ? $this->schedule() : null;
@@ -335,22 +335,25 @@ final class Occurrences {
 			$occurrence = $known[ $recurrence_id ] ?? null;
 
 			/**
-			 * Lets repeat rules supply the occurrence for a key.
+			 * Lets repeat rules supply the occurrence for a recurrence ID.
 			 *
-			 * Per-occurrence pages and RSVPs look an occurrence up by its key, so a plugin that
-			 * expands repeat rules returns the occurrence that key names.
+			 * Per-occurrence pages and RSVPs look an occurrence up by its recurrence ID, so a plugin
+			 * that expands repeat rules returns the occurrence that ID names. For an occurrence moved
+			 * on its own, that is the start its schedule gives it, not the new start its URL key has.
+			 * A URL key is tried as a recurrence ID first, so return the value unchanged for an ID
+			 * the plugin doesn't know.
 			 *
 			 * @since TBD
 			 *
 			 * @param Occurrence|null $occurrence    The occurrence. Without repeat rules, the event's one
-			 *                                       occurrence if its key matches.
+			 *                                       occurrence if its recurrence ID matches.
 			 * @param int             $post_id       The event post ID.
-			 * @param string          $recurrence_id The occurrence's key.
+			 * @param string          $recurrence_id The occurrence's recurrence ID.
 			 *
-			 * @return Occurrence|null The occurrence, or null if the event has none with that key.
+			 * @return Occurrence|null The occurrence, or null if the event has none with that recurrence ID.
 			 */
 			$occurrence = apply_filters(
-				'gatherpress_event_occurrence_by_key',
+				'gatherpress_event_occurrence_by_recurrence_id',
 				$occurrence,
 				$this->post_id(),
 				$recurrence_id
@@ -430,7 +433,7 @@ final class Occurrences {
 
 		// By start, so occurrences that started earlier and still run can't fill the cap.
 		foreach ( $this->starting_in( $from, $to ) as $occurrence ) {
-			// The start, not the key: a moved occurrence keeps its original key.
+			// The start, not the recurrence ID: a moved occurrence keeps its original ID.
 			if ( $occurrence->start->format( self::ALL_DAY_KEY_FORMAT ) === $date ) {
 				return $occurrence;
 			}
@@ -609,8 +612,8 @@ final class Occurrences {
 	/**
 	 * The event's one occurrence without repeat rules, from its saved dates.
 	 *
-	 * The key and local times use the event's own timezone, not a viewer's
-	 * preference, so the same occurrence always gets the same key.
+	 * The recurrence ID and local times use the event's own timezone, not a
+	 * viewer's preference, so the same occurrence always gets the same ID.
 	 *
 	 * @since TBD
 	 *
@@ -638,9 +641,9 @@ final class Occurrences {
 			: ( new DateTimeImmutable( $datetime['datetime_end_gmt'], $utc ) )->setTimezone( $timezone );
 		$is_all_day = (bool) get_post_meta( $this->post_id(), 'gatherpress_is_all_day', true );
 
-		$key          = self::recurrence_id( $start, $is_all_day );
-		$status       = $this->status();
-		$this->single = new Occurrence( $this->post_id(), $key, $start, $end, $is_all_day, $status );
+		$recurrence_id = self::recurrence_id( $start, $is_all_day );
+		$status        = $this->status();
+		$this->single  = new Occurrence( $this->post_id(), $recurrence_id, $start, $end, $is_all_day, $status );
 
 		return $this->single;
 	}

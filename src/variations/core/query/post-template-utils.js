@@ -148,7 +148,7 @@ export function buildEventOccurrencesArgs( query, postId, taxonomies = [] ) {
 export function rowKey( post ) {
 	const occurrence = post.gatherpress_occurrence;
 
-	// Two rules can give one key in different timezones, so the timezone tells those occurrences apart.
+	// Two rules in different timezones can give one recurrence ID, so the timezone tells those occurrences apart.
 	return `${ post.id }:${ occurrence?.recurrence_id ?? '' }:${ occurrence?.timezone ?? '' }`;
 }
 

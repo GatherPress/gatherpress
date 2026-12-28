@@ -407,7 +407,7 @@ class Test_Index extends Base {
 			),
 			$this->rows( $timed )[0]
 		);
-		$this->assertSame( array( '20261212' ), $this->keys( $all_day ), 'An all-day event has an occurrence key.' );
+		$this->assertSame( array( '20261212' ), $this->keys( $all_day ), 'An all-day recurrence ID has no time.' );
 		$this->assertSame( array( '20261213' ), $this->keys( $imported ), 'An imported all-day flag counts too.' );
 		$this->assertSame( array( '20990105T190000' ), $this->keys( $series ), 'A first occurrence past the horizon.' );
 

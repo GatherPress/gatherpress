@@ -1061,10 +1061,10 @@ class Test_Rsvp_Occurrences extends Base {
 			'with_occurrence_label',
 			array( $response, new Event( $series ), $series, $date )
 		);
-		$moved  = static fn( mixed $occurrence, int $post_id, string $key ): mixed => '20990112T190000' === $key
+		$moved  = static fn( mixed $occurrence, int $post_id, string $wanted ): mixed => '20990112T190000' === $wanted
 			? new Occurrence(
 				$post_id,
-				$key,
+				$wanted,
 				new DateTimeImmutable( '2099-01-14 08:00', new DateTimeZone( 'UTC' ) ),
 				new DateTimeImmutable( '2099-01-14 09:00', new DateTimeZone( 'UTC' ) )
 			)
@@ -1077,14 +1077,14 @@ class Test_Rsvp_Occurrences extends Base {
 
 		$this->assertSame( 'January 12, 2099 7:00 pm', $label( $saved, '20990112T190000' )['occurrence_label'] );
 
-		// A moved occurrence keeps its key, so the label reads its start, not the key.
-		add_filter( 'gatherpress_event_occurrence_by_key', $moved, 10, 3 );
+		// A moved occurrence keeps its recurrence ID, so the label reads its start, not the ID.
+		add_filter( 'gatherpress_event_occurrence_by_recurrence_id', $moved, 10, 3 );
 		$this->assertSame(
 			'January 14, 2099 8:00 am',
 			$label( $saved, '20990112T190000' )['occurrence_label'],
 			'Moved.'
 		);
-		remove_filter( 'gatherpress_event_occurrence_by_key', $moved, 10 );
+		remove_filter( 'gatherpress_event_occurrence_by_recurrence_id', $moved, 10 );
 
 		$this->assertNull( $label( $saved, '20990113T190000' )['occurrence_label'], 'No occurrence has the key.' );
 

@@ -192,7 +192,7 @@ final class Event_Query {
 			'recurrence_id' => $occurrence['recurrence_id'],
 			'start'         => $occurrence['datetime_start'],
 			'end'           => $occurrence['datetime_end'],
-			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'is_all_day'    => Current_Occurrence::is_all_day_recurrence_id( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
 

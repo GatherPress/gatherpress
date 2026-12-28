@@ -151,7 +151,7 @@ final class Nearby {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $recurrence_id The occurrence's key, or empty for the current occurrence.
+	 * @param string $recurrence_id The occurrence's recurrence ID, or empty for the current occurrence.
 	 *
 	 * @return Occurrence|null The occurrence, or null for an event that doesn't repeat.
 	 */
@@ -161,10 +161,10 @@ final class Nearby {
 		}
 
 		$current     = Current::get_instance()->get( $this->event->post->ID );
-		$key         = '' === $recurrence_id ? (string) ( $current['recurrence_id'] ?? '' ) : $recurrence_id;
+		$id          = '' === $recurrence_id ? (string) ( $current['recurrence_id'] ?? '' ) : $recurrence_id;
 		$occurrences = $this->event->occurrences();
 
-		return ( '' === $key ? null : $occurrences->find( $key ) ) ?? $occurrences->primary();
+		return ( '' === $id ? null : $occurrences->find( $id ) ) ?? $occurrences->primary();
 	}
 
 	/**

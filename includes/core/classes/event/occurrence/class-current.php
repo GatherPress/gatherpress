@@ -44,7 +44,7 @@ final class Current {
 	use Singleton;
 
 	/**
-	 * The date fields each row carries, named as `Event::get_datetime()` names them, plus the key.
+	 * The date fields each row carries, named as `Event::get_datetime()` names them, plus the recurrence ID.
 	 *
 	 * @since TBD
 	 * @var string[]
@@ -305,16 +305,16 @@ final class Current {
 	}
 
 	/**
-	 * Whether an occurrence key is all day, which it is when it has no time.
+	 * Whether a recurrence ID is an all-day occurrence's, which it is when it has no time.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $key The occurrence key, `Ymd` or `Ymd\THis`.
+	 * @param string $recurrence_id The occurrence's recurrence ID, `Ymd` or `Ymd\THis`.
 	 *
 	 * @return bool True for `Ymd`.
 	 */
-	public static function is_all_day_key( string $key ): bool {
-		return 8 === strlen( $key );
+	public static function is_all_day_recurrence_id( string $recurrence_id ): bool {
+		return 8 === strlen( $recurrence_id );
 	}
 
 	/**
@@ -345,18 +345,18 @@ final class Current {
 	}
 
 	/**
-	 * Whether an event's current occurrence is all day, which its key shows.
+	 * Whether an event's current occurrence is all day, which its recurrence ID shows.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post|null $post The event's post.
 	 *
-	 * @return bool|null True for an occurrence key, `Ymd`, without a time, or null when there is no current occurrence.
+	 * @return bool|null True for a recurrence ID without a time, `Ymd`, or null when there is no current occurrence.
 	 */
 	public function is_all_day( ?WP_Post $post ): ?bool {
 		$occurrence = $post ? $this->get( $post->ID ) : null;
 
-		return null === $occurrence ? null : self::is_all_day_key( $occurrence['recurrence_id'] );
+		return null === $occurrence ? null : self::is_all_day_recurrence_id( $occurrence['recurrence_id'] );
 	}
 
 	/**

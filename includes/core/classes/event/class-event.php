@@ -918,7 +918,7 @@ class Event {
 	 *
 	 * Unlike the timezone in `get_datetime()`, this is not passed through the
 	 * `gatherpress_timezone` filter, so a viewer's timezone preference never
-	 * changes it. Anything that identifies an occurrence, such as an occurrence key,
+	 * changes it. Anything that identifies an occurrence, such as a recurrence ID,
 	 * reads it from here.
 	 *
 	 * @since TBD

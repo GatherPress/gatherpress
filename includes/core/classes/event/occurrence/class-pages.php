@@ -28,8 +28,8 @@ use WP_Query;
  * Class Pages.
  *
  * Gives each occurrence of a repeating event its own URL: the event's link plus
- * the occurrence's key, such as `/event/weekly-meetup/20261218T190000/`, the form
- * events.wordpress.org already publishes. On that page the event shows that
+ * the occurrence's URL key, such as `/event/weekly-meetup/20261218T190000/`, the
+ * form events.wordpress.org already publishes. On that page the event shows that
  * occurrence, and lists and the calendar link each occurrence there.
  *
  * - The event's plain URL redirects to its next occurrence's page, or its last once all have ended,
@@ -38,10 +38,10 @@ use WP_Query;
  *   `Permalink` has them.
  * - A date-only URL, `/event/weekly-meetup/20261218/`, goes to that day's date, or to where a schedule change
  *   moved it.
- * - A key the series no longer has, within its occurrences, redirects: to the same
+ * - A URL key the series no longer has, within its occurrences, redirects: to the same
  *   day's date when only the time moved, or to the next occurrence.
  * - A calendar link goes to a moved occurrence's own download. A removed occurrence's is a 404.
- * - A malformed key, or one outside the series' occurrences, is a 404.
+ * - A malformed URL key, or one outside the series' occurrences, is a 404.
  * - An occurrence that has ended is `noindex`, so search shows the occurrences still to come, except the
  *   last one of a series that is over, so search still finds the series.
  *
@@ -58,7 +58,7 @@ final class Pages {
 	use Singleton;
 
 	/**
-	 * Query var holding an occurrence's key.
+	 * Query var holding an occurrence's URL key, which `Permalink::key()` gives.
 	 *
 	 * @since TBD
 	 * @var string
@@ -66,7 +66,7 @@ final class Pages {
 	const QUERY_VAR = 'gatherpress_occurrence';
 
 	/**
-	 * An occurrence key: `Ymd`, or `Ymd\THis`.
+	 * An occurrence's URL key: `Ymd`, or `Ymd\THis`.
 	 *
 	 * @since TBD
 	 * @var string
@@ -101,7 +101,7 @@ final class Pages {
 	protected function setup_hooks(): void {
 		// Priority 11: the event post types register on init at 10, and the rules read their slugs.
 		add_action( 'init', array( $this, 'add_rewrite_rules' ), 11 );
-		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the occurrence's key.
+		// Priority 9: before core's redirect_canonical() at 10, whose paging redirect would drop the URL key.
 		add_action( 'template_redirect', array( $this, 'resolve' ), 9 );
 		add_filter( 'query_vars', array( $this, 'add_query_var' ) );
 		add_filter( 'request', array( $this, 'split_key' ) );
@@ -114,7 +114,7 @@ final class Pages {
 	}
 
 	/**
-	 * Route `/<slug>/<post>/<key>/` to the event, with the key, for every event post type.
+	 * Route `/<slug>/<post>/<key>/` to the event, with the URL key, for every event post type.
 	 *
 	 * Saved rules that lack one, as after an update, are deleted so WordPress rebuilds them.
 	 *
@@ -208,13 +208,13 @@ final class Pages {
 	}
 
 	/**
-	 * Allow the key as a query var.
+	 * Allow the URL key as a query var.
 	 *
 	 * @since TBD
 	 *
 	 * @param string[] $vars The public query vars.
 	 *
-	 * @return string[] The vars, with the key's.
+	 * @return string[] The vars, with the URL key's.
 	 */
 	public function add_query_var( array $vars ): array {
 		$vars[] = self::QUERY_VAR;
@@ -265,7 +265,7 @@ final class Pages {
 	}
 
 	/**
-	 * Take what WordPress added to an occurrence's URL back out of the key.
+	 * Take what WordPress added to an occurrence's URL back out of the URL key.
 	 *
 	 * Hooked to `request`. On a site with pretty permalinks, WordPress adds a
 	 * slash, comment page, feed, embed or page number to the end of any post's
@@ -327,12 +327,12 @@ final class Pages {
 	}
 
 	/**
-	 * An occurrence's URL: the event's link with the key.
+	 * An occurrence's URL: the event's link with the URL key.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $permalink The event's link.
-	 * @param string $key       The occurrence's key.
+	 * @param string $key       The occurrence's URL key.
 	 *
 	 * @return string The occurrence's URL, as a path segment with pretty permalinks or a query arg without.
 	 */
@@ -345,7 +345,7 @@ final class Pages {
 	}
 
 	/**
-	 * The occurrence key in an event's URL, in its path or its query.
+	 * The URL key in an event's URL, in its path or its query.
 	 *
 	 * Right after the event's own slug, which can itself look like an occurrence, as
 	 * can the same slug earlier in the path, so the last match counts.
@@ -356,7 +356,7 @@ final class Pages {
 	 * @param string  $url  A URL of the event.
 	 * @param WP_Post $post The event.
 	 *
-	 * @return string The key, or an empty string for a URL that names no occurrence.
+	 * @return string The URL key, or an empty string for a URL that names no occurrence.
 	 */
 	public static function key_in( string $url, WP_Post $post ): string {
 		$args  = array();
@@ -374,14 +374,14 @@ final class Pages {
 	}
 
 	/**
-	 * The occurrence a key's page shows or redirects to.
+	 * The occurrence a URL key's page shows or redirects to.
 	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
-	 * @param string $key   The occurrence's key.
+	 * @param string $key   The occurrence's URL key.
 	 *
-	 * @return Occurrence|null The occurrence, or null for a key whose page isn't found or an event without occurrences.
+	 * @return Occurrence|null The occurrence, or null for a URL key whose page isn't found or an event without any.
 	 */
 	public function leads_to( Event $event, string $key ): ?Occurrence {
 		$day = Permalink::day_of( $key );
@@ -399,8 +399,8 @@ final class Pages {
 	 * The occurrence of an event that the request's URL names.
 	 *
 	 * For code that runs before `resolve()` has set the page's occurrence, such as
-	 * content negotiation. A key the event doesn't have gives null, as does a
-	 * URL without one.
+	 * content negotiation. A URL key the event doesn't have gives null, as does
+	 * a URL without one.
 	 *
 	 * @since TBD
 	 *
@@ -448,7 +448,7 @@ final class Pages {
 	 * @param string  $link The event's link.
 	 * @param WP_Post $post The post.
 	 *
-	 * @return string The link, with the current occurrence's key when there is one.
+	 * @return string The link, with the current occurrence's URL key when there is one.
 	 */
 	public function link( string $link, WP_Post $post ): string {
 		$occurrence = Current::get_instance()->get( $post->ID );
@@ -758,7 +758,7 @@ final class Pages {
 	}
 
 	/**
-	 * Redirect a key the series doesn't have, or answer with a 404.
+	 * Redirect a URL key the series doesn't have, or answer with a 404.
 	 *
 	 * A moved occurrence's calendar links go to its new ones. Other calendar
 	 * links are a 404, since the download would be for a different
@@ -768,7 +768,7 @@ final class Pages {
 	 *
 	 * @param WP_Post $post  The event's post.
 	 * @param Event   $event The event.
-	 * @param string  $key   The key from the URL.
+	 * @param string  $key   The URL key.
 	 *
 	 * @return void
 	 */
@@ -810,12 +810,12 @@ final class Pages {
 	}
 
 	/**
-	 * The occurrence a schedule change gave a key's occurrence as its new date or time.
+	 * The occurrence a schedule change carried a URL key's occurrence to, at its new date or time.
 	 *
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
-	 * @param string $key   The occurrence's old key.
+	 * @param string $key   The URL key, which is the occurrence's old recurrence ID.
 	 *
 	 * @return Occurrence|null The occurrence, or null without a recorded move or when it's gone since.
 	 */
@@ -855,7 +855,7 @@ final class Pages {
 	}
 
 	/**
-	 * The occurrence a key the series doesn't have became.
+	 * The occurrence a URL key the series doesn't have became.
 	 *
 	 * The same occurrence, which a schedule change gave a new date or time,
 	 * or else the same day's date: only the time moved, or the URL named just
@@ -865,7 +865,7 @@ final class Pages {
 	 * @since TBD
 	 *
 	 * @param Event  $event The event.
-	 * @param string $key   The occurrence's key.
+	 * @param string $key   The occurrence's URL key.
 	 *
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */

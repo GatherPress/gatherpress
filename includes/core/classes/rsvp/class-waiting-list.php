@@ -335,7 +335,7 @@ final class Waiting_List {
 			}
 
 			foreach ( $events as $post_id => $occurrences ) {
-				// An all-day occurrence's ID is only digits, which PHP turns into an integer key.
+				// An all-day occurrence's recurrence ID is only digits, which PHP turns into an integer key.
 				foreach ( array_map( 'strval', array_keys( $occurrences ) ) as $recurrence_id ) {
 					$this->process( $post_id, '' === $recurrence_id ? null : $recurrence_id );
 				}

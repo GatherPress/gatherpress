@@ -446,11 +446,11 @@ final class Rule {
 	}
 
 	/**
-	 * The occurrence a key names, or null if the rule doesn't produce it.
+	 * The occurrence a recurrence ID names, or null if the rule doesn't produce it.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $recurrence_id The key, `Ymd\THis` or `Ymd` when all day.
+	 * @param string $recurrence_id The recurrence ID, `Ymd\THis` or `Ymd` when all day.
 	 * @param int    $post_id       The event post ID.
 	 * @param string $status        The event status slug the occurrence takes.
 	 *
@@ -462,12 +462,12 @@ final class Rule {
 		$ymd  = substr( $recurrence_id, 0, 8 );
 		$date = DateTimeImmutable::createFromFormat( '!Ymd', $ymd, new DateTimeZone( 'UTC' ) );
 
-		// The round trip rejects overflowing keys such as 99991299, which land past year 9999.
+		// The round trip rejects overflowing IDs such as 99991299, which land past year 9999.
 		if ( ! $date || $date->format( 'Ymd' ) !== $ymd ) {
 			return null;
 		}
 
-		// A skipped local time can move an occurrence onto the next date, so the date before can produce the key.
+		// A skipped local time can move an occurrence onto the next date, so the date before can produce the ID.
 		foreach ( array( $date, $date->modify( '-1 day' ) ) as $day ) {
 			$next       = $this->next_date( $day )?->format( self::DATE_FORMAT );
 			$candidates = $next === $day->format( self::DATE_FORMAT )
@@ -741,11 +741,11 @@ final class Rule {
 			// spring-forward gap to after it and picks the first of a repeated hour.
 			// Adding an interval counts elapsed time across a clock change, where
 			// modify() would count wall-clock minutes. A spring-forward gap can
-			// put two showtimes at one instant with one key; it is kept once below.
+			// put two showtimes at one instant with one ID; it is kept once below.
 			$start         = new DateTimeImmutable( $day . ' ' . $time, $this->timezone );
 			$end           = $start->add( new DateInterval( sprintf( 'PT%dM', $this->duration ) ) );
-			$key           = Occurrences::recurrence_id( $start );
-			$occurrences[] = new Occurrence( $post_id, $key, $start, $end, false, $status, $this->venue );
+			$recurrence_id = Occurrences::recurrence_id( $start );
+			$occurrences[] = new Occurrence( $post_id, $recurrence_id, $start, $end, false, $status, $this->venue );
 		}
 
 		// A spring-forward gap can move an earlier time past a later one, or onto it.

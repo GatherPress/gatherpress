@@ -204,12 +204,12 @@ Until a site's index is built, queries keep using `gatherpress_events`.
 An event post is a series, and an occurrence is one date it takes place. Without repeat rules, an event is a series of one. `Event::occurrences()` returns the event's `Event\Occurrence\Occurrences`, which is where code asks for its occurrences:
 
 - `in_range( $from, $to )` returns the `Event\Occurrence` objects that overlap a range, in start order.
-- `find( $recurrence_id )` returns one occurrence by its key, or `null`.
+- `find( $recurrence_id )` returns one occurrence by its recurrence ID, or `null`.
 - `on_day( $day )` returns the first occurrence that starts on a date in the event's timezone, or `null`.
 - `primary()` returns the series' primary occurrence, the one it shows by default: the first that has not ended, preferring one that is not canceled, or the last when all have ended.
-- The static `Occurrences::recurrence_id( $start, $is_all_day )` builds a key: the local start as `Ymd\THis` (the RFC 5545 `RECURRENCE-ID` form), or the local date as `Ymd` for an all-day occurrence.
+- The static `Occurrences::recurrence_id( $start, $is_all_day )` builds a recurrence ID: the local start as `Ymd\THis` (the RFC 5545 `RECURRENCE-ID` form), or the local date as `Ymd` for an all-day occurrence.
 
-Each occurrence carries its series post ID, its key, its start and end in the event's timezone, whether it lasts all day, and its status (an event status slug, so `is_canceled()` works per occurrence). Today the one occurrence is read from the event's saved dates, in the event's own timezone rather than a viewer's preference, and takes the event's status. The `gatherpress_event_occurrences`, `gatherpress_event_occurrence_by_key` and `gatherpress_event_primary_occurrence` filters let repeat rules supply more occurrences without callers changing.
+Each occurrence carries its series post ID, its recurrence ID, its start and end in the event's timezone, whether it lasts all day, and its status (an event status slug, so `is_canceled()` works per occurrence). Today the one occurrence is read from the event's saved dates, in the event's own timezone rather than a viewer's preference, and takes the event's status. The `gatherpress_event_occurrences`, `gatherpress_event_occurrence_by_recurrence_id` and `gatherpress_event_primary_occurrence` filters let repeat rules supply more occurrences without callers changing.
 
 ### Repeat rules
 
@@ -238,7 +238,7 @@ array(
 
 A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A rule has at most 24 times of day, a limit the `gatherpress_event_rule_max_times` filter can change. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce an occurrence after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
 
-Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A time in a spring-forward gap starts after the gap, and its key uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
+Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A time in a spring-forward gap starts after the gap, and its recurrence ID uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
 
 #### A rule's venue
 

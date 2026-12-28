@@ -35,7 +35,7 @@ class Test_Current extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $key The occurrence key.
+	 * @param string $key The occurrence's recurrence ID.
 	 *
 	 * @return array<string, string> The occurrence.
 	 */
@@ -640,17 +640,17 @@ class Test_Current extends Base {
 	}
 
 	/**
-	 * An occurrence key without a time is all day.
+	 * A recurrence ID without a time is an all-day occurrence's.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::is_all_day_key
+	 * @covers ::is_all_day_recurrence_id
 	 *
 	 * @return void
 	 */
-	public function test_is_all_day_key(): void {
-		$this->assertTrue( Current_Occurrence::is_all_day_key( '20261218' ) );
-		$this->assertFalse( Current_Occurrence::is_all_day_key( '20261218T190000' ) );
+	public function test_is_all_day_recurrence_id(): void {
+		$this->assertTrue( Current_Occurrence::is_all_day_recurrence_id( '20261218' ) );
+		$this->assertFalse( Current_Occurrence::is_all_day_recurrence_id( '20261218T190000' ) );
 	}
 
 	/**
