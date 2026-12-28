@@ -191,6 +191,7 @@ final class Setup {
 			$site_ids = get_sites(
 				array(
 					'fields'     => 'ids',
+					'number'     => 0, // All sites. The default stops at 100.
 					'network_id' => get_current_site()->id,
 				)
 			);

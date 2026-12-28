@@ -713,6 +713,33 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * Network activation asks for every site, because get_sites() stops at 100 unless told otherwise.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::activate_gatherpress_plugin
+	 *
+	 * @return void
+	 */
+	public function test_activate_gatherpress_plugin_covers_every_site(): void {
+		$numbers = array();
+		$record  = static function ( \WP_Site_Query $query ) use ( &$numbers ): void {
+			$numbers[] = $query->query_vars['number'];
+		};
+
+		add_action( 'pre_get_sites', $record );
+		Setup::get_instance()->activate_gatherpress_plugin( true );
+		remove_action( 'pre_get_sites', $record );
+
+		$this->assertSame(
+			array( 0 ),
+			$numbers,
+			'Failed to assert that network activation is not limited to a number of sites.'
+		);
+	}
+
+	/**
 	 * Coverage for on_site_create bail path when GatherPress is not
 	 * network-active — no tables should be created on the new site.
 	 *
