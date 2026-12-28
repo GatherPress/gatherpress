@@ -18,7 +18,6 @@ use GatherPress\Core\Event\Repeat\Year_Limit;
 use GatherPress\Core\Map\Options;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
-use WP_Script_Modules;
 
 /**
  * Class Test_Assets.
@@ -28,12 +27,12 @@ use WP_Script_Modules;
 class Test_Assets extends Base {
 
 	/**
-	 * The script modules a test replaced, or null.
+	 * The script modules a test took out of the queue.
 	 *
 	 * @since TBD
-	 * @var WP_Script_Modules|null
+	 * @var string[]
 	 */
-	private ?WP_Script_Modules $script_modules = null;
+	private array $dequeued_modules = array();
 
 	/**
 	 * Take the tooltip assets out of the queue and put the script modules back, so later tests start without them.
@@ -46,11 +45,9 @@ class Test_Assets extends Base {
 		wp_dequeue_style( 'gatherpress-utility-style' );
 		wp_dequeue_script( 'gatherpress-tooltip-view' );
 
-		if ( null !== $this->script_modules ) {
-			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Core's global, not ours.
-			$GLOBALS['wp_script_modules'] = $this->script_modules;
-			$this->script_modules         = null;
-		}
+		wp_dequeue_script_module( Assets::CONFIG_MODULE );
+		array_map( 'wp_enqueue_script_module', $this->dequeued_modules );
+		$this->dequeued_modules = array();
 
 		parent::tear_down();
 	}
@@ -173,15 +170,13 @@ class Test_Assets extends Base {
 	 * @return void
 	 */
 	public function test_config_module_prints_the_values(): void {
-		global $wp_script_modules;
-
 		// Other tests leave view scripts loaded, and those load the config module too. tear_down() puts them back.
-		$this->script_modules = wp_script_modules();
-		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Core's global, not ours.
-		$wp_script_modules = new WP_Script_Modules();
+		$this->dequeued_modules = wp_script_modules()->get_queue();
+		array_map( 'wp_dequeue_script_module', $this->dequeued_modules );
+		wp_deregister_script_module( Assets::CONFIG_MODULE );
 
 		$instance = Assets::get_instance();
-		$print    = array( $wp_script_modules, 'print_script_module_data' );
+		$print    = array( wp_script_modules(), 'print_script_module_data' );
 		$tag      = 'id="wp-script-module-data-@gatherpress/config"';
 
 		$instance->register_config_module();

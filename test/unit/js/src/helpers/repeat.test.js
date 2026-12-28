@@ -267,15 +267,14 @@ describe( 'repeat helpers', () => {
 	} );
 
 	it( 'makes no date past the latest year the server allows', () => {
-		const tag = printConfig( { repeatMaxYear: 8000 } );
+		printConfig( { repeatMaxYear: 8000 } );
 
 		expect( maxYear() ).toBe( 8000 );
 		expect( typedDate( { day: 31, month: 12, year: 8000 } ) ).toBe( '8000-12-31' );
 		expect( typedDate( { day: 1, month: 1, year: 8001 } ) ).toBeNull();
+	} );
 
-		tag.remove();
-
-		// Without the server's value, the same limit.
+	it( 'has the same latest year without the server\'s value', () => {
 		expect( maxYear() ).toBe( 9000 );
 		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 	} );

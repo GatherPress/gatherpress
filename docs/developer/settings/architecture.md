@@ -227,13 +227,15 @@ public function add_script_config( array $data ): array {
 }
 ```
 
-JavaScript reads it with `getConfig()` from `src/helpers/config.js`, when the value is needed rather than while the script loads. The second argument is used when the page has no data, such as in a unit test, and should be the same as PHP's value:
+JavaScript reads it with `getConfig()` from `src/helpers/config.js`, when the value is needed rather than while the script loads. The second argument is the fallback, and has to be the same as PHP's value:
 
 ```javascript
 const mapTypes = getConfig( 'mapTypes', [ 'roadmap', 'satellite', 'hybrid', 'terrain' ] );
 ```
 
-The editor always has the data. On the front end, a page has it when one of its view scripts imports the module that carries it, so a view script that reads a value, also through a helper, needs `import '@gatherpress/config';`.
+The post and site editors always have the data. On the front end, a page has it when one of its view scripts imports the module that carries it, so a view script that reads a value, also through a helper, needs `import '@gatherpress/config';`.
+
+The fallback is used where the data is missing: in the widget editor in the Customizer, where WordPress doesn't print script module data, after a client-side navigation from a page without it, and in unit tests. So when a PHP value changes, change its fallback too.
 
 Values that depend on the post being edited or on the current user stay in the editor settings, read with `getFromConfig()`.
 

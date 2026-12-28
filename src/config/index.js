@@ -6,7 +6,7 @@
  * and `getConfig()` in `src/helpers/config.js` reads them.
  *
  * A view script that reads a value, also through a helper, imports this module.
- * The editor always loads it.
+ * The post and site editors always load it.
  *
  * @since TBD
  */

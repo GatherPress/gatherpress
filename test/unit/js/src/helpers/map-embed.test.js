@@ -25,12 +25,10 @@ describe( 'toGoogleMapType', () => {
 	);
 
 	it( 'takes the types the server sends', () => {
-		const tag = printConfig( { mapTypes: [ 'roadmap', 'moon' ] } );
+		printConfig( { mapTypes: [ 'roadmap', 'moon' ] } );
 
 		expect( toGoogleMapType( 'moon' ) ).toBe( 'moon' );
 		expect( toGoogleMapType( 'terrain' ) ).toBe( 'roadmap' );
-
-		tag.remove();
 	} );
 
 	it( 'falls back to roadmap for unknown slugs', () => {

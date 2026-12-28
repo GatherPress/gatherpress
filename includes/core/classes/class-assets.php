@@ -54,8 +54,8 @@ final class Assets {
 	/**
 	 * The script module that carries PHP values to JavaScript.
 	 *
-	 * WordPress prints a module's data wherever the module is loaded, in the
-	 * editor and on the front end alike. `getConfig()` in
+	 * WordPress prints a module's data where the module is loaded, in the
+	 * post and site editors and on the front end. `getConfig()` in
 	 * `src/helpers/config.js` reads it. View scripts that read a value import
 	 * this module, so a page without them doesn't print the data.
 	 *

@@ -384,10 +384,9 @@ describe( 'dropdown without JavaScript (#3006)', () => {
 	it( 'drops the query arg the server names', () => {
 		setupOpenedDom();
 
-		const tag = printConfig( { dropdownQueryArg: 'ref' } );
+		printConfig( { dropdownQueryArg: 'ref' } );
 
 		callbacks.takeOverOpenedDropdown();
-		tag.remove();
 
 		expect( new URLSearchParams( window.location.search ).has( 'ref' ) ).toBe( false );
 		expect( window.location.search ).toContain( '=42-1' );

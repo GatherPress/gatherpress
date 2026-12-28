@@ -492,10 +492,9 @@ describe( 'modal-manager takeOverOpenedModal', () => {
 	it( 'drops the query arg the server names', () => {
 		render();
 
-		const tag = printConfig( { modalQueryArg: 'ref' } );
+		printConfig( { modalQueryArg: 'ref' } );
 
 		callbacks.takeOverOpenedModal();
-		tag.remove();
 
 		expect( new URLSearchParams( window.location.search ).has( 'ref' ) ).toBe( false );
 		expect( window.location.search ).toContain( '=42-1' );

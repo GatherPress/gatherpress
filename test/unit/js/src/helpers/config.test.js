@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 /**
  * Internal dependencies
@@ -10,10 +10,6 @@ import { getConfig } from '@src/helpers/config';
 import { printConfig } from '../../print-config';
 
 describe( 'getConfig', () => {
-	afterEach( () => {
-		document.body.replaceChildren();
-	} );
-
 	it( 'returns the value PHP sent', () => {
 		printConfig( { mapTypes: [ 'roadmap' ], limit: 0 } );
 
@@ -33,6 +29,18 @@ describe( 'getConfig', () => {
 		printConfig( { limit: 7 } );
 
 		expect( getConfig( 'limit', 5 ) ).toBe( 7 );
+	} );
+
+	it( 'parses the tag once, however many values are read', () => {
+		const parse = jest.spyOn( JSON, 'parse' );
+
+		printConfig( { limit: 7, other: 8 } );
+
+		expect( getConfig( 'limit', 5 ) ).toBe( 7 );
+		expect( getConfig( 'other', 5 ) ).toBe( 8 );
+		expect( parse ).toHaveBeenCalledTimes( 1 );
+
+		parse.mockRestore();
 	} );
 
 	it( 'returns the fallback when the tag is not JSON', () => {
