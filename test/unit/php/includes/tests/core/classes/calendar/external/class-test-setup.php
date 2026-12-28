@@ -855,6 +855,50 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A password-protected venue's page neither links nor negotiates to its feed without the password.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @covers ::alternate_links
+	 * @covers ::collect_singular_tax_like_alternate_links
+	 * @covers ::get_calendar_url_for_request
+	 *
+	 * @return void
+	 */
+	public function test_a_protected_venue_page_offers_its_feed_only_with_the_password(): void {
+		add_theme_support( 'automatic-feed-links' );
+
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'     => Venue::POST_TYPE,
+				'post_title'    => 'Locked Venue',
+				'post_password' => 'secret',
+			)
+		)->get()->ID;
+		$instance = Setup::get_instance();
+		$this->go_to( get_permalink( $venue_id ) );
+
+		ob_start();
+		$instance->alternate_links();
+		$locked = (string) ob_get_clean();
+
+		$this->assertStringNotContainsString( 'iCal Download', $locked, 'No feed link without the password.' );
+		$this->assertFalse( $instance->get_calendar_url_for_request(), 'Nothing to negotiate to without it.' );
+
+		add_filter( 'post_password_required', '__return_false' );
+
+		ob_start();
+		$instance->alternate_links();
+		$opened = (string) ob_get_clean();
+		$url    = $instance->get_calendar_url_for_request();
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertStringContainsString( 'iCal Download', $opened, 'The feed link with the password.' );
+		$this->assertSame( get_post_comments_feed_link( $venue_id, 'ical' ), $url, 'The feed with the password.' );
+	}
+
+	/**
 	 * Coverage for alternate_links on a taxonomy archive — emits the
 	 * per-taxonomy feed link.
 	 *

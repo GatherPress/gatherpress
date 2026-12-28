@@ -163,6 +163,24 @@ final class Rsvp {
 	protected $attending_limit_reached = false;
 
 	/**
+	 * Whether someone who manages the event makes these saves.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @var bool
+	 */
+	private bool $is_organizer = false;
+
+	/**
+	 * Whether a removal saved through these RSVPs keeps the person from RSVPing again.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @var bool
+	 */
+	private bool $blocks = false;
+
+	/**
 	 *
 	 * Rsvp Constructor.
 	 *
@@ -366,9 +384,45 @@ final class Rsvp {
 	}
 
 	/**
+	 * Lets these RSVPs be saved by someone who manages the event.
+	 *
+	 * An organizer can add back someone whose RSVP a moderator took off the
+	 * list. The caller checks that they may.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function as_organizer(): self {
+		$this->is_organizer = true;
+
+		return $this;
+	}
+
+	/**
+	 * Makes a removal keep the person from RSVPing again.
+	 *
+	 * The removed RSVP goes to the trash, as if a moderator trashed it, so the
+	 * person can't RSVP again until a moderator or an organizer lets them
+	 * back. Without this, a removal deletes the RSVP and the person can RSVP
+	 * again. The caller checks that the current user may moderate RSVPs.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function set_blocking(): self {
+		$this->blocks = true;
+
+		return $this;
+	}
+
+	/**
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.4 Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -378,7 +432,12 @@ final class Rsvp {
 		$post_id = $this->post->ID ?? 0;
 
 		// Get current/prior RSVP response.
-		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
+		$current_response = $this->get_current_response( $intent );
+
+		// Only an organizer brings back someone a moderator took off the list.
+		if ( false === $current_response ) {
+			return null;
+		}
 
 		// Apply business logic for RSVP requests.
 		$intent = $this->constrain_rsvp_intent( $intent, $current_response );
@@ -386,7 +445,8 @@ final class Rsvp {
 		// Persist RSVP comment: Create new RSVP-comment, Update existing one, or delete on invalid status.
 		$state = $this->storage->save(
 			$intent,
-			$current_response ? (int) $current_response->comment->comment_ID : null
+			$current_response ? (int) $current_response->comment->comment_ID : null,
+			$this->blocks
 		);
 
 		// The next request to take the lock counts from the saved responses.
@@ -877,6 +937,11 @@ final class Rsvp {
 	/**
 	 * Applies business rules to a request.
 	 *
+	 * When the event does not allow anonymous RSVPs, there's no field to choose
+	 * with, so a response keeps the anonymity it has.
+	 *
+	 * @since 0.37.4 Keeps an anonymous attendee anonymous once the event stops allowing it.
+	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
 	 *
@@ -894,10 +959,9 @@ final class Rsvp {
 			$guests = $guest_limit;
 		}
 
-		// Check if anonymous RSVP is enabled for this event.
-		$enable_anonymous_rsvp = get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true );
-		if ( ! $enable_anonymous_rsvp ) {
-			$anonymous = false;
+		// Turning the option off must not publish the name of someone who is anonymous already.
+		if ( ! get_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', true ) ) {
+			$anonymous = null !== $current_response && $current_response->data->anonymous;
 		}
 
 		// Constrain based on prior/current response.
@@ -980,5 +1044,38 @@ final class Rsvp {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Get the person's RSVP that a save changes.
+	 *
+	 * Someone whose RSVP a moderator took off the list is refused, unless an
+	 * organizer makes the save. An organizer's save brings that RSVP back
+	 * rather than starting a second one, so approving it later can't leave the
+	 * person with two. An organizer's removal leaves it where it is.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @param Intent $intent The RSVP response/intent to save.
+	 *
+	 * @return State|false|null The RSVP, null for none, or false when the save is refused.
+	 */
+	private function get_current_response( Intent $intent ): State|false|null {
+		$current   = $this->storage->get( $intent->data->identity, $intent->provider );
+		$moderated = null === $current ? $this->storage->get_moderated( $intent ) : null;
+
+		if ( null === $moderated ) {
+			return $current;
+		}
+
+		if ( ! $this->is_organizer ) {
+			return false;
+		}
+
+		if ( Status::NO_STATUS === $intent->data->status ) {
+			return null;
+		}
+
+		return $this->storage->restore( $moderated, $intent->provider ) ?? false;
 	}
 }

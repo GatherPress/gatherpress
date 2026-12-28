@@ -113,4 +113,36 @@ class Test_Identity extends Base {
 
 		new Identity( Identity_Type::EXTERNAL_ID, 'abc-123' );
 	}
+
+	/**
+	 * An account and its email address name the same person; other identities stand alone.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @covers ::same_person
+	 *
+	 * @return void
+	 */
+	public function test_same_person(): void {
+		$user_id  = $this->factory()->user->create( array( 'user_email' => 'pat@example.com' ) );
+		$expected = array(
+			array( Identity_Type::WP_USER_ID, $user_id ),
+			array( Identity_Type::EMAIL, 'pat@example.com' ),
+		);
+		$pairs    = static fn( array $identities ): array => array_map(
+			static fn( Identity $identity ): array => array( $identity->type, $identity->value ),
+			$identities
+		);
+		$account  = new Identity( Identity_Type::WP_USER_ID, $user_id );
+		$email    = new Identity( Identity_Type::EMAIL, 'pat@example.com' );
+
+		$this->assertSame( $expected, $pairs( $account->same_person() ), 'From the account.' );
+		$this->assertSame( $expected, $pairs( $email->same_person() ), 'From its email address.' );
+
+		$guest = new Identity( Identity_Type::EMAIL, 'guest@example.com' );
+		$url   = new Identity( Identity_Type::URL, 'https://example.com/pat' );
+
+		$this->assertSame( array( $guest ), $guest->same_person(), 'An email without an account.' );
+		$this->assertSame( array( $url ), $url->same_person(), 'An identity that is never an account.' );
+	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The RSVP Response block's preview in the editor shows the attendee manager's changes without reloading. [#3274]

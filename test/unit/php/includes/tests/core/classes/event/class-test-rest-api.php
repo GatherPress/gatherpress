@@ -2548,18 +2548,21 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * Tests a token holder who cannot read the roster gets counts, not attendee records.
+	 * Tests a token holder on a password-protected event needs the password.
 	 *
-	 * A token authorizes the RSVP change only. On a password-protected event an
-	 * anonymous visitor cannot read the attendee list, so the response carries
-	 * the per-status counts the RSVP block needs and drops the records.
+	 * The session works for whoever can view the event, so without the password
+	 * the change is refused, and once it is entered the change goes through.
 	 *
-	 * @since 0.36.0
+	 * @since 0.37.4
+	 * @covers ::rsvp_route
 	 * @covers ::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
 	 *
 	 * @return void
 	 */
-	public function test_rsvp_route_gives_counts_only_to_a_token_holder_without_roster_access(): void {
+	public function test_rsvp_route_needs_the_password_for_a_token_holder(): void {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'     => Event::POST_TYPE,
@@ -2599,18 +2602,76 @@ class Test_Rest_Api extends Base {
 		);
 
 		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
-		$data     = $response->get_data();
 
-		$this->assertTrue( $data['success'] );
-		$this->assertSame( 2, $data['responses']['attending']['count'] );
+		$this->assertSame( 401, $response->get_status(), 'Refused without the password.' );
+		$this->assertSame( 'not_attending', ( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'] );
 
-		foreach ( $data['responses'] as $status => $group ) {
-			$this->assertSame(
-				array( 'count' ),
-				array_keys( $group ),
-				sprintf( 'The %s group should carry only its count.', $status )
-			);
-		}
+		add_filter( 'post_password_required', '__return_false' );
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertTrue( $response->get_data()['success'], 'Goes through with the password.' );
+		$this->assertSame( 2, $response->get_data()['responses']['attending']['count'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'] );
+	}
+
+	/**
+	 * Tests a session cannot change an RSVP once its event is set back to draft.
+	 *
+	 * @since 0.37.4
+	 * @covers ::rsvp_route
+	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_a_session_on_an_unpublished_event(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'withdrawn@example.com', 'attending' );
+		$rsvp_token  = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $rsvp_token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'not_attending',
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		$this->assertSame( 401, $response->get_status(), 'Failed to assert the request is refused.' );
+		$this->assertArrayNotHasKey( 'online_link', (array) $response->get_data(), 'Failed to assert no online link.' );
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->get( 'withdrawn@example.com' )['status'],
+			'Failed to assert the RSVP is unchanged.'
+		);
 	}
 
 	/**
@@ -2864,6 +2925,242 @@ class Test_Rest_Api extends Base {
 			get_comment( $user_record['comment_id'] )->comment_approved,
 			'Failed to assert the RSVP stays as the moderator left it.'
 		);
+	}
+
+	/**
+	 * Tests a member cannot bring back an RSVP a moderator took off the list.
+	 *
+	 * @since 0.37.4
+	 * @covers ::update_rsvp
+	 * @dataProvider data_moderated_rsvp_statuses
+	 *
+	 * @param string $status The status the moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_refuses_a_moderated_member( string $status ): void {
+		$post_id     = $this->moderated_member_event();
+		$user_id     = $this->factory()->user->create();
+		$user_record = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+
+		wp_set_comment_status( $user_record['comment_id'], $status );
+		wp_set_current_user( $user_id );
+
+		$response = $this->post_rsvp( array( 'post_id' => $post_id ) );
+
+		$this->assertSame( 'no_status', $response->get_data()['status'], 'Failed to assert the RSVP is refused.' );
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
+			$this->rsvp_ids( $post_id ),
+			'Failed to assert no second RSVP is made for the member.'
+		);
+		$this->assertNotSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP stays as the moderator left it.'
+		);
+	}
+
+	/**
+	 * Tests a caller who can't read the event's attendee list gets only its counts back.
+	 *
+	 * The route lets in only callers who can, so this calls the method directly.
+	 *
+	 * @since 0.37.4
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_gives_only_counts_to_who_cannot_read_the_attendee_list(): void {
+		$post_id = $this->moderated_member_event();
+
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'attending' );
+
+		$responses = Rest_Api::get_instance()->update_rsvp( $request )->get_data()['responses'];
+
+		$this->assertSame( array( 'count' => 1 ), $responses['attending'], 'Failed to assert only the count.' );
+	}
+
+	/**
+	 * Tests an organizer managing attendees adds back a member a moderator took off the list by bringing back the RSVP.
+	 *
+	 * @since 0.37.4
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_organizer_adds_back_a_moderated_member(): void {
+		$post_id     = $this->moderated_member_event();
+		$user_id     = $this->factory()->user->create();
+		$user_record = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+
+		wp_set_comment_status( $user_record['comment_id'], 'spam' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$response = $this->post_rsvp(
+			array(
+				'post_id' => $post_id,
+				'user_id' => $user_id,
+			)
+		);
+
+		$this->assertSame(
+			'attending',
+			$response->get_data()['status'],
+			'Failed to assert the organizer adds the member back.'
+		);
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
+			$this->rsvp_ids( $post_id ),
+			'Failed to assert the spam RSVP comes back rather than a second one.'
+		);
+		$this->assertSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP that comes back is approved.'
+		);
+	}
+
+	/**
+	 * Tests only someone who moderates RSVPs can keep a removed member from RSVPing again.
+	 *
+	 * @since 0.37.4
+	 * @covers ::rsvp_route
+	 * @covers ::update_rsvp
+	 * @covers ::manage_as_organizer
+	 * @dataProvider data_blocking_roles
+	 *
+	 * @param string $role     The organizer's role.
+	 * @param bool   $is_trash Whether the RSVP goes to the trash.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_blocks_only_for_a_moderator( string $role, bool $is_trash ): void {
+		$organizer = $this->factory()->user->create( array( 'role' => $role ) );
+		$member    = $this->factory()->user->create();
+		$post_id   = $this->moderated_member_event();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_author' => $organizer,
+			)
+		);
+
+		$comment_id = ( new Rsvp( $post_id ) )->save( $member, 'attending' )['comment_id'];
+
+		wp_set_current_user( $organizer );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'no_status',
+					'user_id' => $member,
+					'block'   => true,
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		$this->assertTrue( $response->get_data()['success'], 'Failed to assert the member is removed.' );
+
+		if ( $is_trash ) {
+			$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved, 'Failed to assert a block.' );
+		} else {
+			$this->assertNull( get_comment( $comment_id ), 'Failed to assert the RSVP is deleted without a block.' );
+		}
+	}
+
+	/**
+	 * Roles that remove a member with a block, and whether the RSVP goes to the trash.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function data_blocking_roles(): array {
+		return array(
+			'an editor moderates RSVPs' => array( 'editor', true ),
+			'an author does not'        => array( 'author', false ),
+		);
+	}
+
+	/**
+	 * Creates an upcoming event for the moderated member tests.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return int The event's post ID.
+	 */
+	private function moderated_member_event(): int {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Posts an attending RSVP to the RSVP route.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @param array<string, int> $params The request parameters besides the status.
+	 *
+	 * @return WP_REST_Response The response.
+	 */
+	private function post_rsvp( array $params ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( array_merge( $params, array( 'status' => 'attending' ) ) ) );
+
+		return $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+	}
+
+	/**
+	 * The IDs of an event's RSVP comments, in any status.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	private function rsvp_ids( int $post_id ): array {
+		global $wpdb;
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rsvp_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_type = %s",
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+
+		return array_map( 'intval', $rsvp_ids );
 	}
 
 	/**
