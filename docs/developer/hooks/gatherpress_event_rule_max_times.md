@@ -30,7 +30,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/repeat/class-rule.php:1172](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rule.php#L1172)
+- [includes/core/classes/event/repeat/class-rule.php:1192](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rule.php#L1192)
 ```php
 apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES )
 ```
