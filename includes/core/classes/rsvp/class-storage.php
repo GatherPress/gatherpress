@@ -350,13 +350,15 @@ final class Storage {
 		// Moderated just before the status changed. From here on, moderating it frees the spot of an attendee.
 		$comment = $this->get_approved( $comment_id );
 
-		if ( null === $comment ) {
+		// WordPress doesn't report a status the database refused.
+		if ( null === $comment || Status::ATTENDING !== self::get_status( $comment_id ) ) {
 			$this->undo_promotion( $comment_id );
 
 			return null;
 		}
 
-		return self::hydrate( $comment, null, $state->provider );
+		// The identity as read before, since the spot is taken even if the comment's address was just removed.
+		return self::hydrate( $comment, $state->data->identity, $state->provider );
 	}
 
 	/**
@@ -379,7 +381,7 @@ final class Storage {
 	}
 
 	/**
-	 * Take back the spot of an RSVP that was moderated as it moved up.
+	 * Take back the spot of an RSVP that was moderated as it moved up, or whose status wasn't saved.
 	 *
 	 * @since TBD
 	 *
@@ -677,6 +679,8 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Public and static, so a list can show the status of an RSVP that has no state.
+	 *
+	 * @phpstan-impure
 	 *
 	 * @param int $comment_id The comment ID of the RSVP response.
 	 *

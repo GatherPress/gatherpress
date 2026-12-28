@@ -1054,6 +1054,81 @@ class Test_Storage extends Base {
 	}
 
 	/**
+	 * An RSVP whose new status the database refuses goes back to the waiting list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 * @covers ::undo_promotion
+	 *
+	 * @return void
+	 */
+	public function test_promote_puts_back_a_refused_status(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id      = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+		$refused = false;
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+
+		$waiting = $storage->get_many()[0];
+
+		// Only the first, as when the database is busy for a moment. WordPress doesn't report it.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( &$refused ): string {
+				global $wpdb;
+
+				if ( $refused || ! str_starts_with( $query, "INSERT INTO `{$wpdb->term_relationships}`" ) ) {
+					return $query;
+				}
+
+				$refused = true;
+
+				return '';
+			}
+		);
+
+		$this->assertNull( $storage->promote( $waiting ) );
+		$this->assertTrue( $refused );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ) );
+	}
+
+	/**
+	 * Someone who moves up as their address is removed still counts, so their spot isn't given twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 *
+	 * @return void
+	 */
+	public function test_promote_counts_someone_whose_address_was_just_removed(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+
+		$waiting = $storage->get_many()[0];
+
+		add_action(
+			'set_object_terms',
+			static function () use ( $id ): void {
+				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->update( $wpdb->comments, array( 'comment_author_email' => '' ), array( 'comment_ID' => $id ) );
+			}
+		);
+
+		$state = $storage->promote( $waiting );
+
+		$this->assertSame( Status::ATTENDING, $state?->data->status );
+		$this->assertSame( $id, (int) $state->comment->comment_ID );
+	}
+
+	/**
 	 * A save leaves the identity it was given alone, so the caller can use it again.
 	 *
 	 * @since TBD
