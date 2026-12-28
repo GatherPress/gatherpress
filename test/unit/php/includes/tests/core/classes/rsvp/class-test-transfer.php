@@ -21,6 +21,7 @@ use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Rsvp\Storage;
 use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Tests\Base;
@@ -286,15 +287,30 @@ class Test_Transfer extends Base {
 			$this->terms( $rsvp, Flag::TAXONOMY )
 		);
 		$this->assertSame( '', get_comment_meta( $rsvp, 'gatherpress_event_updates_opt_in', true ) );
+	}
 
-		$another = $this->factory()->user->create( array( 'user_email' => 'bob@example.test' ) );
+	/**
+	 * An RSVP is its attendee's, not the person's who gets their posts, which is all the importer knows.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_account
+	 *
+	 * @return void
+	 */
+	public function test_restore_account_over_author_mapping(): void {
+		$event    = $this->create_event();
+		$importer = $this->factory()->user->create( array( 'user_email' => 'admin@example.test' ) );
+		$user     = $this->factory()->user->create( array( 'user_email' => 'ann@example.test' ) );
+		$ann      = $this->create_rsvp( $event, array( 'user_id' => $importer ) );
+		$unknown  = $this->create_rsvp( $event, array( 'user_id' => $importer ) );
 
-		$this->assertTrue( Transfer::restore( $rsvp, Transfer::ACCOUNT_KEY, 'bob@example.test' ) );
-		$this->assertNotSame(
-			$another,
-			(int) Comment_Access::get_stored_comment( $rsvp )->user_id,
-			'An RSVP that has an account keeps it.'
-		);
+		Transfer::restore( $ann, Transfer::ACCOUNT_KEY, 'ann@example.test' );
+		Transfer::restore( $unknown, Transfer::ACCOUNT_KEY, 'bob@example.test' );
+
+		$this->assertSame( $user, (int) Comment_Access::get_stored_comment( $ann )->user_id );
+		$this->assertSame( 0, (int) Comment_Access::get_stored_comment( $unknown )->user_id );
+		$this->assertSame( 'bob@example.test', Comment_Access::get_stored_comment( $unknown )->comment_author_email );
 	}
 
 	/**
@@ -336,6 +352,7 @@ class Test_Transfer extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::restore_account
+	 * @covers ::trash_duplicate
 	 * @covers ::has_other_rsvp
 	 *
 	 * @return void
@@ -352,12 +369,19 @@ class Test_Transfer extends Base {
 		$link->link( $same, $event, '20270111T190000' );
 		$link->link( $later, $event, '20270118T190000' );
 
+		$this->expectOutputRegex( '/the attendee already has one on this site/' );
+
 		foreach ( array( $same, $later ) as $comment_id ) {
 			$this->assertTrue( Transfer::restore( $comment_id, Transfer::ACCOUNT_KEY, 'ann@example.test' ) );
 		}
 
 		$this->assertSame( 'trash', wp_get_comment_status( $same ) );
 		$this->assertSame( 'approved', wp_get_comment_status( $own ) );
+		$this->assertSame(
+			$user,
+			(int) Comment_Access::get_stored_comment( $same )->user_id,
+			'One restored from the trash should still be theirs.'
+		);
 		$this->assertSame( $user, (int) Comment_Access::get_stored_comment( $later )->user_id );
 
 		$once   = $this->create_event();
@@ -372,11 +396,135 @@ class Test_Transfer extends Base {
 	}
 
 	/**
+	 * Someone without an account who already has an RSVP here keeps that one too.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_identity
+	 * @covers ::trash_duplicate
+	 * @covers ::has_other_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_restore_with_rsvp_by_email(): void {
+		$event  = $this->create_event();
+		$fields = array( 'comment_author_email' => 'bob@example.test' );
+		$own    = $this->create_rsvp( $event, $fields );
+		$again  = $this->create_rsvp( $event, $fields );
+		$other  = $this->create_rsvp( $event, array( 'comment_author_email' => 'eva@example.test' ) );
+		$record = $this->create_rsvp( $event, $fields + array( 'comment_approved' => Schedule_Change::MOVED ) );
+
+		$this->expectOutputRegex( '/the attendee already has one on this site/' );
+
+		foreach ( array( $again, $other, $record ) as $comment_id ) {
+			$this->assertTrue( Transfer::restore( $comment_id, Provider::TAXONOMY, 'email' ) );
+		}
+
+		$this->assertSame( 'approved', wp_get_comment_status( $own ) );
+		$this->assertSame( 'trash', wp_get_comment_status( $again ) );
+		$this->assertSame( 'approved', wp_get_comment_status( $other ) );
+		$this->assertSame(
+			Schedule_Change::MOVED,
+			Comment_Access::get_stored_comment( $record )->comment_approved,
+			'The record of a moved RSVP is not a second one.'
+		);
+	}
+
+	/**
+	 * Whose RSVP another is, is told by what its provider identifies people with.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::has_other_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_has_other_rsvp(): void {
+		$event = $this->create_event();
+		$user  = $this->factory()->user->create();
+		$own   = $this->create_rsvp(
+			$event,
+			array(
+				'user_id'              => $user,
+				'comment_author_email' => 'ann@example.test',
+				'comment_author_url'   => 'https://example.test/ann',
+			)
+		);
+		$rsvp  = Comment_Access::get_stored_comment( $this->create_rsvp( $event ) );
+		$has   = static fn( Identity_Type $type, int|string $value, string $provider = '' ): bool =>
+			Utility::invoke_hidden_method(
+				new Transfer(),
+				'has_other_rsvp',
+				array( $rsvp, new Identity( $type, $value ), $provider )
+			);
+
+		External_Id::get_instance()->link( $own, 'tickets', 42 );
+
+		$this->assertTrue( $has( Identity_Type::WP_USER_ID, $user ) );
+		$this->assertTrue( $has( Identity_Type::EMAIL, 'ann@example.test' ) );
+		$this->assertFalse( $has( Identity_Type::EMAIL, 'bob@example.test' ) );
+		$this->assertTrue( $has( Identity_Type::URL, 'https://example.test/ann' ) );
+		$this->assertTrue( $has( Identity_Type::EXTERNAL_ID, 42, 'tickets' ) );
+		$this->assertFalse( $has( Identity_Type::EXTERNAL_ID, 42, 'other' ), 'Another provider has other people.' );
+	}
+
+	/**
+	 * The account behind an anonymous RSVP is only exported for whoever may see it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::stage
+	 * @covers ::selects
+	 *
+	 * @return void
+	 */
+	public function test_stage_anonymous(): void {
+		$event = $this->create_event();
+		$ann   = $this->factory()->user->create( array( 'user_email' => 'ann@example.test' ) );
+		$bob   = $this->factory()->user->create( array( 'user_email' => 'bob@example.test' ) );
+		$admin = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$first = $this->create_rsvp( $event, array( 'user_id' => $ann ) );
+		$named = $this->create_rsvp( $event, array( 'user_id' => $bob ) );
+
+		add_comment_meta( $first, Rsvp::ANONYMOUS_META_KEY, 1 );
+		add_comment_meta( $named, Rsvp::ANONYMOUS_META_KEY, 0 );
+
+		$account = static function ( int $viewer, int $comment_id, string $prefix ) use ( $event ): string {
+			wp_set_current_user( $viewer );
+			Transfer::stage( $prefix, $event );
+			wp_cache_delete( $comment_id, 'comment_meta' );
+
+			return (string) get_comment_meta( $comment_id, $prefix . Transfer::ACCOUNT_KEY, true );
+		};
+
+		$this->assertSame( '', $account( $bob, $first, 'a:' ) );
+		$this->assertSame( 'bob@example.test', $account( $ann, $named, 'b:' ) );
+		$this->assertSame( 'ann@example.test', $account( $ann, $first, 'c:' ), 'It is their own.' );
+		$this->assertSame( 'ann@example.test', $account( $admin, $first, 'd:' ) );
+	}
+
+	/**
+	 * Tokens are told from other meta.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_secret
+	 *
+	 * @return void
+	 */
+	public function test_is_secret(): void {
+		$this->assertTrue( Transfer::is_secret( '_gatherpress_rsvp_token' ) );
+		$this->assertTrue( Transfer::is_secret( '_gatherpress_rsvp_token_issued' ) );
+		$this->assertFalse( Transfer::is_secret( Transfer::ACCOUNT_KEY ) );
+	}
+
+	/**
 	 * An RSVP from another system can be found by its ID there.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::restore_term
+	 * @covers ::restore_identity
 	 *
 	 * @return void
 	 */
@@ -428,6 +576,25 @@ class Test_Transfer extends Base {
 			$found = ( new Storage( $event ) )->get( new Identity( Identity_Type::EXTERNAL_ID, 42 ), $provider );
 
 			$this->assertSame( $rsvp, (int) $found?->comment->comment_ID );
+
+			// One whose plugin isn't here is found once it is.
+			$later = $this->create_rsvp( $event );
+
+			add_comment_meta( $later, 'gatherpress_rsvp_external_id', 7 );
+			Transfer::restore( $later, Provider::TAXONOMY, 'not_here_yet' );
+			$this->assertSame(
+				array( (string) $later ),
+				array_map(
+					'strval',
+					$GLOBALS['wpdb']->get_col(
+						$GLOBALS['wpdb']->prepare(
+							'SELECT comment_id FROM %i WHERE provider = %s AND external_id = 7',
+							External_Id::table(),
+							'not_here_yet'
+						)
+					)
+				)
+			);
 		} finally {
 			Utility::set_and_get_hidden_property( $registry, 'providers', $providers );
 		}

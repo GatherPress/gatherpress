@@ -191,6 +191,47 @@ class Test_Import extends Base {
 	}
 
 	/**
+	 * Meta saved after the import is left alone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend
+	 * @covers ::finish
+	 *
+	 * @return void
+	 */
+	public function test_finish(): void {
+		$instance = Import::get_instance();
+
+		$instance->extend();
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- As the importer does.
+		do_action( 'import_end' );
+
+		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'run' ) ) );
+		$this->assertFalse( has_filter( 'add_post_metadata', array( $instance, 'keep_meta' ) ) );
+		$this->assertFalse( has_filter( 'add_comment_metadata', array( $instance, 'restore_comment' ) ) );
+	}
+
+	/**
+	 * A token in the file can't be used to change the imported RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::restore_comment
+	 *
+	 * @return void
+	 */
+	public function test_restore_comment_token(): void {
+		$comment_id = (int) $this->factory()->comment->create();
+
+		Import::get_instance()->extend();
+		add_comment_meta( $comment_id, '_gatherpress_rsvp_token', 'known' );
+		add_comment_meta( $comment_id, 'other', 'value' );
+
+		$this->assertSame( array( 'other' ), array_keys( get_comment_meta( $comment_id ) ) );
+	}
+
+	/**
 	 * Importing an event again leaves the schedule and earlier titles it already has.
 	 *
 	 * @since TBD

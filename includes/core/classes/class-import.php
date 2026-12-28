@@ -145,6 +145,22 @@ final class Import extends Migrate {
 		add_filter( 'add_post_metadata', array( $this, 'run' ), 10, 4 );
 		add_filter( 'add_post_metadata', array( $this, 'keep_meta' ), 10, 3 );
 		add_filter( 'add_comment_metadata', array( $this, 'restore_comment' ), 10, 4 );
+		add_action( 'import_end', array( $this, 'finish' ) );
+	}
+
+	/**
+	 * Leave meta saved after the import alone, such as by a script that goes on to change an imported event.
+	 *
+	 * Hooked to `import_end`.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function finish(): void {
+		remove_filter( 'add_post_metadata', array( $this, 'run' ) );
+		remove_filter( 'add_post_metadata', array( $this, 'keep_meta' ) );
+		remove_filter( 'add_comment_metadata', array( $this, 'restore_comment' ) );
 	}
 
 	/**
@@ -178,6 +194,7 @@ final class Import extends Migrate {
 	 * Give an imported comment back its occurrence, account and terms, instead of saving those as comment meta.
 	 *
 	 * If one can't be saved, the comment keeps it as meta instead of losing it.
+	 * A token in the file is ignored, since whoever made the file knows it.
 	 *
 	 * Hooked to `add_comment_metadata`.
 	 *
@@ -188,11 +205,12 @@ final class Import extends Migrate {
 	 * @param  string $meta_key   Metadata key.
 	 * @param  mixed  $meta_value Metadata value.
 	 *
-	 * @return mixed              False for those, so they aren't saved as meta. Unchanged for other meta, and for
-	 *                            one that couldn't be saved.
+	 * @return mixed              False for those and for a token, so they aren't saved as meta. Unchanged for
+	 *                            other meta, and for one that couldn't be saved.
 	 */
 	public function restore_comment( mixed $check, int $comment_id, string $meta_key, mixed $meta_value ): mixed {
-		return Transfer::is_key( $meta_key ) && Transfer::restore( $comment_id, $meta_key, $meta_value )
+		return Transfer::is_secret( $meta_key )
+			|| ( Transfer::is_key( $meta_key ) && Transfer::restore( $comment_id, $meta_key, $meta_value ) )
 			? false
 			: $check;
 	}

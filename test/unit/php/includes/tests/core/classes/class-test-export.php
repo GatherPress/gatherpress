@@ -301,7 +301,11 @@ class Test_Export extends Base {
 			'comments' => array(
 				(object) array(
 					'comment_ID' => (string) $event['rsvp'],
-					'meta'       => array( $temporary, $row( null, 'kept' ) ),
+					'meta'       => array(
+						$temporary,
+						$row( '_gatherpress_rsvp_token', 'secret' ),
+						$row( null, 'kept' ),
+					),
 				),
 				(object) array( 'comment_ID' => (string) $event['unlinked'] ),
 			),
@@ -369,6 +373,99 @@ class Test_Export extends Base {
 	}
 
 	/**
+	 * A WP-CLI that reads each comment's meta as it writes it gets the same.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::complete_query
+	 *
+	 * @return void
+	 */
+	public function test_complete_query(): void {
+		global $wpdb;
+
+		$instance = Export::get_instance();
+		$rsvp     = $this->create_repeating_event()['rsvp'];
+		$query    = "SELECT * FROM $wpdb->commentmeta WHERE comment_id = $rsvp";
+		$read     = static fn( string $query ): array => array_map(
+			static fn( object $row ): array => array( (int) $row->comment_id, $row->meta_key, $row->meta_value ),
+			$wpdb->get_results( $query ) // phpcs:ignore WordPress.DB -- As WP-CLI does.
+		);
+		$row      = static fn( string $key, string $value ): object => (object) array(
+			'meta_key'   => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			'meta_value' => $value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+		);
+
+		add_comment_meta( $rsvp, 'kept', '100%' );
+		add_comment_meta( $rsvp, '_gatherpress_rsvp_token', 'secret' );
+		add_comment_meta( $rsvp, Export::TEMPORARY_PREFIX . '1_other:key', 'value' );
+		$instance->export_cli();
+		$this->assertSame( 10, has_filter( 'query', array( $instance, 'complete_query' ) ) );
+
+		Utility::set_and_get_hidden_property( $instance, 'rows', array() );
+		$this->assertCount( 3, $read( $query ), 'No event is being written.' );
+
+		Utility::set_and_get_hidden_property(
+			$instance,
+			'rows',
+			array( $rsvp => array( $row( Transfer::ACCOUNT_KEY, "o'b%s@example.test" ), $row( 'second', '2' ) ) )
+		);
+		$this->assertSame(
+			array(
+				array( $rsvp, 'kept', '100%' ),
+				array( $rsvp, Transfer::ACCOUNT_KEY, "o'b%s@example.test" ),
+				array( $rsvp, 'second', '2' ),
+			),
+			$read( $query )
+		);
+		$this->assertCount( 3, $read( $query . ' ORDER BY meta_id' ), 'Any other query is left as it was.' );
+
+		$other = "SELECT * FROM $wpdb->comments WHERE comment_id = $rsvp";
+
+		$this->assertSame( $other, $instance->complete_query( $other ) );
+		$this->assertNull( $instance->complete_query( null ) );
+		Utility::set_and_get_hidden_property( $instance, 'rows', array() );
+	}
+
+	/**
+	 * An RSVP is exported as stored, unless the viewer must not see who sent it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::read_stored
+	 *
+	 * @return void
+	 */
+	public function test_read_stored(): void {
+		$instance = Export::get_instance();
+		$user_id  = $this->factory()->user->create();
+		$rsvp     = $this->create_repeating_event()['rsvp'];
+
+		wp_update_comment(
+			array(
+				'comment_ID'         => $rsvp,
+				'user_id'            => $user_id,
+				'comment_author'     => 'Ann',
+				'comment_author_url' => '',
+			)
+		);
+		$this->assertNotSame( '', get_comment( $rsvp )->comment_author_url, 'It is shown with a profile here.' );
+
+		$instance->export();
+		$this->assertSame( '', get_comment( $rsvp )->comment_author_url );
+		$this->assertNull( $instance->read_stored( null ) );
+
+		add_comment_meta( $rsvp, Rsvp::ANONYMOUS_META_KEY, 1 );
+		$this->assertSame( 'Anonymous', get_comment( $rsvp )->comment_author );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 'Ann', get_comment( $rsvp )->comment_author );
+
+		$comment = get_comment( $this->factory()->comment->create() );
+		$this->assertSame( $comment, $instance->read_stored( $comment ), 'Other comments are left as they are.' );
+	}
+
+	/**
 	 * Only this export's comment meta gets the name an import reads.
 	 *
 	 * @since TBD
@@ -400,6 +497,7 @@ class Test_Export extends Base {
 		$this->assertSame( array( true, $other ), $name( false, $other ), 'Another export\'s meta is left out.' );
 		$this->assertSame( array( false, 'other' ), $name( false, 'other' ), 'Other meta is left as it was.' );
 		$this->assertSame( array( true, 'other' ), $name( true, 'other' ), 'It can still be skipped.' );
+		$this->assertTrue( $name( false, '_gatherpress_rsvp_token' )[0], 'A token stays on the site.' );
 		$this->assertSame( array( false, null ), $name( false, null ), 'The database allows a key to be null.' );
 	}
 

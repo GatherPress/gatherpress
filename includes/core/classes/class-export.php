@@ -11,9 +11,12 @@ namespace GatherPress\Core;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rsvp\Comment_Access;
+use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Transfer;
 use GatherPress\Core\Traits\Singleton;
 use stdClass;
+use WP_Comment;
 use WP_Post;
 
 /**
@@ -58,6 +61,14 @@ final class Export extends Migrate {
 	 * @var string
 	 */
 	protected string $prefix = '';
+
+	/**
+	 * What `wp export` still has to write for the current event's comments, by comment ID.
+	 *
+	 * @since TBD
+	 * @var array<int, stdClass[]>
+	 */
+	protected array $rows = array();
 
 	/**
 	 * Class constructor.
@@ -118,7 +129,34 @@ final class Export extends Migrate {
 		add_action( 'the_post', array( $this, 'prepare' ) );
 		add_filter( 'wxr_export_skip_postmeta', array( $this, 'extend' ), 10, 3 );
 		add_filter( 'wxr_export_skip_commentmeta', array( $this, 'name_comment_meta' ), 10, 3 );
+		// After the RSVP was prepared for the viewer at 10.
+		add_filter( 'get_comment', array( $this, 'read_stored' ), 11 );
 		add_action( 'shutdown', array( $this, 'remove_temporary_meta' ) );
+	}
+
+	/**
+	 * Exports an RSVP as it's stored, not as it's shown, such as with the address of a profile on this site.
+	 *
+	 * Whoever must not see who sent an anonymous RSVP doesn't get that in the file either.
+	 *
+	 * Hooked to `get_comment`.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $comment The comment being read.
+	 *
+	 * @return mixed The comment, as stored if it's an RSVP the viewer may see.
+	 */
+	public function read_stored( mixed $comment ): mixed {
+		if (
+			! $comment instanceof WP_Comment
+			|| ! Rsvp::is_comment_type( $comment )
+			|| Comment_Access::is_hidden_from_viewer( $comment )
+		) {
+			return $comment;
+		}
+
+		return Comment_Access::get_stored_comment( (int) $comment->comment_ID ) ?? $comment;
 	}
 
 	/**
@@ -132,6 +170,7 @@ final class Export extends Migrate {
 	 */
 	public function export_cli(): void {
 		add_action( 'the_post', array( $this, 'complete' ) );
+		add_filter( 'query', array( $this, 'complete_query' ) );
 	}
 
 	/**
@@ -148,7 +187,8 @@ final class Export extends Migrate {
 	 */
 	public function complete(): void {
 		// The object WP-CLI writes, which the one `the_post` passes can be a copy of.
-		$item = $GLOBALS['post'] ?? null;
+		$item       = $GLOBALS['post'] ?? null;
+		$this->rows = array();
 
 		if (
 			! is_object( $item )
@@ -158,10 +198,11 @@ final class Export extends Migrate {
 			return;
 		}
 
-		$is_kept = static fn( stdClass $meta ): bool => self::POST_META !== $meta->meta_key
+		$is_kept    = static fn( stdClass $meta ): bool => self::POST_META !== $meta->meta_key
+			&& ! Transfer::is_secret( (string) $meta->meta_key )
 			&& ! str_starts_with( (string) $meta->meta_key, self::TEMPORARY_PREFIX );
-		$rows    = Transfer::rows( (int) $item->ID );
-		$post    = get_post( (int) $item->ID );
+		$this->rows = Transfer::rows( (int) $item->ID );
+		$post       = get_post( (int) $item->ID );
 
 		$item->meta = array_values( array_filter( $item->meta, $is_kept ) );
 
@@ -179,9 +220,56 @@ final class Export extends Migrate {
 		foreach ( $item->comments as $comment ) {
 			$comment->meta = array(
 				...array_filter( $comment->meta ?? array(), $is_kept ),
-				...( $rows[ (int) $comment->comment_ID ] ?? array() ),
+				...( $this->rows[ (int) $comment->comment_ID ] ?? array() ),
 			);
 		}
+	}
+
+	/**
+	 * Adds the same to a comment in a WP-CLI that reads each comment's meta again as it writes it.
+	 *
+	 * Before version 3.0.3 of its export command, WP-CLI doesn't use what
+	 * `complete()` adds to the comments, and has no filter for their meta. The
+	 * query it reads that with is the only place left. A newer one never runs it.
+	 *
+	 * Hooked to `query`.
+	 *
+	 * @since TBD
+	 *
+	 * @param mixed $query The database query.
+	 *
+	 * @return mixed The query, with the rows to add if it's the one for an event's comment.
+	 */
+	public function complete_query( mixed $query ): mixed {
+		global $wpdb;
+
+		if (
+			! $this->rows
+			|| ! is_string( $query )
+			|| 1 !== preg_match( '/^SELECT \* FROM `?(\w+)`? WHERE comment_id = (\d+)$/', $query, $matches )
+			|| $wpdb->commentmeta !== $matches[1]
+		) {
+			return $query;
+		}
+
+		$comment_id = (int) $matches[2];
+		$selects    = array(
+			$wpdb->prepare(
+				'SELECT meta_id, comment_id, meta_key, meta_value FROM %i WHERE comment_id = %d
+				AND ( meta_key IS NULL OR ( meta_key NOT LIKE %s AND meta_key NOT LIKE %s ) )',
+				$wpdb->commentmeta,
+				$comment_id,
+				$wpdb->esc_like( self::TEMPORARY_PREFIX ) . '%',
+				$wpdb->esc_like( Token::META_KEY_PREFIX . Utility::prefix_key( Token::NAME ) ) . '%'
+			),
+		);
+
+		foreach ( $this->rows[ $comment_id ] ?? array() as $row ) {
+			$selects[] = $wpdb->prepare( 'SELECT 0, %d, %s, %s', $comment_id, $row->meta_key, $row->meta_value );
+		}
+
+		// WordPress has already done this for the query it's running.
+		return $wpdb->remove_placeholder_escape( implode( ' UNION ALL ', $selects ) );
 	}
 
 	/**
@@ -220,7 +308,7 @@ final class Export extends Migrate {
 	 * without meta. So what it leaves out is saved as meta just before the
 	 * event's comments are read. The keys belong to this export alone, and
 	 * WordPress writes the key this sets on the meta object instead. Meta of
-	 * another export that is running is left out.
+	 * another export that is running is left out, and so are RSVPs' tokens.
 	 *
 	 * Hooked to `wxr_export_skip_commentmeta`.
 	 *
@@ -231,11 +319,11 @@ final class Export extends Migrate {
 	 * @param  object      $meta     Current meta object.
 	 * @phpstan-param \stdClass $meta
 	 *
-	 * @return mixed                 True for another export's temporary meta, otherwise unchanged.
+	 * @return mixed                 True for a token or another export's temporary meta, otherwise unchanged.
 	 */
 	public function name_comment_meta( mixed $skip, ?string $meta_key, object $meta ): mixed {
 		if ( ! str_starts_with( (string) $meta_key, self::TEMPORARY_PREFIX ) ) {
-			return $skip;
+			return Transfer::is_secret( (string) $meta_key ) ? true : $skip;
 		}
 
 		if ( '' === $this->prefix || ! str_starts_with( (string) $meta_key, $this->prefix ) ) {

@@ -58,15 +58,21 @@ An event that is already on the site keeps its own repeat rules and earlier titl
 | `_gatherpress_rsvp_account_email` | The email address of the attendee's account | RSVPs |
 | `_gatherpress_rsvp_status`, `_gatherpress_rsvp_provider`, `_gatherpress_rsvp_flag` | The slug of a term in that taxonomy | RSVPs |
 
-The file has the attendees' email addresses, so treat it as private.
+The file has the attendees' email addresses, and their names even if they answered anonymously, so treat it as private. For someone who can export but not manage RSVPs, **Tools > Export** leaves out who sent an anonymous RSVP. The tokens that let someone without an account confirm and change their RSVP never leave the site, and an import ignores any in the file.
 
-**Exporting.** `wxr_export_skip_commentmeta` only fires for a comment that has meta, so there is nothing to hook for one without. Instead, `Core\Export` saves these as real comment meta on `the_post`, just before WordPress reads the event's comments. It does so under keys only that export uses, so two exports at once don't disturb each other, and the filter gives them their real keys as they're written to the file. The meta is deleted before the next event, and on `shutdown`. If the server stops before that, an export a day or more later deletes it. `wp export` saves nothing, as it can be given the values directly.
+**Exporting.** `wxr_export_skip_commentmeta` only fires for a comment that has meta, so there is nothing to hook for one without. Instead, `Core\Export` saves these as real comment meta on `the_post`, just before WordPress reads the event's comments. It does so under keys only that export uses, so two exports at once don't disturb each other, and the filter gives them their real keys as they're written to the file. The meta is deleted before the next event, and on `shutdown`. If the server stops before that, an export a day or more later deletes it. An RSVP is written as it's stored, not as it's shown on the site.
+
+`wp export` saves nothing, as it can be given the values directly. Before version 3.0.3 of its export command, WP-CLI reads each comment's meta again as it writes it, with no filter, so `Core\Export` adds the values to that query instead.
 
 **Importing.** `Core\Import` hooks `add_comment_metadata`, restores each one, and stops WordPress from saving the meta. If one can't be saved, the comment keeps the meta, so it isn't lost and the site's next export carries it.
 
 - **Occurrence.** The importer adds an event's comments before its repeat rules, so the occurrence can't be checked against them. A link to an occurrence the event doesn't have is kept, as it is on the original site. A comment without a link has no meta in the file, and belongs to the event's first occurrence on both sites.
-- **Account.** The RSVP goes to the account with the same email address. If the site has none, it becomes an RSVP by email. That person didn't ask this site for emails, so they are opted out of event updates unless the RSVP says they opted in.
-- **Someone who already has an RSVP** to that event, or that occurrence of it, keeps it. The imported one goes to the trash.
+- **Account.** The RSVP goes to the account with the same email address, whatever account the importer gives that person's posts to. Import only files you trust: a file can give an RSVP to any account on the site by its address. If the site has none, it becomes an RSVP by email. That person didn't ask this site for emails, so they are opted out of event updates unless the RSVP says they opted in.
+- **Someone who already has an RSVP** to that event, or that occurrence of it, keeps it. The imported one goes to the trash, and the importer says so. As on the site itself, an RSVP by email and one by an account with the same address are two people's.
+
+The hooks are removed on `import_end`, so what a script saves after the import is left alone.
+
+The importer passes over comments that are already on the site. So if an import stops halfway, delete the event it stopped at and import the file again, or an RSVP it had just added can stay without its response.
 
 ## Carrying your own data
 

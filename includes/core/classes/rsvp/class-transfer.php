@@ -19,13 +19,16 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Flag\Base as Flag;
+use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Utility;
 use GatherPress\Core\Validate;
+use stdClass;
 use WP_Comment;
 use WP_User;
 
@@ -71,6 +74,8 @@ final class Transfer {
 	/**
 	 * Save what an export needs of an event's comments as comment meta.
 	 *
+	 * Leaves out the account of an anonymous RSVP if the viewer must not see whose it is.
+	 *
 	 * @since TBD
 	 *
 	 * @param string $prefix  Start of the meta keys, which only this export uses.
@@ -83,7 +88,7 @@ final class Transfer {
 
 		$insert = $wpdb->prepare( 'INSERT INTO %i (comment_id, meta_key, meta_value) ', $wpdb->commentmeta );
 
-		foreach ( self::selects( $prefix, $post_id ) as $select ) {
+		foreach ( self::selects( $prefix, $post_id, ! current_user_can( Rsvp::CAPABILITY ) ) as $select ) {
 			$attempt = 0;
 
 			do {
@@ -100,7 +105,7 @@ final class Transfer {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return array<int, object[]> The meta rows by comment ID, each with a `meta_key` and `meta_value`.
+	 * @return array<int, stdClass[]> The meta rows by comment ID, each with a `meta_key` and `meta_value`.
 	 */
 	public static function rows( int $post_id ): array {
 		global $wpdb;
@@ -120,17 +125,19 @@ final class Transfer {
 	/**
 	 * The queries for what an export needs, each giving a `comment_id`, `meta_key` and `meta_value`.
 	 *
-	 * Spam is left out, as WordPress doesn't export it. The account comes
-	 * before the terms, since an import reads them in this order.
+	 * Spam is left out, as WordPress doesn't export it. An import reads them in
+	 * this order: the occurrence and whose RSVP it is come first, so a duplicate
+	 * is found before it has a response.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $prefix  Start of the meta keys.
-	 * @param int    $post_id The event post ID.
+	 * @param string $prefix         Start of the meta keys.
+	 * @param int    $post_id        The event post ID.
+	 * @param bool   $hide_anonymous Whether to leave out the accounts of others' anonymous RSVPs.
 	 *
 	 * @return string[] The prepared queries.
 	 */
-	private static function selects( string $prefix, int $post_id ): array {
+	private static function selects( string $prefix, int $post_id, bool $hide_anonymous = false ): array {
 		global $wpdb;
 
 		$selects = array();
@@ -153,7 +160,17 @@ final class Transfer {
 			$prefix . self::ACCOUNT_KEY,
 			$wpdb->comments,
 			$wpdb->users
-		) . $rsvps;
+		) . $rsvps . ( $hide_anonymous
+			? $wpdb->prepare(
+				" AND ( c.user_id = %d OR NOT EXISTS (
+					SELECT 1 FROM %i AS m
+					WHERE m.comment_id = c.comment_ID AND m.meta_key = %s AND m.meta_value NOT IN ( '', '0' )
+				) )",
+				get_current_user_id(),
+				$wpdb->commentmeta,
+				Rsvp::ANONYMOUS_META_KEY
+			)
+			: '' );
 
 		$selects[] = $wpdb->prepare(
 			'SELECT c.comment_ID AS comment_id, CONCAT( %s, tt.taxonomy ) AS meta_key, t.slug AS meta_value FROM %i AS c
@@ -168,7 +185,7 @@ final class Transfer {
 			Provider::TAXONOMY,
 			Flag::TAXONOMY,
 			$wpdb->terms
-		) . $rsvps;
+		) . $rsvps . $wpdb->prepare( ' ORDER BY tt.taxonomy <> %s, c.comment_ID', Provider::TAXONOMY );
 
 		return $selects;
 	}
@@ -184,6 +201,22 @@ final class Transfer {
 	 */
 	public static function is_key( string $meta_key ): bool {
 		return in_array( $meta_key, array( self::OCCURRENCE_KEY, self::ACCOUNT_KEY, ...self::TAXONOMIES ), true );
+	}
+
+	/**
+	 * Whether a comment meta key is one that must not leave the site.
+	 *
+	 * Whoever has an RSVP's token can confirm and change it, so a file must
+	 * neither have this site's nor bring its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return bool True for a token, or for when it was issued.
+	 */
+	public static function is_secret( string $meta_key ): bool {
+		return str_starts_with( $meta_key, Token::META_KEY_PREFIX . Utility::prefix_key( Token::NAME ) );
 	}
 
 	/**
@@ -211,13 +244,11 @@ final class Transfer {
 			return self::restore_occurrence( $comment_id, $post_id, $value );
 		}
 
-		if ( ! Rsvp::is_comment_type( $comment ) ) {
-			return true;
-		}
-
-		$restored = self::ACCOUNT_KEY === $meta_key
-			? self::restore_account( $comment, $value )
-			: self::restore_term( $comment, $meta_key, $value );
+		// Only an RSVP has the others.
+		$restored = ! Rsvp::is_comment_type( $comment )
+			|| ( self::ACCOUNT_KEY === $meta_key
+				? self::restore_account( $comment, $value )
+				: self::restore_term( $comment, $meta_key, $value ) );
 
 		Cache::delete( $post_id );
 
@@ -249,10 +280,13 @@ final class Transfer {
 	/**
 	 * Give an imported RSVP to the account with the same email address.
 	 *
-	 * Without one on this site, the RSVP keeps the address, as one made without
-	 * an account does. That person hasn't agreed to this site's emails, so they
-	 * don't get any about events. An RSVP the person already has here wins, and
-	 * the imported one goes to the trash.
+	 * The address also decides when the importer already gave the RSVP to an
+	 * account. It does so for someone who wrote one of the exported posts, but
+	 * to whoever gets those posts here, which can be the person importing.
+	 *
+	 * Without an account on this site, the RSVP keeps the address, as one made
+	 * without an account does. That person hasn't agreed to this site's emails,
+	 * so they don't get any about events.
 	 *
 	 * @since TBD
 	 *
@@ -264,8 +298,7 @@ final class Transfer {
 	private static function restore_account( WP_Comment $rsvp, string $email ): bool {
 		global $wpdb;
 
-		// The importer already found the account of someone who also wrote one of the exported posts.
-		if ( ! is_email( $email ) || 0 < (int) $rsvp->user_id ) {
+		if ( ! is_email( $email ) ) {
 			return true;
 		}
 
@@ -273,17 +306,11 @@ final class Transfer {
 		$user       = get_user_by( 'email', $email );
 		$user_id    = $user instanceof WP_User ? $user->ID : 0;
 
-		if ( self::has_other_rsvp( $rsvp, $user_id, $email ) ) {
-			wp_trash_comment( $comment_id );
-
-			return true;
-		}
-
 		// Not wp_update_comment(), which would write back the name an anonymous RSVP is shown with.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The cache is cleaned below.
 		$saved = $wpdb->update(
 			$wpdb->comments,
-			$user_id ? array( 'user_id' => $user_id ) : array( 'comment_author_email' => $email ),
+			array( 'user_id' => $user_id ) + ( $user_id ? array() : array( 'comment_author_email' => $email ) ),
 			array( 'comment_ID' => $comment_id )
 		);
 
@@ -293,7 +320,50 @@ final class Transfer {
 			add_comment_meta( $comment_id, 'gatherpress_event_updates_opt_in', 0, true );
 		}
 
+		self::trash_duplicate( $comment_id, $user_id ? Identity_Type::WP_USER_ID : Identity_Type::EMAIL );
+
 		return false !== $saved;
+	}
+
+	/**
+	 * Trash an imported RSVP of someone who already has one here, for the same event or occurrence of it.
+	 *
+	 * Records of an RSVP that was moved or canceled stay, as someone can have those besides their RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param int           $comment_id    The imported RSVP's comment ID.
+	 * @param Identity_Type $identity_type What tells whose it is.
+	 * @param string        $provider      The provider's slug, which an external ID belongs to.
+	 *
+	 * @return void
+	 */
+	private static function trash_duplicate(
+		int $comment_id,
+		Identity_Type $identity_type,
+		string $provider = ''
+	): void {
+		$rsvp     = Comment_Access::get_stored_comment( $comment_id );
+		$identity = null !== $rsvp && in_array( $rsvp->comment_approved, array( '0', '1' ), true )
+			? Storage::get_identity_from_comment( $rsvp, $identity_type )
+			: null;
+
+		if ( null === $rsvp || null === $identity || ! self::has_other_rsvp( $rsvp, $identity, $provider ) ) {
+			return;
+		}
+
+		wp_trash_comment( $comment_id );
+
+		// Shown by the importer, among its own messages.
+		printf(
+			/* translators: %s: The event's title. */
+			esc_html__(
+				'Moved an RSVP to &#8220;%s&#8221; to the trash: the attendee already has one on this site.',
+				'gatherpress'
+			),
+			esc_html( get_the_title( (int) $rsvp->comment_post_ID ) )
+		);
+		echo '<br />';
 	}
 
 	/**
@@ -301,20 +371,28 @@ final class Transfer {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Comment $rsvp    The imported RSVP.
-	 * @param int        $user_id The person's user ID on this site, or 0 for none.
-	 * @param string     $email   The person's email address.
+	 * @param WP_Comment $rsvp     The imported RSVP.
+	 * @param Identity   $identity Whose it is.
+	 * @param string     $provider The provider's slug, which an external ID belongs to.
 	 *
 	 * @return bool True if they do.
 	 */
-	private static function has_other_rsvp( WP_Comment $rsvp, int $user_id, string $email ): bool {
+	private static function has_other_rsvp( WP_Comment $rsvp, Identity $identity, string $provider ): bool {
 		global $wpdb;
 
 		$link       = Occurrence_Link::get_instance();
 		$comment_id = (int) $rsvp->comment_ID;
-		$person     = $user_id
-			? $wpdb->prepare( 'user_id = %d', $user_id )
-			: $wpdb->prepare( 'comment_author_email = %s', $email );
+		$person     = match ( $identity->type ) {
+			Identity_Type::WP_USER_ID  => $wpdb->prepare( 'user_id = %d', $identity->value ),
+			Identity_Type::EMAIL       => $wpdb->prepare( 'comment_author_email = %s', $identity->value ),
+			Identity_Type::URL         => $wpdb->prepare( 'comment_author_url = %s', $identity->value ),
+			Identity_Type::EXTERNAL_ID => $wpdb->prepare(
+				'comment_ID IN ( SELECT comment_id FROM %i WHERE external_id = %d AND provider = %s )',
+				External_Id::table(),
+				$identity->value,
+				$provider
+			),
+		};
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Prepared in pieces.
 		$others = array_map(
@@ -381,14 +459,42 @@ final class Transfer {
 
 		$terms = wp_set_object_terms( $comment_id, $slug, $taxonomy, Flag::TAXONOMY === $taxonomy );
 
-		// The ID itself is comment meta, which WordPress exports. This is what finds the RSVP by it.
-		$external_id = Identity_Type::EXTERNAL_ID === Provider_Registry::from_slug( $slug )?->get_identity_type()
-			&& Provider::TAXONOMY === $taxonomy
-				? Storage::get_identity_from_comment( $rsvp, Identity_Type::EXTERNAL_ID )
-				: null;
-
 		return ! is_wp_error( $terms )
-			&& ( null === $external_id
-				|| External_Id::get_instance()->link( $comment_id, $slug, (int) $external_id->value ) );
+			&& ( Provider::TAXONOMY !== $taxonomy || self::restore_identity( $rsvp, $slug ) );
+	}
+
+	/**
+	 * Make an imported RSVP one its provider can find, unless the person already has another.
+	 *
+	 * Does nothing for an account's RSVP, which `restore_account()` already did this for.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Comment $rsvp     The RSVP comment, as stored.
+	 * @param string     $provider The provider's slug.
+	 *
+	 * @return bool False when it couldn't be saved.
+	 */
+	private static function restore_identity( WP_Comment $rsvp, string $provider ): bool {
+		$comment_id = (int) $rsvp->comment_ID;
+		$type       = Provider_Registry::from_slug( $provider )?->get_identity_type();
+
+		// The ID itself is comment meta, which WordPress exports. The link is what finds the RSVP by it, also
+		// once the plugin of a provider this site doesn't have yet is there.
+		$external_id = null === $type || Identity_Type::EXTERNAL_ID === $type
+			? Storage::get_identity_from_comment( $rsvp, Identity_Type::EXTERNAL_ID )
+			: null;
+		$saved       = null === $external_id
+			|| External_Id::get_instance()->link( $comment_id, $provider, (int) $external_id->value );
+
+		if ( null !== $external_id ) {
+			$type = Identity_Type::EXTERNAL_ID;
+		}
+
+		if ( null !== $type && Identity_Type::WP_USER_ID !== $type && $saved ) {
+			self::trash_duplicate( $comment_id, $type, $provider );
+		}
+
+		return $saved;
 	}
 }
