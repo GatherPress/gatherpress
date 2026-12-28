@@ -197,7 +197,7 @@ final class Rsvp {
 	protected readonly ?string $recurrence_id;
 
 	/**
-	 * Whether an organizer makes these RSVPs, so the RSVP window doesn't hold them back.
+	 * Whether an organizer makes these RSVPs, so neither the RSVP window nor a moderator's removal holds them back.
 	 *
 	 * @since TBD
 	 *
@@ -213,6 +213,15 @@ final class Rsvp {
 	 * @var bool
 	 */
 	private bool $is_change_only = false;
+
+	/**
+	 * Whether a removal saved through these RSVPs keeps the person from RSVPing again.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $blocks = false;
 
 	/**
 	 * The occurrence itself, looked up on first use. False until then.
@@ -532,6 +541,7 @@ final class Rsvp {
 
 				$rsvp->is_organizer   = $this->is_organizer;
 				$rsvp->is_change_only = $this->is_change_only;
+				$rsvp->blocks         = $this->blocks;
 
 				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
 			}
@@ -549,6 +559,8 @@ final class Rsvp {
 	 * @since TBD    Refuses an anonymous response the event does not allow.
 	 * @since TBD    Reads the current response past this request's cache, and keeps its anonymity when asked to.
 	 * @since TBD    Leaves an attendee who changes their RSVP out of the email that its removed occurrence is back.
+	 * @since TBD    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -561,8 +573,14 @@ final class Rsvp {
 		$this->capacity = $this->fresh_capacity();
 
 		// The current/prior response, also as saved now, so a name its owner hid meanwhile stays hidden.
-		$current_response = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
-		$intent           = $intent->settle_anonymity( $current_response );
+		$current_response = $this->get_current_response( $intent );
+
+		// Only an organizer brings back someone a moderator took off the list.
+		if ( false === $current_response ) {
+			return null;
+		}
+
+		$intent = $intent->settle_anonymity( $current_response );
 
 		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
 		$window_state = $this->holding_state();
@@ -586,7 +604,8 @@ final class Rsvp {
 		// Persist RSVP comment: Create new RSVP-comment, Update existing one, or delete on invalid status.
 		$state = $this->storage->save(
 			$intent,
-			$current_response ? (int) $current_response->comment->comment_ID : null
+			$current_response ? (int) $current_response->comment->comment_ID : null,
+			$this->blocks
 		);
 
 		// Here rather than in `Storage`, since a promotion off the waiting list isn't the attendee's own change.
@@ -1412,8 +1431,9 @@ final class Rsvp {
 	/**
 	 * Lets these RSVPs be saved outside the window, for someone who manages the event.
 	 *
-	 * An organizer can add someone before RSVPs open or after they close. The
-	 * caller checks that they may.
+	 * An organizer can add someone before RSVPs open or after they close, and
+	 * add back someone a moderator took off the list. The caller checks that
+	 * they may.
 	 *
 	 * @since TBD
 	 *
@@ -1437,6 +1457,24 @@ final class Rsvp {
 	 */
 	public function only_changing(): self {
 		$this->is_change_only = true;
+
+		return $this;
+	}
+
+	/**
+	 * Makes a removal keep the person from RSVPing again.
+	 *
+	 * The removed RSVP goes to the trash, as if a moderator trashed it, so the
+	 * person can't RSVP again until a moderator or an organizer lets them
+	 * back. Without this, a removal deletes the RSVP and the person can RSVP
+	 * again. The caller checks that the current user may moderate RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function set_blocking(): self {
+		$this->blocks = true;
 
 		return $this;
 	}
@@ -1518,6 +1556,39 @@ final class Rsvp {
 	 */
 	private function has_place( ?State $response ): bool {
 		return in_array( $response?->data->status, array( Status::ATTENDING, Status::WAITING_LIST ), true );
+	}
+
+	/**
+	 * Get the person's RSVP that a save changes.
+	 *
+	 * Someone whose RSVP a moderator took off the list is refused, unless an
+	 * organizer makes the save. An organizer's save brings that RSVP back
+	 * rather than starting a second one, so approving it later can't leave the
+	 * person with two. An organizer's removal leaves it where it is.
+	 *
+	 * @since TBD
+	 *
+	 * @param Intent $intent The RSVP response/intent to save.
+	 *
+	 * @return State|false|null The RSVP, null for none, or false when the save is refused.
+	 */
+	private function get_current_response( Intent $intent ): State|false|null {
+		$current   = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
+		$moderated = null === $current ? $this->storage->get_moderated( $intent ) : null;
+
+		if ( null === $moderated ) {
+			return $current;
+		}
+
+		if ( ! $this->is_organizer ) {
+			return false;
+		}
+
+		if ( Status::NO_STATUS === $intent->data->status ) {
+			return null;
+		}
+
+		return $this->storage->restore( $moderated, $intent->provider ) ?? false;
 	}
 
 	/**

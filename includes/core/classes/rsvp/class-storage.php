@@ -159,6 +159,66 @@ final class Storage {
 	}
 
 	/**
+	 * Get the RSVP a moderator took off the list, for the person an intent is from.
+	 *
+	 * An RSVP marked as spam, trashed, or moved to unapproved by a moderator,
+	 * as `Token::is_moderated()` decides for a magic link. An RSVP nobody
+	 * confirmed yet is unapproved too, but has no mark. An account and its email
+	 * address count as one person, as on the RSVP form.
+	 *
+	 * @since TBD
+	 *
+	 * @param Intent $intent The RSVP response/intent to save.
+	 *
+	 * @return State|null The moderated RSVP, or null when the person has none.
+	 */
+	public function get_moderated( Intent $intent ): ?State {
+		foreach ( $intent->data->identity->same_person() as $identity ) {
+			$state = $this->get( $identity, $intent->provider, array( 'hold', 'spam', 'trash' ) );
+
+			$comment_id = (int) $state?->comment->comment_ID;
+
+			if ( null !== $state && (
+				'0' !== (string) $state->comment->comment_approved
+				|| '' !== (string) get_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY, true )
+			) ) {
+				return $state;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Put an RSVP a moderator took off the list back on it.
+	 *
+	 * Takes it out of the trash or spam the way the comments screens do, then
+	 * approves it.
+	 *
+	 * @since TBD
+	 *
+	 * @param State    $state    The moderated RSVP.
+	 * @param Provider $provider The provider of the save that brings it back.
+	 *
+	 * @return State|null The approved RSVP, or null when it couldn't be approved.
+	 */
+	public function restore( State $state, Provider $provider ): ?State {
+		$comment_id = (int) $state->comment->comment_ID;
+
+		match ( (string) $state->comment->comment_approved ) {
+			'trash' => wp_untrash_comment( $comment_id ),
+			'spam'  => wp_unspam_comment( $comment_id ),
+			default => null,
+		};
+
+		if ( '1' !== (string) get_comment( $comment_id )?->comment_approved ) {
+			wp_set_comment_status( $comment_id, 'approve' );
+		}
+
+		return $this->get( $state->data->identity, $provider );
+	}
+
+	/**
 	 * Save or update a single RSVP response.
 	 *
 	 * A `no_status` intent deletes the stored comment instead of saving it.
@@ -166,20 +226,23 @@ final class Storage {
 	 * @since 0.35.0
 	 * @since TBD    Links the RSVP to this occurrence of a repeating event.
 	 * @since TBD    Keeps the stored name of an anonymous RSVP.
+	 * @since TBD    Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
+	 *               without an RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.
 	 * @param int|null $comment_id ID of an existing RSVP comment to update.
+	 * @param bool     $to_trash   Optional. Whether a removed RSVP goes to the trash, which keeps the person from
+	 *                             RSVPing again (see `get_moderated()`). Default false, which deletes it.
 	 *
 	 * @return State|bool The saved state, true after a deletion, or false on failure.
 	 */
-	public function save( Intent $intent, ?int $comment_id ): State|bool {
+	public function save( Intent $intent, ?int $comment_id, bool $to_trash = false ): State|bool {
 		if ( ! $this->has_occurrence() ) {
 			return false;
 		}
 
-		// If status is 'no_status', remove the record.
-		if ( Status::NO_STATUS === $intent->data->status && $comment_id ) {
-			return wp_delete_comment( $comment_id );
+		if ( Status::NO_STATUS === $intent->data->status ) {
+			return $this->remove( $comment_id, $to_trash );
 		}
 
 		$success  = true;
@@ -805,5 +868,25 @@ final class Storage {
 	private function link_external_id( int $comment_id, Identity $identity, Provider $provider ): bool {
 		return Identity_Type::EXTERNAL_ID !== $identity->type
 			|| External_Id::get_instance()->link( $comment_id, $provider->get_slug(), (int) $identity->value );
+	}
+
+	/**
+	 * Remove an RSVP, for a `no_status` save.
+	 *
+	 * @since TBD
+	 *
+	 * @param int|null $comment_id ID of the RSVP comment, or null when the person has none.
+	 * @param bool     $to_trash   Whether it goes to the trash, which keeps the person from RSVPing again,
+	 *                             rather than being deleted.
+	 *
+	 * @return bool True when it's gone, or there was nothing to remove.
+	 */
+	private function remove( ?int $comment_id, bool $to_trash ): bool {
+		// Without an RSVP there is nothing to remove, and nothing to store.
+		if ( ! $comment_id ) {
+			return true;
+		}
+
+		return $to_trash ? (bool) wp_trash_comment( $comment_id ) : (bool) wp_delete_comment( $comment_id, true );
 	}
 }

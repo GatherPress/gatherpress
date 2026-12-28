@@ -351,4 +351,52 @@ test.describe( 'Event display', () => {
 			}
 		}
 	} );
+
+	test( "gives a password-protected venue's calendar feed only with its password", async ( { browser } ) => {
+		const title = `Members night ${ Date.now() }`;
+		const venue = await requestUtils.rest( {
+			path: '/wp/v2/gatherpress_venues',
+			method: 'POST',
+			data: { title: `Clubhouse ${ Date.now() }`, status: 'publish', password: 'open-sesame' },
+		} );
+
+		let page;
+
+		try {
+			const [ { id: termId } ] = await requestUtils.rest( {
+				path: '/wp/v2/_gatherpress_venue',
+				params: { slug: `_${ venue.slug }` },
+			} );
+
+			eventId = await createEvent( requestUtils, { title, content: '' } );
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ eventId }`,
+				method: 'POST',
+				data: { _gatherpress_venue: [ termId ] },
+			} );
+
+			page = await openAs( browser, test.info().project.use.baseURL, venue.link );
+			const feed = new URL( 'feed/ical/', venue.link ).href;
+			const locked = await page.context().request.get( feed );
+
+			expect( locked.status(), 'The feed without the password' ).toBe( 404 );
+			expect( await locked.text() ).not.toContain( title );
+
+			await page.getByLabel( 'Password' ).fill( 'open-sesame' );
+			await page.getByRole( 'button', { name: 'Enter' } ).click();
+			await expect( page.getByLabel( 'Password' ) ).toHaveCount( 0 );
+
+			const opened = await page.context().request.get( feed );
+
+			expect( opened.status(), 'The feed with the password' ).toBe( 200 );
+			expect( await opened.text() ).toContain( `SUMMARY:${ title }` );
+		} finally {
+			await page?.context().close();
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_venues/${ venue.id }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+	} );
 } );

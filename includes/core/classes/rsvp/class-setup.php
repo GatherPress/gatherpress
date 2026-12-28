@@ -889,6 +889,8 @@ final class Setup {
 	 *               took off the list, redirects to the event without the token.
 	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
 	 *               confirmed, and goes to its own occurrence.
+	 * @since TBD    Does nothing for an event a session may not act on, besides taking the token out of
+	 *               the address bar. For an event with a password, says to enter it and open the link again.
 	 *
 	 * @return void
 	 */
@@ -906,13 +908,17 @@ final class Setup {
 		}
 
 		// A link does nothing for an RSVP a moderator marked as spam, trashed or
-		// unapproved, besides taking the token out of the address bar.
-		$moderated = $rsvp_token->is_moderated();
+		// unapproved, or for an event the viewer can't see now, besides taking the token out of the address bar.
+		$refused = $rsvp_token->is_moderated() || ! Token::admits_session( $post->ID );
+
+		if ( $refused && ! $rsvp_token->is_moderated() ) {
+			$this->ask_for_password( $rsvp_token, $post, $status );
+		}
 
 		$is_confirmed = false;
 
 		// An RSVP already confirmed only needs the session.
-		if ( ! $moderated && '0' === $status ) {
+		if ( ! $refused && '0' === $status ) {
 			$this->refuse_after_closing( $rsvp_token, $post );
 
 			if ( ! $this->is_confirm_request() ) {
@@ -933,7 +939,7 @@ final class Setup {
 		// @codeCoverageIgnoreStart
 		nocache_headers();
 
-		if ( ! $moderated ) {
+		if ( ! $refused ) {
 			setcookie(
 				Token::get_cookie_name( $post->ID ),
 				$rsvp_token->get_token_string(),
@@ -1025,6 +1031,45 @@ final class Setup {
 			esc_html__( 'RSVPs Closed', 'gatherpress' ),
 			array(
 				'response'  => 403,
+				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
+	}
+
+	/**
+	 * Says to enter a published event's password and open the link again, and stops.
+	 *
+	 * A link can't start a session or confirm an RSVP before the password is
+	 * entered, and the password form doesn't bring the link back. Without this,
+	 * the person lands on the form and can think their RSVP is confirmed when
+	 * it isn't. A draft or private event gets no page, so the link says nothing
+	 * about it.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token The magic link's token.
+	 * @param WP_Post $post       The event.
+	 * @param string  $status     The RSVP comment's approval status.
+	 *
+	 * @return void
+	 */
+	private function ask_for_password( Token $rsvp_token, WP_Post $post, string $status ): void {
+		if ( 'publish' !== get_post_status( $post ) || ! post_password_required( $post ) ) {
+			return;
+		}
+
+		$message = '0' === $status
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			? __( 'This event has a password. Enter it on the event page, then open the link in your email again to confirm your RSVP. Your RSVP isn\'t confirmed until you do.', 'gatherpress' )
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			: __( 'This event has a password. Enter it on the event page, then open the link in your email again.', 'gatherpress' );
+
+		wp_die(
+			esc_html( $message ),
+			esc_html__( 'Enter the event password', 'gatherpress' ),
+			array(
+				'response'  => 200,
 				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
 				'link_text' => esc_html__( 'View event', 'gatherpress' ),
 			)

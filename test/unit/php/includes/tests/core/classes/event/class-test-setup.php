@@ -572,6 +572,31 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * Tests the editor learns whether the current user can moderate RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_exposes_can_moderate_rsvps(): void {
+		$instance = Setup::get_instance();
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'author' ) ) );
+		$this->assertFalse(
+			$instance->add_editor_settings( array() )['gatherpress']['config']['canModerateRsvps'],
+			'Failed to assert an author cannot moderate RSVPs.'
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue(
+			$instance->add_editor_settings( array() )['gatherpress']['config']['canModerateRsvps'],
+			'Failed to assert an editor can moderate RSVPs.'
+		);
+	}
+
+	/**
 	 * Coverage for add_editor_settings method preserving existing settings.
 	 *
 	 * @since 0.36.0

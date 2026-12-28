@@ -241,6 +241,11 @@ final class Rest_Api {
 						'minimum' => 1,
 					),
 					'recurrence_id' => self::recurrence_id_arg(),
+					// The attendee manager sends it with a removal that keeps the member from RSVPing again.
+					'block'         => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
 				),
 			),
 		);
@@ -615,6 +620,9 @@ final class Rest_Api {
 	 * It checks the user's permissions and the event's status to ensure a valid update. If the update is successful,
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
+	 * An organizer's removal deletes the RSVP, so the member can RSVP again. With `block`, from someone who
+	 * moderates RSVPs, it goes to the trash instead and keeps the member from RSVPing again.
+	 *
 	 * @since TBD
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
@@ -650,6 +658,11 @@ final class Rest_Api {
 
 			// Left out, the save keeps what the attendee chose, which they can change until the save holds the lock.
 			$anonymous = null === $asked_hidden ? null : $anonymous;
+		}
+
+		// Only someone who moderates RSVPs can keep a removed member from RSVPing again.
+		if ( $is_organizer && true === ( $params['block'] ?? false ) && current_user_can( Rsvp::CAPABILITY ) ) {
+			$rsvp->set_blocking();
 		}
 
 		$user_identifier = $user_id;
@@ -714,8 +727,8 @@ final class Rest_Api {
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
 		$token_email = is_string( $user_identifier ) ? $user_identifier : null;
 
-		// A token authorizes the RSVP change, not the roster: a caller who cannot
-		// read the attendee list gets the counts the block needs, as on the RSVP form route.
+		// A caller who cannot read the attendee list gets only the counts the block needs, as on
+		// the RSVP form route. A session already requires read access, so this is a safety net.
 		$responses = Event::can_read_rsvps( $post_id )
 			? $this->roster_for_viewer( $rsvp->responses(), $post_id )
 			: $this->rsvp_response_counts( $rsvp->responses() );
