@@ -944,8 +944,8 @@ class Test_Storage extends Base {
 		$this->assertSame( 'ann@example.test', $states[0]->data->identity->value );
 		$this->assertSame( 'Anonymous', $states[0]->data->identity->display_name, 'Its name stays hidden.' );
 
-		// As when it moves off the waiting list in someone else's request.
-		$storage->save( Intent::attend( $states[0] ), $id );
+		// As when someone else's request saves it.
+		$storage->save( new Intent( $states[0]->data, $states[0]->provider ), $id );
 
 		$stored = Comment_Access::get_stored_comment( $id );
 		$this->assertSame( 'Ann Onymous', $stored->comment_author );
@@ -967,7 +967,9 @@ class Test_Storage extends Base {
 
 		$id = $this->save_anonymous_email_rsvp( $storage, '' );
 
-		$storage->save( Intent::attend( $storage->get_many()[0] ), $id );
+		$state = $storage->get_many()[0];
+
+		$storage->save( new Intent( $state->data, $state->provider ), $id );
 
 		$this->assertSame( '', Comment_Access::get_stored_comment( $id )->comment_author );
 	}
@@ -985,11 +987,145 @@ class Test_Storage extends Base {
 		list( , $storage ) = $this->make_storage();
 
 		$id    = $this->save_anonymous_email_rsvp( $storage, '' );
-		$state = $storage->save( Intent::attend( $storage->get_many()[0] ), $id );
+		$state = $storage->get_many()[0];
+		$saved = $storage->save( new Intent( $state->data, $state->provider ), $id );
 
-		$storage->save( Intent::attend( $state ), $id );
+		$storage->save( new Intent( $saved->data, $saved->provider ), $id );
 
 		$this->assertSame( '', Comment_Access::get_stored_comment( $id )->comment_author );
+	}
+
+	/**
+	 * Moving an RSVP off the waiting list changes its status, and nothing else.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 *
+	 * @return void
+	 */
+	public function test_promote_changes_only_the_status(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+		update_comment_meta( $id, 'gatherpress_rsvp_guests', 2 );
+
+		$waiting = $storage->get_many()[0];
+		$before  = Comment_Access::get_stored_comment( $id )->to_array();
+		$state   = $storage->promote( $waiting );
+
+		$this->assertSame( Status::ATTENDING, $state->data->status );
+		$this->assertSame( 2, $state->data->guests );
+		$this->assertTrue( $state->data->anonymous );
+		$this->assertSame( 'ann@example.test', $state->data->identity->value );
+		$this->assertSame( $waiting->provider, $state->provider );
+
+		clean_comment_cache( $id );
+
+		$this->assertSame( $before, Comment_Access::get_stored_comment( $id )->to_array() );
+		$this->assertNull( $storage->promote( $waiting ), 'One who already moved up stays where they are.' );
+	}
+
+	/**
+	 * An RSVP whose status can't be saved isn't reported as promoted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 *
+	 * @return void
+	 */
+	public function test_promote_reports_a_failed_save(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+
+		$waiting = $storage->get_many()[0];
+
+		// So the status has to be created, and can't be.
+		wp_delete_term( get_term_by( 'slug', Status::ATTENDING->value, Status::TAXONOMY )->term_id, Status::TAXONOMY );
+		add_filter( 'pre_insert_term', static fn(): WP_Error => new WP_Error( 'failed' ) );
+
+		$this->assertNull( $storage->promote( $waiting ) );
+	}
+
+	/**
+	 * An RSVP whose new status the database refuses goes back to the waiting list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 * @covers ::undo_promotion
+	 *
+	 * @return void
+	 */
+	public function test_promote_puts_back_a_refused_status(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id      = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+		$refused = false;
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+
+		$waiting = $storage->get_many()[0];
+
+		// Only the first, as when the database is busy for a moment. WordPress doesn't report it.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( &$refused ): string {
+				global $wpdb;
+
+				if ( $refused || ! str_starts_with( $query, "INSERT INTO `{$wpdb->term_relationships}`" ) ) {
+					return $query;
+				}
+
+				$refused = true;
+
+				return '';
+			}
+		);
+
+		$this->assertNull( $storage->promote( $waiting ) );
+		$this->assertTrue( $refused );
+		$this->assertSame( Status::WAITING_LIST, Storage::get_status( $id ) );
+	}
+
+	/**
+	 * Someone who moves up as their address is removed still counts, so their spot isn't given twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote
+	 *
+	 * @return void
+	 */
+	public function test_promote_counts_someone_whose_address_was_just_removed(): void {
+		list( , $storage ) = $this->make_storage();
+
+		$id = $this->save_anonymous_email_rsvp( $storage, 'Ann Onymous' );
+
+		wp_set_object_terms( $id, Status::WAITING_LIST->value, Status::TAXONOMY );
+
+		$waiting = $storage->get_many()[0];
+
+		add_action(
+			'set_object_terms',
+			static function () use ( $id ): void {
+				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->update( $wpdb->comments, array( 'comment_author_email' => '' ), array( 'comment_ID' => $id ) );
+			}
+		);
+
+		$state = $storage->promote( $waiting );
+
+		$this->assertSame( Status::ATTENDING, $state?->data->status );
+		$this->assertSame( $id, (int) $state->comment->comment_ID );
 	}
 
 	/**

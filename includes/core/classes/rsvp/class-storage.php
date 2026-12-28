@@ -23,6 +23,7 @@ use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
 use InvalidArgumentException;
 use WP_Comment;
+use WP_Error;
 use WP_Term;
 
 /**
@@ -181,7 +182,8 @@ final class Storage {
 			return wp_delete_comment( $comment_id );
 		}
 
-		$success = true;
+		$success  = true;
+		$approved = '';
 
 		// A copy, so the names set below don't end up on the caller's identity.
 		$identity = clone $intent->data->identity;
@@ -195,7 +197,8 @@ final class Storage {
 				return false;
 			}
 
-			$args = $existing->to_array();
+			$args     = $existing->to_array();
+			$approved = (string) $existing->comment_approved;
 
 			if ( $args['comment_author'] ) {
 				$identity->display_name = $args['comment_author'];
@@ -231,7 +234,7 @@ final class Storage {
 			}
 		} else {
 			$args['comment_ID'] = $comment_id;
-			$success            = false !== wp_update_comment( $args )
+			$success            = $this->update_comment( $args, $approved )
 				&& $this->link_external_id( $comment_id, $identity, $intent->provider );
 		}
 
@@ -274,6 +277,131 @@ final class Storage {
 		}
 
 		return self::hydrate( $comment, $identity, $intent->provider ) ?? false;
+	}
+
+	/**
+	 * Save a comment's changes, except for what a moderator does to it meanwhile.
+	 *
+	 * Moderating an RSVP doesn't take the event's lock, and `wp_update_comment()`
+	 * writes the whole comment back, so it would approve one again that was
+	 * unapproved or marked as spam after this request read it.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $args     The comment's data, with its ID.
+	 * @param string               $approved The comment status this request read.
+	 *
+	 * @return bool True when saved, or false when it fails or the comment is gone.
+	 */
+	private function update_comment( array $args, string $approved ): bool {
+		$comment_id  = (int) $args['comment_ID'];
+		$keep_status = static function ( mixed $data, array $comment ) use ( $args, $approved, $comment_id ): mixed {
+			// Another comment, which a plugin updates while this one is saved.
+			if ( $comment_id !== (int) $comment['comment_ID'] ) {
+				return $data;
+			}
+
+			wp_cache_delete( $comment_id, 'comment' );
+
+			// WordPress can't finish updating a comment that is gone.
+			if ( null === Comment_Access::get_stored_comment( $comment_id ) ) {
+				return new WP_Error( 'gatherpress_rsvp_deleted' );
+			}
+
+			// Unless a `gatherpress_save_rsvp` callback chose another status.
+			if ( is_array( $data ) && (string) ( $args['comment_approved'] ?? $approved ) === $approved ) {
+				unset( $data['comment_approved'] );
+			}
+
+			return $data;
+		};
+
+		// Last, so as little time as possible passes before the comment is saved.
+		add_filter( 'wp_update_comment_data', $keep_status, PHP_INT_MAX, 2 );
+
+		try {
+			return false !== wp_update_comment( $args );
+		} finally {
+			remove_filter( 'wp_update_comment_data', $keep_status, PHP_INT_MAX );
+		}
+	}
+
+	/**
+	 * Move an RSVP from the waiting list to attending.
+	 *
+	 * Moderating an RSVP doesn't take the event's lock, so one read as the
+	 * promotion started can be unapproved, marked as spam or deleted by now.
+	 * This reads it again, and changes only its status: saving the whole
+	 * comment would approve it again.
+	 *
+	 * @since TBD
+	 *
+	 * @param State $state The RSVP as read from the waiting list.
+	 *
+	 * @return State|null The promoted RSVP, or null when it is no longer waiting or can't be changed.
+	 */
+	public function promote( State $state ): ?State {
+		$comment_id = (int) $state->comment->comment_ID;
+
+		if (
+			null === $this->get_approved( $comment_id )
+			|| Status::WAITING_LIST !== self::get_status( $comment_id )
+			|| is_wp_error( wp_set_object_terms( $comment_id, Status::ATTENDING->value, Status::TAXONOMY ) )
+		) {
+			return null;
+		}
+
+		// Moderated just before the status changed. From here on, moderating it frees the spot of an attendee.
+		$comment = $this->get_approved( $comment_id );
+
+		// WordPress doesn't report a status the database refused.
+		if ( null === $comment || Status::ATTENDING !== self::get_status( $comment_id ) ) {
+			$this->undo_promotion( $comment_id );
+
+			return null;
+		}
+
+		// The identity as read before, since the spot is taken even if the comment's address was just removed.
+		return self::hydrate( $comment, $state->data->identity, $state->provider );
+	}
+
+	/**
+	 * Get an RSVP's comment as saved now, when it is approved.
+	 *
+	 * @since TBD
+	 *
+	 * @phpstan-impure
+	 *
+	 * @param int $comment_id The RSVP comment ID.
+	 *
+	 * @return WP_Comment|null The comment, or null when it is gone or not approved.
+	 */
+	private function get_approved( int $comment_id ): ?WP_Comment {
+		$this->forget_rsvps( array( $comment_id ) );
+
+		$comment = get_comment( $comment_id );
+
+		return $comment instanceof WP_Comment && '1' === (string) $comment->comment_approved ? $comment : null;
+	}
+
+	/**
+	 * Take back the spot of an RSVP that was moderated as it moved up, or whose status wasn't saved.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $comment_id The RSVP comment ID.
+	 *
+	 * @return void
+	 */
+	private function undo_promotion( int $comment_id ): void {
+		if ( null === Comment_Access::get_stored_comment( $comment_id ) ) {
+			// Deleting the comment removed its terms before the status was saved.
+			wp_delete_object_term_relationships( $comment_id, array( Status::TAXONOMY ) );
+
+			return;
+		}
+
+		wp_set_object_terms( $comment_id, Status::WAITING_LIST->value, Status::TAXONOMY );
 	}
 
 	/**
@@ -555,6 +683,8 @@ final class Storage {
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Public and static, so a list can show the status of an RSVP that has no state.
+	 *
+	 * @phpstan-impure
 	 *
 	 * @param int $comment_id The comment ID of the RSVP response.
 	 *

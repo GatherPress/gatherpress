@@ -4,7 +4,7 @@ const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { expectNoJoinLink, joinLink, makeOnline, newJoinLink } = require( '../helpers/online-event' );
 const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
-const { draftDuring, hideNameDuring } = require( '../helpers/rsvp-lock' );
+const { draftDuring, hideNameDuring, moderateDuringPromotion } = require( '../helpers/rsvp-lock' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const { save } = require( '../helpers/schedule-editor' );
 
@@ -890,6 +890,40 @@ test.describe( 'RSVP flows', () => {
 			await expect( attendees( visitor ) ).not.toContainText( 'Tess' );
 
 			await expectEmails( requestUtils, title, [ promotion( emails.Vic ) ] );
+		} );
+	}
+
+	for ( const action of [ 'Unapprove', 'Spam', 'Delete' ] ) {
+		test( `an organizer uses ${ action } on someone just as the waiting list moves up, and the next in line gets the spot`, async ( {
+			browser,
+			page,
+		} ) => {
+			const eventId = await seedEvent( { gatherpress_capacity: 1 } );
+			const emails = await seedRsvps( eventId, [ 'Tess', 'Uma', 'Vic', 'Wes' ] );
+
+			await openRsvpsScreen( page, eventId );
+			await rsvpRow( page, 'Vic' ).hover();
+
+			// Two more spots. Uma gets the first, and then Vic, who is next, is taken off the list.
+			await moderateDuringPromotion(
+				requestUtils,
+				eventId,
+				() =>
+					requestUtils.rest( {
+						path: `/wp/v2/gatherpress_events/${ eventId }`,
+						method: 'POST',
+						data: { meta: { gatherpress_capacity: 3 } },
+					} ),
+				() => rsvpRow( page, 'Vic' ).getByRole( 'link', { name: action, exact: true } ).click(),
+			);
+
+			const visitor = await openAs( browser, eventId );
+
+			await expect( attendees( visitor ) ).toContainText( 'Attending (3)' );
+			await expect( attendees( visitor ) ).toContainText( 'Uma' );
+			await expect( attendees( visitor ) ).toContainText( 'Wes' );
+			await expect( attendees( visitor ) ).not.toContainText( 'Vic' );
+			await expectEmails( requestUtils, title, [ promotion( emails.Uma ), promotion( emails.Wes ) ] );
 		} );
 	}
 

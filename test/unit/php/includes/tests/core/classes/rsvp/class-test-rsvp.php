@@ -3041,6 +3041,257 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An RSVP a moderator takes off the list while the waiting list moves up isn't put back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::promote_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Storage::promote
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_approved
+	 * @covers \GatherPress\Core\Rsvp\Storage::undo_promotion
+	 *
+	 * @dataProvider data_moderated_while_promoting
+	 *
+	 * @param string $approved The comment status the moderator leaves, or an empty string for a deleted RSVP.
+	 * @param bool   $as_saved Whether it happens just as their new status is saved, or before it is their turn.
+	 *
+	 * @return void
+	 */
+	public function test_promotion_keeps_what_a_moderator_did_meanwhile( string $approved, bool $as_saved ): void {
+		// Two free spots, and three people waiting.
+		$post_id   = $this->create_event_with_attendee( 3 );
+		$first     = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$moderated = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$last      = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $this->factory->user->create() );
+		$promoted  = array();
+
+		add_action(
+			'gatherpress_rsvp_waiting_list_promoted',
+			static function ( int $event_id, State $state ) use ( &$promoted ): void {
+				$promoted[] = (int) $state->comment->comment_ID;
+			},
+			10,
+			2
+		);
+		add_action(
+			'set_object_terms',
+			function ( int $comment_id ) use ( $first, $moderated, $approved, $as_saved ): void {
+				if ( ( $as_saved ? $moderated : $first ) === $comment_id ) {
+					$this->moderate_past_the_cache( $moderated, $approved );
+				}
+			}
+		);
+
+		$this->assertSame( 2, ( new Rsvp( $post_id ) )->check_waiting_list() );
+		clean_comment_cache( $moderated );
+		clean_object_term_cache( $moderated, 'comment' );
+
+		$this->assertSame( array( $first, $last ), $promoted, 'The next in line gets the spot, and the email.' );
+		$this->assertSame( $approved, (string) get_comment( $moderated )?->comment_approved );
+		$this->assertFalse( is_object_in_term( $moderated, Status::TAXONOMY, Status::ATTENDING->value ) );
+
+		if ( '' !== $approved ) {
+			$this->assertTrue(
+				is_object_in_term( $moderated, Status::TAXONOMY, Status::WAITING_LIST->value ),
+				'They are on the waiting list if they are approved again.'
+			);
+		}
+	}
+
+	/**
+	 * What a moderator does to an RSVP while the waiting list moves up, and when.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, bool}>
+	 */
+	public function data_moderated_while_promoting(): array {
+		return array(
+			'unapproved before their turn'    => array( '0', false ),
+			'spam before their turn'          => array( 'spam', false ),
+			'deleted before their turn'       => array( '', false ),
+			'unapproved as they are moved up' => array( '0', true ),
+			'spam as they are moved up'       => array( 'spam', true ),
+			'deleted as they are moved up'    => array( '', true ),
+		);
+	}
+
+	/**
+	 * Moderate an RSVP in the database only, as another request would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The RSVP comment ID.
+	 * @param string $approved   The new comment status, or an empty string to delete the RSVP.
+	 *
+	 * @return void
+	 */
+	private function moderate_past_the_cache( int $comment_id, string $approved ): void {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		if ( '' === $approved ) {
+			$wpdb->delete( $wpdb->comments, array( 'comment_ID' => $comment_id ) );
+		} else {
+			$wpdb->update(
+				$wpdb->comments,
+				array( 'comment_approved' => $approved ),
+				array( 'comment_ID' => $comment_id )
+			);
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * An attendee who changes their RSVP just as it is moderated doesn't undo that.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @dataProvider data_moderated_while_saving
+	 *
+	 * @param string $approved The comment status the moderator leaves, or an empty string for a deleted RSVP.
+	 * @param int    $saved    The comment ID the save answers with, as a flag: 1 when saved, or 0 when not.
+	 *
+	 * @return void
+	 */
+	public function test_save_keeps_what_a_moderator_did_meanwhile( string $approved, int $saved ): void {
+		$user_id = $this->factory->user->create();
+		$post_id = $this->create_event_with_attendee( 5 );
+		$rsvp    = new Rsvp( $post_id );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+
+		// Once the save has read the RSVP, and right before it writes it.
+		add_filter(
+			'wp_update_comment_data',
+			function ( array $data ) use ( $id, $approved ): array {
+				$this->moderate_past_the_cache( $id, $approved );
+
+				return $data;
+			}
+		);
+
+		$response = $rsvp->save( $user_id, 'not_attending' );
+
+		clean_comment_cache( $id );
+
+		$this->assertSame( $saved * $id, (int) $response['comment_id'] );
+		$this->assertSame( $approved, (string) get_comment( $id )?->comment_approved );
+	}
+
+	/**
+	 * What a moderator does to an RSVP while its attendee changes it.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, int}>
+	 */
+	public function data_moderated_while_saving(): array {
+		return array(
+			'unapproved' => array( '0', 1 ),
+			'spam'       => array( 'spam', 1 ),
+			'deleted'    => array( '', 0 ),
+		);
+	}
+
+	/**
+	 * A comment that a plugin approves while an RSVP is saved is approved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @return void
+	 */
+	public function test_save_leaves_other_comments_alone(): void {
+		$user_id = $this->factory->user->create();
+		$post_id = $this->create_event_with_attendee( 5 );
+		$rsvp    = new Rsvp( $post_id );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+		$other   = $this->factory->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => 0,
+			)
+		);
+
+		add_action(
+			'edit_comment',
+			static function ( $comment_id ) use ( $id, $other ): void {
+				if ( $id === (int) $comment_id ) {
+					wp_update_comment(
+						array(
+							'comment_ID'       => $other,
+							'comment_approved' => 1,
+						)
+					);
+				}
+			}
+		);
+
+		$rsvp->save( $user_id, 'not_attending' );
+
+		$this->assertSame( '1', get_comment( $other )->comment_approved );
+	}
+
+	/**
+	 * A plugin that leaves the approval out as an RSVP is saved doesn't undo a moderator's change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @return void
+	 */
+	public function test_save_without_an_approval_keeps_a_moderators(): void {
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $this->create_event_with_attendee( 5 ) );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+
+		add_filter(
+			'gatherpress_save_rsvp',
+			function ( array $args ) use ( $id ): array {
+				$this->moderate_past_the_cache( $id, 'spam' );
+
+				unset( $args['comment_approved'] );
+
+				return $args;
+			}
+		);
+
+		$rsvp->save( $user_id, 'not_attending' );
+
+		$this->assertSame( 'spam', get_comment( $id )->comment_approved );
+	}
+
+	/**
+	 * A plugin can still hold an RSVP for approval as its attendee changes it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Storage::update_comment
+	 *
+	 * @return void
+	 */
+	public function test_save_keeps_the_status_a_filter_chose(): void {
+		$user_id = $this->factory->user->create();
+		$rsvp    = new Rsvp( $this->create_event_with_attendee( 5 ) );
+		$id      = (int) $rsvp->save( $user_id, 'attending' )['comment_id'];
+
+		add_filter(
+			'gatherpress_save_rsvp',
+			static fn( array $args ): array => array_merge( $args, array( 'comment_approved' => 0 ) )
+		);
+
+		$rsvp->save( $user_id, 'not_attending' );
+
+		$this->assertSame( '0', get_comment( $id )->comment_approved );
+	}
+
+	/**
 	 * The capacity check counts guests someone added after this request read their RSVP.
 	 *
 	 * @since TBD
