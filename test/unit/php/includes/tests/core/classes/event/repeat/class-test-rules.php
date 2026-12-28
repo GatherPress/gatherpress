@@ -26,6 +26,19 @@ use WP_Error;
 class Test_Rules extends Base {
 
 	/**
+	 * Forget the parsed rules, which outlive a test, even one that failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', array() );
+
+		parent::tear_down();
+	}
+
+	/**
 	 * An event has its valid rules, in saved order, and leaves invalid rows out.
 	 *
 	 * @since TBD
@@ -1458,7 +1471,7 @@ class Test_Rules extends Base {
 	}
 
 	/**
-	 * Parsed rules follow the limit on times of day, and only so many events' rules are kept.
+	 * Parsed rules follow the limit on times of day, and only so many rows are kept.
 	 *
 	 * @since TBD
 	 *
@@ -1467,13 +1480,13 @@ class Test_Rules extends Base {
 	 * @return void
 	 */
 	public function test_parse(): void {
-		$parsed = Utility::get_hidden_static_property( Rules::class, 'parsed' );
-		$rows   = array( $this->row( array( 'times' => array( '18:00', '20:00' ) ) ) );
-		$parse  = static fn( int $post_id ): array => Utility::invoke_hidden_static_method(
+		$row   = $this->row( array( 'times' => array( '18:00', '20:00' ) ) );
+		$parse = static fn( int $post_id, int $count = 1 ): array => Utility::invoke_hidden_static_method(
 			Rules::class,
 			'parse',
-			array( $post_id, $rows )
+			array( $post_id, array_fill( 0, $count, $row ) )
 		);
+		$kept  = static fn(): array => array_keys( Utility::get_hidden_static_property( Rules::class, 'parsed' ) );
 
 		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', array() );
 
@@ -1489,14 +1502,57 @@ class Test_Rules extends Base {
 		remove_filter( 'gatherpress_event_rule_max_times', $one );
 		$this->assertCount( 1, $parse( 1 ) );
 
-		foreach ( range( 2, Rules::MAX_PARSED + 1 ) as $post_id ) {
-			$parse( $post_id );
-		}
+		$parse( 2, 2 );
+		$parse( 3, Rules::MAX_PARSED - 3 );
+		$this->assertSame( array( 1, 2, 3 ), $kept(), 'All are kept up to the limit.' );
 
-		$kept = array_keys( Utility::get_hidden_static_property( Rules::class, 'parsed' ) );
+		$parse( 4, 2 );
+		$this->assertSame( array( 3, 4 ), $kept(), 'The oldest are dropped until the rest fit.' );
 
-		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', $parsed );
+		$this->assertCount( Rules::MAX_PARSED + 1, $parse( 5, Rules::MAX_PARSED + 1 ) );
+		$this->assertSame( array( 5 ), $kept(), 'An event over the limit on its own is kept alone.' );
+	}
 
-		$this->assertSame( range( 2, Rules::MAX_PARSED + 1 ), $kept, 'The oldest is dropped.' );
+	/**
+	 * Two sites' events with the same post ID each have their own rules.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_after_switching_sites(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): string => ( new Event( $post_id ) )->rules()->all()[0]->starts_on->format( 'Y-m-d' );
+		$site_id = $this->factory()->blog->create();
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $post_id, Rules::META_KEY, $this->row() );
+
+		$this->assertSame( '2026-12-11', $starts() );
+
+		switch_to_blog( $site_id );
+
+		$other_id = wp_insert_post(
+			array(
+				'import_id'  => $post_id,
+				'post_title' => 'Other site',
+				'post_type'  => Event::POST_TYPE,
+			)
+		);
+
+		add_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => '2027-01-08' ) ) );
+
+		$other = $starts();
+
+		restore_current_blog();
+
+		$this->assertSame( $post_id, $other_id, 'Both events have the same post ID.' );
+		$this->assertSame( '2027-01-08', $other, "The other site's rule." );
+		$this->assertSame( '2026-12-11', $starts(), "This site's rule again." );
 	}
 }

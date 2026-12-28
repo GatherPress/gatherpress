@@ -77,12 +77,14 @@ final class Rules {
 	const PUBLISHED_STATUSES = array( 'publish', 'private' );
 
 	/**
-	 * Most events whose parsed rules are kept at once, so a rebuild of every event doesn't fill the memory.
+	 * Most rule rows kept parsed at once, across events, so a rebuild of every event doesn't fill the memory.
+	 *
+	 * The event read last is always kept, even with more rows than this.
 	 *
 	 * @since TBD
 	 * @var int
 	 */
-	const MAX_PARSED = 200;
+	const MAX_PARSED = 2000;
 
 	/**
 	 * Posts whose rules are being written, which lets their meta writes through.
@@ -168,8 +170,17 @@ final class Rules {
 		// The oldest goes first. Unsetting it keeps the post IDs, which array_shift() would renumber.
 		unset( self::$parsed[ $post_id ] );
 
-		if ( self::MAX_PARSED <= count( self::$parsed ) ) {
-			unset( self::$parsed[ array_key_first( self::$parsed ) ] );
+		$total = count( $rows );
+
+		foreach ( self::$parsed as $entry ) {
+			$total += count( $entry['rows'] );
+		}
+
+		while ( self::$parsed && self::MAX_PARSED < $total ) {
+			$oldest = array_key_first( self::$parsed );
+			$total -= count( self::$parsed[ $oldest ]['rows'] );
+
+			unset( self::$parsed[ $oldest ] );
 		}
 
 		self::$parsed[ $post_id ] = array(
