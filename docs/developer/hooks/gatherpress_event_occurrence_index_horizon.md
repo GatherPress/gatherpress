@@ -5,7 +5,7 @@ Filters how many months ahead repeating events are indexed for queries.
 
 Lists and calendars show a repeating event's occurrences up to this far
 ahead. A longer horizon stores more rows; occurrences beyond it still
-resolve by key for per-occurrence pages, show on calendars as projected occurrences, and
+resolve by recurrence ID for per-occurrence pages, show on calendars as projected occurrences, and
 take no RSVPs until the horizon reaches them. The Repeat schedule
 panel's change preview lists occurrences this far ahead of the first occurrence
 it compares.

@@ -130,7 +130,7 @@
 
 ## class-occurrences.php
 
-- [`gatherpress_event_occurrence_by_key`](gatherpress_event_occurrence_by_key.md) Lets repeat rules supply the occurrence for a key.
+- [`gatherpress_event_occurrence_by_recurrence_id`](gatherpress_event_occurrence_by_recurrence_id.md) Lets repeat rules supply the occurrence for a recurrence ID.
 - [`gatherpress_event_occurrences`](gatherpress_event_occurrences.md) Lets repeat rules supply an event's occurrences within a range.
 - [`gatherpress_event_primary_occurrence`](gatherpress_event_primary_occurrence.md) Lets repeat rules pick a series' primary occurrence.
 
