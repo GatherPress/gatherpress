@@ -690,17 +690,20 @@ final class Setup {
 		$is_cli = defined( 'WP_CLI' ) && WP_CLI;
 
 		/**
-		 * Filters the most sites a network activation sets up in one request.
+		 * Filters the most sites a network activation sets up from the browser.
+		 * Raise it on a host that allows long requests, so a larger network can
+		 * be activated from the Plugins screen instead of WP-CLI.
 		 *
-		 * A larger network is not activated, and the network admin is told to
-		 * use WP-CLI. WP-CLI has no time limit, so there the limit starts out
-		 * unlimited (`PHP_INT_MAX`). To raise it on a host that allows long
-		 * requests, change it only when `$is_cli` is false.
+		 * A network over the limit is not activated, and the network admin is
+		 * told to use WP-CLI. WP-CLI has no time limit, so there the limit starts
+		 * out unlimited (`PHP_INT_MAX`); change it only when `$is_cli` is false.
 		 *
 		 * @since TBD
 		 *
 		 * @param int  $limit  The most sites to set up.
 		 * @param bool $is_cli Whether WP-CLI runs the activation.
+		 *
+		 * @return int The most sites to set up.
 		 */
 		return (int) apply_filters(
 			'gatherpress_network_activation_site_limit',
