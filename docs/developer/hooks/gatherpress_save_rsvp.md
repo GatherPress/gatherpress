@@ -18,7 +18,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-storage.php:217](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-storage.php#L217)
+- [includes/core/classes/rsvp/class-storage.php:220](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-storage.php#L220)
 ```php
 apply_filters( 'gatherpress_save_rsvp', $args )
 ```
