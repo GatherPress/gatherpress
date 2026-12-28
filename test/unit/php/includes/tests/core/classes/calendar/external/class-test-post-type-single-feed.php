@@ -116,6 +116,57 @@ class Test_Post_Type_Single_Feed extends Base {
 	}
 
 	/**
+	 * A password-protected venue's feed only opens once the viewer has entered its password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::is_valid
+	 *
+	 * @return void
+	 */
+	public function test_is_valid_for_a_password_protected_venue(): void {
+		$instance = new Post_Type_Single_Feed(
+			array(
+				new Template(
+					'ical',
+					static function () {
+						return array( 'file_name' => 'foo.php' );
+					}
+				),
+			),
+			'gatherpress_ext_calendar'
+		);
+		$venue_id = $this->mock->post(
+			array(
+				'post_type'     => 'gatherpress_venue',
+				'post_password' => 'secret',
+			)
+		)->get()->ID;
+
+		$this->go_to( get_permalink( $venue_id ) );
+		$GLOBALS['wp_query']->is_feed = true;
+
+		$this->assertFalse(
+			$instance->is_valid(),
+			'A viewer without the password should not get the venue feed.'
+		);
+
+		add_filter( 'post_password_required', '__return_false' );
+
+		$entered = $instance->is_valid();
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertTrue( $entered, 'A viewer who entered the password should get the venue feed.' );
+
+		$this->go_to( home_url( '/?feed=ical&p=' . $venue_id ) );
+
+		$this->assertTrue( is_singular( 'gatherpress_venue' ), 'The plain feed URL finds the venue.' );
+		$this->assertFalse( $instance->is_valid(), 'Nor through the plain feed URL.' );
+	}
+
+	/**
 	 * The feed of a child post of a hierarchical type finds that post.
 	 *
 	 * @since TBD

@@ -71,10 +71,13 @@ final class Post_Type_Single_Feed extends Endpoint {
 	 *
 	 * This method checks if the current request is for an singular page of the specified
 	 * post type and if it is a valid feed request (i.e., `is_feed()` returns true).
+	 * A password-protected post's feed needs the password, like the post itself.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    A password-protected post's feed needs the password.
 	 *
-	 * @return bool True if the current request is a valid feed request for the post type singular.
+	 * @return bool True if the current request is a valid feed request for a post of the post type
+	 *              that the viewer may see.
 	 */
 	public function is_valid(): bool {
 		/**
@@ -85,7 +88,9 @@ final class Post_Type_Single_Feed extends Endpoint {
 		 */
 		$type_object = $this->type_object;
 
-		return is_singular( $type_object->name ) && is_feed();
+		return is_singular( $type_object->name )
+			&& is_feed()
+			&& ! post_password_required( get_queried_object_id() );
 	}
 
 	/**
