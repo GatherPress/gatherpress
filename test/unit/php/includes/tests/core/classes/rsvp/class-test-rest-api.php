@@ -2477,18 +2477,21 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * Tests a token holder who cannot read the roster gets counts, not attendee records.
+	 * Tests a token holder on a password-protected event needs the password.
 	 *
-	 * A token authorizes the RSVP change only. On a password-protected event an
-	 * anonymous visitor cannot read the attendee list, so the response carries
-	 * the per-status counts the RSVP block needs and drops the records.
+	 * The session works for whoever can view the event, so without the password
+	 * the change is refused, and once it is entered the change goes through.
 	 *
 	 * @since TBD
+	 * @covers ::rsvp_route
 	 * @covers ::update_rsvp
+	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
 	 *
 	 * @return void
 	 */
-	public function test_rsvp_route_gives_counts_only_to_a_token_holder_without_roster_access(): void {
+	public function test_rsvp_route_needs_the_password_for_a_token_holder(): void {
 		$post_id = $this->factory()->post->create(
 			array(
 				'post_type'     => Event::POST_TYPE,
@@ -2528,18 +2531,19 @@ class Test_Rest_Api extends Base {
 		);
 
 		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
-		$data     = $response->get_data();
 
-		$this->assertTrue( $data['success'] );
-		$this->assertSame( 2, $data['responses']['attending']['count'] );
+		$this->assertSame( 401, $response->get_status(), 'Refused without the password.' );
+		$this->assertSame( 'not_attending', ( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'] );
 
-		foreach ( $data['responses'] as $status => $group ) {
-			$this->assertSame(
-				array( 'count' ),
-				array_keys( $group ),
-				sprintf( 'The %s group should carry only its count.', $status )
-			);
-		}
+		add_filter( 'post_password_required', '__return_false' );
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertTrue( $response->get_data()['success'], 'Goes through with the password.' );
+		$this->assertSame( 2, $response->get_data()['responses']['attending']['count'] );
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->get( 'test@example.com' )['status'] );
 	}
 
 	/**
@@ -2724,6 +2728,63 @@ class Test_Rest_Api extends Base {
 			),
 			$counts,
 			'Only per-status counts survive, with the records dropped.'
+		);
+	}
+
+	/**
+	 * Tests a session cannot change an RSVP once its event is set back to draft.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_route
+	 * @covers \GatherPress\Core\Rsvp\Token::can_authorize_change
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_rsvp_route_refuses_a_session_on_an_unpublished_event(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		$user_record = ( new Rsvp( $post_id ) )->save( 'withdrawn@example.com', 'attending' );
+		$rsvp_token  = ( new Token( $user_record['comment_id'] ) )->generate_token();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		wp_set_current_user( 0 );
+		$this->set_rsvp_session_cookie( $post_id, $rsvp_token->get_token_string() );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'not_attending',
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		$this->assertSame( 401, $response->get_status(), 'Failed to assert the request is refused.' );
+		$this->assertArrayNotHasKey( 'online_link', (array) $response->get_data(), 'Failed to assert no online link.' );
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->get( 'withdrawn@example.com' )['status'],
+			'Failed to assert the RSVP is unchanged.'
 		);
 	}
 

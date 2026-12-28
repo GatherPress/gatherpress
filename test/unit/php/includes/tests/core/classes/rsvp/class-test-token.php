@@ -1284,6 +1284,177 @@ class Test_Token extends Base {
 	}
 
 	/**
+	 * A session only counts for an event its holder can view.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_cookie
+	 * @covers ::admits_session
+	 * @covers ::can_authorize_change
+	 * @dataProvider data_events_closed_to_sessions
+	 *
+	 * @param array<string, string>|null $fields The post fields that close the event, or null to trash it.
+	 *
+	 * @return void
+	 */
+	public function test_from_cookie_needs_a_viewable_event( ?array $fields ): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post_id,
+				'comment_type'    => Rsvp::COMMENT_TYPE,
+			)
+		);
+
+		$this->set_rsvp_session_cookie( $post_id, ( new Token( $comment_id ) )->generate_token()->get_token_string() );
+
+		$this->assertNotNull( Token::from_cookie( $post_id ), 'Failed to assert a published event takes the session.' );
+
+		if ( null === $fields ) {
+			wp_trash_post( $post_id );
+		} else {
+			wp_update_post( array_merge( array( 'ID' => $post_id ), $fields ) );
+		}
+
+		clean_post_cache( $post_id );
+
+		$this->assertFalse( Token::admits_session( $post_id ), 'Failed to assert the event is closed to sessions.' );
+		$this->assertNull( Token::from_cookie( $post_id ), 'Failed to assert the session no longer counts.' );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+
+		$this->assertFalse(
+			Token::can_authorize_change( $post_id ),
+			'Failed to assert the session may not change the RSVP.'
+		);
+	}
+
+	/**
+	 * Ways an event stops being one anyone can view.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: array<string, string>|null}>
+	 */
+	public static function data_events_closed_to_sessions(): array {
+		return array(
+			'draft'    => array( array( 'post_status' => 'draft' ) ),
+			'pending'  => array( array( 'post_status' => 'pending' ) ),
+			'private'  => array( array( 'post_status' => 'private' ) ),
+			'password' => array( array( 'post_password' => 'secret' ) ),
+			'trash'    => array( null ),
+		);
+	}
+
+	/**
+	 * An event that isn't published or private takes no session, even from a user who may read it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::admits_session
+	 * @dataProvider data_unpublished_statuses
+	 *
+	 * @param string $status The event's status.
+	 *
+	 * @return void
+	 */
+	public function test_admits_session_refuses_an_unpublished_event_to_an_editor( string $status ): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'trash' === $status ? 'publish' : $status,
+				'post_date'   => 'future' === $status ? '2099-01-01 00:00:00' : current_time( 'mysql' ),
+			)
+		);
+
+		if ( 'trash' === $status ) {
+			wp_trash_post( $post_id );
+		}
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( $status, get_post_status( $post_id ), 'Failed to set up the status.' );
+		$this->assertTrue( Event::can_read_rsvps( $post_id ), 'The editor may read the event.' );
+		$this->assertFalse( Token::admits_session( $post_id ), 'Failed to assert the session is refused.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * Statuses that never take a session.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_unpublished_statuses(): array {
+		return array(
+			'draft'   => array( 'draft' ),
+			'pending' => array( 'pending' ),
+			'future'  => array( 'future' ),
+			'trash'   => array( 'trash' ),
+		);
+	}
+
+	/**
+	 * A private event takes the session only from a logged-in user who may read it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_admits_session_on_a_private_event(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->assertFalse( Token::admits_session( $post_id ), 'Logged out.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertFalse( Token::admits_session( $post_id ), 'A user who may not read private events.' );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertTrue( Token::admits_session( $post_id ), 'A user who may read the event.' );
+
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * A password-protected event takes the session once the viewer has entered the password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_admits_session_after_the_password(): void {
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'     => Event::POST_TYPE,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertFalse( Token::admits_session( $post_id ) );
+
+		add_filter( 'post_password_required', '__return_false' );
+
+		$entered = Token::admits_session( $post_id );
+
+		remove_filter( 'post_password_required', '__return_false' );
+
+		$this->assertTrue( $entered );
+	}
+
+	/**
 	 * Real methods and origins, and whether each may use a magic-link session.
 	 *
 	 * @since 0.37.3

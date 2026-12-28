@@ -648,8 +648,8 @@ final class Rest_Api {
 		// A magic-link token arrives in the body, not the URL, so pass its email along.
 		$token_email = is_string( $user_identifier ) ? $user_identifier : null;
 
-		// A token authorizes the RSVP change, not the roster: a caller who cannot
-		// read the attendee list gets the counts the block needs, as on the RSVP form route.
+		// A caller who cannot read the attendee list gets only the counts the block needs, as on
+		// the RSVP form route. A session already requires read access, so this is a safety net.
 		$responses = Event::can_read_rsvps( $post_id )
 			? $this->roster_for_viewer( $rsvp->responses(), $post_id )
 			: $this->rsvp_response_counts( $rsvp->responses() );

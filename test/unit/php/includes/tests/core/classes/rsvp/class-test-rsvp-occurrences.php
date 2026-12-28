@@ -632,12 +632,15 @@ class Test_Rsvp_Occurrences extends Base {
 	/**
 	 * Whoever may use a private event's RSVPs is still refused an occurrence it doesn't have.
 	 *
-	 * An editor can read them, and a magic link lets its holder RSVP without
-	 * reading them, so for both the occurrence is checked.
+	 * An editor can read them, so the occurrence is checked. A magic link
+	 * holder who cannot view the private event is refused.
 	 *
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_route
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
 	 *
 	 * @return void
 	 */
@@ -671,9 +674,9 @@ class Test_Rsvp_Occurrences extends Base {
 		$this->set_rsvp_session_cookie( $series, sprintf( '%d_%s', $saved['comment_id'], $token->get_token() ) );
 
 		$this->assertSame(
-			array( 400, 'rest_invalid_param' ),
+			array( 401, 'rest_forbidden' ),
 			$this->dispatch( 'POST', 'rsvp', $params ),
-			'A magic link holder.'
+			'A magic link holder who cannot view the event.'
 		);
 	}
 

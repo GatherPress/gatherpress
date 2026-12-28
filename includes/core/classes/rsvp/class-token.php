@@ -12,6 +12,7 @@
 
 namespace GatherPress\Core\Rsvp;
 
+use GatherPress\Core\Event\Event;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Utility;
 use WP_Comment;
@@ -472,10 +473,13 @@ final class Token {
 	 * The session lasts only while the RSVP is approved. The cookie is set
 	 * once the RSVP is confirmed, so one that is no longer approved was taken
 	 * off the list by a moderator. One a schedule change moved or canceled still
-	 * says whose session it is.
+	 * says whose session it is. It also lasts only while the viewer can see
+	 * the event (see `admits_session()`).
 	 *
 	 * @since 0.37.0
 	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
+	 * @since TBD    Returns nothing for an event the viewer can't see: a draft or trashed one, a private one they
+	 *               may not read, or one whose password they haven't entered.
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
@@ -489,6 +493,7 @@ final class Token {
 		// A cookie only vouches for the event it was set for.
 		return $token?->get_post()?->ID === $post_id
 			&& in_array( $token->get_comment()?->comment_approved, array( '1', ...Schedule_Change::RECORDS ), true )
+			&& self::admits_session( $post_id )
 			? $token
 			: null;
 	}
@@ -512,6 +517,25 @@ final class Token {
 		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
 			&& Utility::is_same_origin_request()
 			&& null !== self::from_cookie( $post_id );
+	}
+
+	/**
+	 * Whether a magic-link session may act on an event.
+	 *
+	 * A session may only act on an event the browser holding it can view: a
+	 * published one, once any password is entered, or a private one the
+	 * logged-in user may read. A draft or trashed event never takes changes
+	 * or shows its online link to a session.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return bool True when a session may act on the event.
+	 */
+	public static function admits_session( int $post_id ): bool {
+		return in_array( get_post_status( $post_id ), array( 'publish', 'private' ), true )
+			&& Event::can_read_rsvps( $post_id );
 	}
 
 	/**
