@@ -243,7 +243,7 @@ describe( 'repeat helpers', () => {
 
 	it( 'makes a date of a typed day, month and year', () => {
 		expect( typedDate( { day: 5, month: 3, year: 2029 } ) ).toBe( '2029-03-05' );
-		expect( typedDate( { day: 31, month: 12, year: 9999 } ) ).toBe( '9999-12-31' );
+		expect( typedDate( { day: 31, month: 12, year: 9000 } ) ).toBe( '9000-12-31' );
 		// A year before 1000 is the year typed, not one in the 1900s.
 		expect( typedDate( { day: 1, month: 1, year: 29 } ) ).toBe( '0029-01-01' );
 		// A day past the month's end is its last day.
@@ -261,6 +261,8 @@ describe( 'repeat helpers', () => {
 		expect( typedDate( { day: 5, month: 0, year: 2029 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 13, year: 2029 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 3, year: 0 } ) ).toBeNull();
+		// Past the latest year a repeating event's dates can be in.
+		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 		expect( typedDate( { day: 5, month: 3, year: 10000 } ) ).toBeNull();
 	} );
 

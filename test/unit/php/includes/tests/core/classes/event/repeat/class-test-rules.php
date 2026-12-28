@@ -244,6 +244,36 @@ class Test_Rules extends Base {
 	}
 
 	/**
+	 * A rule that starts near year 9999 is refused, and nothing is stored.
+	 *
+	 * It used to pass, and then the save threw while its dates were compared.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace
+	 * @covers ::prepare
+	 *
+	 * @return void
+	 */
+	public function test_replace_refuses_a_rule_near_year_9999(): void {
+		$post_id = $this->event();
+		$result  = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '9999-06-15',
+						'rrule'     => 'FREQ=YEARLY',
+					)
+				),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_invalid_rule', $result->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+	}
+
+	/**
 	 * Replacing is refused for invalid rows, for a post that isn't an event, and on a published event that has started.
 	 *
 	 * @since TBD

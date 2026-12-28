@@ -101,6 +101,18 @@ final class Rule {
 	const MAX_TIMES = 24;
 
 	/**
+	 * Latest year a rule's dates can be in.
+	 *
+	 * PHP can't parse a date string with a five-digit year, and code that
+	 * walks a rule reads years past the dates it asks for. The limit is far
+	 * enough below 9999 that no such read gets there.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_YEAR = 9000;
+
+	/**
 	 * The date pattern: `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, or null for one date.
 	 *
 	 * @since TBD
@@ -536,7 +548,8 @@ final class Rule {
 	 * The first date the rule produces on or after a date.
 	 *
 	 * The start date always counts, as RFC 5545 counts `DTSTART`, and the end
-	 * date is the last that can.
+	 * date is the last that can. No date is past `MAX_YEAR`, so a rule without
+	 * an end date stops there.
 	 *
 	 * @since TBD
 	 *
@@ -551,7 +564,7 @@ final class Rule {
 			$next = $this->next_pattern_date( $date );
 		}
 
-		return ( $next && ( ! $this->ends_on || $next <= $this->ends_on ) ) ? $next : null;
+		return ( $next && $next <= $this->last_date() ) ? $next : null;
 	}
 
 	/**
@@ -579,9 +592,7 @@ final class Rule {
 	 * @return DateTimeImmutable|null The date at midnight UTC, or null if there is none.
 	 */
 	public function previous_date( DateTimeImmutable $date ): ?DateTimeImmutable {
-		if ( $this->ends_on && $date > $this->ends_on ) {
-			$date = $this->ends_on;
-		}
+		$date = min( $date, $this->last_date() );
 
 		if ( $date < $this->starts_on ) {
 			return null;
@@ -590,6 +601,19 @@ final class Rule {
 		$previous = $this->previous_pattern_date( $date );
 
 		return ( $previous && $previous > $this->starts_on ) ? $previous : $this->starts_on;
+	}
+
+	/**
+	 * The last date the rule can produce: its end date, or the last one of `MAX_YEAR` if that is earlier.
+	 *
+	 * @since TBD
+	 *
+	 * @return DateTimeImmutable The date at midnight UTC.
+	 */
+	protected function last_date(): DateTimeImmutable {
+		$limit = self::utc_date( self::MAX_YEAR . '-12-31' );
+
+		return $this->ends_on ? min( $this->ends_on, $limit ) : $limit;
 	}
 
 	/**
@@ -797,7 +821,12 @@ final class Rule {
 	protected function local_date( DateTimeInterface $moment ): DateTimeImmutable {
 		$local = DateTimeImmutable::createFromInterface( $moment )->setTimezone( $this->timezone );
 
-		return self::utc_date( $local->format( self::DATE_FORMAT ) );
+		// Set from numbers, because PHP can't parse the date string of a moment past year 9999.
+		return self::utc_date( '1970-01-01' )->setDate(
+			(int) $local->format( 'Y' ),
+			(int) $local->format( 'n' ),
+			(int) $local->format( 'j' )
+		);
 	}
 
 	/**
@@ -1181,7 +1210,8 @@ final class Rule {
 	 *
 	 * @param mixed $date The date, as `Y-m-d`.
 	 *
-	 * @return DateTimeImmutable|null The date at midnight UTC, or null if it is not a real date.
+	 * @return DateTimeImmutable|null The date at midnight UTC, or null if it is not a real date or is
+	 *                                past `MAX_YEAR`.
 	 */
 	protected static function parse_date( mixed $date ): ?DateTimeImmutable {
 		if ( ! is_string( $date ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
@@ -1191,7 +1221,9 @@ final class Rule {
 		$parsed = DateTimeImmutable::createFromFormat( '!' . self::DATE_FORMAT, $date, new DateTimeZone( 'UTC' ) );
 
 		// The round trip rejects month 13 and overflowing dates such as 2026-02-31.
-		return $parsed && $parsed->format( self::DATE_FORMAT ) === $date ? $parsed : null;
+		$is_real = $parsed && $parsed->format( self::DATE_FORMAT ) === $date;
+
+		return $is_real && self::MAX_YEAR >= (int) $parsed->format( 'Y' ) ? $parsed : null;
 	}
 
 	/**

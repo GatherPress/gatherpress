@@ -783,9 +783,24 @@ final class Planner {
 		$rule        = Rule::from_meta( $row );
 		$early       = null !== ( $row['ends_on'] ?? null ) && (string) $row['ends_on'] < (string) $row['starts_on'];
 		$too_early ??= __( 'The end date is before the first date. Choose a later end date.', 'gatherpress' );
+		// Dates compare as strings, since `Y-m-d` sorts in date order.
+		$latest = Rule::MAX_YEAR . '-12-31';
+		$late   = (string) $row['starts_on'] > $latest || (string) ( $row['ends_on'] ?? '' ) > $latest;
 
 		if ( null === $rule ) {
-			return $this->error( $early ? $too_early : __( 'The repeating schedule is not valid.', 'gatherpress' ) );
+			$too_late = sprintf(
+				/* translators: %d: A year. */
+				__( 'A repeating event\'s dates can\'t be after the year %d. Choose an earlier date.', 'gatherpress' ),
+				Rule::MAX_YEAR
+			);
+
+			return $this->error(
+				match ( true ) {
+					$early  => $too_early,
+					$late   => $too_late,
+					default => __( 'The repeating schedule is not valid.', 'gatherpress' ),
+				}
+			);
 		}
 
 		return $this->without_change_id( $rule->to_meta() );

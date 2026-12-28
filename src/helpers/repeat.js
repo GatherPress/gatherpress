@@ -52,6 +52,15 @@ export const WEEKDAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
 const PUBLISHED_STATUSES = [ 'publish', 'private' ];
 
 /**
+ * The latest year a repeating event's dates can be in, as `Rule::MAX_YEAR` has it.
+ *
+ * @since TBD
+ *
+ * @type {number}
+ */
+export const MAX_YEAR = 9000;
+
+/**
  * A weekday's full name.
  *
  * @since TBD
@@ -331,7 +340,7 @@ export function dateFieldOrder( format ) {
  * @param {Object} parts       The typed parts.
  * @param {number} parts.day   The day of the month, from 1.
  * @param {number} parts.month The month, from 1 to 12.
- * @param {number} parts.year  The year, from 1 to 9999.
+ * @param {number} parts.year  The year, from 1 to `MAX_YEAR`.
  *
  * @return {string|null} The date, as `YYYY-MM-DD`, or null when the parts don't make one.
  */
@@ -342,7 +351,7 @@ export function typedDate( { day, month, year } ) {
 		1 > month ||
 		12 < month ||
 		1 > year ||
-		9999 < year
+		MAX_YEAR < year
 	) {
 		return null;
 	}
