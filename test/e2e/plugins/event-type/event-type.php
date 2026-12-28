@@ -23,6 +23,7 @@ add_action(
 			array(
 				'label'        => 'Talks',
 				'public'       => true,
+				'has_archive'  => true,
 				'show_in_rest' => true,
 				'rewrite'      => array( 'slug' => 'talk' ),
 				'supports'     => array(

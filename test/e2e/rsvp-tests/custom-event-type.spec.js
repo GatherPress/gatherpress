@@ -7,7 +7,7 @@ const { attend, closeModal } = require( '../helpers/rsvp-page' );
 const { openPanel, save } = require( '../helpers/schedule-editor' );
 
 /**
- * Events of a post type another plugin registers with GatherPress's event supports (#3007).
+ * Events of a post type another plugin registers with GatherPress's event supports (#3007, #3051).
  */
 test.describe( 'Custom event post type', () => {
 	const REST_BASE = 'e2e_talk';
@@ -119,5 +119,46 @@ test.describe( 'Custom event post type', () => {
 			await closeModal( second );
 			await expectNoJoinLink( second, eventId, link, REST_BASE );
 		} );
+	} );
+
+	test( 'lists its events only in its own calendar feed (#3051)', async () => {
+		const stamp = Date.now();
+		const talk = `Talk ${ stamp }`;
+		const event = `Event ${ stamp }`;
+		const otherId = await createEvent( requestUtils, { title: event, content: '' } );
+
+		eventId = await createEvent( requestUtils, { title: talk, content: '', restBase: REST_BASE } );
+
+		/**
+		 * The iCal feed of a post type's archive. A query string reaches it
+		 * without the rewrite rules of a post type that was just activated.
+		 *
+		 * @param {string} postType The post type.
+		 *
+		 * @return {Promise<string>} The feed.
+		 */
+		const feed = async ( postType ) => {
+			const response = await requestUtils.request.get( `/?post_type=${ postType }&feed=ical` );
+
+			expect( response.headers()[ 'content-type' ] ).toContain( 'text/calendar' );
+
+			return response.text();
+		};
+
+		try {
+			const talks = await feed( 'e2e_talk' );
+			const events = await feed( 'gatherpress_event' );
+
+			expect( talks ).toContain( `SUMMARY:${ talk }` );
+			expect( talks ).not.toContain( event );
+			expect( events ).toContain( `SUMMARY:${ event }` );
+			expect( events ).not.toContain( talk );
+		} finally {
+			await requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ otherId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
 	} );
 } );

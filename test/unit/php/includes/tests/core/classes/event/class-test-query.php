@@ -5743,7 +5743,11 @@ class Test_Query extends Base {
 		$this->assertContains( $workshop, $all, 'Every event post type is listed by default.' );
 		$this->assertSame( array( $workshop ), $workshops, 'Only the workshop should be listed.' );
 		$this->assertEqualsCanonicalizing( array( $event, $workshop ), $both, 'Both post types should be listed.' );
-		$this->assertSame( array(), $posts, 'A post type without event dates should list nothing, not posts.' );
+		$this->assertEqualsCanonicalizing(
+			$all,
+			$posts,
+			'A post type without event dates should limit nothing, and never list posts.'
+		);
 		$this->assertSame(
 			array( $event ),
 			$mixed,

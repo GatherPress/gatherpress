@@ -3409,8 +3409,10 @@ class Test_Setup extends Base {
 				'supports'    => array( 'title', Event::SUPPORT ),
 			)
 		);
+		// With plain permalinks, an archive is `?post_type=`, whatever rewrite rules there are.
+		$this->set_permalink_structure( '' );
 
-		$params = array(
+		$params   = array(
 			'datetime_start' => '2030-04-04 10:00:00',
 			'datetime_end'   => '2030-04-04 11:00:00',
 			'timezone'       => 'UTC',
@@ -3431,13 +3433,8 @@ class Test_Setup extends Base {
 		( new Event( $event ) )->save_datetimes( $params );
 		( new Event( $workshop ) )->save_datetimes( $params );
 
-		$list_on = static function ( string $post_type ): string {
-			$wp_query = $GLOBALS['wp_query'];
-			$wp_query->init();
-			$wp_query->is_post_type_archive = true;
-			$wp_query->is_archive           = true;
-			$wp_query->queried_object       = get_post_type_object( $post_type );
-			$wp_query->queried_object_id    = 0;
+		$list_on = function ( string $post_type ): string {
+			$this->go_to( get_post_type_archive_link( $post_type ) );
 
 			return Setup::get_instance()->get_ical_list();
 		};
@@ -3450,12 +3447,35 @@ class Test_Setup extends Base {
 
 		unregister_post_type( 'gp_test_workshop' );
 
-		$this->assertStringContainsString( 'SUMMARY:Archive Event', $events, 'The events feed should list the event.' );
-		$this->assertStringNotContainsString( 'Archive Workshop', $events, 'The events feed should leave out the workshop.' );
-		$this->assertStringContainsString( 'SUMMARY:Archive Workshop', $workshops, 'The workshops feed should list the workshop.' );
-		$this->assertStringNotContainsString( 'Archive Event', $workshops, 'The workshops feed should leave out the event.' );
-		$this->assertStringContainsString( 'SUMMARY:Archive Event', $home, 'The site feed should list the event.' );
-		$this->assertStringContainsString( 'SUMMARY:Archive Workshop', $home, 'The site feed should list the workshop.' );
+		$this->assertStringContainsString(
+			'SUMMARY:Archive Event',
+			$events,
+			'The events feed should list the event.'
+		);
+		$this->assertStringNotContainsString(
+			'Archive Workshop',
+			$events,
+			'The events feed should leave out the workshop.'
+		);
+		$this->assertStringContainsString(
+			'SUMMARY:Archive Workshop',
+			$workshops,
+			'The workshops feed should list the workshop.'
+		);
+		$this->assertStringNotContainsString(
+			'Archive Event',
+			$workshops,
+			'The workshops feed should leave out the event.'
+		);
+		$this->assertStringContainsString(
+			'SUMMARY:Archive Event',
+			$home,
+			'The site feed should list the event.'
+		);
+		$this->assertStringContainsString(
+			'SUMMARY:Archive Workshop',
+			$home,
+			'The site feed should list the workshop.'
+		);
 	}
-
 }

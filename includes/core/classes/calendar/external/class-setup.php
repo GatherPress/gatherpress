@@ -760,22 +760,22 @@ final class Setup {
 		$event_list_type = 'upcoming'; // Ended events drop out of the feed.
 		$number          = ( is_feed( self::ICAL_SLUG ) ) ? -1 : get_option( 'posts_per_page' );
 		$output          = array();
-		$args            = array(
-			'event_list_type' => $event_list_type,
-			'number'          => $number,
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-			'tax_query'       => $this->get_queried_tax_query(),
-			// A feed is shared by every viewer, so it never lists a
-			// password-protected event's details.
-			'has_password'    => false,
+
+		$query = Query::get_instance()->get_events_list(
+			array(
+				'event_list_type' => $event_list_type,
+				'number'          => $number,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'tax_query'       => $this->get_queried_tax_query(),
+				// A feed is shared by every viewer, so it never lists a
+				// password-protected event's details.
+				'has_password'    => false,
+				// The archive of one event post type lists only that post type, as its feed's name
+				// says. A venue's page queries the venue's post type, which has no event dates and
+				// so limits nothing, and other pages query none.
+				'post_type'       => get_query_var( 'post_type' ),
+			)
 		);
-
-		// The archive of one event post type lists only that post type, as its feed's name says.
-		if ( get_queried_object() instanceof WP_Post_Type ) {
-			$args['post_type'] = get_queried_object()->name;
-		}
-
-		$query = Query::get_instance()->get_events_list( $args );
 		while ( $query->have_posts() ) {
 			$query->the_post();
 			$post_id = (int) get_the_ID();
