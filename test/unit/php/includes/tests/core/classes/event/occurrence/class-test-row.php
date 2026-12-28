@@ -10,6 +10,7 @@ namespace GatherPress\Tests\Core\Event\Occurrence;
 
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Rsvp;
@@ -446,6 +447,306 @@ class Test_Row extends Base {
 	}
 
 	/**
+	 * The timestamps of weekly occurrences at 19:00 UTC, the last ones still to come.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $count How many occurrences there are.
+	 *
+	 * @return int[] The timestamps.
+	 */
+	protected function long_weeks( int $count ): array {
+		$first = strtotime( gmdate( 'Y-m-d 19:00:00', time() - ( $count - 10 ) * WEEK_IN_SECONDS ) );
+
+		return array_map(
+			static fn( int $week ): int => $first + $week * WEEK_IN_SECONDS,
+			range( 0, $count - 1 )
+		);
+	}
+
+	/**
+	 * Search a series' occurrences, counting the occurrences labeled and the index rows read for it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $shown   The recurrence ID of the occurrence shown.
+	 * @param string $search  The search.
+	 *
+	 * @return array{found: string[], labeled: int, limits: int[]} The recurrence IDs found, how many occurrences were
+	 *                                                             labeled, and the `LIMIT` of each query of the index.
+	 */
+	protected function measured_search( int $post_id, string $shown, string $search ): array {
+		$labeled = 0;
+		$limits  = array();
+		$count   = static function ( string $format ) use ( &$labeled ): string {
+			++$labeled;
+
+			return $format;
+		};
+		$watch   = static function ( string $query ) use ( &$limits ): string {
+			if ( str_contains( $query, Occurrence_Index::table() ) ) {
+				$limits[] = 1 === preg_match( '/ LIMIT (\d+)$/', $query, $match ) ? (int) $match[1] : PHP_INT_MAX;
+			}
+
+			return $query;
+		};
+
+		add_filter( 'gatherpress_date_format', $count );
+		add_filter( 'query', $watch );
+
+		$found = $this->request(
+			'row-occurrences',
+			array(
+				'post_id'       => $post_id,
+				'recurrence_id' => $shown,
+				'search'        => $search,
+			)
+		)->get_data()['occurrences'];
+
+		remove_filter( 'gatherpress_date_format', $count );
+		remove_filter( 'query', $watch );
+
+		return array(
+			'found'   => array_column( $found, 'value' ),
+			'labeled' => $labeled,
+			'limits'  => $limits,
+		);
+	}
+
+	/**
+	 * Without a search, only the occurrences around the one shown are read and labeled, however long the series is.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences
+	 * @covers ::shown_or_first
+	 * @covers ::indexed_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_without_search_reads_a_window(): void {
+		$weeks   = $this->long_weeks( 200 );
+		$all     = array_map( static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ), $weeks );
+		$post_id = $this->series( 200, gmdate( 'Y-m-d', $weeks[0] ) );
+		$result  = $this->measured_search( $post_id, $all[100], '' );
+
+		$this->assertSame( array_slice( $all, 90, 20 ), $result['found'] );
+		$this->assertSame( 20, $result['labeled'] );
+		$this->assertSame( array( 1, 20, 20 ), $result['limits'], 'The one shown, and a window on each side.' );
+
+		$this->assertSame(
+			array_slice( $all, 0, 20 ),
+			$this->measured_search( $post_id, '20000101T190000', '' )['found'],
+			'From the first, when the event has no such occurrence.'
+		);
+	}
+
+	/**
+	 * A search stops labeling occurrences once it has enough matches.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences
+	 * @covers ::nearest_matches
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_with_search_stops_after_limit_matches(): void {
+		$weeks   = $this->long_weeks( 200 );
+		$all     = array_map( static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ), $weeks );
+		$post_id = $this->series( 200, gmdate( 'Y-m-d', $weeks[0] ) );
+		$result  = $this->measured_search( $post_id, $all[100], '7:00 PM' );
+
+		$this->assertSame( array_slice( $all, 90, 20 ), $result['found'] );
+		$this->assertSame( 20, $result['labeled'] );
+	}
+
+	/**
+	 * A search finds what labeling every occurrence would, wherever its matches are.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences
+	 * @covers ::nearest_matches
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_with_search_finds_the_nearest_matches(): void {
+		$weeks   = $this->long_weeks( 200 );
+		$all     = array_map( static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ), $weeks );
+		$post_id = $this->series( 200, gmdate( 'Y-m-d', $weeks[0] ) );
+		// A month with matches on both sides, a year at one end, and a single day far from most of them.
+		$searches = array(
+			gmdate( 'F', $weeks[100] ),
+			gmdate( 'Y', $weeks[0] ),
+			gmdate( 'F j, Y', $weeks[2] ),
+		);
+
+		foreach ( $searches as $search ) {
+			foreach ( array( 0, 5, 100, 195, 199 ) as $at ) {
+				$matches = array_filter(
+					$weeks,
+					static fn( int $week ): bool => str_contains( gmdate( 'F j, Y', $week ), $search )
+				);
+				$before  = count( array_filter( array_keys( $matches ), static fn( int $key ): bool => $key < $at ) );
+				$offset  = max( 0, min( $before - 10, count( $matches ) - 20 ) );
+
+				$this->assertSame(
+					array_map(
+						static fn( int $week ): string => gmdate( 'Ymd\T190000', $week ),
+						array_slice( $matches, $offset, 20 )
+					),
+					$this->measured_search( $post_id, $all[ $at ], $search )['found'],
+					sprintf( '"%s" from occurrence %d.', $search, $at )
+				);
+			}
+		}
+	}
+
+	/**
+	 * A search that finds little labels no more occurrences than the cap, nearest the one shown first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::nearest_matches
+	 *
+	 * @return void
+	 */
+	public function test_nearest_matches_stops_at_the_cap(): void {
+		$post_id = $this->series( 2 );
+		$rows    = static fn( int $step ): array => array_map(
+			static function ( int $day ) use ( $step ): array {
+				$date = gmdate( 'Y-m-d', strtotime( '2050-01-01' ) + $step * $day * DAY_IN_SECONDS );
+
+				return array(
+					'recurrence_id'      => str_replace( '-', '', $date ) . 'T190000',
+					'datetime_start'     => $date . ' 19:00:00',
+					'datetime_start_gmt' => $date . ' 19:00:00',
+					'datetime_end'       => $date . ' 20:00:00',
+					'datetime_end_gmt'   => $date . ' 20:00:00',
+					'timezone'           => 'UTC',
+				);
+			},
+			range( 1, Occurrence_Row::MAX_LABELED )
+		);
+		$before  = $rows( -1 );
+		$after   = $rows( 1 );
+		$labeled = 0;
+		$search  = static fn( array $row ): array => array_column(
+			Utility::invoke_hidden_method(
+				Occurrence_Row::get_instance(),
+				'nearest_matches',
+				array(
+					$post_id,
+					$before,
+					$after,
+					strtolower( gmdate( 'F j, Y', strtotime( $row['datetime_start'] ) ) ),
+				)
+			),
+			'value'
+		);
+
+		add_filter(
+			'gatherpress_date_format',
+			static function ( string $format ) use ( &$labeled ): string {
+				++$labeled;
+
+				return $format;
+			}
+		);
+
+		$last = intdiv( Occurrence_Row::MAX_LABELED, 2 ) - 1;
+
+		$this->assertSame(
+			array( $before[ $last ]['recurrence_id'] ),
+			$search( $before[ $last ] ),
+			'The last labeled.'
+		);
+		$this->assertSame( Occurrence_Row::MAX_LABELED, $labeled );
+		$this->assertSame( array(), $search( $before[ $last + 1 ] ), 'The first left out.' );
+		$this->assertSame( 2 * Occurrence_Row::MAX_LABELED, $labeled );
+
+		// Every row on one side matches and none on the other, so the cap stops the search for the other's half.
+		$labeled = 0;
+		$found   = static fn( array $earlier, array $later, string $year ): array => array_column(
+			Utility::invoke_hidden_method(
+				Occurrence_Row::get_instance(),
+				'nearest_matches',
+				array( $post_id, $earlier, $later, $year )
+			),
+			'value'
+		);
+
+		$this->assertSame(
+			array_column( array_slice( $after, 0, 20 ), 'recurrence_id' ),
+			$found( $before, $after, ', 2050' ),
+			'The list is filled from the side with matches.'
+		);
+		$this->assertSame( Occurrence_Row::MAX_LABELED, $labeled );
+		$this->assertSame(
+			array_reverse( array_column( array_slice( $before, 0, 20 ), 'recurrence_id' ) ),
+			$found( $before, $after, ', 2049' ),
+			'The same, before the one shown.'
+		);
+		$this->assertSame(
+			array_column(
+				array_merge( array_reverse( array_slice( $before, 0, 10 ) ), array_slice( $after, 0, 10 ) ),
+				'recurrence_id'
+			),
+			$found(
+				// Fifteen that don't match come first, so the other side has run out by the time these do.
+				array_merge( array_fill( 0, 15, array( 'timezone' => 'Asia/Tokyo' ) + $after[0] ), $before ),
+				array_slice( $after, 0, 12 ),
+				' 7:00 pm to 8:00 pm utc'
+			),
+			'A side that runs out with more than half the list still leaves the other its half.'
+		);
+	}
+
+	/**
+	 * Occurrences that start together are split by recurrence ID, so none is missed or read twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::indexed_occurrences
+	 * @covers ::shown_or_first
+	 *
+	 * @return void
+	 */
+	public function test_indexed_occurrences_that_start_together(): void {
+		global $wpdb;
+
+		$instance = Occurrence_Row::get_instance();
+		$post_id  = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$ids      = array( '20990105T190000', '20990112T190000', '20990119T190000' );
+
+		$this->assertNull( Utility::invoke_hidden_method( $instance, 'shown_or_first', array( $post_id, $ids[0] ) ) );
+		$this->assertSame( array(), $this->measured_search( $post_id, $ids[0], '' )['found'], 'It has none.' );
+
+		foreach ( $ids as $id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- A plugin-owned table.
+			$wpdb->insert(
+				Occurrence_Index::table(),
+				array(
+					'post_id'            => $post_id,
+					'recurrence_id'      => $id,
+					'datetime_start_gmt' => '2099-01-12 19:00:00',
+				)
+			);
+		}
+
+		$from = Utility::invoke_hidden_method( $instance, 'shown_or_first', array( $post_id, $ids[1] ) );
+		$read = static fn( bool $before ): array => array_column(
+			Utility::invoke_hidden_method( $instance, 'indexed_occurrences', array( $post_id, $from, $before, 20 ) ),
+			'recurrence_id'
+		);
+
+		$this->assertSame( array( $ids[0] ), $read( true ) );
+		$this->assertSame( array( $ids[1], $ids[2] ), $read( false ) );
+	}
+
+	/**
 	 * A row describes the occurrence asked for: its title, RSVPs and topics.
 	 *
 	 * @since TBD
@@ -547,7 +848,12 @@ class Test_Row extends Base {
 		$weeks    = $this->weeks();
 		$post_id  = $this->series( 2, gmdate( 'Y-m-d', $weeks[0] ) );
 		$page_id  = $this->factory()->post->create( array( 'post_type' => 'page' ) );
-		$dates    = Utility::invoke_hidden_method( $instance, 'indexed_occurrences', array( $post_id ) );
+		$first    = Utility::invoke_hidden_method( $instance, 'shown_or_first', array( $post_id, '' ) );
+		$dates    = Utility::invoke_hidden_method(
+			$instance,
+			'indexed_occurrences',
+			array( $post_id, $first, false, 20 )
+		);
 
 		$this->assertSame(
 			array( gmdate( 'Ymd\T190000', $weeks[0] ), gmdate( 'Ymd\T190000', $weeks[1] ) ),

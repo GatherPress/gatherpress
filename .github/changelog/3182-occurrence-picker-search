@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Opening or searching the occurrence picker in the admin events list does less work for a long-running repeating event. A search looks through at most the 2,500 occurrences nearest the one shown.

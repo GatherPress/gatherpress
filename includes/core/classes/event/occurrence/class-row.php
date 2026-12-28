@@ -50,6 +50,16 @@ final class Row {
 	const LIMIT = 20;
 
 	/**
+	 * The most occurrences a search labels, nearest the occurrence the row shows first.
+	 *
+	 * A search matches the label, which only PHP can build, so this bounds the work of one that finds little.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_LABELED = 2500;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -305,7 +315,8 @@ final class Row {
 	 *
 	 * An occurrence matches when its label contains the search, ignoring case,
 	 * accents and the kind of dash, as the combobox matches its options.
-	 * Without a search, every occurrence matches.
+	 * Without a search, every occurrence matches. A search looks at the `MAX_LABELED` nearest occurrences, so in a
+	 * longer series it can miss one far from the occurrence shown.
 	 *
 	 * @since TBD
 	 *
@@ -315,40 +326,88 @@ final class Row {
 	 * @return WP_REST_Response The `occurrences`, at most `LIMIT`, in order, each with a `value` and a `label`.
 	 */
 	public function occurrences( WP_REST_Request $request ): WP_REST_Response {
-		$post_id     = (int) $request['post_id'];
-		$search      = Editor::normalize( (string) $request['search'] );
-		$occurrences = self::indexed_occurrences( $post_id );
-		$at          = array_search(
-			(string) $request['recurrence_id'],
-			array_column( $occurrences, 'recurrence_id' ),
-			true
-		);
-		$labels      = array();
+		$post_id = (int) $request['post_id'];
+		$search  = Editor::normalize( (string) $request['search'] );
+		$shown   = self::shown_or_first( $post_id, (string) $request['recurrence_id'] );
+		$found   = array();
 
-		if ( '' !== $search ) {
-			$labels      = array_filter(
-				array_map(
-					static fn( array $occurrence ): string => self::label( $post_id, $occurrence ),
-					$occurrences
-				),
-				static fn( string $label ): bool => str_contains( Editor::normalize( $label ), $search )
-			);
-			$occurrences = array_intersect_key( $occurrences, $labels );
-		}
-
-		// As many before the shown occurrence as after it, or more of one where the other runs out.
-		$before = count( array_filter( array_keys( $occurrences ), static fn( int $key ): bool => $key < (int) $at ) );
-		$offset = max( 0, min( $before - intdiv( self::LIMIT, 2 ), count( $occurrences ) - self::LIMIT ) );
-		$found  = array();
-
-		foreach ( array_slice( $occurrences, $offset, self::LIMIT, true ) as $key => $occurrence ) {
-			$found[] = array(
-				'value' => $occurrence['recurrence_id'],
-				'label' => $labels[ $key ] ?? self::label( $post_id, $occurrence ),
+		if ( null !== $shown ) {
+			// Without a search every occurrence matches, so no more than fill the list are needed.
+			$limit = '' === $search ? self::LIMIT : self::MAX_LABELED;
+			$found = self::nearest_matches(
+				$post_id,
+				self::indexed_occurrences( $post_id, $shown, true, $limit ),
+				self::indexed_occurrences( $post_id, $shown, false, $limit ),
+				$search
 			);
 		}
 
 		return new WP_REST_Response( array( 'occurrences' => $found ) );
+	}
+
+	/**
+	 * The occurrences whose label contains a search, nearest the occurrence shown.
+	 *
+	 * As many before the occurrence shown as from it on, or more of one where the other runs out. Occurrences are
+	 * labeled outward from it, one from each side in turn, until each side has its half. Until then a side keeps the
+	 * matches that would fill the list alone, in case the other side runs out or the cap stops it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                               $post_id The event post ID.
+	 * @param array<int, array<string, string>> $before  The occurrences before the one shown, nearest first.
+	 * @param array<int, array<string, string>> $after   The one shown and those after it, nearest first.
+	 * @param string                            $search  The normalized search, or empty to match every occurrence.
+	 *
+	 * @return array<int, array{value: string, label: string}> The matches, at most `LIMIT`, in occurrence order.
+	 */
+	protected static function nearest_matches( int $post_id, array $before, array $after, string $search ): array {
+		$half    = intdiv( self::LIMIT, 2 );
+		$sides   = array( $after, $before );
+		$found   = array( array(), array() );
+		$next    = array( 0, 0 );
+		$labeled = 0;
+
+		do {
+			$previous = $labeled;
+
+			foreach ( $sides as $side => $occurrences ) {
+				$other = 1 - $side;
+				// The whole list, or once the other side runs out, what it leaves, which is never less than half.
+				$room = isset( $sides[ $other ][ $next[ $other ] ] )
+					? self::LIMIT
+					: max( $half, self::LIMIT - count( $found[ $other ] ) );
+
+				if ( ! isset( $occurrences[ $next[ $side ] ] )
+					|| count( $found[ $side ] ) >= $room
+					|| $labeled >= self::MAX_LABELED
+				) {
+					continue;
+				}
+
+				$occurrence = $occurrences[ $next[ $side ] ];
+				$label      = self::label( $post_id, $occurrence );
+
+				++$next[ $side ];
+				++$labeled;
+
+				if ( str_contains( Editor::normalize( $label ), $search ) ) {
+					$found[ $side ][] = array(
+						'value' => $occurrence['recurrence_id'],
+						'label' => $label,
+					);
+				}
+			}
+
+			$is_full = min( count( $found[0] ), count( $found[1] ) ) >= $half;
+		} while ( ! $is_full && $labeled > $previous );
+
+		$earlier = array_slice( $found[1], 0, max( $half, self::LIMIT - count( $found[0] ) ) );
+
+		return array_merge(
+			array_reverse( $earlier ),
+			array_slice( $found[0], 0, self::LIMIT - count( $earlier ) )
+		);
 	}
 
 	/**
@@ -439,31 +498,77 @@ final class Row {
 	}
 
 	/**
-	 * Every occurrence the index holds for an event, in occurrence order.
+	 * Where the occurrence a row shows is in the index, or the event's first when the index doesn't have it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The recurrence ID of the occurrence shown.
+	 *
+	 * @return array<string, string>|null The `datetime_start_gmt` and `recurrence_id`, or null without occurrences.
+	 */
+	protected static function shown_or_first( int $post_id, string $recurrence_id ): ?array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
+		return $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT datetime_start_gmt, recurrence_id FROM %i WHERE post_id = %d'
+				. ' ORDER BY recurrence_id = %s DESC, datetime_start_gmt, recurrence_id LIMIT 1',
+				Index::table(),
+				$post_id,
+				$recurrence_id
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * The occurrences the index holds for an event on one side of an occurrence, nearest first.
 	 *
 	 * With the one past the horizon, if it has one, as that is the one its row shows.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int                   $post_id The event post ID.
+	 * @param array<string, string> $from    The occurrence's `datetime_start_gmt` and `recurrence_id`.
+	 * @param bool                  $before  True for those before the occurrence, false for it and those after.
+	 * @param int                   $limit   The most occurrences to read.
 	 *
 	 * @return array<int, array<string, string>> The occurrences, keyed by `Current::FIELDS`.
 	 */
-	protected static function indexed_occurrences( int $post_id ): array {
+	protected static function indexed_occurrences( int $post_id, array $from, bool $before, int $limit ): array {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
-		$occurrences = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT recurrence_id, datetime_start, datetime_start_gmt, datetime_end, datetime_end_gmt, timezone'
-				. ' FROM %i WHERE post_id = %d ORDER BY datetime_start_gmt, recurrence_id',
-				Index::table(),
-				$post_id
-			),
-			ARRAY_A
+		$start  = $from['datetime_start_gmt'];
+		$id     = $from['recurrence_id'];
+		$select = $wpdb->prepare(
+			'SELECT recurrence_id, datetime_start, datetime_start_gmt, datetime_end, datetime_end_gmt, timezone'
+			. ' FROM %i WHERE post_id = %d',
+			Index::table(),
+			$post_id
 		);
+		// Occurrences that start together are in the order of their recurrence IDs.
+		$side = $before
+			? $wpdb->prepare(
+				' AND ( datetime_start_gmt < %s OR ( datetime_start_gmt = %s AND recurrence_id < %s ) )'
+				. ' ORDER BY datetime_start_gmt DESC, recurrence_id DESC LIMIT %d',
+				$start,
+				$start,
+				$id,
+				$limit
+			)
+			: $wpdb->prepare(
+				' AND ( datetime_start_gmt > %s OR ( datetime_start_gmt = %s AND recurrence_id >= %s ) )'
+				. ' ORDER BY datetime_start_gmt, recurrence_id LIMIT %d',
+				$start,
+				$start,
+				$id,
+				$limit
+			);
 
-		return (array) $occurrences;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Reading a plugin-owned table, with both parts prepared above.
+		return (array) $wpdb->get_results( $select . $side, ARRAY_A );
 	}
 
 	/**
