@@ -616,4 +616,23 @@ class Test_Storage extends Base {
 			'The comment really is gone by the time the save reads it back.'
 		);
 	}
+
+	/**
+	 * A removal for someone without an RSVP has nothing to remove, and stores nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::remove
+	 *
+	 * @return void
+	 */
+	public function test_save_removal_without_an_rsvp(): void {
+		list( , $storage ) = $this->make_storage();
+		$user_id           = $this->factory->user->create();
+
+		$this->assertTrue( $storage->save( $this->user_intent( $user_id, Status::NO_STATUS ), null ) );
+		$this->assertTrue( $storage->save( $this->user_intent( $user_id, Status::NO_STATUS ), null, true ) );
+		$this->assertSame( array(), $storage->all(), 'Failed to assert nothing is stored.' );
+	}
 }

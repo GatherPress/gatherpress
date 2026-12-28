@@ -449,6 +449,11 @@ final class Rest_Api {
 						'required'          => true,
 						'validate_callback' => array( Validate::class, 'rsvp_status' ),
 					),
+					// The attendee manager sends it with a removal that keeps the member from RSVPing again.
+					'block'   => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
 				),
 			),
 		);
@@ -693,14 +698,39 @@ final class Rest_Api {
 	}
 
 	/**
+	 * Lets an organizer save these RSVPs for someone else.
+	 *
+	 * Only someone who moderates RSVPs can keep a removed member from RSVPing again.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rsvp $rsvp  The event's RSVPs.
+	 * @param bool $block Whether the request asks for a removal to keep the member from RSVPing again.
+	 *
+	 * @return void
+	 */
+	private function manage_as_organizer( Rsvp $rsvp, bool $block ): void {
+		$rsvp->as_organizer();
+
+		if ( $block && current_user_can( Rsvp::CAPABILITY ) ) {
+			$rsvp->set_blocking();
+		}
+	}
+
+	/**
 	 * Update the RSVP status for a user to an event.
 	 *
 	 * This method handles the update of the RSVP status for a user to an event, including handling guest count.
 	 * It checks the user's permissions and the event's status to ensure a valid update. If the update is successful,
 	 * it returns relevant information, including the updated status, guest count, and responses.
 	 *
+	 * An organizer's removal deletes the RSVP, so the member can RSVP again. With `block`, from someone who
+	 * moderates RSVPs, it goes to the trash instead and keeps the member from RSVPing again.
+	 *
 	 * @since 0.34.0
 	 * @since 0.37.2 Sends the roster without IDs, times or identity details to whoever cannot edit the event.
+	 * @since TBD    With `block`, from someone who moderates RSVPs, an organizer's removal keeps the member from
+	 *               RSVPing again.
 	 *
 	 * @param WP_REST_Request $request Contains data from the request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
@@ -733,7 +763,7 @@ final class Rest_Api {
 		) {
 			if ( $this->can_manage_rsvp( $post_id, $user_id, $rsvp ) ) {
 				$is_managing_other = true;
-				$rsvp->as_organizer();
+				$this->manage_as_organizer( $rsvp, (bool) ( $params['block'] ?? false ) );
 			} else {
 				$user_id = 0;
 			}

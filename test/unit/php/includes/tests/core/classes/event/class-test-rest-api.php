@@ -2962,7 +2962,7 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
-	 * Tests an organizer managing attendees can add back a member a moderator took off the list.
+	 * Tests an organizer managing attendees adds back a member a moderator took off the list by bringing back the RSVP.
 	 *
 	 * @since TBD
 	 * @covers ::update_rsvp
@@ -2989,10 +2989,83 @@ class Test_Rest_Api extends Base {
 			$response->get_data()['status'],
 			'Failed to assert the organizer adds the member back.'
 		);
-		$this->assertCount(
-			2,
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
 			$this->rsvp_ids( $post_id ),
-			'Failed to assert a new RSVP is made beside the spam one.'
+			'Failed to assert the spam RSVP comes back rather than a second one.'
+		);
+		$this->assertSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP that comes back is approved.'
+		);
+	}
+
+	/**
+	 * Tests only someone who moderates RSVPs can keep a removed member from RSVPing again.
+	 *
+	 * @since TBD
+	 * @covers ::rsvp_route
+	 * @covers ::update_rsvp
+	 * @covers ::manage_as_organizer
+	 * @dataProvider data_blocking_roles
+	 *
+	 * @param string $role     The organizer's role.
+	 * @param bool   $is_trash Whether the RSVP goes to the trash.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_blocks_only_for_a_moderator( string $role, bool $is_trash ): void {
+		$organizer = $this->factory()->user->create( array( 'role' => $role ) );
+		$member    = $this->factory()->user->create();
+		$post_id   = $this->moderated_member_event();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_author' => $organizer,
+			)
+		);
+
+		$comment_id = ( new Rsvp( $post_id ) )->save( $member, 'attending' )['comment_id'];
+
+		wp_set_current_user( $organizer );
+
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'post_id' => $post_id,
+					'status'  => 'no_status',
+					'user_id' => $member,
+					'block'   => true,
+				)
+			)
+		);
+
+		$response = $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+
+		$this->assertTrue( $response->get_data()['success'], 'Failed to assert the member is removed.' );
+
+		if ( $is_trash ) {
+			$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved, 'Failed to assert a block.' );
+		} else {
+			$this->assertNull( get_comment( $comment_id ), 'Failed to assert the RSVP is deleted without a block.' );
+		}
+	}
+
+	/**
+	 * Roles that remove a member with a block, and whether the RSVP goes to the trash.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function data_blocking_roles(): array {
+		return array(
+			'an editor moderates RSVPs' => array( 'editor', true ),
+			'an author does not'        => array( 'author', false ),
 		);
 	}
 

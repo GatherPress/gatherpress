@@ -1,4 +1,4 @@
 Significance: patch
 Type: security
 
-A member whose RSVP a moderator unapproved, marked as spam or trashed can no longer RSVP again by themselves. An organizer can still add them back.
+A member whose RSVP a moderator unapproved, marked as spam or trashed can no longer RSVP again by themselves. An organizer can still add them back, which brings back their RSVP rather than adding a second one. Removing a member in the attendee manager lets them RSVP again, and someone who moderates RSVPs can choose "Remove and block" instead.

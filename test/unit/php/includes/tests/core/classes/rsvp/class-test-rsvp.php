@@ -2071,7 +2071,8 @@ class Test_Rsvp extends Base {
 	 *
 	 * @covers ::save
 	 * @covers ::process_locked
-	 * @covers ::is_moderated
+	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
 	 *
 	 * @return void
@@ -2127,7 +2128,8 @@ class Test_Rsvp extends Base {
 	 * @covers ::save
 	 * @covers ::process
 	 * @covers ::process_locked
-	 * @covers ::is_moderated
+	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
 	 *
 	 * @return void
@@ -2170,27 +2172,112 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
-	 * An organizer can add back a member whose RSVP a moderator took off the list.
+	 * An organizer adds back a member whose RSVP a moderator took off the list by bringing back that RSVP.
+	 *
+	 * So approving the old RSVP later can't leave the member with two.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::as_organizer
+	 * @covers ::save
 	 * @covers ::process_locked
+	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
+	 * @covers \GatherPress\Core\Rsvp\Storage::restore
 	 *
 	 * @return void
 	 */
 	public function test_organizer_adds_back_a_moderated_member(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+
+		foreach ( array( 'hold', 'spam', 'trash' ) as $moderation ) {
+			$comment_id = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+
+			wp_set_comment_status( $comment_id, $moderation );
+
+			$saved = ( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'not_attending' );
+
+			$this->assertSame( $comment_id, $saved['comment_id'], "The RSVP from {$moderation} comes back." );
+			$this->assertSame( 'not_attending', $saved['status'], "It takes the new status after {$moderation}." );
+			$this->assertSame( '1', get_comment( $comment_id )->comment_approved, "Approved after {$moderation}." );
+			$this->assertSame( '', get_comment_meta( $comment_id, '_wp_trash_meta_status', true ) );
+
+			wp_set_comment_status( $comment_id, 'approve' );
+
+			$this->assertSame( 1, $this->count_approved_rsvps( $post_id, $user_id ), "One RSVP after {$moderation}." );
+
+			wp_delete_comment( $comment_id, true );
+		}
+	}
+
+	/**
+	 * A removal deletes the RSVP, so the member can RSVP again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::remove
+	 *
+	 * @return void
+	 */
+	public function test_removal_lets_the_member_rsvp_again(): void {
 		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$user_id    = $this->factory()->user->create();
 		$comment_id = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
 
-		wp_set_comment_status( $comment_id, 'spam' );
+		( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'no_status' );
 
+		$this->assertNull( get_comment( $comment_id ), 'Failed to assert the removed RSVP is deleted, not trashed.' );
 		$this->assertSame(
 			'attending',
-			( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'attending' )['status']
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['status'],
+			'Failed to assert the member can RSVP again.'
 		);
-		$this->assertSame( 1, $this->count_approved_rsvps( $post_id, $user_id ) );
+	}
+
+	/**
+	 * A blocking removal trashes the RSVP, so the member can't RSVP again until an organizer adds them back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set_blocking
+	 * @covers ::process_locked
+	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::save
+	 * @covers \GatherPress\Core\Rsvp\Storage::remove
+	 *
+	 * @return void
+	 */
+	public function test_blocking_removal_keeps_the_member_from_rsvping_again(): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id    = $this->factory()->user->create();
+		$comment_id = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+
+		( new Rsvp( $post_id ) )->as_organizer()->set_blocking()->save( $user_id, 'no_status' );
+
+		$this->assertSame( 'trash', get_comment( $comment_id )->comment_approved, 'Failed to assert a trashed RSVP.' );
+		$this->assertSame(
+			'no_status',
+			( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['status'],
+			'Failed to assert the member is refused.'
+		);
+
+		( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'no_status' );
+
+		$this->assertSame(
+			'trash',
+			get_comment( $comment_id )->comment_approved,
+			'Failed to assert removing a blocked member again leaves the RSVP in the trash.'
+		);
+		$this->assertSame( 0, $this->count_approved_rsvps( $post_id, $user_id ), 'Failed to assert nothing stored.' );
+		$this->assertSame(
+			$comment_id,
+			( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'attending' )['comment_id'],
+			'Failed to assert an organizer adding the member back brings back the RSVP.'
+		);
 	}
 
 	/**
@@ -2199,7 +2286,8 @@ class Test_Rsvp extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::process_locked
-	 * @covers ::is_moderated
+	 * @covers ::get_current_response
+	 * @covers \GatherPress\Core\Rsvp\Storage::get_moderated
 	 *
 	 * @return void
 	 */

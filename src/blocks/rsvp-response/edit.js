@@ -140,6 +140,7 @@ async function fetchRsvpResponses( postId ) {
  * @param {Function} root0.setAttributes - Function to update block attributes.
  * @param {string}   root0.clientId      - The unique ID of this block instance, used to seed inner blocks when a pattern is picked.
  * @since 0.33.0
+ * @since TBD Shows the attendee manager's changes in the preview.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -404,6 +405,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					<RsvpManager
 						defaultStatus={ defaultStatus }
 						setDefaultStatus={ setDefaultStatus }
+						onResponsesChange={ setResponses }
 					/>
 				) }
 				{ ! editMode && showPatternPicker && (
