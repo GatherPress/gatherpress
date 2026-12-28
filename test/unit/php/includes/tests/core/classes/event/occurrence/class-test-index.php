@@ -1578,7 +1578,7 @@ class Test_Index extends Base {
 			$this->while_broken( $case[0], $case[1] );
 
 			$this->assertFalse( $index->is_ready(), $name . ' failing marks the index unready.' );
-			$this->assertNotFalse( get_option( Occurrence_Index::STALE_OPTION ), $name . ' failing marks it stale.' );
+			$this->assertNotEmpty( get_option( Occurrence_Index::STALE_OPTION ), $name . ' failing marks it stale.' );
 		}
 
 		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
@@ -1622,7 +1622,70 @@ class Test_Index extends Base {
 
 		$this->assertTrue( $index->is_ready() );
 		$this->assertSame( array(), $this->rows( 999999 ), 'A stale row is gone.' );
-		$this->assertFalse( get_option( Occurrence_Index::STALE_OPTION ), 'The build cleared the stale flag.' );
+		$this->assertSame( '', get_option( Occurrence_Index::STALE_OPTION ), 'The build cleared the stale flag.' );
+	}
+
+	/**
+	 * Checking a built index costs no query in a new request, even without a persistent object cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_ready
+	 * @covers ::maybe_install
+	 * @covers ::invalidate
+	 *
+	 * @return void
+	 */
+	public function test_is_ready_makes_no_query(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		$index->invalidate();
+		$this->build( $index );
+
+		// As a new request starts: nothing cached but the autoloaded options.
+		wp_cache_flush();
+		wp_load_alloptions();
+		$queries = $wpdb->num_queries;
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertSame( $queries, $wpdb->num_queries, 'A healthy index is checked without a query.' );
+
+		$index->invalidate();
+		wp_cache_flush();
+
+		$this->assertFalse( $index->is_ready(), 'A failed write still marks it unready.' );
+	}
+
+	/**
+	 * A build clears a flag another request set after this one cached the empty one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 *
+	 * @return void
+	 */
+	public function test_build_clears_flag_set_by_another_request(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		update_option( Occurrence_Index::STALE_OPTION, '', true );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		// Past this request's options cache, as another request writes it.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			$wpdb->options,
+			array( 'option_value' => (string) time() ),
+			array( 'option_name' => Occurrence_Index::STALE_OPTION )
+		);
+		$this->assertSame( '', get_option( Occurrence_Index::STALE_OPTION ), 'This request has not seen the flag.' );
+
+		$this->build( $index );
+
+		$this->assertTrue( $index->is_ready(), 'The build cleared the flag and published.' );
 	}
 
 	/**
@@ -1643,7 +1706,7 @@ class Test_Index extends Base {
 
 		// As if another request's write failed during the rule pass.
 		$fail_elsewhere = static function ( array $occurrences ): array {
-			update_option( Occurrence_Index::STALE_OPTION, (string) time(), false );
+			update_option( Occurrence_Index::STALE_OPTION, (string) time(), true );
 
 			return $occurrences;
 		};
@@ -1656,8 +1719,10 @@ class Test_Index extends Base {
 		$this->assertFalse( $index->is_ready() );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ), 'The build ends.' );
 		$this->assertTrue( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		update_option( Occurrence_Index::STALE_OPTION, '', true );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ), 'An empty flag is not stale.' );
 		delete_option( Occurrence_Index::STALE_OPTION );
-		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'went_stale' ), 'Nor is a missing one.' );
 		// The failed build keeps its lock until the timeout.
 		delete_option( Occurrence_Index::LOCK_OPTION );
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'clear' ), 'Not without the lock.' );
