@@ -41,7 +41,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/repeat/class-rules.php:561](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L561)
+- [includes/core/classes/event/repeat/class-rules.php:562](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L562)
 ```php
 apply_filters(
 			'gatherpress_event_rules_written',

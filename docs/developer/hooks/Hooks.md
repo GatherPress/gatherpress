@@ -65,6 +65,7 @@
 ## class-external.php
 
 - [`gatherpress_calendar_external_url`](gatherpress_calendar_external_url.md) Filters the calendar URL for a single event.
+- [`gatherpress_calendar_external_vevent_properties`](gatherpress_calendar_external_vevent_properties.md) Filters the property lines of an event's entry in iCal downloads and feeds.
 
 ## class-feed.php
 
