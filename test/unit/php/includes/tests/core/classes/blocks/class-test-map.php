@@ -253,6 +253,36 @@ class Test_Map extends Base {
 	}
 
 	/**
+	 * A marker has the event's title as plain text, and a lone `<` doesn't cut it short.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_markers
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_gives_plain_text_titles(): void {
+		// An administrator's title is saved as typed, with a `<` that isn't encoded.
+		kses_remove_filters();
+
+		$this->make_event( 'I <3 <em>Live</em> Q&A', $this->make_venue() );
+
+		$markers = Map::get_markers(
+			$this->make_block(
+				array(
+					'postType' => 'gatherpress_event',
+					'perPage'  => 10,
+					'inherit'  => false,
+				)
+			)
+		);
+
+		$this->assertCount( 1, $markers );
+		$this->assertSame( 'I <3 Live Q&A', $markers[0]['label'] );
+		$this->assertSame( 'I <3 Live Q&A', $markers[0]['events'][0]['title'] );
+	}
+
+	/**
 	 * A venue made private takes its events off the map.
 	 *
 	 * @covers ::get_markers

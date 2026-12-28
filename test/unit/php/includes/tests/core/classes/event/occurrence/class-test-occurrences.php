@@ -780,6 +780,39 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
+	 * Several occurrences are found at once, without the keys the event doesn't have.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find_all
+	 *
+	 * @return void
+	 */
+	public function test_find_all(): void {
+		$post_id = $this->event();
+		$keys    = array( '20270111T200000', '20270112T200000', '20270104T200000' );
+
+		$this->assertSame(
+			array( '20261211T200000' ),
+			array_keys( $this->occurrences( $post_id )->find_all( array( '20261211T200000', $keys[0] ) ) )
+		);
+
+		$this->add_rule(
+			$post_id,
+			array(
+				'starts_on' => '2027-01-04',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+			)
+		);
+
+		$found = $this->occurrences( $post_id )->find_all( $keys );
+
+		$this->assertSame( array( $keys[0], $keys[2] ), array_keys( $found ) );
+		$this->assertSame( $keys[0], $found[ $keys[0] ]->recurrence_id );
+		$this->assertSame( array(), $this->occurrences( $post_id )->find_all( array() ) );
+	}
+
+	/**
 	 * With rules, find looks a key up in them, not in the saved dates.
 	 *
 	 * @since TBD

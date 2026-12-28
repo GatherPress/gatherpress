@@ -12,6 +12,7 @@ use DateTime;
 use GatherPress\Core\Event\Abilities;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Tests\Base;
 
 /**
@@ -198,11 +199,14 @@ class Test_Abilities extends Base {
 	 * @return void
 	 */
 	public function test_get_upcoming_events_describes_the_event(): void {
+		// An administrator's title is saved as typed, with a `<` that isn't encoded.
+		kses_remove_filters();
+
 		$instance = Abilities::get_instance();
 		$post     = $this->mock->post(
 			array(
 				'post_type'   => 'gatherpress_event',
-				'post_title'  => 'Unit Test Meetup',
+				'post_title'  => 'I <3 <em>Live</em> Q&A',
 				'post_status' => 'publish',
 			)
 		)->get();
@@ -221,7 +225,11 @@ class Test_Abilities extends Base {
 
 		$this->assertCount( 1, $events, 'Failed to assert that one upcoming event is returned.' );
 		$this->assertSame( $post->ID, $events[0]['id'], 'Failed to assert the event ID.' );
-		$this->assertSame( 'Unit Test Meetup', $events[0]['title'], 'Failed to assert the event title.' );
+		$this->assertSame(
+			'I <3 Live Q&A',
+			$events[0]['title'],
+			'Failed to assert the event title is plain text, without HTML tags or entities.'
+		);
 		$this->assertSame(
 			get_permalink( $post ),
 			$events[0]['url'],
@@ -564,5 +572,49 @@ class Test_Abilities extends Base {
 			$events[0]['end'],
 			'Not the first occurrence, two weeks ago.'
 		);
+	}
+
+	/**
+	 * A series whose next occurrence has its own title is listed with that title, as plain text.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_upcoming_events
+	 *
+	 * @return void
+	 */
+	public function test_get_upcoming_events_uses_the_next_occurrences_own_title(): void {
+		$post_id = $this->running_series();
+		$next    = ( new Event( $post_id ) )->occurrences()->primary();
+
+		wp_update_post(
+			array(
+				'ID'         => $post_id,
+				'post_title' => 'Weekly Meetup',
+			)
+		);
+
+		$this->assertSame(
+			array( 'Weekly Meetup' ),
+			array_column( Abilities::get_instance()->get_upcoming_events(), 'title' ),
+			'An occurrence without its own title uses the series title.'
+		);
+
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, $next->recurrence_id );
+
+		$this->assertIsInt( $override_id );
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Holiday Q&A',
+			)
+		);
+
+		$this->assertSame(
+			array( 'Holiday Q&A' ),
+			array_column( Abilities::get_instance()->get_upcoming_events(), 'title' ),
+			'The occurrence has its own title.'
+		);
+		$this->assertSame( 'Weekly Meetup', get_the_title( $post_id ), 'The series title shows again afterwards.' );
 	}
 }

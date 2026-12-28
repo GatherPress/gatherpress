@@ -367,7 +367,9 @@ final class Map {
 				continue;
 			}
 
-			$title = html_entity_decode( wp_strip_all_tags( get_the_title( $post_id ) ), ENT_QUOTES, 'UTF-8' );
+			// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
+			$title = wp_strip_all_tags( wp_pre_kses_less_than( get_the_title( $post_id ) ) );
+			$title = html_entity_decode( $title, ENT_QUOTES, 'UTF-8' );
 			$key   = (float) $latitude . ',' . (float) $longitude;
 
 			$markers[ $key ] ??= array(

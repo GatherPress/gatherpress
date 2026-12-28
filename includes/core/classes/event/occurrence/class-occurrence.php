@@ -38,6 +38,8 @@ final class Occurrence {
 	 * @param DateTimeImmutable $end            The end, in the event's timezone.
 	 * @param bool              $is_all_day     Whether the occurrence lasts all day.
 	 * @param string            $status         The occurrence's status, one of the event status slugs.
+	 * @param int               $venue          The ID of the venue term its repeat rule sets, or 0 when the rule
+	 *                                          follows the event's venue.
 	 */
 	public function __construct(
 		public readonly int $series_post_id,
@@ -45,7 +47,8 @@ final class Occurrence {
 		public readonly DateTimeImmutable $start,
 		public readonly DateTimeImmutable $end,
 		public readonly bool $is_all_day = false,
-		public readonly string $status = Event_Status::STATUS_SCHEDULED
+		public readonly string $status = Event_Status::STATUS_SCHEDULED,
+		public readonly int $venue = 0
 	) {}
 
 	/**
@@ -75,7 +78,8 @@ final class Occurrence {
 			$this->start,
 			$this->end,
 			$this->is_all_day,
-			$status
+			$status,
+			$this->venue
 		);
 	}
 
@@ -96,7 +100,8 @@ final class Occurrence {
 			$start,
 			$end,
 			$this->is_all_day,
-			$this->status
+			$this->status,
+			$this->venue
 		);
 	}
 

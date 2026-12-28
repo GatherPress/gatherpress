@@ -20,6 +20,7 @@ use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Traits\Singleton;
@@ -200,6 +201,7 @@ final class Rest_Api {
 	 * @since TBD    Adds the route the event editor searches a repeating event's occurrences to come with.
 	 * @since TBD    Adds the routes the admin event list picks a repeating event's date with.
 	 * @since TBD    Adds the route the Occurrence Selector block previews a repeating event's occurrences with.
+	 * @since TBD    Adds the route the event editor renames a repeating event's past occurrences with.
 	 *
 	 * @return array<int, RouteDefinition> An array of route definitions for GatherPress events.
 	 */
@@ -212,6 +214,7 @@ final class Rest_Api {
 			Occurrence_Row::get_instance()->occurrences_route(),
 			Occurrence_Row::get_instance()->row_route(),
 			Nearby_Occurrences::route(),
+			Occurrence_Titles::get_instance()->route(),
 		);
 	}
 

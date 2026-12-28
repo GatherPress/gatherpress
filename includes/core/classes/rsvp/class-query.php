@@ -119,6 +119,7 @@ final class Query {
 	 * based on the 'count' parameter.
 	 *
 	 * @since 0.34.0
+	 * @since TBD    Loads the accounts together.
 	 *
 	 * @param array<string, mixed> $args Arguments for retrieving RSVPs.
 	 *
@@ -137,6 +138,12 @@ final class Query {
 
 		remove_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
 
+		// The query prepares each comment for the viewer, which reads its account. So the accounts are loaded before
+		// that, from the IDs alone. WordPress keeps those for the query that follows, which doesn't look them up again.
+		if ( empty( $args['count'] ) && 'ids' !== ( $args['fields'] ?? '' ) ) {
+			$this->prime( (array) get_comments( array( 'fields' => 'ids' ) + $args ) );
+		}
+
 		$rsvps = get_comments( $args );
 
 		add_action( 'pre_get_comments', array( $this, 'exclude_rsvp_from_comment_query' ) );
@@ -146,6 +153,95 @@ final class Query {
 		}
 
 		return (array) $rsvps;
+	}
+
+	/**
+	 * Load many RSVPs together, with their meta and accounts, before each is read on its own.
+	 *
+	 * So the number of queries doesn't grow with the number of RSVPs. What is loaded already isn't loaded again.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int|string, mixed> $comment_ids The RSVP comment IDs. Anything else, which a plugin can return for a
+	 *                                              query, is skipped.
+	 *
+	 * @return void
+	 */
+	public function prime( array $comment_ids ): void {
+		$comment_ids = array_map( 'intval', array_filter( $comment_ids, 'is_numeric' ) );
+
+		// The meta is loaded together too, once any of it is read.
+		_prime_comment_caches( $comment_ids );
+
+		// As stored, since reading them for the viewer is what needs the accounts.
+		$user_ids = array_map(
+			static fn( int $comment_id ): int => (int) Comment_Access::get_stored_comment( $comment_id )?->user_id,
+			$comment_ids
+		);
+
+		cache_users( array_unique( array_filter( $user_ids ) ) );
+	}
+
+	/**
+	 * Count the approved and pending RSVPs of several events in one query.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $post_ids The event post IDs.
+	 *
+	 * @return array<int, array<int|string, array{approved: int, pending: int}>> Each event's counts by the recurrence
+	 *                                                                           ID its RSVPs are linked to, with `''`
+	 *                                                                           for RSVPs without one. An event without
+	 *                                                                           RSVPs has an empty array.
+	 */
+	public function count_by_event( array $post_ids ): array {
+		global $wpdb;
+
+		$counts = array_fill_keys( $post_ids, array() );
+
+		if ( empty( $counts ) ) {
+			return array();
+		}
+
+		$placeholders = implode( ', ', array_fill( 0, count( $post_ids ), '%d' ) );
+		$occurrence   = "''";
+		$join         = '';
+
+		if ( Occurrence_Link::get_instance()->is_ready() ) {
+			$occurrence = "COALESCE( l.recurrence_id, '' )";
+			$join       = $wpdb->prepare(
+				' LEFT JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = c.comment_post_ID',
+				Occurrence_Link::table()
+			);
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Counted together, so the number of queries doesn't grow with the number of events. Only fixed SQL and placeholders are interpolated.
+		$rows = $wpdb->get_results(
+			"SELECT c.comment_post_ID AS post_id, {$occurrence} AS id, c.comment_approved AS approved,
+				COUNT(*) AS total"
+			. $wpdb->prepare( ' FROM %i AS c', $wpdb->comments ) . $join . $wpdb->prepare(
+				" WHERE c.comment_post_ID IN ( {$placeholders} ) AND c.comment_type = %s
+				AND c.comment_approved IN ( '0', '1' )
+				GROUP BY post_id, id, approved",
+				...array( ...$post_ids, Rsvp::COMMENT_TYPE )
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
+
+		foreach ( (array) $rows as $row ) {
+			$post_id = (int) $row['post_id'];
+			$id      = (string) $row['id'];
+			$status  = '1' === (string) $row['approved'] ? 'approved' : 'pending';
+
+			$counts[ $post_id ][ $id ]          ??= array(
+				'approved' => 0,
+				'pending'  => 0,
+			);
+			$counts[ $post_id ][ $id ][ $status ] = (int) $row['total'];
+		}
+
+		return $counts;
 	}
 
 	/**

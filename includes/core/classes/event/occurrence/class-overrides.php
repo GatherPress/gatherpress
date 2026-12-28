@@ -30,7 +30,8 @@ use WP_Term;
  * a title, content, an excerpt, terms such as a venue, and post meta such as
  * a featured image or an online link. While the series shows that occurrence, each
  * of those reads comes from the override when it sets it, and from the
- * series when it doesn't.
+ * series when it doesn't. A past occurrence without a title of its own has the
+ * one its series had then, which `Titles` keeps.
  *
  * An override is a child of its series, named by the occurrence's recurrence ID.
  * Its post type doesn't declare event dates, so it never gets a row in the
@@ -120,6 +121,7 @@ final class Overrides {
 		Aliases::META_KEY,
 		Change::META_KEY,
 		Move::META_KEY,
+		Titles::META_KEY,
 	);
 
 	/**
@@ -400,61 +402,69 @@ final class Overrides {
 			return null;
 		}
 
-		$occurrence = ( $post instanceof WP_Post ? Current::from_post( $post ) : null )
-			?? Current::get_instance()->get( $post_id );
-
-		$override = null === $occurrence ? null : $this->find( $post_id, $occurrence['recurrence_id'] );
+		$occurrence = self::shown_occurrence( $post );
+		$override   = null === $occurrence ? null : $this->find( $post_id, $occurrence['recurrence_id'] );
 
 		return $override ? Editor::get_instance()->shown( $override ) : null;
 	}
 
 	/**
-	 * When the changes of the occurrence a series is showing, or of an earlier one, were last modified, in GMT.
-	 *
-	 * For a calendar entry's sequence. A series' occurrences share one UID, so the
-	 * earlier occurrences count too: without them the sequence would drop as the
-	 * entry moves on from a changed occurrence, and a client ignores an entry whose
-	 * sequence dropped. A draft counts, so that unpublishing an occurrence's changes
-	 * raises the sequence too. Earlier is by the dates the occurrences have, since
-	 * the entry shows one that moved when its new date comes.
+	 * The occurrence a series is showing.
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Post $post The event post. One carrying an occurrence, as a list row does, shows that occurrence.
+	 * @param WP_Post|int $post The event post, or its ID. A post carrying an occurrence, as a list row does, shows that
+	 *                          occurrence.
 	 *
-	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no date up to the shown one has changes.
+	 * @return array<string, string>|null The occurrence, keyed by `Current::FIELDS`, or null when none is shown.
 	 */
-	public function latest_change( WP_Post $post ): string {
-		$occurrence = Current::from_post( $post ) ?? Current::get_instance()->get( $post->ID );
+	private static function shown_occurrence( WP_Post|int $post ): ?array {
+		return $post instanceof WP_Post
+			? Current::from_post( $post ) ?? Current::get_instance()->get( $post->ID )
+			: Current::get_instance()->get( $post );
+	}
 
-		if ( null === $occurrence ) {
-			return '';
-		}
+	/**
+	 * The title of the occurrence a series is showing, where it isn't the series' own.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|int $post The event post, or its ID, as `current()` takes it.
+	 *
+	 * @return string The title the occurrence sets, or else the one its series had when it ended, as stored. An empty
+	 *                string when it shows the series' title.
+	 */
+	public function own_title( WP_Post|int $post ): string {
+		$own        = $this->current( $post )->post_title ?? '';
+		$occurrence = '' === $own ? self::shown_occurrence( $post ) : null;
 
-		$own   = strtolower( $occurrence['recurrence_id'] );
-		$moves = array_map(
-			// Written as a slug is, so the two compare.
-			static fn( array $dates ): string => strtr(
-				$dates['start'],
-				array(
-					'-' => '',
-					':' => '',
-					' ' => 't',
-				)
-			),
-			Move::of_occurrences( $post->ID )
+		return $occurrence
+			? Titles::at( $post instanceof WP_Post ? $post->ID : $post, $occurrence['datetime_end_gmt'] )
+			: $own;
+	}
+
+	/**
+	 * When the changes of any of an event's occurrences were last modified, in GMT.
+	 *
+	 * For a calendar entry's sequence. An occurrence with changes of its own is
+	 * part of its series' entry, and one canceled is left out of it, so a change to
+	 * one changes the series. All of its entries have the same sequence, so one
+	 * downloaded alone is never older than the copy a feed gave. A draft counts, so
+	 * that unpublishing an occurrence's changes raises the sequence too.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string Date and time in `Y-m-d H:i:s`, or an empty string when no occurrence has changes.
+	 */
+	public function latest_change( int $post_id ): string {
+		$changes = array_map(
+			static fn( int $override_id ): string => (string) ( get_post( $override_id )->post_modified_gmt ?? '' ),
+			$this->overrides_of( $post_id )
 		);
-		$shown  = $moves[ $own ] ?? $own;
-		$latest = '';
 
-		foreach ( $this->overrides_of( $post->ID ) as $slug => $override_id ) {
-			// Local times, so occurrences in different timezones within a day of each other can sort out of order.
-			if ( (string) $slug === $own || strcmp( (string) ( $moves[ $slug ] ?? $slug ), $shown ) <= 0 ) {
-				$latest = max( $latest, (string) ( get_post( $override_id )->post_modified_gmt ?? '' ) );
-			}
-		}
-
-		return $latest;
+		return $changes ? max( $changes ) : '';
 	}
 
 	/**
@@ -943,7 +953,7 @@ final class Overrides {
 	}
 
 	/**
-	 * An occurrence's own title.
+	 * An occurrence's own title, or the one its series had when it ended.
 	 *
 	 * Hooked to `the_title`. The occurrence's title goes through `get_the_title()`,
 	 * so it gets the event's Protected or Private label and the same title
@@ -956,23 +966,18 @@ final class Overrides {
 	 * @param string $title   The title.
 	 * @param mixed  $post_id The post ID. Some callers leave it out or pass null.
 	 *
-	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
+	 * @return string The occurrence's title when it has one and the event's password isn't needed, or the title.
 	 */
 	public function title( string $title, mixed $post_id = 0 ): string {
-		$override = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->current( (int) $post_id ) : null;
-		$post     = $override ? get_post( (int) $post_id ) : null;
+		$own  = ! $this->titling && is_numeric( $post_id ) && $post_id ? $this->own_title( (int) $post_id ) : '';
+		$post = '' !== $own ? get_post( (int) $post_id ) : null;
 
-		if (
-			! $override
-			|| '' === $override->post_title
-			|| ! $post instanceof WP_Post
-			|| post_password_required( $post )
-		) {
+		if ( ! $post instanceof WP_Post || post_password_required( $post ) ) {
 			return $title;
 		}
 
 		$post             = clone $post;
-		$post->post_title = $override->post_title;
+		$post->post_title = $own;
 		$this->titling    = true;
 
 		try {
@@ -993,14 +998,12 @@ final class Overrides {
 	 * @param string  $title The title.
 	 * @param WP_Post $post  The post.
 	 *
-	 * @return string The override's title when it sets one and the event's password isn't needed, or the title.
+	 * @return string The occurrence's title when it has one and the event's password isn't needed, or the title.
 	 */
 	public function single_title( string $title, WP_Post $post ): string {
-		$override = $this->current( $post );
+		$own = $this->own_title( $post );
 
-		return $override && '' !== $override->post_title && ! post_password_required( $post )
-			? $override->post_title
-			: $title;
+		return '' !== $own && ! post_password_required( $post ) ? $own : $title;
 	}
 
 	/**

@@ -63,6 +63,14 @@ final class Setup {
 	const ICAL_SLUG = 'ical'; // Hardcoded ical slug — must not be translated or renamed.
 
 	/**
+	 * Endpoint of the iCal download for Outlook.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const OUTLOOK_SLUG = 'outlook';
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since 0.34.0
@@ -164,7 +172,7 @@ final class Setup {
 		( new Post_Type_Single(
 			array(
 				new Template( self::ICAL_SLUG, array( $this, 'get_ical_file_template' ) ),
-				new Template( 'outlook', array( $this, 'get_ical_file_template' ) ),
+				new Template( self::OUTLOOK_SLUG, array( $this, 'get_ical_file_template' ) ),
 				new Redirect( 'google-calendar', array( $this, 'queried_event_google_url' ) ),
 				new Redirect( 'yahoo-calendar', array( $this, 'queried_event_yahoo_url' ) ),
 			),
@@ -706,11 +714,13 @@ final class Setup {
 	 *
 	 * Generates the `BEGIN:VCALENDAR` / `END:VCALENDAR` lines, the `VERSION`
 	 * header, and the `PRODID` header (which includes the blog title and the
-	 * current locale for proper calendar identification).
+	 * current locale for proper calendar identification). The time zones that
+	 * the events name are defined ahead of them.
 	 *
 	 * @since 0.34.0
 	 * @since 0.37.0 Escapes the site name and folds the header lines.
-	 * @since TBD    Ends the last line with a line break too, as RFC 5545 §3.1 requires of every line.
+	 * @since TBD    Ends the last line with a line break too, as RFC 5545 §3.1 requires of every line,
+	 *               and defines the events' time zones.
 	 *
 	 * @param string $calendar_data The events to be included in the iCal file.
 	 *
@@ -728,6 +738,7 @@ final class Setup {
 			'BEGIN:VCALENDAR',
 			'VERSION:2.0',
 			External::fold_ical_line( $prodid ),
+			...Timezone::definitions( $calendar_data ),
 			$calendar_data,
 			'END:VCALENDAR',
 		);
@@ -751,7 +762,7 @@ final class Setup {
 	 *
 	 * @since 0.34.0
 	 * @since TBD    Filters by any event-bearing taxonomy and shadow-source post type,
-	 *               not only topics and venues, and gives a series its next occurrence.
+	 *               not only topics and venues, and gives a repeating event with its rules.
 	 *
 	 * @return string Concatenated VEVENT blocks for the queried events.
 	 */
@@ -773,14 +784,8 @@ final class Setup {
 		);
 		while ( $query->have_posts() ) {
 			$query->the_post();
-			$post_id = (int) get_the_ID();
 
-			// A series is upcoming by its next occurrence, so that is the occurrence the feed gives, not its first.
-			$output[] = Current_Occurrence::get_instance()->with(
-				$post_id,
-				( new Event( $post_id ) )->occurrences()->primary(),
-				array( new External( $post_id ), 'get_ical_event_string' )
-			);
+			$output[] = ( new External( (int) get_the_ID() ) )->get_ical_event_string();
 		}
 
 		// Restore original Post Data.
@@ -873,10 +878,7 @@ final class Setup {
 
 		if ( is_singular() && $queried_object instanceof WP_Post ) {
 			if ( post_type_supports( $queried_object->post_type, Event::SUPPORT ) ) {
-				$calendar  = new External( $queried_object->ID );
-				$date      = $calendar->event->get_datetime_start( 'Y-m-d' );
-				$post_name = $queried_object->post_name;
-				$filename  = $date . '_' . $post_name;
+				$filename = ( new External( $queried_object->ID ) )->get_filename();
 			} elseif ( $this->is_tax_like_type_for_event_supporting_types( $queried_object->post_type ) ) {
 				$filename = $queried_object->post_name;
 			}

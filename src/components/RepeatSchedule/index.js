@@ -39,6 +39,7 @@ import moment from 'moment';
 import {
 	REPEAT_FIELD,
 	WEEKDAYS,
+	atVenue,
 	defaultEndDate,
 	defaultPattern,
 	editablePattern,
@@ -60,6 +61,7 @@ import DateField from './DateField';
 import EarlierSchedules from './EarlierSchedules';
 import Length from './Length';
 import Preview from './Preview';
+import RuleVenue from './RuleVenue';
 
 /**
  * A weekday's one- or two-letter abbreviation for a compact button.
@@ -422,6 +424,13 @@ const RepeatSchedule = () => {
 					onChange={ ( duration ) => change( { duration } ) }
 				/>
 			) }
+			{ pattern && (
+				<RuleVenue
+					venue={ pattern.venue ?? 0 }
+					// Without one, the pattern is as the server gives it, so choosing the saved one back is no change.
+					onChange={ ( venue ) => change( { venue: venue || undefined } ) }
+				/>
+			) }
 		</>
 	);
 
@@ -440,6 +449,9 @@ const RepeatSchedule = () => {
 					datedSchedule,
 					formatDate( saved.scheduled.starts_on ),
 					summarize( editablePattern( saved.scheduled ) ),
+				) }
+				{ saved.scheduled.venue && (
+					<span style={ { display: 'block' } }>{ atVenue( saved.scheduled ) }</span>
 				) }
 			</Text>
 			<Button
@@ -484,6 +496,7 @@ const RepeatSchedule = () => {
 						// Back to how the series repeats, or a new pattern on the event's own date's day.
 						...( frequency === current?.frequency ? current : defaultPattern( frequency, dateTimeStart ) ),
 						...( kept ? { times: kept.times, duration: kept.duration } : {} ),
+						venue: ( pattern ?? kept )?.venue,
 					} );
 				} }
 				__next40pxDefaultSize
@@ -628,6 +641,7 @@ const RepeatSchedule = () => {
 							: currentSummary }
 					</Text>
 					{ isRunning && ! isAllDay && <Text>{ timeAndLength( saved.pattern ) }</Text> }
+					{ isRunning && saved.pattern.venue && <Text>{ atVenue( saved.pattern ) }</Text> }
 					{ scheduledChange }
 				</VStack>
 			) }

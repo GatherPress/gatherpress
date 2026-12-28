@@ -19,7 +19,9 @@ use Exception;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Rsvp;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Topic;
@@ -46,6 +48,17 @@ final class Admin_List {
 	use Singleton;
 
 	/**
+	 * The most events to count the RSVPs of in one query.
+	 *
+	 * More than the 999 rows Screen Options allows on a page, so a page takes one query.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const RSVP_COUNT_BATCH_SIZE = 1000;
+
+	/**
 	 * Cached event counts keyed by post type for the current request.
 	 *
 	 * @since 0.34.0
@@ -53,6 +66,24 @@ final class Admin_List {
 	 * @var array<string, array<string, int>>
 	 */
 	protected array $event_counts = array();
+
+	/**
+	 * The RSVP counts of the events listed, as `Rsvp\Query::count_by_event()` gives them.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<int, array<int|string, array{approved: int, pending: int}>>
+	 */
+	protected array $rsvp_counts = array();
+
+	/**
+	 * When comments had last changed as `$rsvp_counts` was read, since a later change makes it out of date.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	protected string $rsvp_counts_changed = '';
 
 	/**
 	 * Class constructor.
@@ -710,7 +741,7 @@ final class Admin_List {
 	 * Bails before delegating to `handle_column_sorting()` when the queried
 	 * post type lacks `gatherpress-rsvp` support — there's no RSVP column on
 	 * that screen, so a `?orderby=rsvps` request would otherwise issue a
-	 * pointless comments-table join.
+	 * pointless count.
 	 *
 	 * @since 0.34.0
 	 *
@@ -723,7 +754,7 @@ final class Admin_List {
 
 		// Skip when the queried post type lacks `gatherpress-rsvp` support — there's
 		// no RSVP column on that screen, so a `?orderby=rsvps` request would
-		// otherwise issue a pointless comments-table join. Multi-post-type queries
+		// otherwise issue a pointless count. Multi-post-type queries
 		// (array `post_type`) fall through to `handle_column_sorting()`'s own
 		// array guard so its early-return arm stays exercised.
 		if ( is_string( $post_type ) && ! post_type_supports( $post_type, Rsvp::SUPPORT ) ) {
@@ -733,12 +764,7 @@ final class Admin_List {
 		$this->handle_column_sorting(
 			$query,
 			'rsvps',
-			array(
-				'posts_join_paged' => array( $this, 'rsvp_sorting_join_paged' ),
-				'posts_groupby'    => array( $this, 'sorting_groupby_post_id' ),
-				'posts_orderby'    => array( $this, 'rsvp_sorting_orderby' ),
-				'posts_clauses'    => array( $this, 'scope_rsvp_sorting' ),
-			),
+			array( 'posts_clauses' => array( $this, 'sort_by_rsvps' ) ),
 			'rsvp_sort_order'
 		);
 	}
@@ -783,129 +809,101 @@ final class Admin_List {
 		}
 
 		foreach ( $filters as $hook => $callback ) {
-			add_filter( $hook, $callback );
+			add_filter( $hook, $callback, 10, 2 );
 		}
 
 		$query->set( $order_key, $order );
 	}
 
 	/**
-	 * Join comments table for RSVP sorting (WordPress style).
+	 * Order the list by the RSVPs its rows show.
 	 *
-	 * @since 0.34.0
+	 * Hooked to `posts_clauses` once `handle_rsvp_sorting()` finds the list sorted
+	 * by them. `Event\Query` joins the occurrence each row shows at 9, before this.
 	 *
-	 * @param string $join The JOIN clause of the query.
-	 *
-	 * @return string Modified JOIN clause.
-	 */
-	public function rsvp_sorting_join_paged( string $join ): string {
-		global $wpdb;
-
-		$join .= $wpdb->prepare(
-			' LEFT JOIN %i AS rsvp_sort_comments'
-			. ' ON %i.%i = rsvp_sort_comments.comment_post_ID'
-			. ' AND rsvp_sort_comments.comment_type = %s'
-			. " AND rsvp_sort_comments.comment_approved = '1'",
-			$wpdb->comments,
-			$wpdb->posts,
-			'ID',
-			Rsvp::COMMENT_TYPE
-		);
-
-		return $join;
-	}
-
-	/**
-	 * Group by post ID for column sorting to prevent duplicate results.
-	 *
-	 * Shared callback used by both RSVP and venue sorting.
-	 *
-	 * @since 0.34.0
-	 *
-	 * @param string $groupby The GROUP BY clause of the query.
-	 *
-	 * @return string Modified GROUP BY clause.
-	 */
-	public function sorting_groupby_post_id( string $groupby ): string {
-		global $wpdb;
-
-		if ( empty( $groupby ) ) {
-			$groupby = $wpdb->prepare( '%i.%i', $wpdb->posts, 'ID' );
-		}
-
-		return $groupby;
-	}
-
-	/**
-	 * Order by RSVP count for RSVP sorting (WordPress style).
-	 *
-	 * @since 0.34.0
-	 *
-	 * @return string Modified ORDER BY clause.
-	 */
-	public function rsvp_sorting_orderby(): string {
-		global $wp_query;
-
-		$order = $wp_query->get( 'rsvp_sort_order', 'ASC' );
-
-		// Remove the filters to prevent them from affecting other queries.
-		remove_filter( 'posts_join_paged', array( $this, 'rsvp_sorting_join_paged' ) );
-		remove_filter( 'posts_groupby', array( $this, 'sorting_groupby_post_id' ) );
-		remove_filter( 'posts_orderby', array( $this, 'rsvp_sorting_orderby' ) );
-
-		return "COUNT(rsvp_sort_comments.comment_ID) {$order}";
-	}
-
-	/**
-	 * Count only the RSVPs of the occurrence each row shows when sorting by RSVPs.
-	 *
-	 * Hooked to `posts_clauses`, which runs after the occurrence each row shows is
-	 * joined. An RSVP without a recorded occurrence is for the event's first occurrence,
-	 * so it counts when the row shows that occurrence. A row without an occurrence joined,
-	 * or a site without RSVP occurrences recorded, counts every RSVP as before.
+	 * Each event's count is a subquery on the stored counts, so another join
+	 * that repeats a row, such as a filter by several terms, doesn't multiply it.
+	 * Events with the same count are ordered by ID, so pages don't repeat or skip one.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, string> $clauses The query's SQL clauses.
+	 * @param WP_Query              $query   The query.
 	 *
 	 * @return array<string, string> The clauses.
 	 */
-	public function scope_rsvp_sorting( array $clauses ): array {
+	public function sort_by_rsvps( array $clauses, WP_Query $query ): array {
 		global $wpdb;
 
-		remove_filter( 'posts_clauses', array( $this, 'scope_rsvp_sorting' ) );
+		$order = $query->get( 'rsvp_sort_order' );
 
-		$shown = Occurrence_Index::SHOWN_ALIAS;
-		$join  = $clauses['join'];
-
-		// Needs the RSVPs joined for the sort, the shown occurrence joined to each row, and the RSVP occurrences
-		// recorded.
-		if (
-			! str_contains( $join, 'rsvp_sort_comments' )
-			|| ! str_contains( $join, $shown )
-			|| ! Occurrence_Link::get_instance()->is_ready()
-		) {
+		// Another query, such as one a plugin runs while the list's is prepared.
+		if ( ! in_array( $order, array( 'ASC', 'DESC' ), true ) ) {
 			return $clauses;
 		}
 
-		$clauses['join'] = $join . $wpdb->prepare(
-			' LEFT JOIN %i AS rsvp_sort_links ON rsvp_sort_links.comment_id = rsvp_sort_comments.comment_ID',
-			Occurrence_Link::table()
-		);
+		remove_filter( 'posts_clauses', array( $this, 'sort_by_rsvps' ) );
 
-		$on_occurrence = $wpdb->prepare( 'rsvp_sort_links.recurrence_id = %i.recurrence_id', $shown );
-		$no_occurrence = $wpdb->prepare( '%i.recurrence_id IS NULL', $shown );
-		$is_first      = $wpdb->prepare( '%i.datetime_start_gmt = %i.datetime_start_gmt', $shown, Event::table() );
+		$condition = $this->shown_rsvps_condition( $clauses['join'] );
+		$count     = 'SELECT COALESCE( SUM( rsvp_sort_counts.approved ), 0 ) FROM '
+			. Rsvp_Counts::get_instance()->source()
+			. $wpdb->prepare( ' AS rsvp_sort_counts WHERE rsvp_sort_counts.post_id = %i.ID', $wpdb->posts )
+			. $condition;
 
-		$clauses['orderby'] = str_replace(
-			'COUNT(rsvp_sort_comments.comment_ID)',
-			"COUNT(CASE WHEN {$on_occurrence}"
-			. " OR ( rsvp_sort_links.comment_id IS NULL AND ( {$no_occurrence} OR {$is_first} ) )"
-			. ' THEN rsvp_sort_comments.comment_ID END)',
-			$clauses['orderby']
-		);
+		// The events that repeat, read once rather than looked up for each count.
+		if ( '' !== $condition ) {
+			$clauses['join'] .= $wpdb->prepare(
+				' LEFT JOIN ( SELECT DISTINCT post_id FROM %i WHERE meta_key = %s ) AS rsvp_sort_rules'
+				. ' ON rsvp_sort_rules.post_id = %i.ID',
+				$wpdb->postmeta,
+				Rules::META_KEY,
+				$wpdb->posts
+			);
+		}
+
+		$clauses['orderby'] = "( {$count} ) {$order}" . $wpdb->prepare( ', %i.ID ', $wpdb->posts ) . $order;
 
 		return $clauses;
+	}
+
+	/**
+	 * SQL limiting an event's RSVP counts to those its row shows, as `count_rsvps()` does.
+	 *
+	 * A repeating event's row shows the RSVPs of its occurrence. Those without a
+	 * recorded occurrence are for the event's first, which is told by its
+	 * ID, since an occurrence that was moved starts at another time but keeps its ID.
+	 *
+	 * The condition needs the events that repeat joined as `rsvp_sort_rules`, which `sort_by_rsvps()` does.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $join The query's JOIN clause.
+	 *
+	 * @return string The condition, or an empty string when the rows have no occurrence joined, or none is recorded for
+	 *                RSVPs, and every RSVP counts.
+	 */
+	protected function shown_rsvps_condition( string $join ): string {
+		global $wpdb;
+
+		$shown = Occurrence_Index::SHOWN_ALIAS;
+
+		if ( ! str_contains( $join, $shown ) || ! Occurrence_Link::get_instance()->is_ready() ) {
+			return '';
+		}
+
+		// The first occurrence's ID, from its local start: `Ymd\THis`, or `Ymd` for an all-day event.
+		$first = $wpdb->prepare(
+			"REPLACE( REPLACE( REPLACE( %i.datetime_start, '-', '' ), ':', '' ), ' ', 'T' )",
+			Event::table()
+		);
+
+		return $wpdb->prepare( ' AND ( rsvp_sort_counts.recurrence_id = %i.recurrence_id', $shown )
+			. " OR ( rsvp_sort_counts.recurrence_id = ''"
+			. $wpdb->prepare( ' AND %i.recurrence_id IN ( ', $shown )
+			. "{$first}, SUBSTR( {$first}, 1, 8 ) ) )"
+			// An event without a date, or that doesn't repeat, shows every RSVP.
+			. $wpdb->prepare( ' OR %i.recurrence_id IS NULL', $shown )
+			. ' OR rsvp_sort_rules.post_id IS NULL )';
 	}
 
 	/**
@@ -930,30 +928,14 @@ final class Admin_List {
 		}
 
 		if ( 'rsvps' === $column ) {
-			$rsvp_query    = Rsvp_Query::get_instance();
 			$recurrence_id = $this->shown_rsvp_occurrence( $post_id );
 
 			// A repeating event's RSVPs are the shown occurrence's, in the counts and in the RSVPs screen they link to.
-			$query_date = null === $recurrence_id ? array() : array( Occurrence_Link::QUERY_VAR => $recurrence_id );
-			$link_date  = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+			$link_date = null === $recurrence_id ? array() : array( 'recurrence_id' => $recurrence_id );
+			$counts    = $this->count_rsvps( $post_id, $recurrence_id );
 
-			// Get approved RSVPs (standard display).
-			$approved_rsvps = $rsvp_query->get_rsvps(
-				array(
-					'post_id' => $post_id,
-					'status'  => 'approve',
-					'count'   => true,
-				) + $query_date
-			);
-
-			// Get unapproved RSVPs (pending approval).
-			$unapproved_rsvps = $rsvp_query->get_rsvps(
-				array(
-					'post_id' => $post_id,
-					'status'  => 'hold',
-					'count'   => true,
-				) + $query_date
-			);
+			$approved_rsvps   = $counts['approved'];
+			$unapproved_rsvps = $counts['pending'];
 
 			// If no RSVPs at all, show dash.
 			if ( 0 === $approved_rsvps && 0 === $unapproved_rsvps ) {
@@ -1015,6 +997,76 @@ final class Admin_List {
 
 			echo '</span>';
 		}
+	}
+
+	/**
+	 * An event's approved and pending RSVPs, for one occurrence if given.
+	 *
+	 * @since TBD
+	 *
+	 * @param int         $post_id       The event post ID.
+	 * @param string|null $recurrence_id The occurrence, or null for an event whose RSVPs aren't kept per occurrence.
+	 *
+	 * @return array{approved: int, pending: int} The counts.
+	 */
+	protected function count_rsvps( int $post_id, ?string $recurrence_id ): array {
+		$counts = $this->load_rsvp_counts( $post_id );
+
+		// An event without a saved date has no first occurrence, so its count is of every RSVP too.
+		if ( null !== $recurrence_id && '' !== $recurrence_id ) {
+			$shown = array( $recurrence_id => true );
+
+			// RSVPs without an occurrence are for the event's first.
+			if ( Occurrence_Link::get_instance()->first_occurrence( $post_id ) === $recurrence_id ) {
+				$shown[''] = true;
+			}
+
+			$counts = array_intersect_key( $counts, $shown );
+		}
+
+		return array(
+			'approved' => array_sum( array_column( $counts, 'approved' ) ),
+			'pending'  => array_sum( array_column( $counts, 'pending' ) ),
+		);
+	}
+
+	/**
+	 * An event's RSVP counts by occurrence, read together with those of the other events listed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<int|string, array{approved: int, pending: int}> The counts by recurrence ID, with `''` for RSVPs
+	 *                                                               without one.
+	 */
+	protected function load_rsvp_counts( int $post_id ): array {
+		global $wp_query;
+
+		$changed = wp_cache_get_last_changed( 'comment' );
+
+		if ( $changed !== $this->rsvp_counts_changed ) {
+			$this->rsvp_counts         = array();
+			$this->rsvp_counts_changed = $changed;
+		}
+
+		if ( ! isset( $this->rsvp_counts[ $post_id ] ) ) {
+			$listed = array_map( 'intval', array_column( (array) ( $wp_query->posts ?? array() ), 'ID' ) );
+
+			$at = array_search( $post_id, $listed, true );
+
+			// A row rendered on its own, such as after Quick Edit, isn't in the main query. A hierarchical post type's
+			// query holds every event rather than a page of them, so only the batch around the row is read.
+			$post_ids = false === $at ? array( $post_id ) : array_slice(
+				$listed,
+				$at - $at % self::RSVP_COUNT_BATCH_SIZE,
+				self::RSVP_COUNT_BATCH_SIZE
+			);
+
+			$this->rsvp_counts = Rsvp_Query::get_instance()->count_by_event( $post_ids ) + $this->rsvp_counts;
+		}
+
+		return $this->rsvp_counts[ $post_id ];
 	}
 
 	/**

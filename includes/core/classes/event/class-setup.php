@@ -33,9 +33,11 @@ use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Occurrence\Settings as Occurrence_Settings;
+use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Settings;
@@ -128,6 +130,7 @@ final class Setup {
 		Occurrence_Overrides::get_instance();
 		Occurrence_Pages::get_instance();
 		Occurrence_Settings::get_instance();
+		Occurrence_Titles::get_instance();
 		Repeat_Admin::get_instance();
 		Occurrence_Row::get_instance();
 		Email::get_instance();
@@ -138,6 +141,7 @@ final class Setup {
 		Reminder::get_instance();
 		Repeat_Field::get_instance();
 		Repeat_Preview::get_instance();
+		Repeat_Venues::get_instance();
 		Rest_Api::get_instance();
 		Schedule_Notifier::get_instance();
 		Scheduler::get_instance();

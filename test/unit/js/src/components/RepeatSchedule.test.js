@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { afterAll, describe, expect, it, jest, beforeEach } from '@jest/globals';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import moment from 'moment';
 import 'moment-timezone';
@@ -44,6 +44,11 @@ jest.mock( '@src/components/RepeatSchedule/Preview', () => ( { value, choices, o
 		<output data-testid="repeat-choices">{ JSON.stringify( choices ) }</output>
 		<button type="button" onClick={ () => onChoose( { default: 'next' } ) }>Choose next</button>
 	</>
+) );
+
+// The venue control has tests of its own too.
+jest.mock( '@src/components/RepeatSchedule/RuleVenue', () => ( { venue, onChange } ) => (
+	<input aria-label="Venue" value={ venue } onChange={ ( e ) => onChange( Number( e.target.value ) ) } />
 ) );
 
 jest.mock( '@wordpress/components', () => {
@@ -676,6 +681,62 @@ describe( 'RepeatSchedule component', () => {
 
 		expect( screen.queryByRole( 'group', { name: 'New schedule' } ) ).not.toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Change the schedule' } ) ).toHaveFocus();
+	} );
+
+	it( "changes a started series' venue, and keeps it through a new frequency", () => {
+		mockEditor( { saved: { pattern: weekly, showable: true }, status: 'publish', json: past } );
+		render( <RepeatSchedule /> );
+		openControls();
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Venue' } ), { target: { value: '8' } } );
+		expect( lastSaved().pattern.venue ).toBe( 8 );
+
+		const edited = lastSaved();
+
+		mockEditor( { saved: { pattern: weekly, showable: true }, edited, status: 'publish', json: past } );
+		cleanup();
+		render( <RepeatSchedule /> );
+		expect( screen.getByRole( 'textbox', { name: 'Venue' } ) ).toHaveValue( '8' );
+		fireEvent.change( screen.getByRole( 'combobox', { name: 'Repeats' } ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: 8 } );
+
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Venue' } ), { target: { value: '' } } );
+		expect( lastSaved().pattern.venue ).toBeUndefined();
+	} );
+
+	it( 'names the venue of the current and the scheduled schedule, and only when they have one', () => {
+		const later = { ...weekly, starts_on: '2099-06-01', venue: 8, venue_name: 'Park' };
+		const started = { status: 'publish', json: past };
+
+		mockEditor( {
+			...started,
+			saved: { pattern: { ...weekly, venue: 7, venue_name: 'Hall' }, scheduled: later, showable: true },
+		} );
+		render( <RepeatSchedule /> );
+		expect( screen.getByText( 'At Hall' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'At Park' ) ).toBeInTheDocument();
+
+		cleanup();
+		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue: 0, venue_name: '' }, showable: true } } );
+		render( <RepeatSchedule /> );
+		expect( screen.queryByText( /^At |venue was deleted/ ) ).not.toBeInTheDocument();
+
+		cleanup();
+		mockEditor( { ...started, saved: { pattern: weekly, scheduled: { ...later, venue_name: '' }, showable: true } } );
+		render( <RepeatSchedule /> );
+		expect( screen.getByText( 'Its venue was deleted, so its dates have none.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'keeps the venue of a series that has not started through a new frequency', () => {
+		mockEditor( { saved: { pattern: { ...weekly, venue: 8 }, showable: true }, status: 'publish', json: future } );
+		render( <RepeatSchedule /> );
+		fireEvent.change( screen.getByLabelText( 'Repeats' ), { target: { value: 'DAILY' } } );
+		expect( lastSaved().pattern ).toMatchObject( { frequency: 'DAILY', venue: 8 } );
+	} );
+
+	it( 'offers no venue of its own before the series has started', () => {
+		mockEditor( { saved: { pattern: weekly, showable: true }, status: 'draft', json: future } );
+		render( <RepeatSchedule /> );
+		expect( screen.queryByRole( 'textbox', { name: 'Venue' } ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'closes the controls once a change is saved, and leaves focus where it is', () => {

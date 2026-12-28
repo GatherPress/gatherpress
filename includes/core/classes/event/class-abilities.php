@@ -210,15 +210,19 @@ final class Abilities {
 			$event = new Event( $post_id );
 
 			// A series is upcoming by its next occurrence, so that is the occurrence it lists, not its first.
-			$datetime = Current_Occurrence::get_instance()->with(
+			list( $title, $datetime ) = Current_Occurrence::get_instance()->with(
 				$post_id,
 				$event->occurrences()->primary(),
-				array( $event, 'get_datetime' )
+				static fn(): array => array( get_the_title( $post_id ), $event->get_datetime() )
 			);
+
+			// The result is data, not HTML, so strip the tags and decode the entities that `get_the_title()` returns.
+			// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
+			$title = wp_strip_all_tags( wp_pre_kses_less_than( $title ) );
 
 			$events[] = array(
 				'id'       => $post_id,
-				'title'    => get_the_title( $post_id ),
+				'title'    => html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ),
 				'url'      => (string) get_permalink( $post_id ),
 				'start'    => $datetime['datetime_start_gmt'],
 				'end'      => $datetime['datetime_end_gmt'],

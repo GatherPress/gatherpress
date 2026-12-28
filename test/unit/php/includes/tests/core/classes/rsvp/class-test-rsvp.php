@@ -194,6 +194,36 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * A save that says nothing about anonymity keeps what is saved, and lists someone new by name.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers \GatherPress\Core\Rsvp\Response\Intent
+	 *
+	 * @return void
+	 */
+	public function test_save_without_anonymity_keeps_what_is_saved(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+		$rsvp    = new Rsvp( $post_id );
+
+		update_post_meta( $post_id, 'gatherpress_guest_limit', 3 );
+		update_post_meta( $post_id, 'gatherpress_enable_anonymous_rsvp', '1' );
+
+		$this->assertFalse( (bool) $rsvp->save( $user_id, 'attending', null )['anonymous'], 'Someone new.' );
+		$this->assertFalse( (bool) $rsvp->save( $user_id, 'attending', null )['anonymous'], 'Listed by name.' );
+
+		$rsvp->save( $user_id, 'attending', 1 );
+
+		$saved = $rsvp->save( $user_id, 'attending', null, 2 );
+
+		$this->assertTrue( (bool) $saved['anonymous'] );
+		$this->assertSame( 2, $saved['guests'], 'The rest of the change is saved.' );
+	}
+
+	/**
 	 * Someone anonymous stays so when they change their RSVP after the event stops allowing it.
 	 *
 	 * @since TBD
@@ -2961,6 +2991,116 @@ class Test_Rsvp extends Base {
 		$this->assertTrue(
 			is_object_in_term( $single, Status::TAXONOMY, Status::ATTENDING->value ),
 			'Failed to assert the RSVP behind it takes the seat.'
+		);
+	}
+
+	/**
+	 * Filling the waiting list keeps what someone waiting chose after this request read their RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::check_waiting_list
+	 * @covers ::promote_waiting_list
+	 * @covers \GatherPress\Core\Rsvp\Storage::forget_cached
+	 *
+	 * @return void
+	 */
+	public function test_check_waiting_list_reads_rsvps_changed_meanwhile(): void {
+		$post_id = $this->create_event_with_attendee( 5 );
+		$hidden  = $this->factory->user->create();
+		$leaving = $this->factory->user->create();
+		$rsvp    = new Rsvp( $post_id );
+		$hides   = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $hidden );
+		$leaves  = $this->create_rsvp( $post_id, Status::WAITING_LIST, '1', $leaving );
+		$held    = $this->create_rsvp( $post_id, Status::WAITING_LIST, '0', $this->factory->user->create() );
+
+		// So the status they switch to exists.
+		$this->create_rsvp( $post_id, Status::NOT_ATTENDING, '1', $this->factory->user->create() );
+
+		// Both are read, and cached, before the lock is taken.
+		$this->assertSame( 2, $rsvp->responses()['waiting_list']['count'] );
+
+		$this->choose_anonymity_before_lock( $post_id, $hidden, true );
+		$this->run_before_lock( fn() => $this->set_status_past_the_cache( $leaves, Status::NOT_ATTENDING ) );
+		$this->run_before_lock(
+			static function () use ( $held ): void {
+				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->update( $wpdb->comments, array( 'comment_approved' => '1' ), array( 'comment_ID' => $held ) );
+			}
+		);
+
+		$this->assertSame( 2, $rsvp->check_waiting_list(), 'Only those still waiting move up.' );
+		$this->assertTrue( is_object_in_term( $held, Status::TAXONOMY, Status::ATTENDING->value ) );
+		clean_comment_cache( $held );
+		$this->assertSame( '1', get_comment( $held )->comment_approved, 'One approved meanwhile stays approved.' );
+		$this->assertTrue( is_object_in_term( $hides, Status::TAXONOMY, Status::ATTENDING->value ) );
+		$this->assertTrue( $rsvp->find( $hidden )->data->anonymous, 'Their name stays hidden.' );
+		$this->assertTrue( is_object_in_term( $leaves, Status::TAXONOMY, Status::NOT_ATTENDING->value ) );
+	}
+
+	/**
+	 * The capacity check counts guests someone added after this request read their RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::enforce_capacity
+	 * @covers ::enforce_capacity_locked
+	 *
+	 * @return void
+	 */
+	public function test_enforce_capacity_reads_rsvps_changed_meanwhile(): void {
+		$post_id  = $this->create_event_with_attendee( 3 );
+		$bringing = $this->create_rsvp( $post_id, Status::ATTENDING, '1', $this->factory->user->create() );
+		$approved = $this->create_rsvp( $post_id, Status::ATTENDING, '1', $this->factory->user->create() );
+		$rsvp     = new Rsvp( $post_id );
+
+		$this->assertFalse( $rsvp->enforce_capacity( $approved ), 'Everyone fits.' );
+
+		$this->run_before_lock(
+			static function () use ( $bringing ): void {
+				global $wpdb;
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.SlowDBQuery
+				$wpdb->insert(
+					$wpdb->commentmeta,
+					array(
+						'comment_id' => $bringing,
+						'meta_key'   => 'gatherpress_rsvp_guests', // phpcs:ignore WordPress.DB.SlowDBQuery
+						'meta_value' => '1', // phpcs:ignore WordPress.DB.SlowDBQuery
+					)
+				);
+			}
+		);
+
+		$this->assertTrue( $rsvp->enforce_capacity( $approved ), 'The guest took the last spot.' );
+	}
+
+	/**
+	 * Give an RSVP a status in the database only, as another request would.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $comment_id The RSVP comment ID.
+	 * @param Status $status     The status.
+	 *
+	 * @return void
+	 */
+	private function set_status_past_the_cache( int $comment_id, Status $status ): void {
+		global $wpdb;
+
+		$term    = get_term_by( 'slug', $status->value, Status::TAXONOMY );
+		$current = wp_get_object_terms( $comment_id, Status::TAXONOMY );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->update(
+			$wpdb->term_relationships,
+			array( 'term_taxonomy_id' => $term->term_taxonomy_id ),
+			array(
+				'object_id'        => $comment_id,
+				'term_taxonomy_id' => $current[0]->term_taxonomy_id,
+			)
 		);
 	}
 

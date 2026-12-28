@@ -37,7 +37,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/calendar/external/class-external.php:560](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/external/class-external.php#L560)
+- [includes/core/classes/calendar/external/class-external.php:674](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/calendar/external/class-external.php#L674)
 ```php
 apply_filters(
 				'gatherpress_calendar_external_url',

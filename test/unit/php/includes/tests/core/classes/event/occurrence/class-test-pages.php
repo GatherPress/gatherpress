@@ -1323,7 +1323,7 @@ class Test_Pages extends Base {
 			'feed/'                               => 'feed/',
 			'feed/atom/'                          => 'feed/atom/',
 			'embed/'                              => 'embed/',
-			'ical/'                               => 'ical/',
+			'google-calendar/'                    => 'google-calendar/',
 		);
 		$vars  = array(
 			'?gatherpress_calendar=junk' => array( Calendar_Setup::QUERY_VAR => 'junk' ),
@@ -1336,7 +1336,7 @@ class Test_Pages extends Base {
 			'feed/'                      => array( 'feed' => 'feed' ),
 			'feed/atom/'                 => array( 'feed' => 'atom' ),
 			'embed/'                     => array( 'embed' => 'true' ),
-			'ical/'                      => array( Calendar_Setup::QUERY_VAR => 'ical' ),
+			'google-calendar/'           => array( Calendar_Setup::QUERY_VAR => 'google-calendar' ),
 		);
 
 		$results = array();
@@ -1393,6 +1393,7 @@ class Test_Pages extends Base {
 		$plain    = get_permalink( $post_id );
 		$key      = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
 		$server   = $_SERVER;
+		$calendar = Calendar_Setup::QUERY_VAR;
 		$html     = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 		$cases    = array(
 			'A page view.'           => array( '', 'GET', $html, true ),
@@ -1400,7 +1401,7 @@ class Test_Pages extends Base {
 			'An editor\'s preview.'  => array( '&preview=true', 'GET', $html, false ),
 			'An embed.'              => array( '&embed=true', 'GET', $html, true ),
 			'A feed.'                => array( '&feed=rss2', 'GET', $html, true ),
-			'A calendar download.'   => array( '&' . Calendar_Setup::QUERY_VAR . '=ical', 'GET', $html, true ),
+			'A Google link.'         => array( "&{$calendar}=google-calendar", 'GET', $html, true ),
 			'A form.'                => array( '', 'POST', $html, false ),
 			'An ActivityPub server.' => array( '', 'GET', 'application/activity+json, text/html;q=0.1', false ),
 			'A JSON-LD client.'      => array( '', 'GET', 'application/ld+json; profile="x"', false ),
@@ -1438,6 +1439,59 @@ class Test_Pages extends Base {
 		$instance->resolve();
 
 		$this->assertSame( array( Occurrence_Pages::url( $plain, $key ) . '&preview=true', 302 ), $this->redirected );
+	}
+
+	/**
+	 * On a preview of the plain URL, the calendar links are for the occurrence it shows, not the whole series.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::calendar_base
+	 *
+	 * @return void
+	 */
+	public function test_calendar_links_on_the_plain_url(): void {
+		$post_id  = $this->series();
+		$plain    = get_permalink( $post_id );
+		$next     = ( new Event( $post_id ) )->occurrences()->primary()->recurrence_id;
+		$expected = add_query_arg( Calendar_Setup::QUERY_VAR, 'ical', Occurrence_Pages::url( $plain, $next ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->go_to( $plain . '&preview=true' );
+		Occurrence_Pages::get_instance()->resolve();
+		the_post();
+
+		$this->assertSame( $plain, get_permalink(), 'The page keeps its plain link.' );
+		$this->assertSame( $expected, ( new Event( $post_id ) )->get_calendar_links()['ical']['download'] );
+
+		$this->go_to( Occurrence_Pages::url( $plain, $next ) );
+		Occurrence_Pages::get_instance()->resolve();
+		the_post();
+
+		$this->assertSame( $expected, ( new Event( $post_id ) )->get_calendar_links()['ical']['download'] );
+	}
+
+	/**
+	 * A download of the plain URL is the whole series, so it isn't redirected and shows no occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::show_next
+	 * @covers \GatherPress\Core\Calendar\External\Series::is_download_request
+	 *
+	 * @return void
+	 */
+	public function test_plain_url_download_is_the_series(): void {
+		$post_id = $this->series();
+
+		foreach ( array( 'ical', 'outlook' ) as $slug ) {
+			$this->redirected = null;
+			$this->go_to( add_query_arg( Calendar_Setup::QUERY_VAR, $slug, get_permalink( $post_id ) ) );
+			Occurrence_Pages::get_instance()->resolve();
+
+			$this->assertNull( $this->redirected, $slug );
+			$this->assertNull( Current_Occurrence::get_instance()->get( $post_id ), $slug );
+		}
 	}
 
 	/**

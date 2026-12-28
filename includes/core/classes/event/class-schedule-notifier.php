@@ -25,6 +25,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Rsvp\Query as Rsvp_Query;
 use GatherPress\Core\Rsvp\Response\Status as Rsvp_Status;
+use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
@@ -581,9 +582,13 @@ final class Schedule_Notifier {
 			return;
 		}
 
-		$done = ( new Event( $post_id ) )->rules()->locked( fn(): bool => $this->queue_changes( $post_id ) );
+		// Someone whose RSVP is still to be moved gets the email about that instead of this one.
+		$done = ( new Event( $post_id ) )->rules()->locked(
+			fn(): bool => ! Schedule_Change_Job::get_instance()->is_scheduled( $post_id )
+				&& $this->queue_changes( $post_id )
+		);
 
-		// Another save held the lock, or the email couldn't be queued, so the records are still there.
+		// Another save held the lock, or those RSVPs or the queue weren't ready, so the records are still there.
 		if ( true !== $done ) {
 			$this->schedule( $post_id );
 		}

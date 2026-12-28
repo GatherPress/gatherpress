@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Anonymity;
+use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use WP_CLI;
 
@@ -137,7 +138,7 @@ final class Event_Cli extends WP_CLI {
 		}
 
 		$rsvp      = ( new Rsvp( $event_id, $recurrence_id ) )->as_organizer();
-		$anonymous = ( new Anonymity( $rsvp ) )->requested_by_organizer( $user_id, $assoc_args['anonymous'] ?? null );
+		$anonymous = isset( $assoc_args['anonymous'] ) ? (int) $assoc_args['anonymous'] : null;
 		$response  = $rsvp->save(
 			$user_id,
 			$status,
@@ -181,5 +182,32 @@ final class Event_Cli extends WP_CLI {
 				$user_id
 			),
 		);
+	}
+
+	/**
+	 * Counts every event's approved RSVPs again, for sorting the events list by RSVPs.
+	 *
+	 * GatherPress keeps the counts current. Run this after changing RSVPs directly in the database.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *    # Count every event's RSVPs again.
+	 *    $ wp gatherpress event recount-rsvps
+	 *    Success: The RSVPs of every event have been counted again.
+	 *
+	 * @subcommand recount-rsvps
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function recount_rsvps(): void {
+		if ( ! Rsvp_Counts::get_instance()->fill( true ) ) {
+			self::error( __( 'The RSVPs could not be counted.', 'gatherpress' ) );
+
+			return; // @phpstan-ignore deadCode.unreachable
+		}
+
+		self::success( __( 'The RSVPs of every event have been counted again.', 'gatherpress' ) );
 	}
 }

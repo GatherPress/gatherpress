@@ -19,6 +19,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
+use GatherPress\Core\Event\Occurrence\Venue_Filter;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Topic;
@@ -563,7 +564,8 @@ final class Query {
 			$query_pieces,
 			$gatherpress_events_query,
 			$this->lists_once_by_index( $wp_query ),
-			$wp_query->get( 'order' )
+			$wp_query->get( 'order' ),
+			( new Venue_Filter( $wp_query ) )->sql( Occurrence_Index::ALIAS )
 		);
 	}
 
@@ -723,7 +725,15 @@ final class Query {
 
 		// Only upcoming and past have an occurrence condition, and all a month or window; any other type adds none.
 		if ( $by_index && in_array( $type, array( 'upcoming', 'past', 'all' ), true ) ) {
-			return Occurrence_Query::join_shown_occurrence( $pieces, $type, $column, $current, $order, $within );
+			return Occurrence_Query::join_shown_occurrence(
+				$pieces,
+				$type,
+				$column,
+				$current,
+				$order,
+				$within,
+				( new Venue_Filter( $query ) )->sql( Occurrence_Index::ALIAS )
+			);
 		}
 
 		// Append a date-based condition to the WHERE clause, filtering as
@@ -787,6 +797,8 @@ final class Query {
 			return $pieces;
 		}
 
+		// A list filtered by a venue leaves out the occurrences whose repeat rule has them somewhere else.
+		$pieces['where']  = (string) ( $pieces['where'] ?? '' ) . ( new Venue_Filter( $query ) )->sql( $events );
 		$pieces['join']   = (string) $join;
 		$pieces['fields'] = (string) ( $pieces['fields'] ?? '' ) . ', ' . Current_Occurrence::select_columns( $events );
 		$groupby          = (string) ( $pieces['groupby'] ?? '' );
@@ -1081,7 +1093,8 @@ final class Query {
 				'datetime_start_gmt',
 				'',
 				strtoupper( (string) $query->get( 'order' ) ),
-				Date_Query::window_condition( $window )
+				Date_Query::window_condition( $window ),
+				( new Venue_Filter( $query ) )->sql( Occurrence_Index::ALIAS )
 			);
 		}
 

@@ -15,6 +15,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Move_Observer;
 use GatherPress\Core\Event\Schedule_Transaction;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp\Lock;
@@ -889,6 +890,10 @@ final class Rules {
 		}
 
 		$this->sync_saved_dates( $post_id );
+
+		// Rules are meta, which doesn't change when the event was modified, and a calendar entry's sequence is read
+		// from that. Without it, subscribed calendars keep the old schedule.
+		Move_Observer::mark_modified( $post_id );
 
 		return true;
 	}

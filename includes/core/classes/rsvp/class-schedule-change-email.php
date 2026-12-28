@@ -177,6 +177,7 @@ final class Schedule_Change_Email {
 		$changed  = array();
 
 		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$change      = new Schedule_Change( $post_id );
 
 		foreach ( (array) ( $payload['rsvps'] ?? array() ) as $theirs ) {
 			$changed = isset( $theirs[ $recipient['comment_id'] ] ) ? $theirs : $changed;
@@ -193,19 +194,20 @@ final class Schedule_Change_Email {
 			$status   = $new_id ? Storage::get_status( $new_id ) : Status::NO_STATUS;
 			$approval = $new_id ? wp_get_comment_status( $new_id ) : false;
 			$new      = null;
+			$waits    = false;
 
 			if (
 				in_array( $status, Schedule_Change::AFFECTED_STATUSES, true )
 				&& in_array( $approval, array( 'approved', 'unapproved' ), true )
 			) {
 				$new = $link->linked_occurrence( $new_id, $post_id );
-				// A later change can remove that occurrence too, and keep its RSVPs.
-				$new = $occurrences->find( $new ) ? $new : null;
+				// A later change can remove that occurrence too, and still have to move or cancel its approved RSVPs.
+				$waits = 'approved' === $approval && $change->is_pending( $new );
 			}
 
-			$lines[]    = $this->line( $post_id, $old, $new, $status, 'unapproved' === $approval );
+			$lines[]    = $this->line( $post_id, $old, $new, $status, 'unapproved' === $approval, $waits );
 			$removed  ??= $old;
-			$moved_to ??= $new;
+			$moved_to ??= $new && $occurrences->find( $new ) ? $new : null;
 		}
 
 		$title    = get_the_title( $post_id );
@@ -240,17 +242,27 @@ final class Schedule_Change_Email {
 	 *
 	 * @param int         $post_id The event post ID.
 	 * @param string      $old     The removed occurrence's recurrence ID.
-	 * @param string|null $current The recurrence ID of the occurrence the RSVP is for now, or null for none.
+	 * @param string|null $current The recurrence ID of the occurrence the RSVP is for now, even a removed one, or
+	 *                             null for none.
 	 * @param Status      $status  The status of the RSVP there.
 	 * @param bool        $held    Whether the RSVP there waits for approval.
+	 * @param bool        $waits   Whether a later change still has to move or cancel the RSVP there.
 	 *
 	 * @return string The sentence.
 	 */
-	private function line( int $post_id, string $old, ?string $current, Status $status, bool $held ): string {
-		$link      = Occurrence_Link::get_instance();
-		$old_label = $link->occurrence_for( $post_id, $old )?->label() ?? $old;
+	private function line(
+		int $post_id,
+		string $old,
+		?string $current,
+		Status $status,
+		bool $held,
+		bool $waits
+	): string {
+		$link        = Occurrence_Link::get_instance();
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$label       = static fn( string $id ): string => $link->occurrence_for( $post_id, $id )?->label() ?? $id;
 		// It can be back by the time the email goes out.
-		$is_back = null !== ( new Event( $post_id ) )->occurrences()->find( $old );
+		$is_back = null !== $occurrences->find( $old );
 
 		if ( null === $current ) {
 			$message = $is_back
@@ -262,7 +274,7 @@ final class Schedule_Change_Email {
 				/* translators: %s: The date of an occurrence that was removed. */
 				: __( '%s is no longer on the schedule, and your RSVP for it was canceled.', 'gatherpress' );
 
-			return sprintf( $message, $old_label );
+			return sprintf( $message, $label( $old ) );
 		}
 
 		$removed = $is_back
@@ -271,7 +283,16 @@ final class Schedule_Change_Email {
 			/* translators: %s: The date of an occurrence that was removed. */
 			: __( '%s is no longer on the schedule.', 'gatherpress' );
 
-		if ( $held ) {
+		// Once the later change is carried out, the email about it says what became of the RSVP.
+		if ( $waits ) {
+			return sprintf( $removed, $label( $old ) ) . ' ' . __( 'Your RSVP is still being updated.', 'gatherpress' );
+		}
+
+		if ( null === $occurrences->find( $current ) ) {
+			// A later change removed that one too, and kept its RSVPs.
+			/* translators: %s: The date of the occurrence an RSVP moved to, which was removed too. */
+			$message = __( 'Your RSVP moved to %s, but that date is no longer on the schedule.', 'gatherpress' );
+		} elseif ( $held ) {
 			/* translators: %s: The date of the occurrence an RSVP moved to. */
 			$message = __( 'Your RSVP for %s is still waiting to be confirmed.', 'gatherpress' );
 		} elseif ( Status::WAITING_LIST === $status ) {
@@ -282,7 +303,6 @@ final class Schedule_Change_Email {
 			$message = __( 'Your RSVP is now for %s.', 'gatherpress' );
 		}
 
-		return sprintf( $removed, $old_label ) . ' '
-			. sprintf( $message, $link->occurrence_label( $post_id, $current ) );
+		return sprintf( $removed, $label( $old ) ) . ' ' . sprintf( $message, $label( $current ) );
 	}
 }

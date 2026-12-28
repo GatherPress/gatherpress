@@ -130,6 +130,34 @@ final class Storage {
 	}
 
 	/**
+	 * Get a single RSVP response as saved now, past what this request cached.
+	 *
+	 * A request can read an RSVP before it waits for the lock, and another
+	 * request can add or change it meanwhile.
+	 *
+	 * @since TBD
+	 *
+	 * @param Identity $identity The identity of the RSVP response.
+	 * @param Provider $provider The provider that issued the RSVP response.
+	 *
+	 * @return State|null The hydrated RSVP state, or null when none matches.
+	 */
+	public function get_fresh( Identity $identity, Provider $provider ): ?State {
+		// Without it, the lookup could answer from this request's cache that there is no RSVP.
+		wp_cache_set_last_changed( 'comment' );
+
+		$state = $this->get( $identity, $provider );
+
+		if ( null === $state ) {
+			return null;
+		}
+
+		$this->forget_rsvps( array( (int) $state->comment->comment_ID ) );
+
+		return $this->get( $identity, $provider );
+	}
+
+	/**
 	 * Save or update a single RSVP response.
 	 *
 	 * A `no_status` intent deletes the stored comment instead of saving it.
@@ -290,6 +318,45 @@ final class Storage {
 	 */
 	public function all(): array {
 		return $this->get_many();
+	}
+
+	/**
+	 * Drop what this request cached about these RSVPs, so they are read as saved now.
+	 *
+	 * For work that holds the lock: another request can change an RSVP between
+	 * the time this one read it and the time it got the lock.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function forget_cached(): void {
+		// So the lookups see an RSVP added or removed meanwhile.
+		wp_cache_set_last_changed( 'comment' );
+
+		$ids = array_map( 'intval', $this->rsvp_query->get_rsvps( array( 'fields' => 'ids' ) + $this->query_args() ) );
+
+		$this->forget_rsvps( $ids );
+	}
+
+	/**
+	 * Drop what this request cached about some RSVPs.
+	 *
+	 * A save writes the whole comment back, so one cached before it was
+	 * approved would undo the approval.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $comment_ids The RSVPs' comment IDs.
+	 *
+	 * @return void
+	 */
+	private function forget_rsvps( array $comment_ids ): void {
+		wp_cache_delete_multiple( $comment_ids, 'comment' );
+
+		// The anonymity and the guests are meta, and the status is a term.
+		wp_cache_delete_multiple( $comment_ids, 'comment_meta' );
+		clean_object_term_cache( $comment_ids, 'comment' );
 	}
 
 	/**

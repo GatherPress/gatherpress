@@ -6,6 +6,8 @@ GatherPress publishes subscribable calendar feeds in the widely supported iCalen
 
 A feed carries each event until it ends. Once an event is over it drops out of the feed, so most calendar apps remove it from the subscriber's calendar the next time they refresh.
 
+A [recurring event](./recurring-events.md) is in a feed as one repeating entry, so a calendar app shows all of its dates, however far ahead. An occurrence you cancel disappears from subscribers' calendars, and one you move, rename or give another venue changes there. The event stays in the feed until its last occurrence has ended.
+
 Password-protected events are never included in a feed, because anyone with the feed URL can read it. Their Add to Calendar links only work for visitors who have entered the event's password.
 
 ## Download once vs. subscribe

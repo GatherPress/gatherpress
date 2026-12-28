@@ -52,10 +52,11 @@ final class Permalink {
 	 * @return string The key: the date the occurrence moved to, if that is its own, or its recurrence ID.
 	 */
 	public static function key( int $post_id, string $recurrence_id ): string {
-		$id = strtolower( $recurrence_id );
+		$id       = strtolower( $recurrence_id );
+		$override = Overrides::get_instance()->find( $post_id, $recurrence_id );
 
 		// Read for every row of a list, so one that didn't move costs no more than this.
-		if ( ! isset( Move::of_occurrences( $post_id )[ $id ] ) ) {
+		if ( ! $override || ! Move::own( $override ) ) {
 			return $recurrence_id;
 		}
 

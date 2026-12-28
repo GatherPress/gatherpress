@@ -8,6 +8,8 @@ Gives visitors a way to put the event into their own calendar. It renders as a d
 - **Yahoo Calendar**, which opens Yahoo Calendar with the event prefilled
 - **Subscribe to all events**, shown only to logged-in viewers, which subscribes their calendar app to their own [private feed](../calendar-feeds.md#private-events): every event they can view, private events included
 
+On a [recurring event](../recurring-events.md), each choice adds the occurrence being viewed, not the whole series. To offer every date in one download, link to the event's own address followed by `/ical/`, such as `/event/book-club/ical/`.
+
 Google and Yahoo open in a new tab. iCal and Outlook download a file the visitor's calendar application opens. People without an account, and logged-out viewers, see the first four choices only.
 
 If JavaScript is turned off or fails to load, the button still opens and closes the menu, by reloading the page at the same spot.
