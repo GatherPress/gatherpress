@@ -96,7 +96,7 @@ final class Schedule {
 		);
 
 		// Imported rows in different timezones can give two occurrences one
-		// key. The earliest wins, so a key names one occurrence.
+		// recurrence ID. The earliest wins, so an ID names one occurrence.
 		return self::merge( array_filter( $matches ) )[0] ?? null;
 	}
 
@@ -220,9 +220,9 @@ final class Schedule {
 	/**
 	 * Sort occurrences by start and count one that two rules both produce once.
 	 *
-	 * Occurrences with the same key and the same start are the same occurrence. The
-	 * same key with different starts, from rules in different timezones, are
-	 * two occurrences, so both are kept.
+	 * Occurrences with the same recurrence ID and the same start are the same
+	 * occurrence. The same ID with different starts, from rules in different
+	 * timezones, are two occurrences, so both are kept.
 	 *
 	 * @since TBD
 	 *

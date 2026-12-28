@@ -22,8 +22,8 @@ use GatherPress\Core\Traits\Singleton;
 /**
  * Carries a repeating event's occurrences over a schedule change.
  *
- * An occurrence's ID is its local start, so a schedule change gives its occurrences new
- * IDs. After a change, occurrences both schedules have keep their IDs, and each
+ * An occurrence's recurrence ID is its local start, so a schedule change gives its occurrences
+ * new IDs. After a change, occurrences both schedules have keep their IDs, and each
  * occurrence only the old schedule had carries over to one only the new schedule
  * has: on the same day, or else in the same week, or else the nearest day. One
  * that would go to a date with RSVPs, comments or changes of its own, kept from
@@ -50,7 +50,7 @@ final class Aliases {
 	use Singleton;
 
 	/**
-	 * The post meta holding an event's aliases, old ID to current ID.
+	 * The post meta holding an event's aliases, old recurrence ID to current one.
 	 *
 	 * @since TBD
 	 *
@@ -149,9 +149,9 @@ final class Aliases {
 		 *
 		 * @param true|WP_Error|false   $carried  True so far, or why something couldn't follow.
 		 * @param int                   $post_id  The event post ID.
-		 * @param array<string, string> $map      Each carried occurrence's old ID to its new one. Empty when none
-		 *                                        moved.
-		 * @param string|null           $previous The first occurrence's ID before the change.
+		 * @param array<string, string> $map      Each carried occurrence's old recurrence ID to its new one. Empty
+		 *                                        when none moved.
+		 * @param string|null           $previous The first occurrence's recurrence ID before the change.
 		 *
 		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
 		 */
@@ -181,11 +181,11 @@ final class Aliases {
 	 *                              new schedule too, given the occurrence.
 	 *
 	 * @return array<string, mixed> The occurrences each schedule has from the change on, as `before` and `after`. Each
-	 *                              carried occurrence's old ID to its new one, as `map`, and those not carried because
-	 *                              the new one has records of its own, as `blocked`. When those records couldn't be
-	 *                              read, `blocked` is null and `map` is empty. The last occurrence both lists are
-	 *                              complete to, as `through`, or null when neither schedule has occurrences its list
-	 *                              lacks.
+	 *                              carried occurrence's old recurrence ID to its new one, as `map`, and those not
+	 *                              carried because the new one has records of its own, as `blocked`. When those
+	 *                              records couldn't be read, `blocked` is null and `map` is empty. The last
+	 *                              occurrence both lists are complete to, as `through`, or null when neither schedule
+	 *                              has occurrences its list lacks.
 	 * @phpstan-return Compared
 	 */
 	public function compare( int $post_id, array $previous, array $next, ?string $from, callable $gone ): array {
@@ -240,9 +240,10 @@ final class Aliases {
 	 * @since TBD
 	 *
 	 * @param int                   $post_id The event post ID.
-	 * @param array<string, string> $map     Old IDs to new ones, from `pair()`.
+	 * @param array<string, string> $map     Old recurrence IDs to new ones, from `pair()`.
 	 *
-	 * @return array<string, string>|null The pairs, old IDs to new ones, or null when the records couldn't be read.
+	 * @return array<string, string>|null The pairs, old recurrence IDs to new ones, or null when the records couldn't
+	 *                                    be read.
 	 */
 	protected static function blocked( int $post_id, array $map ): ?array {
 		$linked  = $map ? Occurrence_Link::get_instance()->occurrences_in_use( $post_id ) : array();
@@ -252,7 +253,7 @@ final class Aliases {
 			return null;
 		}
 
-		// An override's slug is its occurrence's ID in lowercase.
+		// An override's slug is its occurrence's recurrence ID in lowercase.
 		$taken = array_flip( array_map( 'strtolower', array_merge( $linked, $changed ) ) );
 
 		return array_filter( $map, static fn( string $to ): bool => isset( $taken[ strtolower( $to ) ] ) );
@@ -384,36 +385,38 @@ final class Aliases {
 	}
 
 	/**
-	 * An occurrence ID's current ID, if a schedule change carried it over.
+	 * The recurrence ID an occurrence has now, if a schedule change carried it over.
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event post ID.
-	 * @param string $key     The occurrence ID.
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The recurrence ID it had.
 	 *
-	 * @return string|null The current ID, or null if the ID was never carried over.
+	 * @return string|null The current recurrence ID, or null if the one given was never carried over.
 	 */
-	public function follow( int $post_id, string $key ): ?string {
+	public function follow( int $post_id, string $recurrence_id ): ?string {
 		$aliases = get_post_meta( $post_id, self::META_KEY, true );
 
-		return is_array( $aliases ) && is_string( $aliases[ $key ] ?? null ) ? $aliases[ $key ] : null;
+		$current = is_array( $aliases ) ? $aliases[ $recurrence_id ] ?? null : null;
+
+		return is_string( $current ) ? $current : null;
 	}
 
 	/**
-	 * The current IDs of the occurrences schedule changes moved from a day, for a URL that names just the day.
+	 * The current recurrence IDs of the occurrences schedule changes moved from a day, for a URL with just the day.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id The event post ID.
 	 * @param string $day     The day, as `Ymd`.
 	 *
-	 * @return string[] The current IDs, each once. One can be gone from the schedule since.
+	 * @return string[] The current recurrence IDs, each once. One can be gone from the schedule since.
 	 */
 	public function follow_day( int $post_id, string $day ): array {
 		$aliases = get_post_meta( $post_id, self::META_KEY, true );
 		$targets = array();
 
-		// An all-day ID is a numeric key, which PHP makes an int.
+		// An all-day recurrence ID is a numeric key, which PHP makes an int.
 		foreach ( is_array( $aliases ) ? $aliases : array() as $key => $to ) {
 			if ( is_string( $to ) && str_starts_with( (string) $key, $day . 'T' ) ) {
 				$targets[] = $to;
@@ -425,12 +428,12 @@ final class Aliases {
 	}
 
 	/**
-	 * Save a change's mapping with the event's earlier aliases, so each points at a current ID.
+	 * Save a change's mapping with the event's earlier aliases, so each points at a current recurrence ID.
 	 *
 	 * @since TBD
 	 *
 	 * @param int                   $post_id The event post ID.
-	 * @param array<string, string> $map     Old IDs to new ones.
+	 * @param array<string, string> $map     Old recurrence IDs to new ones.
 	 * @param array<string, string> $blocked The pairs not carried, from `blocked()`. An alias an earlier change gave
 	 *                                       one of their old IDs could lead to the date it's kept apart from.
 	 *
@@ -448,7 +451,7 @@ final class Aliases {
 
 		// An earlier alias to an occurrence this change carried over follows it, so a lookup is one step.
 		$aliases = array_map( static fn( string $to ): string => $map[ $to ] ?? $to, $aliases );
-		// Replaced, not merged, so an all-day ID, a numeric key, keeps its key.
+		// Replaced, not merged, so an all-day recurrence ID, a numeric key, keeps its key.
 		$aliases = array_filter(
 			array_replace( $aliases, $map ),
 			static fn( string $to, string $key ): bool => $to !== $key,
@@ -480,7 +483,7 @@ final class Aliases {
 	 * @param callable|null   $gone   Whether an occurrence missing from `$after` is gone from the new schedule too.
 	 * @param Rule[]          $rules  Both schedules' rules.
 	 *
-	 * @return array<string, string> Old IDs to new ones.
+	 * @return array<string, string> Old recurrence IDs to new ones.
 	 */
 	protected static function pair(
 		array $before,
@@ -618,8 +621,8 @@ final class Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
-	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $removed The removed occurrences by recurrence ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by recurrence ID, in start order.
 	 *
 	 * @return int The weekday, from 0 for Monday.
 	 */
@@ -672,8 +675,8 @@ final class Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
-	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $removed The removed occurrences by recurrence ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by recurrence ID, in start order.
 	 * @param int                       $start   The weekday, from 0 for Monday.
 	 *
 	 * @return array{int, float, float, int, int} How many of the first seven days' removed occurrences go without a
@@ -713,11 +716,11 @@ final class Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
-	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $removed The removed occurrences by recurrence ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by recurrence ID, in start order.
 	 * @param callable                  $key     An occurrence's group, given the occurrence.
 	 *
-	 * @return array<string, string> Old IDs to new ones.
+	 * @return array<string, string> Old recurrence IDs to new ones.
 	 */
 	protected static function match_groups( array $removed, array $added, callable $key ): array {
 		$map    = array();
@@ -747,12 +750,12 @@ final class Aliases {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $removed The removed occurrences by ID, in start order.
-	 * @param array<string, Occurrence> $added   The added occurrences by ID, in start order.
+	 * @param array<string, Occurrence> $removed The removed occurrences by recurrence ID, in start order.
+	 * @param array<string, Occurrence> $added   The added occurrences by recurrence ID, in start order.
 	 * @param int[]                     $days    The old schedule's days, in order, from `day_number()`.
 	 * @phpstan-param list<int>         $days
 	 *
-	 * @return array<string, string> Old IDs to new ones.
+	 * @return array<string, string> Old recurrence IDs to new ones.
 	 */
 	protected static function match_nearest_days( array $removed, array $added, array $days ): array {
 		$map      = array();
@@ -827,7 +830,7 @@ final class Aliases {
 	 * @phpstan-param list<Occurrence> $removed
 	 * @phpstan-param list<Occurrence> $added
 	 *
-	 * @return array<string, string> Old IDs to new ones.
+	 * @return array<string, string> Old recurrence IDs to new ones.
 	 */
 	protected static function match_in_order( array $removed, array $added ): array {
 		$swap  = count( $removed ) > count( $added );
@@ -987,14 +990,14 @@ final class Aliases {
 	}
 
 	/**
-	 * A schedule's first occurrence's ID.
+	 * The recurrence ID of a schedule's first occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param Rule[] $rules   The schedule.
 	 * @param int    $post_id The event post ID.
 	 *
-	 * @return string|null The ID, or null without rules.
+	 * @return string|null The recurrence ID, or null without rules.
 	 */
 	protected static function first_id( array $rules, int $post_id ): ?string {
 		$first = null;

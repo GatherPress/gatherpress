@@ -166,7 +166,7 @@ class Test_Post_Type_Single extends Base {
 	}
 
 	/**
-	 * The endpoints of a repeating event's occurrence pages route to the event, with the occurrence's key.
+	 * The endpoints of a repeating event's occurrence pages route to the event, with the occurrence's URL key.
 	 *
 	 * @since TBD
 	 *

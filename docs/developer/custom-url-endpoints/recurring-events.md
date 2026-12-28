@@ -20,17 +20,24 @@ table names stay internal.
   description and venue.
 - **Occurrence**: one occurrence of a series, which is what people RSVP to. A one-off
   event is a series of one.
-- **Occurrence key** (`recurrence_id`): the local start in the event's timezone,
-  as `Ymd\THis`, or the local date as `Ymd` for an all-day event
-  (`Occurrences::recurrence_id()`), as in an occurrence's URL such as
-  `/event/<slug>/20260904T150000/`. A key is stable while the schedule is.
-  When a schedule change moves an occurrence, the old key is kept as an alias that
-  redirects to the new one, and its RSVPs follow. An occurrence moved on its own
-  keeps its key, the start its schedule gives it, so read an occurrence's dates
-  from its start and end, not from its key. Its URL has its new start instead, and
-  its earlier URLs redirect there. `Event\Occurrence\Permalink` has the URL of an
-  occurrence, and the occurrence of a URL. A key is what `RECURRENCE-ID` holds
-  in iCalendar.
+- **Recurrence ID** (`recurrence_id`): what identifies an occurrence within its
+  series, and what its RSVPs, comments and changes are kept by. It is the start its
+  schedule gives it, local to the event's timezone, as `Ymd\THis`, or the local date
+  as `Ymd` for an all-day event (`Occurrences::recurrence_id()`). It is stable while
+  the schedule is. When a schedule change moves an occurrence, the old recurrence ID
+  is kept as an alias of the new one, and its RSVPs follow. An occurrence moved on
+  its own keeps its recurrence ID, so read an occurrence's dates from its start and
+  end, not from its recurrence ID. It is what `RECURRENCE-ID` holds in iCalendar.
+- **URL key**: what names an occurrence in its URL, such as `20260904T150000` in
+  `/event/<slug>/20260904T150000/`, and in the `gatherpress_occurrence` query var. It
+  is in the same form as the recurrence ID, and is the same value except for an
+  occurrence moved on its own. That one's URL key is its new start, and its earlier
+  URLs redirect there. An occurrence scheduled for `20260904T150000` and moved on its
+  own to September 5 has the recurrence ID `20260904T150000` and the URL key
+  `20260905T150000`. If the new start is already another occurrence's URL key, the
+  moved one keeps its recurrence ID in its URL. `Event\Occurrence\Permalink` gives an
+  occurrence's URL key and URL, and finds the occurrence a URL key names. To look one
+  up with `Occurrences::find()`, use its recurrence ID.
 
 ### Rules
 
@@ -86,8 +93,8 @@ meta, a local `start` and `end` in the timezone the rules give the occurrence.
 `Event\Occurrence\Schedule` reads the rules with the moved occurrences at their
 new dates, and everything that picks occurrences by date goes through it: the
 index, lists, the calendar, reminders and `Occurrences`. The index has one row
-for a moved occurrence, under its key, at its new date. A schedule change that
-carries a moved occurrence along gives it a new key and leaves its dates alone.
+for a moved occurrence, under its recurrence ID, at its new date. A schedule change that
+carries a moved occurrence along gives it a new recurrence ID and leaves its dates alone.
 
 An occurrence's status is a term of
 the event status taxonomy on that post, and wins over the event's. Without one,
@@ -266,10 +273,10 @@ These come from RFC 5545. Each one is easy to break by accident.
   start, so in practice it has to match too). A timed series uses
   `EXDATE;TZID=...:20261105T190000`. An all-day series uses
   `DTSTART;VALUE=DATE`, `EXDATE;VALUE=DATE` and an `UNTIL` that is a date, with no
-  `TZID`. The occurrence key is already in these forms, but isn't always the
-  value to write: when a clock change skips an occurrence's time, its key has the
-  time after the gap, and the `RRULE` gives the one in it. `Series_Entry::instance()`
-  has the value for a key.
+  `TZID`. The recurrence ID is already in these forms, but isn't always the
+  value to write: when a clock change skips an occurrence's time, its recurrence ID
+  has the time after the gap, and the `RRULE` gives the one in it.
+  `Series_Entry::instance()` has the value for a recurrence ID.
 - **Give each repeating `VEVENT` its own stable `UID`.** Two `VEVENT`s with the
   same `UID` and no `RECURRENCE-ID` are not allowed, so a series with two rules,
   or one rule with two times, needs one `UID` for each.

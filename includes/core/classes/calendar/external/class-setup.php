@@ -999,8 +999,8 @@ final class Setup {
 			$scope['object'] = (int) $queried_object->ID;
 			$scope['type']   = (string) $queried_object->post_type;
 			// Each occurrence page of a repeating event downloads its own occurrence, and the plain URL its next one.
-			// The occurrence `Occurrence_Pages` resolved, not the URL's key, so only the event's real occurrences make
-			// keys.
+			// The occurrence `Occurrence_Pages` resolved, not the URL key, so only the event's real occurrences make
+			// cache keys.
 			$scope['occurrence'] = (string) ( $occurrence['recurrence_id'] ?? '' );
 			// The plain URL and its next occurrence's page show one occurrence, but each download links to its own
 			// page.

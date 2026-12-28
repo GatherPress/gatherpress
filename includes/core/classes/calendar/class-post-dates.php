@@ -106,7 +106,7 @@ final class Post_Dates {
 		$this->is_event   = '' !== $start;
 		$this->is_all_day = null === $occurrence
 			? $event && get_post_meta( $post_id, 'gatherpress_is_all_day', true )
-			: Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ?? '' );
+			: Current_Occurrence::is_all_day_recurrence_id( $occurrence['recurrence_id'] ?? '' );
 
 		if ( ! $this->is_event ) {
 			$post  = get_post( $post_id );

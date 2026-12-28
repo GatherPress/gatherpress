@@ -428,8 +428,8 @@ final class Reminder {
 		$records = is_array( $records ) ? $records : array();
 		$sent    = array();
 
-		// The one-off record under 0, which no occurrence's ID is. An all-day occurrence's ID is read back as an
-		// integer key.
+		// The one-off record under 0, which no recurrence ID is. An all-day occurrence's is read back as an integer
+		// key.
 		foreach ( array( 0 => $single ) + $records as $key => $record ) {
 			$record = is_array( $record )
 				? array_filter( $record, static fn( mixed $at ): bool => $at === $start )

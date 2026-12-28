@@ -2984,10 +2984,10 @@ class Test_Email extends Base {
 		);
 
 		// An occurrence canceled after its reminder was queued.
-		$canceled = static fn( mixed $occurrence, int $id, string $key ): mixed => '20990112T190000' === $key
+		$canceled = static fn( mixed $occurrence, int $id, string $wanted ): mixed => '20990112T190000' === $wanted
 			? new Occurrence(
 				$id,
-				$key,
+				$wanted,
 				$occurrence->start,
 				$occurrence->end,
 				false,
@@ -2995,9 +2995,9 @@ class Test_Email extends Base {
 			)
 			: $occurrence;
 
-		add_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20, 3 );
+		add_filter( 'gatherpress_event_occurrence_by_recurrence_id', $canceled, 20, 3 );
 		$this->assertSame( array(), $attendees( '2099-01-12 19:00:00', '20990112T190000' ), 'Canceled: nobody.' );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20 );
+		remove_filter( 'gatherpress_event_occurrence_by_recurrence_id', $canceled, 20 );
 		$this->assertSame( (int) $saved['comment_id'], (int) $state->comment->comment_ID );
 	}
 

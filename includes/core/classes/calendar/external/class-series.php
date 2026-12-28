@@ -264,7 +264,7 @@ final class Series {
 		$start = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
 		$end   = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
 
-		if ( Current_Occurrence::is_all_day_key( $shown['recurrence_id'] ) ) {
+		if ( Current_Occurrence::is_all_day_recurrence_id( $shown['recurrence_id'] ) ) {
 			return array(
 				Timezone::line( 'DTSTART', $start->format( 'Ymd' ), $zone ),
 				// It lasts until 23:59:59, and its end in iCal is the day after.

@@ -13,6 +13,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Occurrences;
+use GatherPress\Core\Event\Occurrence\Permalink;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status;
 use GatherPress\Tests\Base;
@@ -26,6 +27,8 @@ use ReflectionClass;
  */
 class Test_Occurrences extends Base {
 
+	use Move_Fixture;
+
 	/**
 	 * Clear the filters a test added.
 	 *
@@ -35,7 +38,7 @@ class Test_Occurrences extends Base {
 	 */
 	public function tear_down(): void {
 		remove_all_filters( 'gatherpress_event_occurrences' );
-		remove_all_filters( 'gatherpress_event_occurrence_by_key' );
+		remove_all_filters( 'gatherpress_event_occurrence_by_recurrence_id' );
 		remove_all_filters( 'gatherpress_event_primary_occurrence' );
 
 		parent::tear_down();
@@ -399,7 +402,7 @@ class Test_Occurrences extends Base {
 	}
 
 	/**
-	 * The one occurrence is found by its key, and any other key finds nothing.
+	 * The one occurrence is found by its recurrence ID, and any other finds nothing.
 	 *
 	 * @since TBD
 	 *
@@ -437,13 +440,13 @@ class Test_Occurrences extends Base {
 		);
 
 		add_filter(
-			'gatherpress_event_occurrence_by_key',
-			static function ( ?Occurrence $occurrence, int $id, string $key ) use ( $other ) {
-				if ( '20261218T200000' === $key ) {
+			'gatherpress_event_occurrence_by_recurrence_id',
+			static function ( ?Occurrence $occurrence, int $id, string $recurrence_id ) use ( $other ) {
+				if ( '20261218T200000' === $recurrence_id ) {
 					return $other;
 				}
 
-				return '20261225T200000' === $key ? 'not an occurrence' : $occurrence;
+				return '20261225T200000' === $recurrence_id ? 'not an occurrence' : $occurrence;
 			},
 			10,
 			3
@@ -454,8 +457,45 @@ class Test_Occurrences extends Base {
 		$this->assertSame(
 			'20261211T200000',
 			$this->occurrences( $post_id )->find( '20261211T200000' )->recurrence_id,
-			'A key the filter does not handle keeps the one occurrence.'
+			'A recurrence ID the filter does not handle keeps the one occurrence.'
 		);
+	}
+
+	/**
+	 * The filter gets the recurrence ID of an occurrence moved on its own, not its URL key.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::find_all
+	 *
+	 * @return void
+	 */
+	public function test_find_filter_gets_the_recurrence_id_of_a_moved_occurrence(): void {
+		$post_id = $this->mondays();
+		$given   = array();
+
+		$this->move( $post_id, '20990112T190000', '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
+		$this->assertSame(
+			'20990113T190000',
+			Permalink::key( $post_id, '20990112T190000' ),
+			'The URL key differs from the recurrence ID.'
+		);
+
+		add_filter(
+			'gatherpress_event_occurrence_by_recurrence_id',
+			static function ( ?Occurrence $occurrence, int $id, string $recurrence_id ) use ( &$given ): ?Occurrence {
+				$given[] = array( $id, $recurrence_id, $occurrence?->start->format( 'Y-m-d H:i' ) );
+
+				return $occurrence;
+			},
+			10,
+			3
+		);
+
+		$found = $this->occurrences( $post_id )->find_all( array( '20990112T190000' ) );
+
+		$this->assertSame( array( array( $post_id, '20990112T190000', '2099-01-13 19:00' ) ), $given );
+		$this->assertSame( array( '20990112T190000 2099-01-13 19:00' ), $this->starts( $found ) );
 	}
 
 	/**

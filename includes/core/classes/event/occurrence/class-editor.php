@@ -578,7 +578,7 @@ final class Editor {
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $fields['datetime_start'],
 				'end'           => $fields['datetime_end'],
-				'is_all_day'    => Current::is_all_day_key( $occurrence->recurrence_id ),
+				'is_all_day'    => Current::is_all_day_recurrence_id( $occurrence->recurrence_id ),
 				'timezone'      => $fields['timezone'],
 			),
 			// Where the event's schedule has it, which it goes back to without dates of its own.

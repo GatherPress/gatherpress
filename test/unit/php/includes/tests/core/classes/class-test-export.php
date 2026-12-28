@@ -117,12 +117,12 @@ class Test_Export extends Base {
 
 		add_comment_meta( $comment_id, $abandoned, '20270104T190000' );
 		add_comment_meta( $comment_id, $running, '20270104T190000' );
-		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270104T190000' );
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_META_KEY, '20270104T190000' );
 
 		$instance->export();
 
 		$this->assertSame(
-			array( $running, Transfer::OCCURRENCE_KEY ),
+			array( $running, Transfer::OCCURRENCE_META_KEY ),
 			array_keys( get_comment_meta( $comment_id ) ),
 			'Only the meta of an export that ended long ago should be removed.'
 		);
@@ -261,10 +261,10 @@ class Test_Export extends Base {
 		$this->assertSame(
 			array(
 				$event['rsvp']     => array(
-					Transfer::OCCURRENCE_KEY => '20270111T190000',
-					Status::TAXONOMY         => 'attending',
+					Transfer::OCCURRENCE_META_KEY => '20270111T190000',
+					Status::TAXONOMY              => 'attending',
 				),
-				$event['ordinary'] => array( Transfer::OCCURRENCE_KEY => '20270118T190000' ),
+				$event['ordinary'] => array( Transfer::OCCURRENCE_META_KEY => '20270118T190000' ),
 			),
 			$this->temporary_meta()
 		);
@@ -352,7 +352,7 @@ class Test_Export extends Base {
 			$this->assertSame(
 				array(
 					array( null, 'kept' ),
-					array( Transfer::OCCURRENCE_KEY, '20270111T190000' ),
+					array( Transfer::OCCURRENCE_META_KEY, '20270111T190000' ),
 					array( Status::TAXONOMY, 'attending' ),
 				),
 				$pairs( $post->comments[0]->meta )
@@ -408,12 +408,12 @@ class Test_Export extends Base {
 		Utility::set_and_get_hidden_property(
 			$instance,
 			'rows',
-			array( $rsvp => array( $row( Transfer::ACCOUNT_KEY, "o'b%s@example.test" ), $row( 'second', '2' ) ) )
+			array( $rsvp => array( $row( Transfer::ACCOUNT_META_KEY, "o'b%s@example.test" ), $row( 'second', '2' ) ) )
 		);
 		$this->assertSame(
 			array(
 				array( $rsvp, 'kept', '100%' ),
-				array( $rsvp, Transfer::ACCOUNT_KEY, "o'b%s@example.test" ),
+				array( $rsvp, Transfer::ACCOUNT_META_KEY, "o'b%s@example.test" ),
 				array( $rsvp, 'second', '2' ),
 			),
 			$read( $query )
@@ -477,7 +477,7 @@ class Test_Export extends Base {
 	public function test_name_comment_meta(): void {
 		$instance = Export::get_instance();
 		$previous = Utility::get_hidden_property( $instance, 'prefix' );
-		$other    = Export::TEMPORARY_PREFIX . time() . '_other:' . Transfer::OCCURRENCE_KEY;
+		$other    = Export::TEMPORARY_PREFIX . time() . '_other:' . Transfer::OCCURRENCE_META_KEY;
 		$name     = static function ( mixed $skip, ?string $meta_key ) use ( $instance ): array {
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			$meta = (object) array( 'meta_key' => $meta_key );
@@ -491,9 +491,9 @@ class Test_Export extends Base {
 
 		$instance->prepare( get_post( $this->create_repeating_event()['post_id'] ) );
 
-		$own = Utility::get_hidden_property( $instance, 'prefix' ) . Transfer::OCCURRENCE_KEY;
+		$own = Utility::get_hidden_property( $instance, 'prefix' ) . Transfer::OCCURRENCE_META_KEY;
 
-		$this->assertSame( array( false, Transfer::OCCURRENCE_KEY ), $name( false, $own ) );
+		$this->assertSame( array( false, Transfer::OCCURRENCE_META_KEY ), $name( false, $own ) );
 		$this->assertSame( array( true, $other ), $name( false, $other ), 'Another export\'s meta is left out.' );
 		$this->assertSame( array( false, 'other' ), $name( false, 'other' ), 'Other meta is left as it was.' );
 		$this->assertSame( array( true, 'other' ), $name( true, 'other' ), 'It can still be skipped.' );
@@ -775,7 +775,7 @@ class Test_Export extends Base {
 		foreach ( $comments[0] as $comment ) {
 			preg_match( '#<wp:comment_id>(\d+)</wp:comment_id>#', $comment, $id );
 			preg_match_all(
-				'#<wp:meta_key><!\[CDATA\[' . Transfer::OCCURRENCE_KEY
+				'#<wp:meta_key><!\[CDATA\[' . Transfer::OCCURRENCE_META_KEY
 					. '\]\]></wp:meta_key>\s*<wp:meta_value><!\[CDATA\[(.*?)\]\]></wp:meta_value>#',
 				$comment,
 				$values

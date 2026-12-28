@@ -5410,7 +5410,7 @@ class Test_Query extends Base {
 	}
 
 	/**
-	 * The occurrence each row of a list shows, by its key.
+	 * The occurrence each row of a list shows, by its recurrence ID.
 	 *
 	 * @since TBD
 	 *

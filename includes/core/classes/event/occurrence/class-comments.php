@@ -183,7 +183,7 @@ final class Comments {
 			return array();
 		}
 
-		// The table's index finds this event's rows, so the type is only checked on those, each read by its key.
+		// The table's index finds this event's rows, so the type is only checked on those, each read by primary key.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
 		$linked = $wpdb->get_col(
 			$wpdb->prepare(

@@ -71,8 +71,8 @@ final class Query {
 		$alias = Index::ALIAS;
 		$shown = Index::SHOWN_ALIAS;
 
-		// An occurrence's start, always 19 characters, then its key: sorts as the occurrences do, and names one row
-		// even when imported rules in two timezones give two occurrences one key.
+		// An occurrence's start, always 19 characters, then its recurrence ID: sorts as the occurrences do, and
+		// names one row even when imported rules in two timezones give two occurrences one ID.
 		$occurrence = $wpdb->prepare( 'CONCAT( %i.datetime_start_gmt, %i.recurrence_id )', $alias, $alias );
 
 		// Each list's date condition, and the matching occurrence it shows: the next upcoming, the latest past, for

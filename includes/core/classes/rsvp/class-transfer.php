@@ -40,20 +40,20 @@ use WP_User;
 final class Transfer {
 
 	/**
-	 * Key a comment's occurrence travels under.
+	 * Meta key a comment's occurrence travels under, holding its recurrence ID.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	const OCCURRENCE_KEY = '_gatherpress_recurrence_id';
+	const OCCURRENCE_META_KEY = '_gatherpress_recurrence_id';
 
 	/**
-	 * Key the email address of an RSVP's account travels under, which finds the account on the other site.
+	 * Meta key the email address of an RSVP's account travels under, which finds the account on the other site.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	const ACCOUNT_KEY = '_gatherpress_rsvp_account_email';
+	const ACCOUNT_META_KEY = '_gatherpress_rsvp_account_email';
 
 	/**
 	 * Taxonomies whose terms travel under the taxonomy's own name.
@@ -148,7 +148,7 @@ final class Transfer {
 			$selects[] = $wpdb->prepare(
 				'SELECT c.comment_ID AS comment_id, %s AS meta_key, l.recurrence_id AS meta_value FROM %i AS c
 				INNER JOIN %i AS l ON l.comment_id = c.comment_ID AND l.series_post_id = c.comment_post_ID',
-				$prefix . self::OCCURRENCE_KEY,
+				$prefix . self::OCCURRENCE_META_KEY,
 				$wpdb->comments,
 				Occurrence_Link::table()
 			) . $where;
@@ -157,7 +157,7 @@ final class Transfer {
 		$selects[] = $wpdb->prepare(
 			'SELECT c.comment_ID AS comment_id, %s AS meta_key, u.user_email AS meta_value FROM %i AS c
 			INNER JOIN %i AS u ON u.ID = c.user_id',
-			$prefix . self::ACCOUNT_KEY,
+			$prefix . self::ACCOUNT_META_KEY,
 			$wpdb->comments,
 			$wpdb->users
 		) . $rsvps . ( $hide_anonymous
@@ -203,7 +203,9 @@ final class Transfer {
 	 * @return bool True for a key to restore from.
 	 */
 	public static function is_key( string $meta_key ): bool {
-		return in_array( $meta_key, array( self::OCCURRENCE_KEY, self::ACCOUNT_KEY, ...self::TAXONOMIES ), true );
+		$ours = array( self::OCCURRENCE_META_KEY, self::ACCOUNT_META_KEY, ...self::TAXONOMIES );
+
+		return in_array( $meta_key, $ours, true );
 	}
 
 	/**
@@ -243,13 +245,13 @@ final class Transfer {
 			return true;
 		}
 
-		if ( self::OCCURRENCE_KEY === $meta_key ) {
+		if ( self::OCCURRENCE_META_KEY === $meta_key ) {
 			return self::restore_occurrence( $comment_id, $post_id, $value );
 		}
 
 		// Only an RSVP has the others.
 		$restored = ! Rsvp::is_comment_type( $comment )
-			|| ( self::ACCOUNT_KEY === $meta_key
+			|| ( self::ACCOUNT_META_KEY === $meta_key
 				? self::restore_account( $comment, $value )
 				: self::restore_term( $comment, $meta_key, $value ) );
 
