@@ -83,7 +83,7 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
-	 * @since 0.37.4    Takes the comment status to look for.
+	 * @since 0.37.4 Takes the comment status to look for.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
@@ -181,7 +181,7 @@ final class Storage {
 	 * A `no_status` intent deletes the stored comment instead of saving it.
 	 *
 	 * @since 0.35.0
-	 * @since 0.37.4    Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
+	 * @since 0.37.4 Deletes a removed RSVP outright, unless it goes to the trash, and stores nothing for a removal
 	 *               without an RSVP.
 	 *
 	 * @param Intent   $intent     The intent of the RSVP response.

@@ -470,9 +470,9 @@ final class Token {
 	 * the event (see `admits_session()`).
 	 *
 	 * @since 0.37.0
-	 * @since 0.37.3    Returns nothing once the RSVP is no longer approved.
-	 * @since 0.37.4       Returns nothing for an event the viewer can't see: a draft or trashed one, a private one
-	 *                  they may not read, or one whose password they haven't entered.
+	 * @since 0.37.3 Returns nothing once the RSVP is no longer approved.
+	 * @since 0.37.4 Returns nothing for an event the viewer can't see: a draft or trashed one, a private one
+	 *               they may not read, or one whose password they haven't entered.
 	 *
 	 * @param int $post_id The event's post ID.
 	 *

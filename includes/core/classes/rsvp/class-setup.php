@@ -813,10 +813,10 @@ final class Setup {
 	 * @since 0.37.0 Starts a session cookie and redirects to the event without the token.
 	 * @since 0.37.2 Confirms a waiting RSVP only when the person presses the button the link opens,
 	 *               and does nothing for an RSVP marked as spam or trashed.
-	 * @since 0.37.3    Does nothing for an RSVP a moderator unapproved either, and for one a moderator
+	 * @since 0.37.3 Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
-	 * @since 0.37.4       Does nothing for an event a session may not act on, besides taking the token out of
-	 *                  the address bar. For an event with a password, says to enter it and open the link again.
+	 * @since 0.37.4 Does nothing for an event a session may not act on, besides taking the token out of
+	 *               the address bar. For an event with a password, says to enter it and open the link again.
 	 *
 	 * @return void
 	 */

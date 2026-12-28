@@ -521,7 +521,7 @@ final class Setup {
 	 * clean results in the form of `domain.tld/venue/my-sample-venue/feed/ical/`.
 	 *
 	 * @since 0.34.0
-	 * @since 0.37.4    Leaves out the feed of a post whose password the viewer hasn't entered.
+	 * @since 0.37.4 Leaves out the feed of a post whose password the viewer hasn't entered.
 	 *
 	 * @param WP_Post $post The queried shadow-source post (e.g. a venue).
 	 * @param array   $args Label args from `alternate_link_label_args()`.
@@ -1228,7 +1228,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
-	 * @since 0.37.4    Gives no feed for a venue whose password the viewer hasn't entered.
+	 * @since 0.37.4 Gives no feed for a venue whose password the viewer hasn't entered.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
 	 */

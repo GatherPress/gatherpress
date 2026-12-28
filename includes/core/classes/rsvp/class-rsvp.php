@@ -421,7 +421,7 @@ final class Rsvp {
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
-	 * @since 0.37.4    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 * @since 0.37.4 Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
 	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
