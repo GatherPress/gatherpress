@@ -83,7 +83,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const SCHEMA_VERSION = '2';
+	const SCHEMA_VERSION = '3';
 
 	/**
 	 * Option used as a lock while a site builds its index.
@@ -95,6 +95,9 @@ final class Index {
 
 	/**
 	 * Option set when a write to the index fails, so a build running at the time doesn't publish.
+	 *
+	 * Holds the time of the failure, or an empty string while there is none.
+	 * Autoloaded, and kept present by every build, so reading it costs no query.
 	 *
 	 * @since TBD
 	 * @var string
@@ -281,7 +284,8 @@ final class Index {
 	 * @return bool True once the index is built with the current schema and no write has failed since.
 	 */
 	public function is_ready(): bool {
-		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION ) && false === get_option( self::STALE_OPTION );
+		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION )
+			&& '' === get_option( self::STALE_OPTION, '' );
 	}
 
 	/**
@@ -324,7 +328,10 @@ final class Index {
 		try {
 			// Unready for the whole build, so a build that stops leaves nothing to skip the retry.
 			delete_option( self::SCHEMA_OPTION );
+			// Deleted first, since an update is skipped when this request's cached copy is already empty,
+			// even if another request has set the flag since. Then present and empty, so reading it costs no query.
 			delete_option( self::STALE_OPTION );
+			update_option( self::STALE_OPTION, '', true );
 			// A daily run left mid-way would continue over the new index, which the build makes whole anyway.
 			update_option( self::EXTEND_OPTION, array(), true );
 			$this->create_table();
@@ -1256,7 +1263,7 @@ final class Index {
 	 */
 	public function invalidate(): void {
 		delete_option( self::SCHEMA_OPTION );
-		update_option( self::STALE_OPTION, (string) time(), false );
+		update_option( self::STALE_OPTION, (string) time(), true );
 	}
 
 	/**
@@ -1297,7 +1304,7 @@ final class Index {
 	 * @return bool True if the index went stale.
 	 */
 	protected function went_stale(): bool {
-		return null !== $this->stored( self::STALE_OPTION );
+		return '' !== (string) $this->stored( self::STALE_OPTION );
 	}
 
 	/**
