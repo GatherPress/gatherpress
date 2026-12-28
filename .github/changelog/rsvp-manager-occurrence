@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+On a repeating event, the RSVP Response block's attendee manager changes the RSVPs of the occurrence the block shows.

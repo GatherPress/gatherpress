@@ -932,6 +932,99 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * A link does nothing for an event set back to draft, even on the button.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_leaves_an_unpublished_event(): void {
+		$comment_id = $this->prepare_magic_link();
+
+		wp_update_post(
+			array(
+				'ID'          => (int) get_comment( $comment_id )->comment_post_ID,
+				'post_status' => 'draft',
+			)
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler(), 'No confirm page.' );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP stays waiting.' );
+	}
+
+	/**
+	 * A link for an event with a password says to enter it and open the link again, and confirms nothing.
+	 *
+	 * @since TBD
+	 * @covers ::handle_rsvp_token
+	 * @covers ::ask_for_password
+	 * @dataProvider data_password_pages
+	 *
+	 * @param int    $approved The RSVP's approval status.
+	 * @param string $expected Text the page says.
+	 * @param string $missing  Text the page leaves out.
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_asks_for_the_password(
+		int $approved,
+		string $expected,
+		string $missing
+	): void {
+		$comment_id = $this->prepare_magic_link( $approved );
+		$post_id    = (int) get_comment( $comment_id )->comment_post_ID;
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$page = $this->run_token_handler();
+
+		$this->assertStringContainsString( 'This event has a password.', $page );
+		$this->assertStringContainsString( $expected, $page );
+		$this->assertStringNotContainsString( $missing, $page );
+		$this->assertSame(
+			(string) $approved,
+			get_comment( $comment_id )->comment_approved,
+			'The RSVP stays as it was.'
+		);
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->assertSame( '', $this->run_token_handler(), 'A draft with a password gets no page.' );
+	}
+
+	/**
+	 * Pages a link shows for an event with a password.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: int, 1: string, 2: string}>
+	 */
+	public static function data_password_pages(): array {
+		return array(
+			'a waiting RSVP'   => array( 0, 'isn&#039;t confirmed until you do', 'again.' ),
+			'a confirmed RSVP' => array( 1, 'open the link in your email again.', 'confirm your RSVP' ),
+		);
+	}
+
+	/**
 	 * Statuses a moderator can give an RSVP that a link must not undo.
 	 *
 	 * @since 0.37.2

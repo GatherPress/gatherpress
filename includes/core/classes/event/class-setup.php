@@ -262,6 +262,7 @@ final class Setup {
 	 * hardcoding a post type slug.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Tells the editor whether the user moderates RSVPs.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -296,6 +297,10 @@ final class Setup {
 
 		// The Repeat schedule panel's year field stops where a rule's dates do, so the limit is stated once.
 		$settings['gatherpress']['config']['repeatMaxYear'] = Repeat_Year_Limit::MAX_YEAR;
+
+		// Lets the RSVP manager offer to keep a removed member from RSVPing again, which the RSVP route allows
+		// only to someone who moderates RSVPs.
+		$settings['gatherpress']['config']['canModerateRsvps'] = current_user_can( Rsvp::CAPABILITY );
 
 		return $settings;
 	}

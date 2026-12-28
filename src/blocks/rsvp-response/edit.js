@@ -154,6 +154,7 @@ async function fetchRsvpResponses( postId, recurrenceId ) {
  * @since 0.33.0
  * @since TBD In a list of each occurrence, reads the RSVP settings an occurrence sets for itself.
  * @since TBD Shows the RSVPs of a Query Loop row's occurrence, and in one occurrence's editor, that occurrence's.
+ * @since TBD Shows the attendee manager's changes in the preview.
  *
  * @return {JSX.Element} The rendered edit interface for the block.
  */
@@ -439,6 +440,8 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					<RsvpManager
 						defaultStatus={ defaultStatus }
 						setDefaultStatus={ setDefaultStatus }
+						recurrenceId={ recurrenceId }
+						onResponsesChange={ setResponses }
 					/>
 				) }
 				{ ! editMode && showPatternPicker && (
