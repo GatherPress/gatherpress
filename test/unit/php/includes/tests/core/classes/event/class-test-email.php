@@ -546,6 +546,43 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * A site can use its own word for RSVP in event emails, and strings it leaves out keep their default.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::strings
+	 * @covers ::compose_event_email
+	 * @covers ::compose_promotion_email
+	 * @covers ::compose_reminder_email
+	 *
+	 * @return void
+	 */
+	public function test_emails_use_filtered_strings(): void {
+		$post_id = $this->create_online_event( 'Standup' );
+		$compose = static fn( string $type ): array => Utility::invoke_hidden_method(
+			Email::get_instance(),
+			"compose_{$type}_email",
+			array( array(), array( 'post_id' => $post_id ) )
+		);
+
+		add_filter(
+			'gatherpress_email_strings',
+			static fn(): array => array(
+				'rsvp_button'        => 'Attend',
+				'change_rsvp_button' => 'Change attendance',
+				'promotion_subject'  => 'You are attending %s',
+			)
+		);
+
+		$promotion = $compose( 'promotion' );
+
+		$this->assertMatchesRegularExpression( '#>\s*Attend\s*</a>#', $compose( 'event' )['body'] );
+		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $compose( 'reminder' )['body'] );
+		$this->assertSame( 'You are attending Standup', $promotion['subject'] );
+		$this->assertStringContainsString( 'your RSVP for Standup is now confirmed', $promotion['body'] );
+	}
+
+	/**
 	 * Check that an event update leaves out the reminder's online and calendar links.
 	 *
 	 * @since 0.37.0

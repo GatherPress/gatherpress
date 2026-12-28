@@ -205,6 +205,31 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
+	 * The button uses the site's own word for RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::compose
+	 * @covers \GatherPress\Core\Event\Email::strings
+	 *
+	 * @return void
+	 */
+	public function test_button_uses_filtered_string(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
+		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
+
+		add_filter(
+			'gatherpress_email_strings',
+			static fn(): array => array( 'change_rsvp_button' => 'Change attendance' )
+		);
+		$this->deliver( $post_id );
+
+		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $this->sent[0]['message'] );
+	}
+
+	/**
 	 * Attendees and the waiting list of a removed occurrence are told so, without another date shown as theirs.
 	 *
 	 * @since TBD
