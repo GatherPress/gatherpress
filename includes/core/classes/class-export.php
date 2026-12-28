@@ -42,7 +42,9 @@ final class Export extends Migrate {
 	const POST_META = 'gatherpress_extend_export';
 
 	/**
-	 * Start of every temporary meta key, before the time the export started, a random part and the key it stands for.
+	 * Start of every temporary meta key.
+	 *
+	 * The time the export reached the event, a random part and the key it stands for follow.
 	 *
 	 * @since TBD
 	 * @var string
@@ -50,7 +52,7 @@ final class Export extends Migrate {
 	const TEMPORARY_PREFIX = '_gatherpress_exporting_';
 
 	/**
-	 * Start of this export's temporary meta keys, which no other export has.
+	 * Start of this export's temporary meta keys for the current event, which no other export has.
 	 *
 	 * @since TBD
 	 * @var string
@@ -112,9 +114,6 @@ final class Export extends Migrate {
 	public function export(): void {
 		$this->remove_temporary_meta();
 		$this->remove_abandoned_meta();
-
-		// Gives this export keys of its own.
-		$this->prefix = self::TEMPORARY_PREFIX . time() . '_' . wp_generate_password( 12, false ) . ':';
 
 		add_action( 'the_post', array( $this, 'prepare' ) );
 		add_filter( 'wxr_export_skip_postmeta', array( $this, 'extend' ), 10, 3 );
@@ -205,6 +204,9 @@ final class Export extends Migrate {
 			// The event before this one is in the file by now.
 			$this->remove_temporary_meta();
 
+			// Keys only this export has, with the time it reached this event, so a long export's never look abandoned.
+			$this->prefix = self::TEMPORARY_PREFIX . time() . '_' . wp_generate_password( 12, false ) . ':';
+
 			// The value says which export the marker is for, as several can run at once.
 			add_post_meta( $post->ID, self::POST_META, $this->prefix );
 			Transfer::stage( $this->prefix, $post->ID );
@@ -265,7 +267,7 @@ final class Export extends Migrate {
 	/**
 	 * Removes temporary meta of exports that ended without removing it, such as when the server stopped.
 	 *
-	 * A key says when its export started. One from the last day may still be running, so its meta stays.
+	 * A key says when its export reached the event. One from the last day may still be running, so its meta stays.
 	 *
 	 * @since TBD
 	 *
@@ -281,7 +283,7 @@ final class Export extends Migrate {
 	 * @since TBD
 	 *
 	 * @param string $prefix Start of the keys.
-	 * @param int    $before Only of exports that started before this time, or 0 for any.
+	 * @param int    $before Only of events an export reached before this time, or 0 for any.
 	 *
 	 * @return void
 	 */

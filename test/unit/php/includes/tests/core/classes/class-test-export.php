@@ -127,9 +127,14 @@ class Test_Export extends Base {
 			'Only the meta of an export that ended long ago should be removed.'
 		);
 
+		$event = get_post( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
+
+		$instance->prepare( $event );
+
 		$key = Utility::get_hidden_property( $instance, 'prefix' );
 
 		$instance->export();
+		$instance->prepare( $event );
 
 		$this->assertStringStartsWith( Export::TEMPORARY_PREFIX, $key );
 		$this->assertNotSame(
@@ -387,7 +392,7 @@ class Test_Export extends Base {
 		$this->assertSame( array( true, $other ), $name( false, $other ), 'No export is running.' );
 		Utility::set_and_get_hidden_property( $instance, 'prefix', $previous );
 
-		$instance->export();
+		$instance->prepare( get_post( $this->create_repeating_event()['post_id'] ) );
 
 		$own = Utility::get_hidden_property( $instance, 'prefix' ) . Transfer::OCCURRENCE_KEY;
 
@@ -548,6 +553,35 @@ class Test_Export extends Base {
 			get_post_meta( $post_id, Export::POST_META, false ),
 			'Only the marker of an export that may still run should stay.'
 		);
+	}
+
+	/**
+	 * Each event's temporary meta has a key of its own, so that of a long export is never old enough to be removed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare
+	 *
+	 * @return void
+	 */
+	public function test_prepare_long_export(): void {
+		$instance = Export::get_instance();
+		$event    = $this->create_repeating_event();
+
+		$instance->export();
+
+		// As if the export reached the event before this one two days ago.
+		Utility::set_and_get_hidden_property(
+			$instance,
+			'prefix',
+			Export::TEMPORARY_PREFIX . ( time() - 2 * DAY_IN_SECONDS ) . '_long:'
+		);
+		$instance->prepare( get_post( $event['post_id'] ) );
+
+		// What another export does when it starts.
+		Utility::invoke_hidden_method( $instance, 'remove_abandoned_meta' );
+
+		$this->assertArrayHasKey( $event['rsvp'], $this->temporary_meta() );
 	}
 
 	/**
