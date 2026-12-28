@@ -332,11 +332,16 @@ final class Overrides {
 	 * @return mixed The posts.
 	 */
 	public function prime( mixed $posts ): mixed {
-		$events  = array_filter(
+		$events = array_filter(
 			is_array( $posts ) ? $posts : array(),
 			static fn( mixed $post ): bool => $post instanceof WP_Post
 				&& post_type_supports( $post->post_type, Event::SUPPORT )
 		);
+
+		if ( ! $events ) {
+			return $posts;
+		}
+
 		$ids     = array_unique( array_map( 'intval', array_column( $events, 'ID' ) ) );
 		$cached  = array_filter( wp_cache_get_multiple( $ids, self::CACHE_GROUP ), 'is_array' );
 		$missing = array_diff( $ids, array_keys( $cached ) );
@@ -348,8 +353,9 @@ final class Overrides {
 			}
 		}
 
-		// A lookup loads the overrides it finds, but a cached one has only their IDs.
-		if ( count( $cached ) > 1 ) {
+		// A lookup loads the overrides it finds, but a cached one has only their IDs. Counts rows rather than events,
+		// since a list of each occurrence can have many rows of one event.
+		if ( count( $events ) > 1 ) {
 			$this->prime_posts( $cached );
 		}
 
@@ -415,14 +421,27 @@ final class Overrides {
 	 * @return array<string, WP_Post> The overrides.
 	 */
 	public function published( int $series_id ): array {
+		return array_filter(
+			$this->all_of( $series_id ),
+			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
+		);
+	}
+
+	/**
+	 * A series' overrides, drafts included, by slug, loaded together.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, WP_Post|null> The overrides, with null for one that no longer exists.
+	 */
+	private function all_of( int $series_id ): array {
 		$overrides = $this->overrides_of( $series_id );
 
 		$this->prime_posts( array( $series_id => $overrides ) );
 
-		return array_filter(
-			array_map( 'get_post', $overrides ),
-			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
-		);
+		return array_map( 'get_post', $overrides );
 	}
 
 	/**
@@ -502,8 +521,8 @@ final class Overrides {
 	 */
 	public function latest_change( int $post_id ): string {
 		$changes = array_map(
-			static fn( int $override_id ): string => (string) ( get_post( $override_id )->post_modified_gmt ?? '' ),
-			$this->overrides_of( $post_id )
+			static fn( ?WP_Post $override ): string => (string) ( $override->post_modified_gmt ?? '' ),
+			$this->all_of( $post_id )
 		);
 
 		return $changes ? max( $changes ) : '';

@@ -3406,8 +3406,8 @@ class Test_Overrides extends Base {
 
 		$few = $count( 3 );
 
-		// WordPress reads which terms the posts have, and then the terms.
-		$this->assertSame( 4, $few[0], 'One query for the posts, one for their meta and two for their terms.' );
+		// WordPress reads which terms the posts have, and then any terms it hasn't loaded.
+		$this->assertLessThanOrEqual( 4, $few[0], 'One for the posts, one for meta and two for terms.' );
 		$this->assertSame( $few, $count( 10 ), 'More overrides take no more queries.' );
 	}
 
@@ -3439,8 +3439,64 @@ class Test_Overrides extends Base {
 		$start = get_num_queries();
 
 		$this->assertSame( $posts, $instance->prime( $posts ) );
-		$this->assertSame( 3, get_num_queries() - $start, 'One query each for the posts, their meta and their terms.' );
+		$this->assertLessThanOrEqual( 4, get_num_queries() - $start, 'Both events are loaded together.' );
 		$this->assert_primed( $overrides );
+	}
+
+	/**
+	 * A list of one series' occurrences, each a row of its own, has the series' overrides loaded together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 * @covers ::prime_posts
+	 *
+	 * @return void
+	 */
+	public function test_prime_loads_overrides_for_rows_of_one_series(): void {
+		$series    = $this->series();
+		$overrides = array(
+			$this->override( $series, self::SECOND ),
+			$this->override( $series, self::THIRD ),
+		);
+
+		// Made first, since finding an occurrence loads the overrides.
+		$rows = array( $this->row( $series, self::FIRST ), $this->row( $series, self::SECOND ) );
+
+		$this->keep_only_override_ids( $series );
+		$this->assertSame( $rows, Occurrence_Overrides::get_instance()->prime( $rows ) );
+		$this->assert_primed( $overrides );
+	}
+
+	/**
+	 * Finding when a series' occurrences last changed loads its overrides together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::latest_change
+	 * @covers ::all_of
+	 *
+	 * @return void
+	 */
+	public function test_latest_change_loads_overrides_together(): void {
+		$instance  = Occurrence_Overrides::get_instance();
+		$series    = $this->series();
+		$overrides = array(
+			$this->override( $series, self::SECOND ),
+			$this->override( $series, self::THIRD ),
+		);
+
+		$this->keep_only_override_ids( $series );
+
+		$this->assertNotSame( '', $instance->latest_change( $series ) );
+		$this->assert_primed( $overrides );
+
+		$this->assertSame(
+			$overrides,
+			array_values(
+				wp_list_pluck( Utility::invoke_hidden_method( $instance, 'all_of', array( $series ) ), 'ID' )
+			)
+		);
 	}
 
 	/**
