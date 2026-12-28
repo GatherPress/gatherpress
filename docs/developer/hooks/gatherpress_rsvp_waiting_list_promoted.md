@@ -29,7 +29,7 @@ add_action(
 
 ## Files
 
-- [includes/core/classes/rsvp/class-rsvp.php:700](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L700)
+- [includes/core/classes/rsvp/class-rsvp.php:701](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/rsvp/class-rsvp.php#L701)
 ```php
 do_action( 'gatherpress_rsvp_waiting_list_promoted', $post_id, $state )
 ```
