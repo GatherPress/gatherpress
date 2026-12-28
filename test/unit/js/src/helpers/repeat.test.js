@@ -251,7 +251,7 @@ describe( 'repeat helpers', () => {
 
 	it( 'makes a date of a typed day, month and year', () => {
 		expect( typedDate( { day: 5, month: 3, year: 2029 } ) ).toBe( '2029-03-05' );
-		expect( typedDate( { day: 31, month: 12, year: 9999 } ) ).toBe( '9999-12-31' );
+		expect( typedDate( { day: 31, month: 12, year: 9000 } ) ).toBe( '9000-12-31' );
 		// A year before 1000 is the year typed, not one in the 1900s.
 		expect( typedDate( { day: 1, month: 1, year: 29 } ) ).toBe( '0029-01-01' );
 		// A day past the month's end is its last day.
@@ -273,19 +273,20 @@ describe( 'repeat helpers', () => {
 	} );
 
 	it( 'makes no date past the latest year the server allows', () => {
-		getFromConfig.mockReturnValue( 9000 );
+		getFromConfig.mockReturnValue( 8000 );
 
 		try {
-			expect( maxYear() ).toBe( 9000 );
+			expect( maxYear() ).toBe( 8000 );
 			expect( getFromConfig ).toHaveBeenCalledWith( 'repeatMaxYear' );
-			expect( typedDate( { day: 31, month: 12, year: 9000 } ) ).toBe( '9000-12-31' );
-			expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
+			expect( typedDate( { day: 31, month: 12, year: 8000 } ) ).toBe( '8000-12-31' );
+			expect( typedDate( { day: 1, month: 1, year: 8001 } ) ).toBeNull();
 		} finally {
 			getFromConfig.mockReset();
 		}
 
-		// Without the editor's settings, the latest year four digits hold.
-		expect( maxYear() ).toBe( 9999 );
+		// Without the editor's settings, the server's own limit.
+		expect( maxYear() ).toBe( 9000 );
+		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 	} );
 
 	it( 'joins a list for a sentence', () => {
