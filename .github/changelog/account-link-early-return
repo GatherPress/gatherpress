@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Pages render faster because blocks without a login or registration placeholder are no longer parsed for one.
