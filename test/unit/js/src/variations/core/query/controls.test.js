@@ -419,7 +419,7 @@ describe( 'EventQueryControlsPanel query cleanup (#1756)', () => {
 			<EventQueryControlsPanel
 				clientId="abc"
 				attributes={ {
-					query: { postType: 'post', gatherpress_occurrences: 0 },
+					query: { postType: 'post', gatherpress_event_per_occurrence: 0 },
 				} }
 			/>,
 		);

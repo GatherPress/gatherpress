@@ -297,8 +297,8 @@ final class Query_Builder {
 		$query_args = $this->get_args();
 
 		// The calendar pages by date range, so it needs no post count.
-		$query_args['no_found_rows']            = true;
-		$query_args[ Query::OCCURRENCES_PARAM ] = true;
+		$query_args['no_found_rows']               = true;
+		$query_args[ Query::PER_OCCURRENCE_PARAM ] = true;
 
 		// The query cache keeps only each row's ID, which would drop its date.
 		$query_args['cache_results'] = false;

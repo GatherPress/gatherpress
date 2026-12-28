@@ -288,17 +288,18 @@ final class Reminder {
 		do {
 			$query    = new WP_Query(
 				array(
-					'post_type'              => get_post_types_by_support( Event::SUPPORT ),
-					'post_status'            => 'publish',
-					'fields'                 => 'ids',
-					'no_found_rows'          => true,
-					'posts_per_page'         => self::BATCH_SIZE,
-					'paged'                  => $page,
+					'post_type'                 => get_post_types_by_support( Event::SUPPORT ),
+					'post_status'               => 'publish',
+					'fields'                    => 'ids',
+					'no_found_rows'             => true,
+					'posts_per_page'            => self::BATCH_SIZE,
+					'paged'                     => $page,
 					// A stable order, so events saved in the same second don't move between pages.
-					'orderby'                => 'ID',
-					'order'                  => 'ASC',
-					Query::OCCURRENCES_PARAM => false,
-					'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					'orderby'                   => 'ID',
+					'order'                     => 'ASC',
+					Query::PER_OCCURRENCE_PARAM => false,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					'meta_query'                => array(
 						array(
 							'key'     => Rules::META_KEY,
 							'compare' => 'EXISTS',
