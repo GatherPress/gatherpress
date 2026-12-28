@@ -34,7 +34,7 @@ import PatternPicker, { PatternChooserModal } from '../../components/PatternPick
 import { hasValidEventId, usePostTypeSupports, DISABLED_FIELD_OPACITY, getEventMeta, isRsvpEnabledForEvent } from '../../helpers/event';
 import { getEditorDocument, isInFSETemplate } from '../../helpers/editor';
 import { getFromSettings } from '../../helpers/editor-settings';
-import { EVENT_REST_API } from '../../helpers/namespace';
+import { EVENT_REST_API, RSVP_COUNTS_STORE } from '../../helpers/namespace';
 
 /**
  * Recursively turn an InnerBlocks-shape `[ name, attrs, inner ]` template
@@ -172,6 +172,13 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 		null;
 	const { rsvpLimitEnabled, rsvpLimit, patternPicked } = attributes;
 	const { replaceInnerBlocks } = useDispatch( blockEditorStore );
+	const { receiveCounts } = useDispatch( RSVP_COUNTS_STORE );
+
+	// The filter's counts come from their own store, so they take the attendee manager's changes too.
+	const onResponsesChange = ( updated ) => {
+		setResponses( updated );
+		receiveCounts?.( postId, updated );
+	};
 
 	// Only show the pattern picker on a brand-new block — once the user has
 	// picked a pattern OR clicked "Start blank" (`patternPicked` flips true),
@@ -405,7 +412,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 					<RsvpManager
 						defaultStatus={ defaultStatus }
 						setDefaultStatus={ setDefaultStatus }
-						onResponsesChange={ setResponses }
+						onResponsesChange={ onResponsesChange }
 					/>
 				) }
 				{ ! editMode && showPatternPicker && (
