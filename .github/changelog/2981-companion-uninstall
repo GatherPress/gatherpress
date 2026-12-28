@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+A companion plugin can remove its posts and their shadow terms when it is deleted, on every site of a network, by calling `gatherpress_uninstall_companion()` from its `uninstall.php`.

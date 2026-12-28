@@ -373,7 +373,31 @@ When GatherPress is deleted with the option to remove events or venues turned on
 
 GatherPress leaves the terms of your shadow taxonomy in place when it's uninstalled, because they belong to your posts. It creates a term when a post is first published, so a term deleted while its post stays isn't created again until someone changes the post's title or slug.
 
-If your plugin deletes its posts on uninstall, delete their terms too. Your post type isn't registered while `uninstall.php` runs, so the `delete_post_<post_type>` hook above doesn't remove them, and the taxonomy has to be registered before its terms can be read:
+If your plugin deletes its posts on uninstall, delete their terms too. Your post type isn't registered while `uninstall.php` runs, so the `delete_post_<post_type>` hook above doesn't remove them.
+
+GatherPress's uninstall tasks can do this for you. Load `includes/core/companion-uninstall.php` from your `uninstall.php` and call `gatherpress_uninstall_companion()`. It works whether GatherPress is active or not:
+
+```php
+// In uninstall.php.
+defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
+
+$gatherpress = WP_PLUGIN_DIR . '/gatherpress/includes/core/companion-uninstall.php';
+
+// Only when the site chose to remove your plugin's content.
+if ( file_exists( $gatherpress ) && get_option( 'my_plugin_remove_content_on_uninstall' ) ) {
+    require_once $gatherpress;
+
+    gatherpress_uninstall_companion( array( 'post_types' => array( 'production' ) ) );
+}
+```
+
+For each post type, it removes the posts with their meta, revisions and comments, and the terms of its `_<post_type>` taxonomy, which also takes them off the events tagged with them. On multisite it does this on every site of the network. It returns `true` when it removed anything.
+
+- **The opt-in is yours.** GatherPress removes what you name whenever you call it, so call it only when the site asked for your content to go, as nothing can bring it back.
+- **Only your post types.** It refuses the post types of WordPress (`post`, `page` and the rest) and every post type whose name starts with `gatherpress`, and then removes nothing.
+- **Your other data stays.** Options, user meta and cron events of your plugin are yours to remove.
+
+If GatherPress's files aren't there, for example because it was installed in a folder with another name, remove the posts and terms yourself. The taxonomy has to be registered before its terms can be read:
 
 ```php
 // In uninstall.php, after the WP_UNINSTALL_PLUGIN check.
