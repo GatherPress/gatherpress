@@ -83,16 +83,21 @@ final class Storage {
 	 * Get a single RSVP response.
 	 *
 	 * @since 0.35.0
+	 * @since TBD    Takes the comment status to look for.
 	 *
 	 * @param Identity      $identity The identity of the RSVP response.
 	 * @param Provider|null $provider Optional. The provider that issued the RSVP response.
+	 * @param string|array  $approval Optional. The comment status to look for, as `WP_Comment_Query` takes it.
+	 *                                Defaults to approved RSVPs only.
+	 *
+	 * @phpstan-param string|string[] $approval
 	 *
 	 * @return State|null The hydrated RSVP state, or null when none matches.
 	 */
-	public function get( Identity $identity, ?Provider $provider = null ): ?State {
+	public function get( Identity $identity, ?Provider $provider = null, string|array $approval = 'approve' ): ?State {
 		$args = array(
 			'post_id' => $this->post_id,
-			'status'  => 'approve',
+			'status'  => $approval,
 		);
 
 		// Add the identity of the RSVP response.

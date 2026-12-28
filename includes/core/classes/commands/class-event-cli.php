@@ -105,7 +105,7 @@ final class Event_Cli extends WP_CLI {
 			return; // @phpstan-ignore deadCode.unreachable
 		}
 
-		$response = ( new Rsvp( $event_id ) )->save( $user_id, $status, $anonymous, $guests );
+		$response = ( new Rsvp( $event_id ) )->as_organizer()->save( $user_id, $status, $anonymous, $guests );
 
 		self::success(
 			sprintf(

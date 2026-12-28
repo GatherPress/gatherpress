@@ -733,6 +733,7 @@ final class Rest_Api {
 		) {
 			if ( $this->can_manage_rsvp( $post_id, $user_id, $rsvp ) ) {
 				$is_managing_other = true;
+				$rsvp->as_organizer();
 			} else {
 				$user_id = 0;
 			}

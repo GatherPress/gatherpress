@@ -2065,6 +2065,180 @@ class Test_Rsvp extends Base {
 	}
 
 	/**
+	 * An account and its email address count as one person for moderation.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process_locked
+	 * @covers ::is_moderated
+	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
+	 *
+	 * @return void
+	 */
+	public function test_moderation_follows_the_person_across_account_and_email(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create( array( 'user_email' => 'member@example.com' ) );
+
+		$by_email = ( new Rsvp( $post_id ) )->save( 'member@example.com', 'attending' )['comment_id'];
+
+		wp_set_comment_status( $by_email, 'spam' );
+
+		$this->assertSame(
+			array( 0, 'no_status' ),
+			array_values(
+				wp_array_slice_assoc(
+					( new Rsvp( $post_id ) )->save( $user_id, 'attending' ),
+					array( 'comment_id', 'status' )
+				)
+			),
+			'The account is refused after its email was moderated.'
+		);
+
+		wp_delete_comment( $by_email, true );
+
+		$by_account = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+
+		wp_set_comment_status( $by_account, 'trash' );
+
+		$this->assertSame(
+			array( 0, 'no_status' ),
+			array_values(
+				wp_array_slice_assoc(
+					( new Rsvp( $post_id ) )->save( 'member@example.com', 'attending' ),
+					array( 'comment_id', 'status' )
+				)
+			),
+			'The email is refused after its account was moderated.'
+		);
+
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->save( 'someone-else@example.com', 'attending' )['status'],
+			'Another person is not affected.'
+		);
+	}
+
+	/**
+	 * A member whose RSVP a moderator unapproved, marked as spam or trashed can't RSVP again by themselves.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::save
+	 * @covers ::process
+	 * @covers ::process_locked
+	 * @covers ::is_moderated
+	 * @covers \GatherPress\Core\Rsvp\Response\Identity::same_person
+	 *
+	 * @return void
+	 */
+	public function test_moderated_member_cannot_rsvp_again(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+
+		foreach ( array( 'hold', 'spam', 'trash' ) as $moderation ) {
+			$comment_id = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+
+			wp_set_comment_status( $comment_id, $moderation );
+
+			$this->assertSame(
+				array( 0, 'no_status' ),
+				array_values(
+					wp_array_slice_assoc(
+						( new Rsvp( $post_id ) )->save( $user_id, 'attending' ),
+						array( 'comment_id', 'status' )
+					)
+				),
+				"A member whose RSVP went to {$moderation} is refused."
+			);
+			$this->assertSame(
+				0,
+				$this->count_approved_rsvps( $post_id, $user_id ),
+				"No approved RSVP is added after {$moderation}."
+			);
+
+			wp_set_comment_status( $comment_id, 'approve' );
+
+			$this->assertSame(
+				'not_attending',
+				( new Rsvp( $post_id ) )->save( $user_id, 'not_attending' )['status'],
+				"Once approved again after {$moderation}, the member can change the RSVP."
+			);
+
+			wp_delete_comment( $comment_id, true );
+		}
+	}
+
+	/**
+	 * An organizer can add back a member whose RSVP a moderator took off the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::as_organizer
+	 * @covers ::process_locked
+	 *
+	 * @return void
+	 */
+	public function test_organizer_adds_back_a_moderated_member(): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id    = $this->factory()->user->create();
+		$comment_id = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['comment_id'];
+
+		wp_set_comment_status( $comment_id, 'spam' );
+
+		$this->assertSame(
+			'attending',
+			( new Rsvp( $post_id ) )->as_organizer()->save( $user_id, 'attending' )['status']
+		);
+		$this->assertSame( 1, $this->count_approved_rsvps( $post_id, $user_id ) );
+	}
+
+	/**
+	 * An RSVP nobody confirmed yet is unapproved but wasn't moderated, so it doesn't refuse a save.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::process_locked
+	 * @covers ::is_moderated
+	 *
+	 * @return void
+	 */
+	public function test_unconfirmed_rsvp_is_not_moderated(): void {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$user_id = $this->factory()->user->create();
+
+		$this->create_rsvp( $post_id, Status::ATTENDING, '0', $user_id );
+
+		$this->assertSame( 'attending', ( new Rsvp( $post_id ) )->save( $user_id, 'attending' )['status'] );
+	}
+
+	/**
+	 * Counts a user's approved RSVPs to an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 * @param int $user_id The user ID.
+	 *
+	 * @return int The number of approved RSVPs.
+	 */
+	private function count_approved_rsvps( int $post_id, int $user_id ): int {
+		global $wpdb;
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->comments}
+				WHERE comment_post_ID = %d AND user_id = %d AND comment_type = %s AND comment_approved = '1'",
+				$post_id,
+				$user_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+	}
+
+	/**
 	 * Creates an RSVP comment.
 	 *
 	 * @since 0.37.0

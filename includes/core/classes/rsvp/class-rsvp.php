@@ -163,6 +163,15 @@ final class Rsvp {
 	protected $attending_limit_reached = false;
 
 	/**
+	 * Whether someone who manages the event makes these saves.
+	 *
+	 * @since TBD
+	 *
+	 * @var bool
+	 */
+	private bool $is_organizer = false;
+
+	/**
 	 *
 	 * Rsvp Constructor.
 	 *
@@ -366,9 +375,26 @@ final class Rsvp {
 	}
 
 	/**
+	 * Lets these RSVPs be saved by someone who manages the event.
+	 *
+	 * An organizer can add back someone whose RSVP a moderator took off the
+	 * list. The caller checks that they may.
+	 *
+	 * @since TBD
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function as_organizer(): self {
+		$this->is_organizer = true;
+
+		return $this;
+	}
+
+	/**
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
 	 *
 	 * @param Intent $intent The RSVP response/intent to save.
 	 *
@@ -379,6 +405,11 @@ final class Rsvp {
 
 		// Get current/prior RSVP response.
 		$current_response = $this->storage->get( $intent->data->identity, $intent->provider );
+
+		// Only an organizer brings back someone a moderator took off the list.
+		if ( null === $current_response && ! $this->is_organizer && $this->is_moderated( $intent ) ) {
+			return null;
+		}
 
 		// Apply business logic for RSVP requests.
 		$intent = $this->constrain_rsvp_intent( $intent, $current_response );
@@ -984,5 +1015,36 @@ final class Rsvp {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether a moderator took the person's RSVP off the list.
+	 *
+	 * True for an RSVP marked as spam, trashed, or moved to unapproved by a
+	 * moderator, as `Token::is_moderated()` decides for a magic link. An RSVP
+	 * nobody confirmed yet is unapproved too, but has no mark. An account and
+	 * its email address count as one person, as on the RSVP form.
+	 *
+	 * @since TBD
+	 *
+	 * @param Intent $intent The RSVP response/intent to save.
+	 *
+	 * @return bool True when the person's RSVP was moderated.
+	 */
+	private function is_moderated( Intent $intent ): bool {
+		foreach ( $intent->data->identity->same_person() as $identity ) {
+			$state = $this->storage->get( $identity, $intent->provider, array( 'hold', 'spam', 'trash' ) );
+
+			$comment_id = (int) $state?->comment->comment_ID;
+
+			if ( null !== $state && (
+				'0' !== (string) $state->comment->comment_approved
+				|| '' !== (string) get_comment_meta( $comment_id, Token::UNAPPROVED_META_KEY, true )
+			) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 }

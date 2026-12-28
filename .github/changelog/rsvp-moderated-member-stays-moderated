@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+A member whose RSVP a moderator unapproved, marked as spam or trashed can no longer RSVP again by themselves. An organizer can still add them back.

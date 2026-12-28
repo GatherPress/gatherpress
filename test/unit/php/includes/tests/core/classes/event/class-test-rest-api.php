@@ -2867,6 +2867,138 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Tests a member cannot bring back an RSVP a moderator took off the list.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 * @dataProvider data_moderated_rsvp_statuses
+	 *
+	 * @param string $status The status the moderator gives the RSVP.
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_refuses_a_moderated_member( string $status ): void {
+		$post_id     = $this->moderated_member_event();
+		$user_id     = $this->factory()->user->create();
+		$user_record = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+
+		wp_set_comment_status( $user_record['comment_id'], $status );
+		wp_set_current_user( $user_id );
+
+		$response = $this->post_rsvp( array( 'post_id' => $post_id ) );
+
+		$this->assertSame( 'no_status', $response->get_data()['status'], 'Failed to assert the RSVP is refused.' );
+		$this->assertSame(
+			array( $user_record['comment_id'] ),
+			$this->rsvp_ids( $post_id ),
+			'Failed to assert no second RSVP is made for the member.'
+		);
+		$this->assertNotSame(
+			'1',
+			get_comment( $user_record['comment_id'] )->comment_approved,
+			'Failed to assert the RSVP stays as the moderator left it.'
+		);
+	}
+
+	/**
+	 * Tests an organizer managing attendees can add back a member a moderator took off the list.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_organizer_adds_back_a_moderated_member(): void {
+		$post_id     = $this->moderated_member_event();
+		$user_id     = $this->factory()->user->create();
+		$user_record = ( new Rsvp( $post_id ) )->save( $user_id, 'attending' );
+
+		wp_set_comment_status( $user_record['comment_id'], 'spam' );
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$response = $this->post_rsvp(
+			array(
+				'post_id' => $post_id,
+				'user_id' => $user_id,
+			)
+		);
+
+		$this->assertSame(
+			'attending',
+			$response->get_data()['status'],
+			'Failed to assert the organizer adds the member back.'
+		);
+		$this->assertCount(
+			2,
+			$this->rsvp_ids( $post_id ),
+			'Failed to assert a new RSVP is made beside the spam one.'
+		);
+	}
+
+	/**
+	 * Creates an upcoming event for the moderated member tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event's post ID.
+	 */
+	private function moderated_member_event(): int {
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->save_datetimes(
+			array(
+				'datetime_start' => '2099-01-01 10:00:00',
+				'datetime_end'   => '2099-01-01 14:00:00',
+				'timezone'       => 'America/New_York',
+			)
+		);
+
+		return $post_id;
+	}
+
+	/**
+	 * Posts an attending RSVP to the RSVP route.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, int> $params The request parameters besides the status.
+	 *
+	 * @return WP_REST_Response The response.
+	 */
+	private function post_rsvp( array $params ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/gatherpress/v1/event/rsvp' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( array_merge( $params, array( 'status' => 'attending' ) ) ) );
+
+		return $this->with_request_method( 'POST', static fn() => rest_do_request( $request ) );
+	}
+
+	/**
+	 * The IDs of an event's RSVP comments, in any status.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return int[] The comment IDs.
+	 */
+	private function rsvp_ids( int $post_id ): array {
+		global $wpdb;
+
+		// Comment queries leave RSVPs out, so this reads the table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rsvp_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID = %d AND comment_type = %s",
+				$post_id,
+				Rsvp::COMMENT_TYPE
+			)
+		);
+
+		return array_map( 'intval', $rsvp_ids );
+	}
+
+	/**
 	 * Statuses a moderator can give an approved RSVP.
 	 *
 	 * @since 0.37.3
