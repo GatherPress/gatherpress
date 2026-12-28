@@ -816,7 +816,7 @@ final class Setup {
 	 * @since 0.37.3    Does nothing for an RSVP a moderator unapproved either, and for one a moderator
 	 *               took off the list, redirects to the event without the token.
 	 * @since TBD       Does nothing for an event a session may not act on, besides taking the token out of
-	 *                  the address bar.
+	 *                  the address bar. For an event with a password, says to enter it and open the link again.
 	 *
 	 * @return void
 	 */
@@ -836,6 +836,10 @@ final class Setup {
 		// A link does nothing for an RSVP a moderator marked as spam, trashed or
 		// unapproved, or for an event the viewer can't see now, besides taking the token out of the address bar.
 		$refused = $rsvp_token->is_moderated() || ! Token::admits_session( $post->ID );
+
+		if ( $refused && ! $rsvp_token->is_moderated() ) {
+			$this->ask_for_password( $post, $status );
+		}
 
 		// An RSVP already confirmed only needs the session.
 		if ( ! $refused && '0' === $status ) {
@@ -883,6 +887,44 @@ final class Setup {
 	public function is_confirm_request(): bool {
 		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
 			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Says to enter a published event's password and open the link again, and stops.
+	 *
+	 * A link can't start a session or confirm an RSVP before the password is
+	 * entered, and the password form doesn't bring the link back. Without this,
+	 * the person lands on the form and can think their RSVP is confirmed when
+	 * it isn't. A draft or private event gets no page, so the link says nothing
+	 * about it.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $post   The event.
+	 * @param string  $status The RSVP comment's approval status.
+	 *
+	 * @return void
+	 */
+	private function ask_for_password( WP_Post $post, string $status ): void {
+		if ( 'publish' !== get_post_status( $post ) || ! post_password_required( $post ) ) {
+			return;
+		}
+
+		$message = '0' === $status
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			? __( 'This event has a password. Enter it on the event page, then open the link in your email again to confirm your RSVP. Your RSVP isn\'t confirmed until you do.', 'gatherpress' )
+			// phpcs:ignore Generic.Files.LineLength.TooLong
+			: __( 'This event has a password. Enter it on the event page, then open the link in your email again.', 'gatherpress' );
+
+		wp_die(
+			esc_html( $message ),
+			esc_html__( 'Enter the event password', 'gatherpress' ),
+			array(
+				'response'  => 200,
+				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
 	}
 
 	/**
