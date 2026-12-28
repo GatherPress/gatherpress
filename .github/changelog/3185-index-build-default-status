@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Recurring events: Building the occurrence index writes each event's row once instead of twice, unless the event has a status such as canceled or postponed.

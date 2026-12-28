@@ -267,10 +267,34 @@ final class Index_Status {
 	}
 
 	/**
+	 * SQL for the status an event without one of its own shows, by its post type.
+	 *
+	 * For a build's copy of every event, in a query with the posts table as `p`.
+	 *
+	 * @since TBD
+	 *
+	 * @return string A prepared expression, empty text for a post that isn't an event.
+	 */
+	public static function default_sql(): string {
+		global $wpdb;
+
+		$when = '';
+
+		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
+			$when .= $wpdb->prepare( ' WHEN %s THEN %s', $post_type, Event_Status::default_slug( $post_type ) );
+		}
+
+		// A `CASE` needs at least one `WHEN`.
+		return '' === $when ? "''" : "CASE p.post_type{$when} ELSE '' END";
+	}
+
+	/**
 	 * Write every event's own status to its rows, a statement per status rather than per event.
 	 *
-	 * For a build, which copies every event in at once. Events with rules are
-	 * then rebuilt one by one, with their occurrences' own statuses.
+	 * For a build, which copies every event in at once with its default status
+	 * from `default_sql()`, so an event without a status of its own is left as
+	 * it is. Events with rules are then rebuilt one by one, with their
+	 * occurrences' own statuses.
 	 *
 	 * @since TBD
 	 *
@@ -290,10 +314,6 @@ final class Index_Status {
 				static fn( string $a, string $b ): int => array( Event_Status::priority( $a ), strcmp( $b, $a ) )
 					<=> array( Event_Status::priority( $b ), 0 )
 			);
-
-			// Every event of the type first, as one without a status shows the default.
-			$events  = $wpdb->prepare( 'SELECT ID FROM %i WHERE post_type = %s', $wpdb->posts, $post_type );
-			$written = self::update_events( Event_Status::default_slug( $post_type ), $events ) && $written;
 
 			foreach ( $slugs as $slug ) {
 				$with_status = $wpdb->prepare(
