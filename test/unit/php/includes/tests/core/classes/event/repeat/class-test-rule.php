@@ -1408,6 +1408,7 @@ class Test_Rule extends Base {
 	 * @covers ::from_meta
 	 * @covers ::parse_row
 	 * @covers ::parse_times
+	 * @covers ::max_times
 	 *
 	 * @return void
 	 */

@@ -31,6 +31,14 @@ use WP_HTML_Tag_Processor;
 final class Utility {
 
 	/**
+	 * Every timezone identifier and UTC offset, once built.
+	 *
+	 * @since TBD
+	 * @var string[]|null
+	 */
+	protected static ?array $timezones = null;
+
+	/**
 	 * Renders a template file.
 	 *
 	 * This method loads and renders a template file located at the specified path.
@@ -639,12 +647,17 @@ final class Utility {
 	 * Get a list of all timezones and UTC offsets.
 	 *
 	 * This method returns an array containing all available timezones along with standard UTC offsets.
+	 * The list is built once per request, since every timezone check reads it.
 	 *
 	 * @since 0.29.0
 	 *
 	 * @return string[] An array of timezone identifiers and UTC offsets.
 	 */
 	public static function list_timezone_and_utc_offsets(): array {
+		if ( null !== self::$timezones ) {
+			return self::$timezones;
+		}
+
 		// Get a list of all available timezone identifiers.
 		$identifiers = timezone_identifiers_list();
 
@@ -708,7 +721,9 @@ final class Utility {
 		);
 
 		// Merge the timezone identifiers and UTC offsets into a single array.
-		return array_merge( $identifiers, $offset_range );
+		self::$timezones = array_merge( $identifiers, $offset_range );
+
+		return self::$timezones;
 	}
 
 	/**

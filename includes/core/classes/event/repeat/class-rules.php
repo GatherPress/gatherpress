@@ -77,12 +77,30 @@ final class Rules {
 	const PUBLISHED_STATUSES = array( 'publish', 'private' );
 
 	/**
+	 * Most rule rows kept parsed at once, across events, so a rebuild of every event doesn't fill the memory.
+	 *
+	 * The event read last is always kept, even with more rows than this.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_PARSED = 2000;
+
+	/**
 	 * Posts whose rules are being written, which lets their meta writes through.
 	 *
 	 * @since TBD
 	 * @var array<int, true>
 	 */
 	protected static array $writing = array();
+
+	/**
+	 * Each event's rules as last parsed, with the rows and the limit they were parsed from.
+	 *
+	 * @since TBD
+	 * @var array<int, array{rows: array<int, mixed>, max_times: int, rules: Rule[]}>
+	 */
+	protected static array $parsed = array();
 
 	/**
 	 * The valid rules, once read.
@@ -117,10 +135,61 @@ final class Rules {
 		}
 
 		// Not single: the key holds one row per rule.
-		$rows        = $this->event->post ? get_post_meta( $this->event->post->ID, self::META_KEY, false ) : array();
-		$this->rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), (array) $rows ) ) );
+		$post_id     = $this->event->post->ID ?? 0;
+		$rows        = $post_id ? (array) get_post_meta( $post_id, self::META_KEY, false ) : array();
+		$this->rules = $rows ? self::parse( $post_id, $rows ) : array();
 
 		return $this->rules;
+	}
+
+	/**
+	 * The valid rules among an event's rows, parsed again only when something they come from changed.
+	 *
+	 * The rows are compared rather than the parsed rules cleared on each write,
+	 * so rules can't be out of date after a direct meta write, a rolled-back
+	 * transaction or a switch to another site. Rules are immutable, so every
+	 * instance can share them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int               $post_id The event post ID.
+	 * @param array<int, mixed> $rows    The event's meta rows.
+	 *
+	 * @return Rule[] The rules.
+	 */
+	protected static function parse( int $post_id, array $rows ): array {
+		$max_times = Rule::max_times();
+		$parsed    = self::$parsed[ $post_id ] ?? null;
+
+		if ( $parsed && $parsed['rows'] === $rows && $parsed['max_times'] === $max_times ) {
+			return $parsed['rules'];
+		}
+
+		$rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) ) );
+
+		// The oldest goes first. Unsetting it keeps the post IDs, which array_shift() would renumber.
+		unset( self::$parsed[ $post_id ] );
+
+		$total = count( $rows );
+
+		foreach ( self::$parsed as $entry ) {
+			$total += count( $entry['rows'] );
+		}
+
+		while ( self::$parsed && self::MAX_PARSED < $total ) {
+			$oldest = array_key_first( self::$parsed );
+			$total -= count( self::$parsed[ $oldest ]['rows'] );
+
+			unset( self::$parsed[ $oldest ] );
+		}
+
+		self::$parsed[ $post_id ] = array(
+			'rows'      => $rows,
+			'max_times' => $max_times,
+			'rules'     => $rules,
+		);
+
+		return $rules;
 	}
 
 	/**

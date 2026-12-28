@@ -1175,6 +1175,17 @@ final class Rule {
 		$times = array_values( array_unique( $times ) );
 		sort( $times );
 
+		return count( $times ) > self::max_times() ? null : $times;
+	}
+
+	/**
+	 * The most times of day a rule accepts.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The most times of day.
+	 */
+	public static function max_times(): int {
 		/**
 		 * Filters the most times of day a repeat rule accepts.
 		 *
@@ -1189,9 +1200,7 @@ final class Rule {
 		 *
 		 * @return int The most times of day.
 		 */
-		$max_times = (int) apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES );
-
-		return count( $times ) > $max_times ? null : $times;
+		return (int) apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES );
 	}
 
 	/**
