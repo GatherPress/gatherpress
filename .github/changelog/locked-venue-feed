@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-A password-protected venue's calendar feed now needs the venue's password, like the venue's page. [#3274]
