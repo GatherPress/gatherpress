@@ -2962,6 +2962,37 @@ class Test_Rest_Api extends Base {
 	}
 
 	/**
+	 * Tests a caller who can't read the event's attendee list gets only its counts back.
+	 *
+	 * The route lets in only callers who can, so this calls the method directly.
+	 *
+	 * @since TBD
+	 * @covers ::update_rsvp
+	 *
+	 * @return void
+	 */
+	public function test_update_rsvp_gives_only_counts_to_who_cannot_read_the_attendee_list(): void {
+		$post_id = $this->moderated_member_event();
+
+		( new Rsvp( $post_id ) )->save( $this->factory()->user->create(), 'attending' );
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_param( 'post_id', $post_id );
+		$request->set_param( 'status', 'attending' );
+
+		$responses = Rest_Api::get_instance()->update_rsvp( $request )->get_data()['responses'];
+
+		$this->assertSame( array( 'count' => 1 ), $responses['attending'], 'Failed to assert only the count.' );
+	}
+
+	/**
 	 * Tests an organizer managing attendees adds back a member a moderator took off the list by bringing back the RSVP.
 	 *
 	 * @since TBD
