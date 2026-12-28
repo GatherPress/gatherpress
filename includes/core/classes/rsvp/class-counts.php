@@ -464,6 +464,7 @@ final class Counts {
 	 * Read from the posts, which are indexed by type. Comments aren't, so finding
 	 * the events that have RSVPs would read every approved comment on the site.
 	 * `comment_count` isn't used to skip events, since it can be out of date.
+	 * RSVPs on a post type that doesn't support them aren't counted, since its list can't be sorted by them.
 	 *
 	 * @since TBD
 	 *
@@ -472,23 +473,21 @@ final class Counts {
 	protected function events(): ?array {
 		global $wpdb;
 
-		$post_types = array_values( get_post_types_by_support( Rsvp::SUPPORT ) );
+		$post_types = array_map(
+			static fn( string $post_type ): string => $wpdb->prepare( '%s', $post_type ),
+			get_post_types_by_support( Rsvp::SUPPORT )
+		);
 
 		if ( ! $post_types ) {
 			return array();
 		}
 
-		$placeholders = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders -- Read once a day at most. Only placeholders are interpolated.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Read once a day at most. Every piece is prepared.
 		$post_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT ID FROM %i WHERE post_type IN ( {$placeholders} )",
-				$wpdb->posts,
-				...$post_types
-			)
+			$wpdb->prepare( 'SELECT ID FROM %i WHERE post_type IN ( ', $wpdb->posts )
+			. implode( ', ', $post_types ) . ' )'
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
 
 		return '' === $wpdb->last_error ? array_map( 'intval', $post_ids ) : null;
 	}

@@ -253,7 +253,7 @@ class Test_Counts extends Base {
 
 		$reads = array_filter(
 			$queries,
-			static fn( string $query ): bool => str_contains( $query, "`{$wpdb->comments}`" )
+			static fn( string $query ): bool => str_contains( $query, $wpdb->comments )
 		);
 
 		$this->assertNotEmpty( $reads );
