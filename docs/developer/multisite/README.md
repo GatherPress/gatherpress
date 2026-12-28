@@ -10,6 +10,16 @@ Two things are network-scoped, and both are opt-in: [settings inheritance](../se
 
 **Activating on a single site** creates the table for that site only, which is the same path a single-site install takes.
 
+### Large networks
+
+Network activating from the browser sets up at most 300 sites. Setting up each site takes about 20 ms, so a larger network would run past a typical web request time limit. On a larger network, activation stops before setting anything up and asks the network admin to activate with WP-CLI instead, which has no time limit:
+
+```sh
+wp plugin activate gatherpress --network
+```
+
+A host that allows longer requests can raise the browser limit with the `gatherpress_network_activation_site_limit` filter. Its second argument says whether WP-CLI is running the activation; leave the WP-CLI limit alone.
+
 ### Sites created later
 
 A site added after the plugin was network activated still gets its table. `Setup::on_site_create()` listens on `wp_initialize_site`, checks `is_plugin_active_for_network()`, and creates the table on the new site.
