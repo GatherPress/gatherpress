@@ -296,8 +296,8 @@ final class Editor {
 	 * @return string[] What editing the event takes, for an override, or the capabilities.
 	 */
 	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
-		$is_post_cap = in_array( $cap, array( 'edit_post', 'delete_post', 'read_post' ), true );
-		$series      = $is_post_cap && isset( $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
+		$post_caps = array_flip( array( 'edit_post', 'delete_post', 'read_post' ) );
+		$series    = isset( $post_caps[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
 		return $series ? map_meta_cap( 'edit_post', $user_id, $series->ID ) : $caps;
 	}
