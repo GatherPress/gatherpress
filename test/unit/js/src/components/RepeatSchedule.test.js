@@ -17,6 +17,7 @@ import { speak } from '@wordpress/a11y';
  * Internal dependencies
  */
 import RepeatSchedule from '@src/components/RepeatSchedule';
+import { printConfig } from '../../print-config';
 
 // A Proxy replaces only the two hooks, since the helpers need the real store.
 jest.mock( '@wordpress/data', () => {
@@ -151,9 +152,9 @@ jest.mock( '@wordpress/components', () => {
 		__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 		__experimentalText: ( { children, id } ) => <p id={ id }>{ children }</p>,
 		__experimentalInputControlSuffixWrapper: ( { children } ) => <span>{ children }</span>,
-		__experimentalNumberControl: ( { label, value, suffix, onChange } ) => (
+		__experimentalNumberControl: ( { label, max, value, suffix, onChange } ) => (
 			<span>
-				<input aria-label={ label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+				<input aria-label={ label } type="number" max={ max } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 				{ suffix }
 			</span>
 		),
@@ -300,6 +301,25 @@ describe( 'RepeatSchedule component', () => {
 		} );
 		expect( lastSaved().pattern ).not.toHaveProperty( 'times' );
 		expect( lastSaved().pattern ).not.toHaveProperty( 'duration' );
+	} );
+
+	it( 'keeps to the largest interval the server allows', () => {
+		mockEditor( { saved: { pattern: weekly } } );
+		render( <RepeatSchedule /> );
+
+		const type = ( value ) =>
+			fireEvent.change( screen.getByLabelText( 'Every how many weeks' ), { target: { value } } );
+
+		type( '5000' );
+		expect( lastSaved().pattern.interval ).toBe( 1000 );
+
+		cleanup();
+		printConfig( { repeatMaxInterval: 12 } );
+		render( <RepeatSchedule /> );
+
+		expect( screen.getByLabelText( 'Every how many weeks' ) ).toHaveAttribute( 'max', '12' );
+		type( '5000' );
+		expect( lastSaved().pattern.interval ).toBe( 12 );
 	} );
 
 	it( 'edits a draft\'s interval, weekdays and end date, without sending a time or length', () => {

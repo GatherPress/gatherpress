@@ -17,6 +17,7 @@ import {
 /* eslint-enable @wordpress/no-unsafe-wp-apis */
 import { useMemo } from '@wordpress/element';
 
+import { maxViewUnits } from '../utils/calendar-utils';
 import { calculateTargetDate, formatHeading } from '../utils/date-utils';
 import { useDateOffsetHelp } from '../hooks/use-date-offset-help';
 import { MonthPicker } from './month-picker';
@@ -28,12 +29,6 @@ import {
 	isSelectedDateSource,
 	isContextDateSource,
 } from '../utils/source-utils';
-
-const MAX_UNITS = {
-	month: 12,
-	week: 5,
-	day: 7,
-};
 
 /**
  * Resolves selection text for 'selected' source mode.
@@ -154,7 +149,7 @@ export function DateControls( {
 	onTimeGridChange,
 } ) {
 	const offsetHelp = useDateOffsetHelp( dateModifier, viewType );
-	const maxUnits = MAX_UNITS[ viewType ] || 12;
+	const maxUnits = maxViewUnits()[ viewType ] || maxViewUnits().month;
 
 	const isPostAnchored = isPostDateSource( dateRangeSource );
 	const isDefaultMode = ! isPostAnchored;
@@ -166,7 +161,7 @@ export function DateControls( {
 		( 'day' === viewType || 'week' === viewType ) && isDatetimeOrdered;
 
 	const handleViewTypeChange = ( newViewType ) => {
-		const newMax = MAX_UNITS[ newViewType ];
+		const newMax = maxViewUnits()[ newViewType ];
 		if ( Number( unitCount ) > newMax ) {
 			onUnitCountChange( newMax );
 		}

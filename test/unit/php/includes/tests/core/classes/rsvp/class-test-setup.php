@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Rsvp;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Rsvp as Rsvp_Block;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
@@ -34,6 +35,7 @@ use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use GatherPress\Core\Rsvp\Setup;
 use GatherPress\Core\Rsvp\Token;
 use GatherPress\Core\Rsvp\Waiting_List;
+use GatherPress\Core\Rsvp\Window_Offset;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -284,9 +286,36 @@ class Test_Setup extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'adjust_comments_number' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * The editor gets what the RSVP window's fields share with the server, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'                => 1,
+				'rsvpClosesBeforeMeta' => Rsvp::CLOSES_BEFORE_META,
+				'rsvpOpensBeforeMeta'  => Rsvp::OPENS_BEFORE_META,
+				'rsvpWindowMaxAmount'  => Window_Offset::MAX_AMOUNT,
+			),
+			Setup::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

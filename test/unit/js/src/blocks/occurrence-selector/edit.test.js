@@ -18,8 +18,8 @@ jest.mock( '@wordpress/blocks', () => ( { createBlocksFromInnerBlocksTemplate: (
 jest.mock( '@wordpress/components', () => ( {
 	Notice: ( { children } ) => <p>{ children }</p>,
 	PanelBody: ( { children } ) => <div>{ children }</div>,
-	RangeControl: ( { label, value, onChange } ) => (
-		<input type="number" aria-label={ label } value={ value } onChange={ ( e ) => onChange( Number( e.target.value ) ) } />
+	RangeControl: ( { label, max, value, onChange } ) => (
+		<input type="number" max={ max } aria-label={ label } value={ value } onChange={ ( e ) => onChange( Number( e.target.value ) ) } />
 	),
 	ToolbarButton: ( { text, onClick } ) => <button onClick={ onClick }>{ text }</button>,
 	ToolbarGroup: ( { children } ) => <div>{ children }</div>,
@@ -54,6 +54,7 @@ import Edit from '@src/blocks/occurrence-selector/edit';
 import { PATTERNS } from '@src/blocks/occurrence-selector/patterns';
 import { findEventPostById } from '@src/helpers/event';
 import { useOnReplace, useRestRecords } from '@src/helpers/rest';
+import { printConfig } from '../../../print-config';
 
 const date = ( day ) => ( { recurrence_id: `202701${ day }T190000`, timezone: 'UTC' } );
 const attributes = { numberOfOccurrences: 10, includePast: false };
@@ -94,6 +95,16 @@ describe( 'Occurrence Selector Edit', () => {
 			),
 		);
 		respond( {} );
+	} );
+
+	it.each( [
+		[ 'the server sends', { occurrenceMaxCount: 8 }, '8' ],
+		[ 'of its own on a page without the server\'s', {}, '50' ],
+	] )( 'offers up to the number of occurrences %s', ( name, values, most ) => {
+		printConfig( values );
+		renderEdit();
+
+		expect( screen.getByLabelText( 'Number of occurrences' ).max ).toBe( most );
 	} );
 
 	it( 'hands the event and its occurrences to its inner blocks', () => {

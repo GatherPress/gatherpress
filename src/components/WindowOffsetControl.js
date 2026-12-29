@@ -17,7 +17,7 @@ import { useState } from '@wordpress/element';
  * Internal dependencies
  */
 import { getFromConfig } from '../helpers/editor-settings';
-import { formatWindowOffset, MAX_AMOUNT, parseWindowOffset } from '../helpers/window-offset';
+import { formatWindowOffset, maxAmount, parseWindowOffset } from '../helpers/window-offset';
 
 /**
  * WindowOffsetControl component.
@@ -57,7 +57,7 @@ const WindowOffsetControl = ( { label, unitLabel, help, value, min = 1, onChange
 						label={ label }
 						value={ amount }
 						min={ min }
-						max={ MAX_AMOUNT }
+						max={ maxAmount() }
 						onChange={ ( next ) => {
 							// Kept for when the amount is cleared, which clears the stored unit too.
 							setChosenUnit( unit );

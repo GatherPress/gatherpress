@@ -204,8 +204,15 @@ test.describe( 'Recurring events', () => {
 
 		await openSchedule( page, event.eventId );
 
-		// The editor has the server's limit, for the schedule's year fields (#3246).
-		await expectSentConfig( page, { repeatMaxYear: 9000 } );
+		// The editor has the values the schedule shares with the server (#3246).
+		await expectSentConfig( page, {
+			repeatField: 'gatherpress_repeat',
+			repeatMaxDuration: 527040,
+			repeatMaxInterval: 1000,
+			repeatMaxYear: 9000,
+			repeatPublishedStatuses: [ 'publish', 'private' ],
+			repeatWeekdays: [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ],
+		} );
 
 		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Yearly' );
 
@@ -871,6 +878,79 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'a visitor finds each occurrence on the map of an event list at its own venue (#3191)', async ( { page, browser } ) => {
+		const suffix = Date.now();
+		const hall = await createVenue( requestUtils, { title: `Town Hall ${ suffix }`, address: '1 Main Street' } );
+
+		venueIds.push( hall.id );
+
+		const theater = await createVenue( requestUtils, {
+			title: `Theater ${ suffix }`,
+			address: '2 Stage Lane',
+			latitude: '41.2',
+		} );
+
+		venueIds.push( theater.id );
+		await seed( [], { content: VENUE_BLOCK } );
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { _gatherpress_venue: [ hall.termId ] },
+		} );
+
+		await test.step( 'the organizer holds the second occurrence somewhere else', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await openPanel( page, 'Venue settings' );
+
+			const picker = page.getByRole( 'combobox', { name: 'Choose a Venue' } );
+
+			await picker.click();
+			await picker.fill( `Theater ${ suffix }` );
+			await page.getByRole( 'option', { name: `Theater ${ suffix }` } ).click();
+			await publish( page );
+		} );
+
+		const attributes = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 3,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( attributes ) } --><div class="wp-block-query">
+<!-- wp:gatherpress/map {"showQueryLoop":true} /--></div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, '/' );
+
+		// The map's images come from an outside service, which the test doesn't need.
+		await visitor.route( /tile\.openstreetmap\.org/, ( route ) => route.abort() );
+		await visitor.goto( `/?page_id=${ pageId }` );
+
+		const links = visitor.locator( '.leaflet-popup' ).getByRole( 'link', { name: event.title } );
+		const expectOccurrences = async ( offsets ) => {
+			await expect( links ).toHaveText( offsets.map( ( offset ) => new RegExp( label( offset ) ) ) );
+
+			for ( const [ index, offset ] of offsets.entries() ) {
+				await expect( links.nth( index ) ).toHaveAttribute( 'href', new RegExp( `${ occurrenceUrl( offset ) }$` ) );
+			}
+		};
+
+		await visitor.getByRole( 'button', { name: event.title, exact: true } ).click();
+		await expectOccurrences( [ 7 ] );
+		await visitor.getByRole( 'button', { name: `${ event.title } and 1 more event`, exact: true } ).click();
+		await expectOccurrences( [ 0, 14 ] );
+	} );
+
 	test( "a member can't read the venue an organizer drafts for one occurrence", async ( { page, browser } ) => {
 		const title = `Back Room ${ Date.now() }`;
 		const room = await createVenue( requestUtils, { title, address: '3 Side Alley' } );
@@ -1007,6 +1087,11 @@ test.describe( 'Recurring events', () => {
 		const days = ( ( new Date( scheduleDay( 0 ).iso ) - new Date( today ) ) / ( 24 * 60 * 60 * 1000 ) ) + 4;
 
 		await openSchedule( page, event.eventId );
+		await expectSentConfig( page, {
+			rsvpClosesBeforeMeta: 'gatherpress_rsvp_closes_before',
+			rsvpOpensBeforeMeta: 'gatherpress_rsvp_opens_before',
+			rsvpWindowMaxAmount: 999,
+		} );
 		await openPanel( page, 'RSVP settings' );
 		await page.getByRole( 'combobox', { name: 'Opens: unit' } ).selectOption( { label: 'Days' } );
 		await page.getByRole( 'spinbutton', { name: 'Opens' } ).fill( String( days ) );
@@ -1032,6 +1117,15 @@ test.describe( 'Recurring events', () => {
 		} );
 		await page.goto( '/wp-admin/post-new.php?post_type=page' );
 		await page.waitForFunction( () => window.wp?.blocks?.getBlockType( 'gatherpress/calendar' ) );
+
+		// The editor has the values its blocks share with the server (#3246).
+		await expectSentConfig( page, {
+			calendarMaxEventDays: 366,
+			calendarMaxUnits: { month: 12, week: 5, day: 7 },
+			calendarWeekdays: [ 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday' ],
+			customFormat: '__gatherpress_custom__',
+			occurrenceMaxCount: 50,
+		} );
 
 		const calendar = await page.evaluate( () => {
 			const { createBlock, createBlocksFromInnerBlocksTemplate, serialize } = window.wp.blocks;

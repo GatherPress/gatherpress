@@ -7,20 +7,39 @@
 
 import { dateI18n, getSettings } from '@wordpress/date';
 import { select } from '@wordpress/data';
+import { getConfig } from '../../../helpers/config';
 
 // Re-export decomposed helpers so existing imports remain backward-compatible:
 export * from './grid-builder';
 export * from './block-sync-utils';
 
-export const WEEKDAY_SLUGS = [
-	'sunday',
-	'monday',
-	'tuesday',
-	'wednesday',
-	'thursday',
-	'friday',
-	'saturday',
-];
+/**
+ * The names of the days of the week, from Sunday (0) to Saturday (6), as the server sends them from `Week::DAY_SLUGS`.
+ *
+ * @since TBD
+ *
+ * @return {string[]} Lowercase English names.
+ */
+export const weekdaySlugs = () =>
+	getConfig( 'calendarWeekdays', [
+		'sunday',
+		'monday',
+		'tuesday',
+		'wednesday',
+		'thursday',
+		'friday',
+		'saturday',
+	] );
+
+/**
+ * The most units each view shows, as the server sends them from `Date_Range::MAX_UNITS`.
+ *
+ * @since TBD
+ *
+ * @return {{month: number, week: number, day: number}} The limits, by view type.
+ */
+export const maxViewUnits = () =>
+	getConfig( 'calendarMaxUnits', { month: 12, week: 5, day: 7 } );
 
 /**
  * Retrieves the start of week setting, syncing directly with PHP's setting.

@@ -16,8 +16,8 @@ jest.mock( '@src/helpers/datetime', () => ( {
 	removeNonTimePHPFormatChars: () => '',
 } ) );
 jest.mock( '@src/components/RsvpWindow', () => ( {
-	OPENS_BEFORE_META: 'gatherpress_rsvp_opens_before',
-	CLOSES_BEFORE_META: 'gatherpress_rsvp_closes_before',
+	opensBeforeMeta: () => 'gatherpress_rsvp_opens_before',
+	closesBeforeMeta: () => 'gatherpress_rsvp_closes_before',
 } ) );
 jest.mock( '@src/blocks/event-date/helpers', () => ( {
 	isTimezoneAppended: jest.fn( () => false ),

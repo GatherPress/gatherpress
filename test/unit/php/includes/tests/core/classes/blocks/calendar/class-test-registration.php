@@ -8,8 +8,12 @@
 
 namespace GatherPress\Tests\Core\Blocks\Calendar;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Calendar\Registration;
+use GatherPress\Core\Calendar\Date_Range;
+use GatherPress\Core\Calendar\Post_Organizer;
 use GatherPress\Core\Calendar\Query_Builder;
+use GatherPress\Core\Calendar\Week;
 use GatherPress\Tests\Base;
 use WP_Block;
 use WP_Block_Type_Registry;
@@ -69,9 +73,36 @@ class Test_Registration extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'skip_inner_blocks' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * The editor preview gets what it shares with the server, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'                => 1,
+				'calendarMaxEventDays' => Post_Organizer::MAX_EVENT_SPAN_DAYS,
+				'calendarMaxUnits'     => Date_Range::MAX_UNITS,
+				'calendarWeekdays'     => Week::DAY_SLUGS,
+			),
+			Registration::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

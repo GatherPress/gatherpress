@@ -13,14 +13,15 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import RsvpWindow, { CLOSES_BEFORE_META, OPENS_BEFORE_META } from '@src/components/RsvpWindow';
+import RsvpWindow, { closesBeforeMeta, opensBeforeMeta } from '@src/components/RsvpWindow';
+import { printConfig } from '../../print-config';
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
 	useSelect: jest.fn(),
 } ) );
 
-jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' } ) );
+jest.mock( '@src/helpers/repeat', () => ( { repeatField: () => 'gatherpress_repeat' } ) );
 
 jest.mock( '@src/helpers/datetime', () => ( {
 	createMomentWithTimezone: jest.requireActual( 'moment' ).tz,
@@ -99,8 +100,25 @@ describe( 'RsvpWindow component', () => {
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
+	it( 'saves to the meta keys the server sends', () => {
+		printConfig( { rsvpOpensBeforeMeta: 'opens_key', rsvpClosesBeforeMeta: 'closes_key' } );
+		mockEditor( null, { opens_key: '2*168', closes_key: '1*24' } );
+		render( <RsvpWindow /> );
+
+		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '3' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { opens_key: '3*168' } } );
+
+		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '2' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { closes_key: '2*24' } } );
+	} );
+
+	it( 'has the same meta keys without the server\'s values', () => {
+		expect( opensBeforeMeta() ).toBe( 'gatherpress_rsvp_opens_before' );
+		expect( closesBeforeMeta() ).toBe( 'gatherpress_rsvp_closes_before' );
+	} );
+
 	it( 'saves when an event that doesn\'t repeat opens', () => {
-		mockEditor( null, { [ OPENS_BEFORE_META ]: '2*168' } );
+		mockEditor( null, { [ opensBeforeMeta() ]: '2*168' } );
 		render( <RsvpWindow /> );
 
 		expect( screen.getByText( 'RSVP window' ) ).toBeInTheDocument();
@@ -110,11 +128,11 @@ describe( 'RsvpWindow component', () => {
 		).toBeInTheDocument();
 
 		fireEvent.change( screen.getByLabelText( 'Opens' ), { target: { value: '3' } } );
-		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ OPENS_BEFORE_META ]: '3*168' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ opensBeforeMeta() ]: '3*168' } } );
 	} );
 
 	it( 'shows each occurrence of a repeating event opening at once as an empty field', () => {
-		mockEditor( weekly, { [ OPENS_BEFORE_META ]: '' } );
+		mockEditor( weekly, { [ opensBeforeMeta() ]: '' } );
 		render( <RsvpWindow /> );
 
 		expect( screen.getByLabelText( 'Opens' ) ).toHaveValue( null );
@@ -124,7 +142,7 @@ describe( 'RsvpWindow component', () => {
 	} );
 
 	it( 'saves when an event closes, and 0 is a closing', () => {
-		mockEditor( null, { [ OPENS_BEFORE_META ]: '', [ CLOSES_BEFORE_META ]: '2*1' } );
+		mockEditor( null, { [ opensBeforeMeta() ]: '', [ closesBeforeMeta() ]: '2*1' } );
 		render( <RsvpWindow /> );
 
 		expect(
@@ -132,9 +150,9 @@ describe( 'RsvpWindow component', () => {
 		).toBeInTheDocument();
 
 		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '0' } } );
-		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ CLOSES_BEFORE_META ]: '0*1' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ closesBeforeMeta() ]: '0*1' } } );
 		fireEvent.change( screen.getByLabelText( 'Closes' ), { target: { value: '' } } );
-		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ CLOSES_BEFORE_META ]: '' } } );
+		expect( mockEditPost ).toHaveBeenLastCalledWith( { meta: { [ closesBeforeMeta() ]: '' } } );
 	} );
 
 	it.each( [
@@ -145,7 +163,7 @@ describe( 'RsvpWindow component', () => {
 		[ '', '2*24', false ],
 		[ '2*24', '', false ],
 	] )( 'opening %s and closing %s warns: %s', ( opens, closes, warns ) => {
-		mockEditor( null, { [ OPENS_BEFORE_META ]: opens, [ CLOSES_BEFORE_META ]: closes } );
+		mockEditor( null, { [ opensBeforeMeta() ]: opens, [ closesBeforeMeta() ]: closes } );
 		render( <RsvpWindow /> );
 
 		expect( screen.queryAllByRole( 'alert' ) ).toHaveLength( warns ? 1 : 0 );

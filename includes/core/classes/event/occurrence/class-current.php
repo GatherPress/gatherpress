@@ -199,11 +199,35 @@ final class Current {
 	 * @return mixed What the callback returns.
 	 */
 	public function with( int $post_id, ?Occurrence $occurrence, callable $callback ): mixed {
+		return $this->with_fields(
+			$post_id,
+			$occurrence ? self::from_occurrence( $occurrence ) : null,
+			$callback
+		);
+	}
+
+	/**
+	 * Run a callback while an event's current occurrence is the given fields, then put back what was set before.
+	 *
+	 * Like `with()`, for something that has a loop's row, whose fields
+	 * `from_post()` gives, or that reads the event itself whichever
+	 * occurrence is being shown.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                        $post_id    The event's post ID.
+	 * @param array<string, string>|null $occurrence The occurrence, keyed by `FIELDS`, an empty array for the event
+	 *                                               itself, or null to run the callback as it is.
+	 * @param callable                   $callback   The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with_fields( int $post_id, ?array $occurrence, callable $callback ): mixed {
 		if ( null === $occurrence ) {
 			return $callback();
 		}
 
-		$previous = $this->replace( $post_id, self::from_occurrence( $occurrence ) );
+		$previous = $this->replace( $post_id, $occurrence );
 
 		try {
 			return $callback();

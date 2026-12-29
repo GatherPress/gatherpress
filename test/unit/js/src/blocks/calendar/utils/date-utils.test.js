@@ -27,6 +27,7 @@ import {
 	formatHeading,
 	getSiteToday,
 } from '@src/blocks/calendar/utils/date-utils';
+import { printConfig } from '../../../../print-config';
 
 // The weekend days and the date separator come from the editor settings.
 jest.mock( '@wordpress/data', () => ( { select: jest.fn() } ) );
@@ -280,6 +281,16 @@ describe( 'calculatePostSpanUnits', () => {
 		expect(
 			calculatePostSpanUnits( 'day', '2026-10-01', '2026-10-20' ),
 		).toBe( 7 );
+	} );
+
+	it.each( [
+		[ 'day', 2 ],
+		[ 'week', 3 ],
+		[ 'month', 4 ],
+	] )( 'counts no more units of a %s view than the server allows', ( viewType, most ) => {
+		printConfig( { calendarMaxUnits: { day: 2, week: 3, month: 4 } } );
+
+		expect( calculatePostSpanUnits( viewType, '2026-01-01', '2027-06-01' ) ).toBe( most );
 	} );
 
 	it( 'counts a day with a daylight saving time change as one day', () => {
