@@ -172,6 +172,7 @@ final class Query_Builder {
 	 * `query-date` when it has none.
 	 *
 	 * @since 0.37.3
+	 * @since TBD    Checks the date with `Validate::date()`.
 	 *
 	 * @param mixed $query_id The Query block's queryId, or null when it has none.
 	 *
