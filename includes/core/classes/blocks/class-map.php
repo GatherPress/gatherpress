@@ -375,12 +375,7 @@ final class Map {
 		}
 
 		foreach ( $rows as $row ) {
-			// As the list shows the row, so an occurrence has its own venue, title and link.
-			$entry = Current::get_instance()->with_fields(
-				$row->ID,
-				Current::from_post( $row ),
-				static fn(): ?array => self::get_entry( $row->ID )
-			);
+			$entry = self::get_row_entry( $row );
 
 			if ( null === $entry ) {
 				continue;
@@ -413,6 +408,35 @@ final class Map {
 		}
 
 		return array_values( $markers );
+	}
+
+	/**
+	 * Gets a row's entry as the list shows the row, so an occurrence has its own venue, title and link.
+	 *
+	 * The row is the global post meanwhile, as in the list. Otherwise, on a preview of a
+	 * repeating event, its occurrences would link to the page's own plain URL.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $row The row.
+	 *
+	 * @return array{latitude: float, longitude: float, event: array<string, string>}|null The entry, or null for a
+	 *                                                                                     row that isn't mapped.
+	 */
+	private static function get_row_entry( WP_Post $row ): ?array {
+		$global = $GLOBALS['post'] ?? null;
+
+		$GLOBALS['post'] = $row; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			return Current::get_instance()->with_fields(
+				$row->ID,
+				Current::from_post( $row ),
+				static fn(): ?array => self::get_entry( $row->ID )
+			);
+		} finally {
+			$GLOBALS['post'] = $global; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 	}
 
 	/**

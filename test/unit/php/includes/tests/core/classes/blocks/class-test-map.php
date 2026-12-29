@@ -15,6 +15,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Pages;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
@@ -60,6 +61,7 @@ class Test_Map extends Base {
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'selections', array() );
 		Utility::set_and_get_hidden_property( Map::get_instance(), 'open_loops', array() );
+		Utility::set_and_get_hidden_property( Pages::get_instance(), 'base', null );
 
 		$static_dir = trailingslashit( wp_get_upload_dir()['basedir'] ) . Venue_Map::UPLOADS_SUBDIR;
 
@@ -403,15 +405,19 @@ class Test_Map extends Base {
 	 */
 	public function test_get_markers_maps_other_geotagged_posts_with_a_possible_location(): void {
 		$located = $this->mock->post( array( 'post_title' => 'Located' ) )->get();
+		$pole    = $this->mock->post( array( 'post_title' => 'Pole' ) )->get();
+		$beyond  = $this->mock->post( array( 'post_title' => 'Beyond' ) )->get();
 		$far_off = $this->mock->post( array( 'post_title' => 'Far off' ) )->get();
 		$garbled = $this->mock->post( array( 'post_title' => 'Garbled' ) )->get();
 
 		foreach ( array(
-			$located->ID => '13.4',
-			$far_off->ID => '200',
-			$garbled->ID => 'east',
-		) as $post_id => $longitude ) {
-			update_post_meta( $post_id, 'geo_latitude', '52.5' );
+			$located->ID => array( '52.5', '13.4' ),
+			$pole->ID    => array( '-90', '13.4' ),
+			$beyond->ID  => array( '-91', '13.4' ),
+			$far_off->ID => array( '52.5', '200' ),
+			$garbled->ID => array( '52.5', 'east' ),
+		) as $post_id => list( $latitude, $longitude ) ) {
+			update_post_meta( $post_id, 'geo_latitude', $latitude );
 			update_post_meta( $post_id, 'geo_longitude', $longitude );
 			update_post_meta( $post_id, 'geo_public', 1 );
 		}
@@ -426,7 +432,7 @@ class Test_Map extends Base {
 			)
 		);
 
-		$this->assertSame( array( 'Located' ), wp_list_pluck( $markers, 'label' ) );
+		$this->assertEqualsCanonicalizing( array( 'Located', 'Pole' ), wp_list_pluck( $markers, 'label' ) );
 	}
 
 	/**
@@ -1766,6 +1772,45 @@ class Test_Map extends Base {
 				$occurrence,
 				static fn(): array => $get_entry( $event_id )['event']
 			)
+		);
+	}
+
+	/**
+	 * On an editor's preview of a repeating event, whose own link stays plain, its occurrences on the map have theirs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_markers
+	 * @covers ::get_row_entry
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_links_occurrences_on_a_preview_of_their_event(): void {
+		$series = $this->make_series( $this->make_venue( '10', '20' ) );
+		$plain  = get_permalink( $series );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->go_to( add_query_arg( 'preview', 'true', $plain ) );
+		Pages::get_instance()->resolve();
+		the_post();
+
+		$page = get_post();
+		$urls = wp_list_pluck( $this->get_occurrence_markers()['10,20']['events'], 'url' );
+
+		$this->assertCount( 3, $urls );
+
+		foreach ( $urls as $week => $url ) {
+			$this->assertStringContainsString( $this->occurrence_key( $week ), $url );
+		}
+
+		$this->assertSame( $page, $GLOBALS['post'], 'The page has its own post back.' );
+		$this->assertSame( $plain, get_permalink(), 'The page keeps its plain link.' );
+
+		$row = clone $page;
+
+		$this->assertStringContainsString(
+			$this->occurrence_key( 0 ),
+			Utility::invoke_hidden_method( Map::get_instance(), 'get_row_entry', array( $row ) )['event']['url']
 		);
 	}
 
