@@ -37,7 +37,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/class-assets.php:847](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-assets.php#L847)
+- [includes/core/classes/class-assets.php:899](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/class-assets.php#L899)
 ```php
 apply_filters( 'gatherpress_asset_critical', $critical, $path, $name )
 ```

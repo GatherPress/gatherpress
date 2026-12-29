@@ -31,7 +31,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/blocks/class-rsvp-form.php:237](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-rsvp-form.php#L237)
+- [includes/core/classes/blocks/class-rsvp-form.php:254](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-rsvp-form.php#L254)
 ```php
 apply_filters( 'gatherpress_rsvp_form_accepts_submission', $signed, $post_id )
 ```
