@@ -54,8 +54,8 @@ final class Clock {
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeImmutable $start   The moment, in the timezone to count in, read from a local time. In the hour
-	 *                                   the clocks repeat, that is the first of the two.
+	 * @param DateTimeImmutable $start   The moment, in the timezone to count in, read from a local time. In an hour
+	 *                                   the clocks repeat, that is the one PHP picks, as it does for the end.
 	 * @param int               $minutes The minutes, zero or more.
 	 *
 	 * @return DateTimeImmutable The later moment, in the same timezone.

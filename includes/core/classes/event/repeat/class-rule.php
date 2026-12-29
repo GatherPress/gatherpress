@@ -747,7 +747,7 @@ final class Rule {
 
 		foreach ( $this->times as $time ) {
 			// Built from the local date and time, so PHP moves a time in a
-			// spring-forward gap to after it and picks the first of a repeated hour.
+			// spring-forward gap to after it and picks one of a repeated hour's two, by the timezone.
 			// A gap can put two showtimes at one instant with one ID; it is kept once below.
 			$start         = new DateTimeImmutable( $day . ' ' . $time, $this->timezone );
 			$end           = Clock::add_minutes( $start, $this->duration );

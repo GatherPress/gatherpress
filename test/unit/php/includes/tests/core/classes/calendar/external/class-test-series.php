@@ -675,6 +675,26 @@ class Test_Series extends Base {
 			array( '20290310T180000', '20291103T180000', '20300309T180000' ),
 			Series_Entry::all( $event )[0]->uneven_ids()
 		);
+
+		// Berlin's last one starts half an hour before midnight UTC, and ends an hour and a half later, not half an
+		// hour, since 2:00 am is when the clocks have gone back.
+		$berlin = new Event(
+			$this->series(
+				array(
+					'starts_on' => '2029-10-27',
+					'ends_on'   => '2030-10-27',
+					'rrule'     => 'FREQ=DAILY',
+					'times'     => array( '01:30' ),
+					'timezone'  => 'Europe/Berlin',
+					'duration'  => 30,
+				)
+			)
+		);
+
+		$this->assertSame(
+			array( '20291028T013000', '20301027T013000' ),
+			Series_Entry::all( $berlin )[0]->uneven_ids()
+		);
 	}
 
 	/**

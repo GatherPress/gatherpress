@@ -166,8 +166,9 @@ final class Series_Entry {
 		$until   = max( Occurrence_Index::get_instance()->horizon(), $rule->starts_on->modify( '+1 year' ) );
 		$changes = $rule->timezone->getTransitions(
 			$rule->starts_on->modify( '-1 day' )->getTimestamp(),
-			// An occurrence that starts before the end of the span can cross a change after it.
-			$until->modify( sprintf( '+%d minutes', $rule->duration ) )->getTimestamp()
+			// An occurrence that starts before the end of the span can cross a change after it. The day
+			// covers an hour the clocks repeat, which makes one longer than its rule's length.
+			$until->modify( sprintf( '+1 day +%d minutes', $rule->duration ) )->getTimestamp()
 		);
 		$ids = array();
 
