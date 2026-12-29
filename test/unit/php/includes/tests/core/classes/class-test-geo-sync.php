@@ -528,6 +528,22 @@ class Test_Geo_Sync extends Base {
 		$this->assertSame( $own, $shown( '20990105T190000' ) );
 		$this->assertSame( $own, $geo_sync->get_shown_location( $post_id ) );
 
+		// The event's own password counts too, though the occurrence's venue is public.
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( 0, $shown( '20990112T190000' )['geo_public'] );
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => '',
+			)
+		);
+		$this->assertSame( 1, $shown( '20990112T190000' )['geo_public'] );
+
 		wp_update_post(
 			array(
 				'ID'          => $theater['post']->ID,
@@ -536,6 +552,42 @@ class Test_Geo_Sync extends Base {
 		);
 
 		$this->assertSame( Geo_Sync::build_values( array(), false ), $shown( '20990112T190000' ) );
+	}
+
+	/**
+	 * A post of another type shows the location its author gave it, without a query to look for a venue.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_shown_location
+	 *
+	 * @return void
+	 */
+	public function test_get_shown_location_of_another_post(): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create();
+
+		update_post_meta( $post_id, 'geo_latitude', '10' );
+		update_post_meta( $post_id, 'geo_longitude', '20' );
+		update_post_meta( $post_id, 'geo_public', 1 );
+		get_post( $post_id );
+		get_post_meta( $post_id );
+
+		$queries  = $wpdb->num_queries;
+		$location = Geo_Sync::get_instance()->get_shown_location( $post_id );
+
+		$this->assertSame( $queries, $wpdb->num_queries );
+		$this->assertSame(
+			Geo_Sync::build_values(
+				array(
+					'latitude'  => '10',
+					'longitude' => '20',
+				),
+				true
+			),
+			$location
+		);
 	}
 
 	/**

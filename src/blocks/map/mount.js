@@ -69,20 +69,20 @@ function createAddressPopup( doc, address ) {
  * @since TBD
  *
  * @param {Document} doc    The wrapper's document.
- * @param {Object[]} events Events at this location, each with `title` and `url`, and `date` for an occurrence.
+ * @param {Object[]} events Events at this location, each with `title` and `url`, and a `label` with the date for an occurrence.
  *
  * @return {HTMLElement} A link per event.
  */
 function createPopup( doc, events ) {
 	const popup = doc.createElement( 'div' );
 
-	events.forEach( ( { title, url, date } ) => {
+	events.forEach( ( { title, url, label } ) => {
 		const line = doc.createElement( 'div' );
 		const link = doc.createElement( 'a' );
 
 		// Text and href are set as properties, never as HTML.
 		link.href = url;
-		link.textContent = date ? `${ title } – ${ date }` : title;
+		link.textContent = label || title;
 		line.appendChild( link );
 		popup.appendChild( line );
 	} );

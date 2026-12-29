@@ -452,7 +452,12 @@ final class Map {
 
 		// The occurrences of a repeating event mostly share a title, so the date tells them apart.
 		if ( Current::get_instance()->get( $post_id ) && get_post_meta( $post_id, Rules::META_KEY, false ) ) {
-			$event['date'] = ( new Event( $post_id ) )->get_display_datetime( 'start' );
+			$event['label'] = sprintf(
+				/* translators: 1: title of an event, 2: date and time of one of its occurrences. */
+				__( '%1$s – %2$s', 'gatherpress' ),
+				$event['title'],
+				( new Event( $post_id ) )->get_display_datetime( 'start' )
+			);
 		}
 
 		return array(

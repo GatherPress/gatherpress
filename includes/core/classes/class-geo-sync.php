@@ -455,9 +455,11 @@ final class Geo_Sync {
 	 * @return array<string, string|int> The values keyed by meta key, as `build_values()` gives them.
 	 */
 	public function get_shown_location( int $post_id ): array {
-		$shown = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $post_id );
+		// Another post, geotagged by its author, has no venue to look up, which would take a query for each.
+		$has_venue = post_type_supports( (string) get_post_type( $post_id ), Venue::ASSIGNMENT_SUPPORT );
+		$shown     = $has_venue ? Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $post_id ) : null;
 
-		if ( $this->get_own_venue( $post_id )?->ID !== $shown?->ID ) {
+		if ( $has_venue && $this->get_own_venue( $post_id )?->ID !== $shown?->ID ) {
 			return self::build_values(
 				self::get_public_information( $shown ),
 				self::is_event_public( get_post( $post_id ), $shown )

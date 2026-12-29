@@ -194,7 +194,7 @@ describe( 'map of a Query Loop\'s posts', () => {
 		const occurrences = [ 'January 4, 2027 7:00 pm', 'January 11, 2027 7:00 pm' ].map( ( date ) => ( {
 			title: 'Book club',
 			url: 'https://example.test/book-club',
-			date,
+			label: `Book club – ${ date }`,
 		} ) );
 
 		await init( { mapPlatform: 'osm', markers: [ { ...markers[ 1 ], events: occurrences }, markers[ 0 ] ] } );

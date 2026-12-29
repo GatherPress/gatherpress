@@ -37,6 +37,15 @@ use WP_REST_Response;
 class Test_Map extends Base {
 
 	/**
+	 * A time on the first day of a test's weekly series, once it is asked for.
+	 *
+	 * @since TBD
+	 *
+	 * @var int|null
+	 */
+	private ?int $first_day = null;
+
+	/**
 	 * Forgets the random picks a test stored on the singleton, and removes any
 	 * static map image a render left behind.
 	 *
@@ -1489,7 +1498,7 @@ class Test_Map extends Base {
 			( new Event( $series ) )->rules()->replace(
 				array(
 					array(
-						'starts_on' => gmdate( 'Y-m-d', strtotime( '+1 day' ) ),
+						'starts_on' => gmdate( 'Y-m-d', $this->first_day() ),
 						'rrule'     => 'FREQ=WEEKLY',
 						'times'     => array( '19:00' ),
 						'timezone'  => 'UTC',
@@ -1546,7 +1555,20 @@ class Test_Map extends Base {
 	 * @return string The recurrence ID.
 	 */
 	private function occurrence_key( int $week ): string {
-		return gmdate( 'Ymd', strtotime( '+' . ( 1 + 7 * $week ) . ' days' ) ) . 'T190000';
+		return gmdate( 'Ymd', $this->first_day() + $week * WEEK_IN_SECONDS ) . 'T190000';
+	}
+
+	/**
+	 * The first day of a weekly series, the same all through a test, even one that runs past midnight.
+	 *
+	 * @since TBD
+	 *
+	 * @return int A time on that day.
+	 */
+	private function first_day(): int {
+		$this->first_day ??= time() + DAY_IN_SECONDS;
+
+		return $this->first_day;
 	}
 
 	/**
@@ -1624,7 +1646,7 @@ class Test_Map extends Base {
 			$this->assertStringContainsStringIgnoringCase( $this->occurrence_key( $week ), $event['url'] );
 			$this->assertStringContainsString(
 				gmdate( 'F j, Y', strtotime( $this->occurrence_key( $week ) ) ),
-				$event['date'],
+				$event['label'],
 				'The date tells the occurrences apart.'
 			);
 		}
@@ -1732,6 +1754,19 @@ class Test_Map extends Base {
 			$get_entry( $event_id )
 		);
 		$this->assertNull( $get_entry( $this->make_event( 'Nowhere' ) ) );
+
+		// A list's row of a one-off event carries its date as an occurrence too.
+		$occurrence = ( new Event( $event_id ) )->occurrences()->primary();
+
+		$this->assertNotNull( $occurrence );
+		$this->assertArrayNotHasKey(
+			'label',
+			Current::get_instance()->with(
+				$event_id,
+				$occurrence,
+				static fn(): array => $get_entry( $event_id )['event']
+			)
+		);
 	}
 
 	/**
