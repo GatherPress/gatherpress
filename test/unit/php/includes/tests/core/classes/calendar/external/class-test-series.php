@@ -566,6 +566,81 @@ class Test_Series extends Base {
 	}
 
 	/**
+	 * An occurrence that a clock change makes longer or shorter has an entry of its own, with its own length.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::get_vevents
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::uneven_ids
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
+	 *
+	 * @return void
+	 */
+	public function test_clock_changes_during_an_occurrence(): void {
+		// Clocks in New York go forward on March 10, 2030, and back on November 3.
+		$row    = array(
+			'starts_on' => '2030-03-09',
+			'ends_on'   => '2030-11-30',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+			'times'     => array( '22:00' ),
+			'duration'  => 360,
+		);
+		$series = $this->series( $row );
+		$names  = array( 'DTSTART', 'DTEND', 'DURATION', 'RRULE', 'EXDATE', 'RECURRENCE-ID' );
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=America/New_York:20300309T220000',
+					'DURATION:PT21600S',
+					'RRULE:FREQ=WEEKLY;BYDAY=SA;UNTIL=20301201T045959Z',
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300309T220000',
+					'DURATION:PT18000S',
+					'RECURRENCE-ID;TZID=America/New_York:20300309T220000',
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20301102T220000',
+					'DURATION:PT25200S',
+					'RECURRENCE-ID;TZID=America/New_York:20301102T220000',
+				),
+			),
+			$this->vevents( $series, $names )
+		);
+
+		// A canceled one is only left out.
+		$this->set_status( $series, '20301102T220000', Status::STATUS_CANCELED );
+
+		$entries = $this->vevents( $series, $names );
+
+		$this->assertCount( 2, $entries );
+		$this->assertContains( 'EXDATE;TZID=America/New_York:20301102T220000', $entries[0] );
+
+		// Nothing to tell apart in a timezone without clock changes, at a time they miss, or all day.
+		$evens = array(
+			array( 'timezone' => 'Asia/Tokyo' ),
+			array( 'timezone' => '+05:30' ),
+			array(
+				'times'    => array( '19:00' ),
+				'duration' => 60,
+			),
+			array(
+				'is_all_day' => true,
+				'times'      => array(),
+				'duration'   => 1440,
+			),
+		);
+
+		foreach ( $evens as $changes ) {
+			$event = new Event( $this->series( array_merge( $row, $changes ) ) );
+
+			$this->assertSame( array(), Series_Entry::all( $event )[0]->uneven_ids(), wp_json_encode( $changes ) );
+		}
+	}
+
+	/**
 	 * A rule's own venue is its entry's location, read from an occurrence without a venue of its own.
 	 *
 	 * @since TBD

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Repeat\Clock;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -794,7 +795,7 @@ class Test_Rule extends Base {
 	}
 
 	/**
-	 * On a fall-back day, an ambiguous time uses its first instance and a duration counts elapsed time.
+	 * On a fall-back day, an ambiguous time uses its first instance and a duration counts time by the clock.
 	 *
 	 * @since TBD
 	 *
@@ -824,9 +825,99 @@ class Test_Rule extends Base {
 		$long  = $across->occurrences( $this->utc( '2026-10-31' ), $this->utc( '2026-11-02' ), 7, 'scheduled' )[0];
 
 		$this->assertSame( '01:30 EDT', $first->start->format( 'H:i T' ), 'The first of the repeated hour.' );
-		$this->assertSame( '01:00 EST', $first->end->format( 'H:i T' ), 'Thirty elapsed minutes later.' );
-		$this->assertSame( '01:30 EST', $long->end->format( 'H:i T' ), 'Two elapsed hours, not wall-clock hours.' );
-		$this->assertSame( 7200, $long->end->getTimestamp() - $long->start->getTimestamp() );
+		$this->assertSame( '02:00 EST', $first->end->format( 'H:i T' ), 'When the clock shows thirty minutes later.' );
+		$this->assertSame( '02:30 EST', $long->end->format( 'H:i T' ), 'Two hours by the clock, three elapsed.' );
+		$this->assertSame( 10800, $long->end->getTimestamp() - $long->start->getTimestamp() );
+	}
+
+	/**
+	 * Every occurrence ends at the same local time, also when the clocks change during the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences_on
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::add_minutes
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::minutes_between
+	 *
+	 * @dataProvider data_nights_the_clocks_change
+	 *
+	 * @param string   $starts_on The first date, a Saturday.
+	 * @param string[] $ends      The expected ends.
+	 *
+	 * @return void
+	 */
+	public function test_ends_at_the_same_time_after_a_clock_change( string $starts_on, array $ends ): void {
+		$sunday = $this->utc( $starts_on )->modify( '+1 day' )->format( 'Y-m-d' );
+		$rule   = $this->rule(
+			array(
+				'starts_on' => $starts_on,
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+				'times'     => array( '22:00' ),
+				'duration'  => Clock::minutes_between( $starts_on . ' 22:00:00', $sunday . ' 04:00:00' ),
+			)
+		);
+
+		$this->assertSame( 360, $rule->duration );
+		$this->assertSame(
+			$ends,
+			array_map(
+				static fn( Occurrence $o ): string => $o->end->format( 'Y-m-d H:i T' ),
+				$rule->occurrences( $this->utc( $starts_on ), $this->utc( $starts_on )->modify( '+16 days' ), 7, '' )
+			)
+		);
+	}
+
+	/**
+	 * Data provider for the nights the clocks change in New York.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: string[]}> The first date and the ends.
+	 */
+	public static function data_nights_the_clocks_change(): array {
+		return array(
+			'spring forward' => array(
+				'2027-03-13',
+				array( '2027-03-14 04:00 EDT', '2027-03-21 04:00 EDT', '2027-03-28 04:00 EDT' ),
+			),
+			'fall back'      => array(
+				'2027-11-06',
+				array( '2027-11-07 04:00 EST', '2027-11-14 04:00 EST', '2027-11-21 04:00 EST' ),
+			),
+		);
+	}
+
+	/**
+	 * An end the clocks skip is after the gap, and a start they skip keeps its length.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::add_minutes
+	 *
+	 * @return void
+	 */
+	public function test_ends_around_a_gap(): void {
+		$ends = array();
+
+		foreach ( array(
+			'22:30' => 240,
+			'02:45' => 30,
+		) as $time => $duration ) {
+			$rule = $this->rule(
+				array(
+					'starts_on' => '22:30' === $time ? '2027-03-13' : '2027-03-14',
+					'rrule'     => null,
+					'times'     => array( $time ),
+					'duration'  => $duration,
+				)
+			);
+
+			foreach ( $rule->occurrences( $this->utc( '2027-03-13' ), $this->utc( '2027-03-15' ), 7, '' ) as $found ) {
+				$ends[] = $found->start->format( 'H:i T' ) . ' - ' . $found->end->format( 'H:i T' );
+			}
+		}
+
+		$this->assertSame( array( '22:30 EST - 03:30 EDT', '03:45 EDT - 04:15 EDT' ), $ends );
 	}
 
 	/**
@@ -1239,7 +1330,7 @@ class Test_Rule extends Base {
 	 * @return void
 	 */
 	public function test_running_occurrence_across_spring_forward(): void {
-		// 23:30 EST on Mar 7 plus 24 elapsed hours ends at 00:30 EDT on Mar 9.
+		// From 23:30 EST on Mar 7 to 23:30 EDT on Mar 8, 03:30 on Mar 9 in UTC.
 		$rule = $this->rule(
 			array(
 				'starts_on' => '2026-03-07',
@@ -1248,10 +1339,10 @@ class Test_Rule extends Base {
 				'duration'  => 1440,
 			)
 		);
-		$now  = $this->utc( '2026-03-09 04:15' );
+		$now  = $this->utc( '2026-03-09 03:15' );
 
 		$this->assertSame( '20260307T233000', $rule->next_occurrence( $now, 7, 'scheduled' )->recurrence_id );
-		$this->assertSame( '20260307T233000', $this->keys( $rule, '2026-03-09 04:15', '2026-03-09 04:20' )[0] );
+		$this->assertSame( '20260307T233000', $this->keys( $rule, '2026-03-09 03:15', '2026-03-09 03:20' )[0] );
 	}
 
 	/**

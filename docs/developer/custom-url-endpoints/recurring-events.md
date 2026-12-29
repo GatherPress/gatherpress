@@ -162,6 +162,7 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
 | An occurrence canceled on its own | `EXDATE` | In the `VEVENT` it is left out of. |
 | An occurrence with other changes | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | `RECURRENCE-ID` is the start the rules give it. `DTSTART` and `DTEND` are its own dates, which differ when it moved. |
+| An occurrence that a clock change makes longer or shorter | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | An event from 10pm to 4am lasts five hours, not six, on the night the clocks go forward, and calendars give every date of an `RRULE` the same length. Written up to 12 months ahead. |
 
 An event that doesn't repeat is one `VEVENT` with its times in UTC, as before.
 

@@ -1087,6 +1087,34 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 
+	test( 'every occurrence ends at the same time when the clocks change during the first', async ( { browser } ) => {
+		// The night clocks in New York go forward: into the second Sunday of March.
+		const year = new Date().getUTCFullYear() + 1;
+		const sunday = 14 - ( ( new Date( Date.UTC( year, 2, 1 ) ).getUTCDay() + 6 ) % 7 );
+		const day = ( date ) => new Date( Date.UTC( year, 2, date ) ).toISOString().slice( 0, 10 );
+		const key = ( date ) => `${ day( date ).replaceAll( '-', '' ) }T220000`;
+
+		await seed( [], {
+			weekdays: [ 'SA' ],
+			dates: { start: `${ day( sunday - 1 ) } 22:00:00`, end: `${ day( sunday ) } 04:00:00` },
+		} );
+
+		const slug = event.title.toLowerCase().replaceAll( ' ', '-' );
+		const visitor = await view( browser, `/event/${ slug }/${ key( sunday - 1 ) }/` );
+
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+		await visitor.goto( `/event/${ slug }/${ key( sunday + 6 ) }/` );
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+
+		// Calendars get the usual six hours for the series, and five for that night.
+		const response = await visitor.request.get( new URL( '../ical/', visitor.url() ).href );
+		const [ , series, night ] = ( await response.text() ).split( 'BEGIN:VEVENT' );
+
+		expect( series ).toContain( 'DURATION:PT21600S' );
+		expect( night ).toContain( 'DURATION:PT18000S' );
+		expect( night ).toContain( `RECURRENCE-ID;TZID=America/New_York:${ key( sunday - 1 ) }` );
+	} );
+
 	test( "a visitor's calendar gets the whole series, or the one occurrence they download", async ( { page, browser } ) => {
 		await seed();
 

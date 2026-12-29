@@ -1025,6 +1025,39 @@ class Test_Field extends Base {
 	}
 
 	/**
+	 * An event's length counts time by the clock, also on the night the clocks change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 *
+	 * @return void
+	 */
+	public function test_request_dates_across_a_clock_change(): void {
+		foreach ( array(
+			'2027-03-13' => '2027-03-14',
+			'2027-11-06' => '2027-11-07',
+		) as $saturday => $sunday ) {
+			$request = new WP_REST_Request();
+
+			$request->set_param(
+				'meta',
+				array(
+					'gatherpress_datetime' => wp_json_encode(
+						array(
+							'dateTimeStart' => $saturday . ' 22:00:00',
+							'dateTimeEnd'   => $sunday . ' 04:00:00',
+							'timezone'      => 'America/New_York',
+						)
+					),
+				)
+			);
+
+			$this->assertSame( 360, ( new Repeat_Planner() )->request_dates( 0, $request )['duration'], $saturday );
+		}
+	}
+
+	/**
 	 * A started series with an end date can extend or clear it, and keeps its every-other-week cycle.
 	 *
 	 * @since TBD
