@@ -9,7 +9,7 @@ import {
 	it,
 	jest,
 } from '@jest/globals';
-import { getSettings, setSettings } from '@wordpress/date';
+import { date as formatSiteDate, getSettings, setSettings } from '@wordpress/date';
 
 /**
  * Internal dependencies.
@@ -929,6 +929,29 @@ describe( 'buildConsecutiveDays', () => {
 			'2026-11-01',
 		] );
 		expect( monthEnd[ 1 ].posts ).toEqual( [ { id: 1 } ] );
+	} );
+} );
+
+describe( 'today, in a site a day away from the machine', () => {
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it.each( [
+		[ 'a month', () => buildWeeks( 2026, 10, 0, 31 ) ],
+		[ 'weeks', () => buildConsecutiveWeeks( new Date( 2026, 9, 11 ), 2 ) ],
+		[ 'days', () => buildConsecutiveDays( new Date( 2026, 9, 14 ), 3 ) ],
+	] )( "is the site's day in %s", ( name, build ) => {
+		setSiteFarFromMachine();
+		jest.useFakeTimers();
+		// Noon on the machine, which 13 hours either way puts on another day.
+		jest.setSystemTime( new Date( 2026, 9, 15, 12 ) );
+
+		const siteToday = formatSiteDate( 'Y-m-d', new Date() );
+		const marked = build().flat().filter( ( { isToday } ) => isToday );
+
+		expect( siteToday ).not.toBe( '2026-10-15' );
+		expect( marked.map( ( { date } ) => date ) ).toEqual( [ siteToday ] );
 	} );
 } );
 

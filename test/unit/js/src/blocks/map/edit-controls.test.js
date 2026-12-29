@@ -192,6 +192,31 @@ describe( 'Map Edit controls', () => {
 		expect( saved.aspectRatio ).toBe( '2/1' );
 	} );
 
+	it( "resets its shape to the site's choice", () => {
+		mockSettings.mapAspectRatio = '16/9';
+		renderMap( { aspectRatio: '1/1' } );
+		const panel = () => screen.getByTestId( 'Aspect ratio' ).dataset;
+
+		expect( panel().changed ).toBe( 'true' );
+		expect( JSON.parse( panel().reset ).aspectRatio ).toBe( '16/9' );
+
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '16/9' );
+		expect( panel().changed ).toBe( 'false' );
+
+		// Without a shape of its own, the map has the plugin's, so it can still be reset.
+		change( 'Aspect ratio', 'custom' );
+		expect( panel().changed ).toBe( 'true' );
+	} );
+
+	it( "resets its shape to the plugin's when the site's choice isn't a shape", () => {
+		mockSettings.mapAspectRatio = 'wide';
+		renderMap( { aspectRatio: '1/1' } );
+
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '2/1' );
+	} );
+
 	it( 'keeps a height dragged past its limits within them', () => {
 		renderMap();
 
@@ -214,11 +239,11 @@ describe( 'Map Edit controls', () => {
 			mapZoomRange: { min: 3, max: 12 },
 		} );
 		mockVenue = {
-			meta: { ...hall, gatherpress_static_map: { osm: { '16x300x200xterrain': { url: 'https://example.test/sent.png' } } } },
+			meta: { ...hall, gatherpress_static_map: { osm: { '12x300x200xterrain': { url: 'https://example.test/sent.png' } } } },
 		};
 		renderMap( { aspectRatio: '', renderMode: 'static', scale: undefined, type: '' } );
 
-		// The image is found by the size and type the server made it with.
+		// The image is found by the zoom, size and type the server made it with.
 		expect( document.querySelector( 'img' ) ).toHaveAttribute( 'src', 'https://example.test/sent.png' );
 		expect( document.querySelector( 'img' ) ).toHaveStyle( { objectFit: 'fill' } );
 
@@ -263,6 +288,25 @@ describe( 'Map Edit controls', () => {
 			expect( img().alt ).toBe( 'Map of 1 Main Street' );
 			expect( screen.getByText( 'Regenerate map' ).disabled ).toBe( false );
 			expect( mockPolling.mock.lastCall[ 0 ] ).toMatchObject( { active: false, combo: null } );
+		} );
+
+		it.each( [
+			[ 'past the largest zoom', { zoom: 25 }, '20x600x300xroadmap', 20, 'roadmap' ],
+			[ 'below the smallest zoom', { zoom: 0 }, '1x600x300xroadmap', 1, 'roadmap' ],
+			[ "without a type, which has the site's", { type: '' }, '16x600x300xsatellite', 16, 'satellite' ],
+			[ 'with an unknown type', { type: 'moon' }, '16x600x300xroadmap', 16, 'roadmap' ],
+		] )( 'finds the image the server made for a map %s', ( name, attributes, key, zoom, mapType ) => {
+			mockSettings.mapType = 'satellite';
+			mockVenue.meta.gatherpress_static_map = {};
+			const { unmount } = renderStatic( attributes );
+
+			// Without the image, the editor asks for the one it will look for.
+			expect( mockPolling.mock.lastCall[ 0 ].combo ).toMatchObject( { key, zoom, mapType } );
+			unmount();
+
+			mockVenue.meta.gatherpress_static_map = { osm: { [ key ]: { url: 'https://example.test/found.png' } } };
+			renderStatic( attributes );
+			expect( img().src ).toBe( 'https://example.test/found.png' );
 		} );
 
 		it( 'names an image left from before the address was removed', () => {
