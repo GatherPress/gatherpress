@@ -202,13 +202,21 @@ final class Validate {
 	 * Validates whether the given datetime string parameter is in the valid 'Y-m-d H:i:s' format.
 	 *
 	 * @since 0.31.0
+	 * @since TBD    Overflowing values, such as month 13 or February 31, are rejected.
 	 *
 	 * @param string $param The datetime string to validate.
 	 *
 	 * @return bool True if the parameter is a valid datetime string, false otherwise.
 	 */
 	public static function datetime( string $param ): bool {
-		return (bool) DateTime::createFromFormat( 'Y-m-d H:i:s', $param );
+		$datetime = DateTime::createFromFormat( 'Y-m-d H:i:s', $param );
+		$errors   = DateTime::getLastErrors();
+
+		// createFromFormat() rolls overflowing values over to the next unit and
+		// only records a warning, so a non-false result is not enough on its own.
+		return false !== $datetime
+			&& ( false === $errors
+				|| ( 0 === $errors['warning_count'] && 0 === $errors['error_count'] ) );
 	}
 
 	/**

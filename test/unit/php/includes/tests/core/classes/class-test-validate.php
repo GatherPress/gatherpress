@@ -722,6 +722,18 @@ class Test_Validate extends Base {
 			Validate::datetime( 'invalid-datetime' ),
 			'Failed to assert completely invalid string.'
 		);
+		$this->assertFalse(
+			Validate::datetime( '2027-13-01 12:00:00' ),
+			'Failed to assert overflowing month is invalid datetime.'
+		);
+		$this->assertFalse(
+			Validate::datetime( '2027-01-01 25:00:00' ),
+			'Failed to assert overflowing hour is invalid datetime.'
+		);
+		$this->assertFalse(
+			Validate::datetime( '2027-02-31 12:00:00' ),
+			'Failed to assert overflowing day is invalid datetime.'
+		);
 	}
 
 	/**
