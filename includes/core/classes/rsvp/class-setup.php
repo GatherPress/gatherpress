@@ -177,6 +177,24 @@ final class Setup {
 		);
 		add_filter( 'parent_file', array( $this, 'highlight_admin_menu' ) );
 		add_filter( 'get_comments_number', array( $this, 'adjust_comments_number' ), 10, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send what the RSVP window's fields share with the server to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with these.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['rsvpClosesBeforeMeta'] = Rsvp::CLOSES_BEFORE_META;
+		$data['rsvpOpensBeforeMeta']  = Rsvp::OPENS_BEFORE_META;
+		$data['rsvpWindowMaxAmount']  = Window_Offset::MAX_AMOUNT;
+
+		return $data;
 	}
 
 	/**

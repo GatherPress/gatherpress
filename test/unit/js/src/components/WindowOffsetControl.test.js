@@ -14,6 +14,7 @@ import { useState } from '@wordpress/element';
  * Internal dependencies
  */
 import WindowOffsetControl from '@src/components/WindowOffsetControl';
+import { printConfig } from '../../print-config';
 
 jest.mock( '@src/helpers/editor-settings', () => ( {
 	getFromConfig: ( key ) => ( {
@@ -43,8 +44,8 @@ jest.mock( '@wordpress/components', () => {
 				) ) }
 			</select>
 		),
-		__experimentalNumberControl: ( { label, value, onChange } ) => (
-			<input aria-label={ label } type="number" value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
+		__experimentalNumberControl: ( { label, max, value, onChange } ) => (
+			<input aria-label={ label } type="number" max={ max } value={ value } onChange={ ( e ) => onChange( e.target.value ) } />
 		),
 	};
 } );
@@ -68,6 +69,13 @@ describe( 'WindowOffsetControl component', () => {
 			/>
 		);
 	};
+
+	it( 'stops at the largest amount the server sends', () => {
+		printConfig( { rsvpWindowMaxAmount: 50 } );
+		render( <Field initial="2*24" /> );
+
+		expect( screen.getByLabelText( 'Opens' ) ).toHaveAttribute( 'max', '50' );
+	} );
 
 	it( 'shows the amount and unit, and saves changes to either', () => {
 		render( <Field initial="2*168" /> );

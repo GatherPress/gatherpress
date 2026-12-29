@@ -8,6 +8,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
+import { getConfig } from '../helpers/config';
 import { repeatField } from '../helpers/repeat';
 import { getClosing, getOpening } from '../helpers/window-date';
 import WindowOffsetControl from './WindowOffsetControl';
@@ -15,20 +16,24 @@ import WindowOffsetControl from './WindowOffsetControl';
 /**
  * The event meta key for how long before the event, or each occurrence, RSVPs open.
  *
+ * The server sends it from `Rsvp::OPENS_BEFORE_META`.
+ *
  * @since TBD
  *
- * @type {string}
+ * @return {string} The key.
  */
-export const OPENS_BEFORE_META = 'gatherpress_rsvp_opens_before';
+export const opensBeforeMeta = () => getConfig( 'rsvpOpensBeforeMeta', 'gatherpress_rsvp_opens_before' );
 
 /**
  * The event meta key for how long before the event, or each occurrence, RSVPs close.
  *
+ * The server sends it from `Rsvp::CLOSES_BEFORE_META`.
+ *
  * @since TBD
  *
- * @type {string}
+ * @return {string} The key.
  */
-export const CLOSES_BEFORE_META = 'gatherpress_rsvp_closes_before';
+export const closesBeforeMeta = () => getConfig( 'rsvpClosesBeforeMeta', 'gatherpress_rsvp_closes_before' );
 
 /**
  * RsvpWindow component.
@@ -51,8 +56,8 @@ const RsvpWindow = () => {
 
 		return {
 			repeats: Boolean( editor.getEditedPostAttribute( repeatField() )?.pattern ),
-			opensBefore: meta?.[ OPENS_BEFORE_META ],
-			closesBefore: meta?.[ CLOSES_BEFORE_META ],
+			opensBefore: meta?.[ opensBeforeMeta() ],
+			closesBefore: meta?.[ closesBeforeMeta() ],
 			start: datetime.getDateTimeStart(),
 			timezone: datetime.getTimezone(),
 		};
@@ -87,7 +92,7 @@ const RsvpWindow = () => {
 							)
 					}
 					value={ opensBefore }
-					onChange={ ( value ) => editPost( { meta: { [ OPENS_BEFORE_META ]: value } } ) }
+					onChange={ ( value ) => editPost( { meta: { [ opensBeforeMeta() ]: value } } ) }
 				/>
 				<WindowOffsetControl
 					label={ __( 'Closes', 'gatherpress' ) }
@@ -105,7 +110,7 @@ const RsvpWindow = () => {
 					}
 					value={ closesBefore }
 					min={ 0 }
-					onChange={ ( value ) => editPost( { meta: { [ CLOSES_BEFORE_META ]: value } } ) }
+					onChange={ ( value ) => editPost( { meta: { [ closesBeforeMeta() ]: value } } ) }
 				/>
 				{ neverOpens && (
 					<Notice status="warning" isDismissible={ false }>
