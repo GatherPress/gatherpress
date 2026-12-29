@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Rsvp\Lock;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
@@ -175,6 +176,7 @@ final class Move_Observer {
 		// The entry can show another occurrence now, whose own changes are older, and a client ignores an entry
 		// whose sequence dropped.
 		self::mark_modified( $now->series_post_id );
+		Scheduler::get_instance()->sync_later( $now->series_post_id );
 	}
 
 	/**

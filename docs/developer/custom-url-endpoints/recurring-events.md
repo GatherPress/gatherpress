@@ -139,6 +139,10 @@ show that occurrence, and `Occurrence\Current::with()` runs code as of a given o
 The `gatherpress_event_datetimes_saved` action fires when an event's occurrences are
 saved.
 
+The `gatherpress_event_starting` and `gatherpress_event_ended` actions fire once for
+each occurrence of a series that isn't canceled, with its recurrence ID as the second argument.
+A series stays in `Scheduler::get_tracked_ids()` until its last occurrence ends.
+
 ## The iCal shape
 
 Each rule becomes **one repeating `VEVENT` per time of day**, not one `VEVENT`

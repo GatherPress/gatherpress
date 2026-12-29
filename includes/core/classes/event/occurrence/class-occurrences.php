@@ -414,6 +414,32 @@ final class Occurrences {
 	}
 
 	/**
+	 * The series' first occurrence, canceled or not, that starts after a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if none starts later, or the event doesn't repeat.
+	 */
+	public function next_start( DateTimeImmutable $moment ): ?Occurrence {
+		return $this->schedule()->next_start( $moment );
+	}
+
+	/**
+	 * The series' occurrence, canceled or not, that ends first among those that haven't ended by a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one has ended, or the event doesn't repeat.
+	 */
+	public function next_end( DateTimeImmutable $moment ): ?Occurrence {
+		return $this->schedule()->next_end( $moment );
+	}
+
+	/**
 	 * The first of the event's occurrences that starts on a date.
 	 *
 	 * @since TBD
