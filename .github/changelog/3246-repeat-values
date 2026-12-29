@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Recurring events: The Repeat schedule panel gets its longest length, weekdays and other values it shares with PHP from PHP, instead of a copy.

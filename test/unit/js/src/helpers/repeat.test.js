@@ -13,7 +13,6 @@ import { useSelect } from '@wordpress/data';
  * Internal dependencies
  */
 import {
-	REPEAT_FIELD,
 	dateFieldOrder,
 	defaultEndDate,
 	defaultPattern,
@@ -30,6 +29,7 @@ import {
 	monthlyLabel,
 	onOrdinalWeekday,
 	onWeekday,
+	repeatField,
 	summarize,
 	summarizeEarlier,
 	timeAndLength,
@@ -37,6 +37,7 @@ import {
 	tomorrowIn,
 	typedDate,
 	useIsStartedSeries,
+	weekdayCodes,
 	weekdayName,
 	weekdayOf,
 } from '@src/helpers/repeat';
@@ -279,6 +280,32 @@ describe( 'repeat helpers', () => {
 		expect( typedDate( { day: 1, month: 1, year: 9001 } ) ).toBeNull();
 	} );
 
+	it( 'reads weekdays, statuses and the field the server sends', () => {
+		const past = JSON.stringify( { dateTimeStart: '2020-01-10 19:00:00', timezone: 'UTC' } );
+
+		printConfig( {
+			repeatField: 'other_field',
+			repeatPublishedStatuses: [ 'live' ],
+			repeatWeekdays: [ '1', '2', '3', '4', '5', '6', '7' ],
+		} );
+
+		expect( repeatField() ).toBe( 'other_field' );
+		expect( hasStarted( 'live', past ) ).toBe( true );
+		expect( hasStarted( 'publish', past ) ).toBe( false );
+		expect( weekdayName( '5' ) ).toBe( 'Friday' );
+		expect( weekdayOf( '2026-12-11' ) ).toBe( '5' );
+	} );
+
+	it( 'has the same weekdays, statuses and field without the server\'s values', () => {
+		const past = JSON.stringify( { dateTimeStart: '2020-01-10 19:00:00', timezone: 'UTC' } );
+
+		expect( repeatField() ).toBe( 'gatherpress_repeat' );
+		expect( hasStarted( 'publish', past ) ).toBe( true );
+		expect( hasStarted( 'private', past ) ).toBe( true );
+		expect( hasStarted( 'draft', past ) ).toBe( false );
+		expect( weekdayCodes() ).toEqual( [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ] );
+	} );
+
 	it( 'joins a list for a sentence', () => {
 		expect( listOf( [] ) ).toBe( '' );
 		expect( listOf( [ 'Monday' ] ) ).toBe( 'Monday' );
@@ -380,12 +407,12 @@ describe( 'repeat helpers', () => {
 		const started = { status: 'publish', meta: { gatherpress_datetime: past } };
 
 		useSelect.mockImplementation( ( callback ) =>
-			callback( () => editor( { ...started, [ REPEAT_FIELD ]: { pattern: { frequency: 'WEEKLY' } } } ) ),
+			callback( () => editor( { ...started, [ repeatField() ]: { pattern: { frequency: 'WEEKLY' } } } ) ),
 		);
 		expect( useIsStartedSeries() ).toBe( true );
 
 		useSelect.mockImplementation( ( callback ) =>
-			callback( () => editor( started, { [ REPEAT_FIELD ]: { pattern: { frequency: 'DAILY' } } } ) ),
+			callback( () => editor( started, { [ repeatField() ]: { pattern: { frequency: 'DAILY' } } } ) ),
 		);
 		expect( useIsStartedSeries() ).toBe( true );
 

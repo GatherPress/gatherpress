@@ -11,7 +11,7 @@ import apiFetch from '@wordpress/api-fetch';
  * Internal dependencies
  */
 import { EVENT_REST_API } from '../../helpers/namespace';
-import { REPEAT_FIELD } from '../../helpers/repeat';
+import { repeatField } from '../../helpers/repeat';
 
 /**
  * The id of the notice, so a new count replaces it.
@@ -114,7 +114,7 @@ const UnfinishedRsvps = () => {
 	const { receiveEntityRecords } = useDispatch( 'core' );
 	const { unfinished, unsent, isFinishing, postId, postType } = useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
-		const saved = editor.getCurrentPostAttribute( REPEAT_FIELD );
+		const saved = editor.getCurrentPostAttribute( repeatField() );
 
 		return {
 			unfinished: saved?.unfinished_rsvps ?? 0,
@@ -152,7 +152,7 @@ const UnfinishedRsvps = () => {
 			speak( busyLabel );
 
 			const getSaved = () =>
-				registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ REPEAT_FIELD ];
+				registry.select( 'core' ).getEntityRecord( 'postType', postType, postId )?.[ repeatField() ];
 			const before = getSaved();
 
 			try {
@@ -203,7 +203,7 @@ const UnfinishedRsvps = () => {
 				// event's unsaved changes stay.
 				if ( before === getSaved() ) {
 					receiveEntityRecords( 'postType', postType, [
-						{ id: postId, [ REPEAT_FIELD ]: { ...before, ...left } },
+						{ id: postId, [ repeatField() ]: { ...before, ...left } },
 					] );
 				}
 			} catch ( error ) {

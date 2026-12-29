@@ -25,6 +25,8 @@ use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Rules as Repeat_Rules;
 use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
@@ -534,7 +536,7 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * The editor gets the latest year a repeating event's dates can be in, so it isn't stated twice.
+	 * The editor gets what the Repeat schedule panel shares with the server, so it isn't stated twice.
 	 *
 	 * @since TBD
 	 *
@@ -545,8 +547,12 @@ class Test_Setup extends Base {
 	public function test_add_script_config(): void {
 		$this->assertSame(
 			array(
-				'other'         => 1,
-				'repeatMaxYear' => Repeat_Year_Limit::MAX_YEAR,
+				'other'                   => 1,
+				'repeatField'             => Repeat_Field::FIELD,
+				'repeatMaxDuration'       => Repeat_Rule::MAX_DURATION,
+				'repeatMaxYear'           => Repeat_Year_Limit::MAX_YEAR,
+				'repeatPublishedStatuses' => Repeat_Rules::PUBLISHED_STATUSES,
+				'repeatWeekdays'          => Repeat_Rules::WEEKDAYS,
 			),
 			Setup::get_instance()->add_script_config( array( 'other' => 1 ) )
 		);

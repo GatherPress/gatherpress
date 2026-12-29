@@ -20,7 +20,7 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: jest.fn(),
 } ) );
 
-jest.mock( '@src/helpers/repeat', () => ( { REPEAT_FIELD: 'gatherpress_repeat' } ) );
+jest.mock( '@src/helpers/repeat', () => ( { repeatField: () => 'gatherpress_repeat' } ) );
 
 jest.mock( '@src/helpers/datetime', () => ( {
 	createMomentWithTimezone: jest.requireActual( 'moment' ).tz,

@@ -8,7 +8,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { REPEAT_FIELD } from '../helpers/repeat';
+import { repeatField } from '../helpers/repeat';
 import { getClosing, getOpening } from '../helpers/window-date';
 import WindowOffsetControl from './WindowOffsetControl';
 
@@ -50,7 +50,7 @@ const RsvpWindow = () => {
 		const datetime = select( 'gatherpress/datetime' );
 
 		return {
-			repeats: Boolean( editor.getEditedPostAttribute( REPEAT_FIELD )?.pattern ),
+			repeats: Boolean( editor.getEditedPostAttribute( repeatField() )?.pattern ),
 			opensBefore: meta?.[ OPENS_BEFORE_META ],
 			closesBefore: meta?.[ CLOSES_BEFORE_META ],
 			start: datetime.getDateTimeStart(),

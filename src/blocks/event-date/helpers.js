@@ -9,7 +9,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { createMomentWithTimezone } from '../../helpers/datetime';
 import { findEventPostById } from '../../helpers/event';
 import { getOccurrenceStatus } from '../../helpers/event-status';
-import { REPEAT_FIELD } from '../../helpers/repeat';
+import { repeatField } from '../../helpers/repeat';
 import { getViewerTimeLabel } from './viewer-time';
 
 /**
@@ -49,7 +49,7 @@ export function selectRepeatPattern( select, contextPostType, contextQueryId, po
 	const editor = select( 'core/editor' );
 
 	if ( undefined === contextQueryId && postId === editor?.getCurrentPostId() ) {
-		return editor.getEditedPostAttribute( REPEAT_FIELD )?.pattern ?? null;
+		return editor.getEditedPostAttribute( repeatField() )?.pattern ?? null;
 	}
 
 	const postType = contextPostType ?? editor?.getCurrentPostType();
@@ -59,7 +59,7 @@ export function selectRepeatPattern( select, contextPostType, contextQueryId, po
 		? findEventPostById( select, postId )
 		: select( 'core' ).getEntityRecord( 'postType', postType, postId );
 
-	return record?.[ REPEAT_FIELD ]?.pattern ?? null;
+	return record?.[ repeatField() ]?.pattern ?? null;
 }
 
 /**

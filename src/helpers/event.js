@@ -16,7 +16,7 @@ import { createMomentWithTimezone, getTimezone } from './datetime';
 import { getPostTypeLabel } from './editor';
 import { getVenueTaxonomy, getVenuePostType, getOnlineEventTermId } from './venue';
 import { findPublishedPostBySupport } from './post';
-import { REPEAT_FIELD } from './repeat';
+import { repeatField } from './repeat';
 import { EVENT_REST_API } from './namespace';
 
 /**
@@ -130,7 +130,7 @@ export function getShownOccurrence( context, eventId, inQueryLoop, selectFn = se
 
 	const event = selectFn( 'core' )?.getEntityRecord( 'postType', context?.postType, eventId );
 
-	return event?.[ REPEAT_FIELD ]?.pattern ? occurrence.recurrence_id : null;
+	return event?.[ repeatField() ]?.pattern ? occurrence.recurrence_id : null;
 }
 
 /**
@@ -545,7 +545,7 @@ export function hasValidEventId( selectFuncOrPostId = null, maybePostId = null, 
  * @return {boolean} True if the event has passed; false otherwise.
  */
 export function hasEventPast() {
-	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( REPEAT_FIELD );
+	const repeat = select( 'core/editor' )?.getCurrentPostAttribute?.( repeatField() );
 
 	if ( repeat?.pattern ) {
 		// By when its last occurrence ends, a moment that stays right in an editor left
