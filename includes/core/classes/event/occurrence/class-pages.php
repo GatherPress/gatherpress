@@ -18,6 +18,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Status as Event_Status;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_Post;
@@ -116,28 +117,20 @@ final class Pages {
 	/**
 	 * Route `/<slug>/<post>/<key>/` to the event, with the URL key, for every event post type.
 	 *
-	 * Saved rules that lack one, as after an update, are deleted so WordPress rebuilds them.
+	 * `Rewrite_Rules` has WordPress rebuild its saved rules when these change, as after an update.
 	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function add_rewrite_rules(): void {
-		$saved = get_option( 'rewrite_rules' );
-		$stale = false;
-
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
 			$object = get_post_type_object( $post_type );
 
 			foreach ( $object ? $this->rules( $object ) : array() as $regex => $query ) {
 				add_rewrite_rule( $regex, $query, 'top' );
-
-				$stale = $stale || ( is_array( $saved ) && ( $saved[ $regex ] ?? null ) !== $query );
+				Rewrite_Rules::get_instance()->track( $regex, $query );
 			}
-		}
-
-		if ( $stale ) {
-			delete_option( 'rewrite_rules' );
 		}
 	}
 

@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Calendar\External;
 use GatherPress\Core\Calendar\External\Endpoint;
 use GatherPress\Core\Calendar\External\Redirect;
 use GatherPress\Core\Calendar\External\Template;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -254,7 +255,7 @@ class Test_Endpoint extends Base {
 	}
 
 	/**
-	 * Coverage for maybe_flush_rewrite_rules method.
+	 * The endpoint's rule is tracked, and the saved rules are left for `Rewrite_Rules` to check.
 	 *
 	 * @covers ::maybe_flush_rewrite_rules
 	 *
@@ -279,48 +280,33 @@ class Test_Endpoint extends Base {
 			$types,
 			$reg_ex,
 		);
-		// Registration is no longer a constructor side effect — call init()
-		// explicitly so add_rewrite_rule() runs and the rule is present in
-		// the rebuilt rule set after flush_rewrite_rules() below.
 		$instance->init();
 
 		// Build the regular expression pattern and target URL for this endpoint.
 		$reg_ex_pattern = Utility::invoke_hidden_method( $instance, 'get_regex_pattern' );
 		$rewrite_url    = add_query_arg( $instance->get_rewrite_atts(), 'index.php' );
 
-		// First scenario: the rewrite_rules option holds a stale rule for this
-		// pattern (or no rule at all). maybe_flush_rewrite_rules() should
-		// delete the option so WP rebuilds the rules on the next request — the
-		// project moved off the custom `gatherpress_flush_rewrite_rules_flag`
-		// in favor of this lighter pattern (see Setup::schedule_rewrite_flush).
-		update_option( 'rewrite_rules', array( $reg_ex_pattern => 'stale-target' ) );
-		Utility::invoke_hidden_method( $instance, 'maybe_flush_rewrite_rules', array( $reg_ex_pattern, $rewrite_url ) );
-		$this->assertFalse(
-			get_option( 'rewrite_rules' ),
-			'rewrite_rules option should be deleted when the stored rule diverges from the desired target.'
-		);
+		$tracker = Rewrite_Rules::get_instance();
+		$before  = Utility::get_hidden_property( $tracker, 'rules' );
 
-		// Repopulate as if WP had flushed and re-saved.
-		flush_rewrite_rules( false );
-		$this->assertContains(
-			$reg_ex_pattern,
-			array_keys( get_option( 'rewrite_rules' ) ),
-			'GatherPress rewrite rule should be present after flush.'
-		);
-		$this->assertSame(
-			$rewrite_url,
-			get_option( 'rewrite_rules' )[ $reg_ex_pattern ],
-			'Stored target should match the freshly generated rewrite_url.'
-		);
+		try {
+			Utility::set_and_get_hidden_property( $tracker, 'rules', array() );
+			update_option( 'rewrite_rules', array( $reg_ex_pattern => 'stale-target' ) );
+			Endpoint::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
 
-		// Second scenario: the rewrite_rules option already matches the
-		// desired target. maybe_flush_rewrite_rules() should be a no-op.
-		Utility::invoke_hidden_method( $instance, 'maybe_flush_rewrite_rules', array( $reg_ex_pattern, $rewrite_url ) );
-		$this->assertSame(
-			$rewrite_url,
-			get_option( 'rewrite_rules' )[ $reg_ex_pattern ] ?? null,
-			'rewrite_rules option should be left untouched when the stored rule already matches.'
-		);
+			$this->assertSame(
+				array( $reg_ex_pattern => $rewrite_url ),
+				Utility::get_hidden_property( $tracker, 'rules' ),
+				'The rule is tracked, for Rewrite_Rules to check once all are added.'
+			);
+			$this->assertSame(
+				array( $reg_ex_pattern => 'stale-target' ),
+				get_option( 'rewrite_rules' ),
+				'Saved rules that differ are left alone, as another plugin may have changed them (#3216).'
+			);
+		} finally {
+			Utility::set_and_get_hidden_property( $tracker, 'rules', $before );
+		}
 	}
 
 	/**

@@ -1,0 +1,105 @@
+<?php
+/**
+ * Rebuilds the saved rewrite rules when GatherPress's own rules change.
+ *
+ * @package GatherPress\Core
+ * @since TBD
+ */
+
+namespace GatherPress\Core;
+
+// Exit if accessed directly.
+defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
+
+use GatherPress\Core\Traits\Singleton;
+
+/**
+ * Class Rewrite_Rules.
+ *
+ * GatherPress adds rewrite rules on every request, for the calendar endpoints
+ * and the occurrence pages. When those rules change, as after an update or a
+ * new event post type, WordPress's saved rules need rebuilding. This class
+ * collects the rules, hashes them once per request, and deletes the saved
+ * rules only when the hash differs from the one stored last time.
+ *
+ * Comparing the hash rather than the saved rules themselves means another
+ * plugin can rewrite GatherPress's rules before they are saved, such as a
+ * language prefix, without the saved rules being deleted on every request.
+ *
+ * @since TBD
+ */
+final class Rewrite_Rules {
+
+	/**
+	 * Enforces a single instance of this class.
+	 */
+	use Singleton;
+
+	/**
+	 * Option holding the hash of the rules the saved rewrite rules were last built with.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const HASH_OPTION = 'gatherpress_rewrite_rules_hash';
+
+	/**
+	 * The rules added on this request, as regex => query.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, string>
+	 */
+	protected array $rules = array();
+
+	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 */
+	protected function __construct() {
+		$this->setup_hooks();
+	}
+
+	/**
+	 * Set up hooks.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	protected function setup_hooks(): void {
+		// After init, when every rule is added, and before WordPress parses the request with the saved rules.
+		add_action( 'wp_loaded', array( $this, 'maybe_flush' ) );
+	}
+
+	/**
+	 * Record one of GatherPress's rewrite rules, to be checked once all are added.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $regex The rule's regular expression.
+	 * @param string $query The query it rewrites to.
+	 *
+	 * @return void
+	 */
+	public function track( string $regex, string $query ): void {
+		$this->rules[ $regex ] = $query;
+	}
+
+	/**
+	 * Delete the saved rewrite rules, so WordPress rebuilds them, if GatherPress's rules changed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function maybe_flush(): void {
+		$hash = md5( (string) wp_json_encode( $this->rules ) );
+
+		if ( get_option( self::HASH_OPTION ) !== $hash ) {
+			delete_option( 'rewrite_rules' );
+			update_option( self::HASH_OPTION, $hash, true );
+		}
+	}
+}

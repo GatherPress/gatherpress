@@ -15,6 +15,7 @@ namespace GatherPress\Core\Calendar\External;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Rewrite_Rules;
 use WP_Post_Type;
 use WP_Taxonomy;
 
@@ -367,15 +368,14 @@ class Endpoint {
 	}
 
 	/**
-	 * Checks if the rewrite rules need to be flushed and deletes them if necessary.
+	 * Records a rewrite rule, so the saved rules are rebuilt when it changes.
 	 *
-	 * This method checks if the generated rewrite rules already exist in the DB,
-	 * and if its rewrite URL matches the recently generated rewrite URL.
-	 * If any of this checks fail, the rewrite rules will be deleted and WordPress
-	 * will regenerate them.
+	 * `Rewrite_Rules` checks every recorded rule once per request, and deletes
+	 * the saved rules only when GatherPress's rules differ from last time.
 	 *
 	 * @since 0.34.0
-	 * @since TBD Public and static, so `Private_Feed` can share it.
+	 * @since TBD Public and static, so `Private_Feed` can share it. Records the rule
+	 *            rather than comparing it against the saved rules.
 	 *
 	 * @param  string $reg_ex_pattern The regular expression pattern for matching the custom endpoint URL structure.
 	 * @param  string $rewrite_url    The URL structure for handling matched requests via query vars.
@@ -383,13 +383,7 @@ class Endpoint {
 	 * @return void
 	 */
 	public static function maybe_flush_rewrite_rules( string $reg_ex_pattern, string $rewrite_url ): void {
-		$rules = get_option( 'rewrite_rules' );
-
-		// Without an array there are no saved rules to outdate. WordPress saves an empty string with
-		// plain permalinks, so deleting it would have it saved again on every request.
-		if ( is_array( $rules ) && ( $rules[ $reg_ex_pattern ] ?? null ) !== $rewrite_url ) {
-			delete_option( 'rewrite_rules' );
-		}
+		Rewrite_Rules::get_instance()->track( $reg_ex_pattern, $rewrite_url );
 	}
 
 	/**
