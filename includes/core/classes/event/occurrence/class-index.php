@@ -841,19 +841,25 @@ final class Index {
 	}
 
 	/**
-	 * Rebuild events. A failed rebuild doesn't stop the others.
+	 * Rebuild events for a build. A failed rebuild doesn't stop the others.
+	 *
+	 * An event whose rebuild throws, such as by a plugin's filter on the
+	 * occurrences, is listed for a retry and doesn't fail the build. The next
+	 * build would meet the same error, so the index would never be ready.
 	 *
 	 * @since TBD
 	 *
 	 * @param int[] $post_ids The events' post IDs.
 	 *
-	 * @return bool True if every rebuild was written.
+	 * @return bool True if every rebuild was written or threw, false if a query failed.
 	 */
 	protected function rebuild_all( array $post_ids ): bool {
 		$written = true;
 
 		foreach ( $post_ids as $post_id ) {
-			$written = $this->rebuild_rows( $post_id ) && $written;
+			$rebuilt = $this->attempt( $post_id, fn(): bool => $this->rebuild_rows( $post_id ) )
+				|| ( Index_Retries::all()[ $post_id ]['threw'] ?? false );
+			$written = $rebuilt && $written;
 		}
 
 		return $written;

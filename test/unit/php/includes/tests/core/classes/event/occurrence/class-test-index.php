@@ -1759,6 +1759,52 @@ class Test_Index extends Base {
 	}
 
 	/**
+	 * A build goes on past an event whose filter throws, and is published with that event listed for a retry.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild_all
+	 * @covers ::build_batch
+	 * @covers ::run_build
+	 *
+	 * @return void
+	 */
+	public function test_build_goes_on_past_a_throwing_filter(): void {
+		$index            = Occurrence_Index::get_instance();
+		list( $bad, $ok ) = $this->series( 2 );
+		$rows             = array( $this->rows( $bad ), $this->rows( $ok ) );
+		$throw            = static function ( array $occurrences, int $post_id ) use ( $bad ): array {
+			if ( $bad === $post_id ) {
+				throw new RuntimeException( 'The expansion failed.' );
+			}
+
+			return $occurrences;
+		};
+
+		$index->invalidate();
+		// phpcs:disable WordPress.PHP.IniSet.Risky -- Keeps the logged error out of the output, and is put back below.
+		$logged_to = (string) ini_set( 'error_log', '/dev/null' );
+		add_filter( 'gatherpress_event_occurrences', $throw, 10, 2 );
+
+		try {
+			$this->build( $index );
+		} finally {
+			remove_filter( 'gatherpress_event_occurrences', $throw );
+			ini_set( 'error_log', $logged_to );
+			// phpcs:enable WordPress.PHP.IniSet.Risky
+		}
+
+		$this->assertTrue( $index->is_ready(), 'Published.' );
+		$this->assertSame( $rows[1], $this->rows( $ok ), 'The event after it is indexed.' );
+		$this->assertSame( array( $bad ), array_keys( Index_Retries::all() ) );
+
+		$index->retry_failed();
+
+		$this->assertSame( $rows[0], $this->rows( $bad ), 'Right again once the filter works.' );
+		$this->assertSame( array(), Index_Retries::all() );
+	}
+
+	/**
 	 * A retry writes an event's past rows again too, since any of them can be missing.
 	 *
 	 * @since TBD
@@ -2091,13 +2137,16 @@ class Test_Index extends Base {
 		( new Event( $series ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2099-01-05' ) ) ) );
 
 		$ready_during = array();
-		$stop         = static function () use ( $index, &$ready_during ): array {
-			$ready_during[] = $index->is_ready();
+		$stop         = static function ( string $option ) use ( $index, &$ready_during ): void {
+			// The last batch deletes the cursor just before it publishes.
+			if ( Occurrence_Index::BUILD_OPTION === $option ) {
+				$ready_during[] = $index->is_ready();
 
-			throw new RuntimeException( 'The request stopped.' );
+				throw new RuntimeException( 'The request stopped.' );
+			}
 		};
 
-		add_filter( 'gatherpress_event_occurrences', $stop );
+		add_action( 'delete_option', $stop );
 
 		try {
 			$this->build( $index );
@@ -2105,7 +2154,7 @@ class Test_Index extends Base {
 			unset( $stopped );
 		}
 
-		remove_filter( 'gatherpress_event_occurrences', $stop );
+		remove_action( 'delete_option', $stop );
 
 		$this->assertSame( array( false ), $ready_during, 'Unready during the retry build.' );
 		$this->assertFalse( $index->is_ready(), 'Unready after it stopped.' );
