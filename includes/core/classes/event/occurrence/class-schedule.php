@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeInterface;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Repeat\Year_Limit;
 
 /**
  * Class Schedule.
@@ -179,16 +180,23 @@ final class Schedule {
 	 * @return Occurrence|null The occurrence, or null if there is none.
 	 */
 	public function next_start( DateTimeImmutable $now ): ?Occurrence {
-		$next = $this->next( $now );
-		$skip = array();
+		$found = array_filter( $this->moved, static fn( Occurrence $occurrence ): bool => $occurrence->start > $now );
+		$to    = Year_Limit::last_day()->modify( '+2 days' );
 
-		// One that is under way comes first, and few are at once.
-		while ( $next && $next->start <= $now ) {
-			$skip[] = strtolower( $next->recurrence_id );
-			$next   = $this->next( $now, $skip );
+		foreach ( $this->rules as $rule ) {
+			$from = $now;
+
+			// By start, since many long occurrences can be under way at once. Each step passes one that moved.
+			do {
+				$from = $from->modify( '+1 second' );
+				$next = $rule->starting( $from, $to, $this->post_id, $this->status, 1 )[0] ?? null;
+				$from = $next->start ?? $from;
+			} while ( $next && $this->is_passed( $next ) );
+
+			$found[] = $next;
 		}
 
-		return $next;
+		return self::merge( array_filter( $found ) )[0] ?? null;
 	}
 
 	/**

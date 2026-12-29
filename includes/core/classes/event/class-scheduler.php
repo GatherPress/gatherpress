@@ -204,6 +204,13 @@ final class Scheduler {
 			return;
 		}
 
+		// A schedule change saves both dates part way through, so a repeating event is read once it is done.
+		if ( $this->is_repeating( $object_id ) ) {
+			$this->sync_later( $object_id );
+
+			return;
+		}
+
 		$this->sync_event( $object_id, (string) get_post_status( $object_id ) );
 	}
 
@@ -416,7 +423,7 @@ final class Scheduler {
 		 * its start does not fire it.
 		 *
 		 * A repeating event fires it once for each occurrence, except those that
-		 * are canceled.
+		 * are canceled. A canceled event that doesn't repeat still fires it.
 		 *
 		 * @example
 		 * ```php
@@ -688,7 +695,8 @@ final class Scheduler {
 		 * or via the daily fallback tracking validator for any missed events.
 		 *
 		 * A repeating event fires it once for each occurrence, except those that are
-		 * canceled, so the event can still have occurrences to come.
+		 * canceled, so the event can still have occurrences to come. A canceled event
+		 * that doesn't repeat still fires it.
 		 *
 		 * Common use cases:
 		 * - Purging custom caches (object caches, external full-page or CDN/Varnish caches).
@@ -1030,7 +1038,10 @@ final class Scheduler {
 	/**
 	 * Drops a tracked ID that no longer belongs to its post type, or ends it if its event is past.
 	 *
+	 * Each run of a repeating event schedules the next, so one that was lost is scheduled again here.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Schedules a repeating event's next occurrence when its run was lost.
 	 *
 	 * @param int    $post_id   The tracked post ID.
 	 * @param string $post_type The post type it is tracked under.
@@ -1044,7 +1055,16 @@ final class Scheduler {
 			return;
 		}
 
-		if ( $this->is_valid_past_event( $post_id ) ) {
+		if ( $this->is_repeating( $post_id ) && $this->is_valid_future_event( $post_id ) ) {
+			$this->sync_event( $post_id, (string) get_post_status( $post_id ) );
+
+			return;
+		}
+
+		// WP-Cron still has a repeating event's last run, which would fire the action a second time.
+		$is_waiting = $this->is_repeating( $post_id ) && $this->runs( self::CRON_ACTION, $post_id );
+
+		if ( ! $is_waiting && $this->is_valid_past_event( $post_id ) ) {
 			// Once every occurrence of a repeating event has ended, the primary one is the last.
 			$last = $this->is_repeating( $post_id ) ? ( new Event( $post_id ) )->occurrences()->primary() : null;
 

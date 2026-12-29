@@ -1331,6 +1331,84 @@ class Test_Scheduler extends Base {
 	}
 
 	/**
+	 * The sweep schedules a running series whose runs were lost, without firing the action.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_tracked_id
+	 *
+	 * @return void
+	 */
+	public function test_sweep_restores_lost_runs(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '+2 hours' );
+		$post_id  = $this->series( $second );
+
+		wp_unschedule_hook( Scheduler::START_CRON_ACTION );
+		wp_unschedule_hook( Scheduler::CRON_ACTION );
+
+		$this->assertSame(
+			array(),
+			$this->fired( Scheduler::ENDED_ACTION, static fn() => $instance->sweep_ended_events() )
+		);
+		$this->assert_runs( $post_id, $second, $second );
+	}
+
+	/**
+	 * The sweep leaves a series' last end to the run WP-Cron still has for it, so it fires once.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_tracked_id
+	 *
+	 * @return void
+	 */
+	public function test_sweep_leaves_a_waiting_run(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-90 minutes' );
+		$post_id  = $this->series( $second, array( 'ends_on' => $second->format( 'Y-m-d' ) ) );
+		$args     = array( $post_id, $this->id( $second ) );
+
+		$instance->add_to_tracking( $post_id );
+		wp_schedule_single_event( time() - 1, Scheduler::CRON_ACTION, $args );
+
+		$this->assertSame(
+			array( $args ),
+			$this->fired(
+				Scheduler::ENDED_ACTION,
+				static function () use ( $instance, $args ): void {
+					$instance->sweep_ended_events();
+					$instance->handle_end_run( ...$args );
+				}
+			)
+		);
+	}
+
+	/**
+	 * A repeating event's date meta is read at the end of the request, once the schedule is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_datetime_meta_change
+	 *
+	 * @return void
+	 */
+	public function test_series_date_meta_waits_for_shutdown(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '+2 hours' );
+		$post_id  = $this->series( $second );
+
+		$instance->sync_pending();
+		wp_unschedule_hook( Scheduler::START_CRON_ACTION );
+		wp_unschedule_hook( Scheduler::CRON_ACTION );
+		$instance->handle_datetime_meta_change( 1, $post_id, Scheduler::START_META_KEY );
+		$this->assertSame( array(), $this->scheduled( Scheduler::START_CRON_ACTION, $post_id ) );
+
+		$instance->sync_pending();
+		$this->assert_runs( $post_id, $second, $second );
+	}
+
+	/**
 	 * A change made inside switch_to_blog() is scheduled on the site it was made on.
 	 *
 	 * @since TBD

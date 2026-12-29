@@ -266,6 +266,14 @@ class Test_Schedule extends Base {
 			);
 		}
 
+		$long = $this->schedule( array(), array( 'duration' => 60 * 24 * 30 ) );
+
+		$this->assertSame(
+			array( '20990209T190000 2099-02-09 19:00' ),
+			$this->starts( array( $long->next_start( $this->moment( '2099-02-02 19:00:00' ) ) ) ),
+			'After several that are under way.'
+		);
+
 		$occurrences = ( new Event( $this->mondays() ) )->occurrences();
 		$now         = $this->moment( '2099-01-05 19:30:00' );
 
