@@ -46,7 +46,7 @@ class Test_Index extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::LOCK_OPTION );
-		delete_option( Index_Retries::OPTION );
+		Index_Retries::clear();
 		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
 		wp_clear_scheduled_hook( Index_Retries::ACTION );
 		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
@@ -678,8 +678,8 @@ class Test_Index extends Base {
 
 		$this->assertSame( $full, $this->keys( $series ), 'A series without rows is rebuilt.' );
 
-		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$index->delete( $series );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$index->extend();
 
 		$this->assertSame( array(), $this->rows( $series ), 'Nothing is written before the index exists.' );
@@ -1713,7 +1713,6 @@ class Test_Index extends Base {
 	 *
 	 * @covers ::rebuild
 	 * @covers ::attempt
-	 * @covers ::retry
 	 * @covers ::retry_failed
 	 *
 	 * @return void
@@ -1752,6 +1751,8 @@ class Test_Index extends Base {
 		$this->assertTrue( Index_Retries::all()[ $series ]['threw'], 'Still listed.' );
 
 		$index->retry_failed();
+		$this->assertArrayHasKey( $series, Index_Retries::all(), 'Past the limit, left to the daily run.' );
+		$index->run_extend();
 
 		$this->assertSame( array(), Index_Retries::all() );
 		$this->assertSame( $rows, $this->rows( $series ), 'Right again once the filter works.' );
@@ -1811,10 +1812,62 @@ class Test_Index extends Base {
 	}
 
 	/**
+	 * Events past a full batch of retries are scheduled for the next run, and none once all are written.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::retry
+	 * @covers ::retry_failed
+	 *
+	 * @return void
+	 */
+	public function test_retries_go_on_past_a_batch(): void {
+		$index = Occurrence_Index::get_instance();
+
+		// Events deleted since, which only have rows to delete.
+		for ( $i = 0; $i <= Occurrence_Index::BATCH_SIZE; $i++ ) {
+			Index_Retries::add( 900000 + $i, false );
+		}
+
+		// As WP-Cron does before it runs the event.
+		wp_clear_scheduled_hook( Index_Retries::ACTION );
+		$index->retry_failed();
+
+		$this->assertCount( 1, Index_Retries::all() );
+		$this->assertIsInt( wp_next_scheduled( Index_Retries::ACTION ), 'The one left is scheduled.' );
+
+		wp_clear_scheduled_hook( Index_Retries::ACTION );
+		$index->retry_failed();
+
+		$this->assertSame( array(), Index_Retries::all() );
+		$this->assertFalse( wp_next_scheduled( Index_Retries::ACTION ) );
+	}
+
+	/**
+	 * Deleting an event before the index is built, when its table may not exist, runs no query on it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::delete
+	 *
+	 * @return void
+	 */
+	public function test_delete_before_the_index_is_built(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series( 1 )[0];
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$this->while_broken( 'DELETE FROM `' . Occurrence_Index::table() . '`', fn() => $index->delete( $series ) );
+
+		$this->assertSame( array(), Index_Retries::all(), 'No delete to fail.' );
+	}
+
+	/**
 	 * An event whose retries keep failing, or that can't be listed, has the whole index built again.
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::retry_failed
 	 * @covers ::retry
 	 * @covers ::attempt
 	 * @covers ::invalidate
@@ -1848,9 +1901,9 @@ class Test_Index extends Base {
 		$this->assertSame( array(), Index_Retries::all(), 'A build starts the list again.' );
 
 		// Without the list, nothing would retry the event.
-		add_filter( 'pre_update_option_' . Index_Retries::OPTION, '__return_false' );
+		add_filter( 'pre_update_option_' . Index_Retries::OPTION_PREFIX . $series, '__return_false' );
 		$this->while_broken( $table, fn() => $index->rebuild( $series ) );
-		remove_filter( 'pre_update_option_' . Index_Retries::OPTION, '__return_false' );
+		remove_filter( 'pre_update_option_' . Index_Retries::OPTION_PREFIX . $series, '__return_false' );
 		$this->assertFalse( $index->is_ready() );
 	}
 
@@ -2456,7 +2509,6 @@ class Test_Index extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::attempt
-	 * @covers ::retry
 	 * @covers ::start_build
 	 * @covers ::is_locked
 	 *
@@ -2471,16 +2523,17 @@ class Test_Index extends Base {
 			array( $series, static fn(): bool => $written )
 		);
 		$table   = 'DELETE FROM `' . Occurrence_Index::table() . '`';
-		$retry   = static fn() => Utility::invoke_hidden_method( $index, 'retry', array( $series ) );
 
 		$this->assertTrue( $attempt( true ) );
 		$this->assertSame( array(), Index_Retries::all() );
 		$this->assertFalse( $attempt( false ) );
 		$this->assertArrayHasKey( $series, Index_Retries::all() );
 
-		$this->while_broken( $table, $retry );
+		$this->while_broken( $table, array( $index, 'rebuild_pending' ) );
+		$this->assertSame( 0, Index_Retries::all()[ $series ]['retries'], 'The end of a request is not counted.' );
+		$this->while_broken( $table, array( $index, 'retry_failed' ) );
 		$this->assertSame( 1, Index_Retries::all()[ $series ]['retries'] );
-		$retry();
+		$index->retry_failed();
 		$this->assertSame( array(), Index_Retries::all() );
 
 		$this->assertFalse( Utility::invoke_hidden_method( $index, 'is_locked' ) );

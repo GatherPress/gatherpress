@@ -61,6 +61,9 @@ class Test_Index_Status extends Base {
 			unregister_post_type( 'unit_test_event' );
 		}
 
+		// A failed write leaves its event here, and the index outlives the test.
+		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
+
 		parent::tear_down();
 	}
 

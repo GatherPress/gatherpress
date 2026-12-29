@@ -300,7 +300,7 @@ final class Index {
 	 * It does the work itself in three cases. A site without events, such as a
 	 * new one, has nothing to wait for. Where WP-Cron doesn't fire, as in
 	 * WordPress Playground, the build is due for longer than `BUILD_OVERDUE`,
-	 * and each request then runs one batch. And a build that can't be
+	 * and a page view then runs one batch and schedules the next. And a build that can't be
 	 * scheduled would never run.
 	 *
 	 * Nothing happens while another request holds the lock, or for
@@ -940,38 +940,43 @@ final class Index {
 	}
 
 	/**
-	 * Rebuild an event, and count a failed retry if it is still listed after.
+	 * Retry the events whose writes failed, while they are within the limit.
 	 *
-	 * @since TBD
-	 *
-	 * @param int $post_id The event's post ID.
-	 *
-	 * @return void
-	 */
-	protected function retry( int $post_id ): void {
-		$this->rebuild( $post_id );
-
-		// Not tried again when this request ends.
-		unset( $this->pending[ get_current_blog_id() ][ $post_id ] );
-
-		if ( ! Index_Retries::count_failure( $post_id ) ) {
-			$this->invalidate();
-		}
-	}
-
-	/**
-	 * Retry the events whose writes failed, up to a batch of them.
-	 *
-	 * Hooked to `Index_Retries::ACTION`, and run by the daily run.
+	 * Hooked to `Index_Retries::ACTION`.
 	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function retry_failed(): void {
-		foreach ( array_slice( array_keys( Index_Retries::all() ), 0, self::BATCH_SIZE ) as $post_id ) {
-			$this->retry( $post_id );
+		$this->retry( array_keys( Index_Retries::due() ) );
+	}
+
+	/**
+	 * Rebuild listed events, up to a batch of them, and schedule the next retry if any are left.
+	 *
+	 * Only these retries count toward the limit, not one at the end of a
+	 * request, so several saves of an event in a short time don't use it up.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $post_ids The events' post IDs.
+	 *
+	 * @return void
+	 */
+	protected function retry( array $post_ids ): void {
+		foreach ( array_slice( $post_ids, 0, self::BATCH_SIZE ) as $post_id ) {
+			$this->rebuild( $post_id );
+
+			// Not tried again when this request ends.
+			unset( $this->pending[ get_current_blog_id() ][ $post_id ] );
+
+			if ( ! Index_Retries::count_failure( $post_id ) ) {
+				$this->invalidate();
+			}
 		}
+
+		Index_Retries::schedule();
 	}
 
 	/**
@@ -1084,7 +1089,7 @@ final class Index {
 			}
 
 			foreach ( array_keys( $post_ids ) as $post_id ) {
-				$this->retry( $post_id );
+				$this->rebuild( $post_id );
 			}
 
 			if ( $switched ) {
@@ -1219,7 +1224,8 @@ final class Index {
 		}
 
 		if ( 0 === $after ) {
-			$this->retry_failed();
+			// Those past the limit too, whose filter may have been fixed since.
+			$this->retry( array_keys( Index_Retries::all() ) );
 		}
 
 		$batch = $this->repeating( $after, true );
@@ -1359,7 +1365,8 @@ final class Index {
 	/**
 	 * Delete an event's rows.
 	 *
-	 * Hooked to `deleted_post`. Posts of types without event dates are skipped.
+	 * Hooked to `deleted_post`. Posts of types without event dates are skipped,
+	 * and so is an index that isn't built, whose table may not exist yet.
 	 *
 	 * @since TBD
 	 *
@@ -1369,7 +1376,10 @@ final class Index {
 	 * @return void
 	 */
 	public function delete( int $post_id, ?WP_Post $post = null ): void {
-		if ( ! post_type_supports( (string) get_post_type( $post ?? $post_id ), Event::SUPPORT ) ) {
+		if (
+			! post_type_supports( (string) get_post_type( $post ?? $post_id ), Event::SUPPORT )
+			|| ! $this->is_writable()
+		) {
 			return;
 		}
 
@@ -1493,7 +1503,6 @@ final class Index {
 		return $last ? min( $this->utc( 'today' ), $last ) : null;
 	}
 
-
 	/**
 	 * Where an event's rows end: the horizon, or just after its first occurrence starts if that is later.
 	 *
@@ -1513,7 +1522,6 @@ final class Index {
 			? max( $horizon, $first->setTimezone( new DateTimeZone( 'UTC' ) )->modify( '+1 second' ) )
 			: $horizon;
 	}
-
 
 	/**
 	 * A moment in UTC.

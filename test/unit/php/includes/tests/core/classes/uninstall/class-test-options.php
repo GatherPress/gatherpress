@@ -198,7 +198,7 @@ class Test_Options extends Base {
 			'The occurrence index build cursor is removed.'
 		);
 		$this->assertFalse( get_option( Occurrence_Index::EXTEND_OPTION ), 'The daily run note is removed.' );
-		$this->assertFalse( get_option( Index_Retries::OPTION ), 'The list of events to retry is removed.' );
+		$this->assertFalse( get_option( Index_Retries::OPTION_PREFIX . '1' ), 'The events to retry are removed.' );
 
 		$this->assertFalse(
 			get_option( Scheduler::OPTION_NAME ),

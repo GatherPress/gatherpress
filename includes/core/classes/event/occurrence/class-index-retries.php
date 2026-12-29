@@ -23,15 +23,16 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 final class Index_Retries {
 
 	/**
-	 * Option holding the listed events, by post ID.
+	 * Start of the name of a listed event's option, which its post ID completes.
 	 *
-	 * Each has `retries`, how many have failed, and `threw`, whether its last
+	 * An option per event, so requests that list different events at once
+	 * don't overwrite each other. Each has `retries`, how many by cron have failed, and `threw`, whether its last
 	 * failure was an error thrown rather than a query that failed.
 	 *
 	 * @since TBD
 	 * @var string
 	 */
-	const OPTION = 'gatherpress_occurrence_index_retries';
+	const OPTION_PREFIX = 'gatherpress_occurrence_index_retry_';
 
 	/**
 	 * Cron action that retries the listed events.
@@ -42,7 +43,7 @@ final class Index_Retries {
 	const ACTION = 'gatherpress_event_occurrence_index_retry';
 
 	/**
-	 * How many retries of an event can fail before the whole index is built again.
+	 * How many retries of an event by cron can fail before the whole index is built again.
 	 *
 	 * @since TBD
 	 * @var int
@@ -58,7 +59,7 @@ final class Index_Retries {
 	const DELAY = 5 * MINUTE_IN_SECONDS;
 
 	/**
-	 * The listed events, the one retried longest ago first.
+	 * The listed events, those with the fewest failed retries first, so events that keep failing don't hold up others.
 	 *
 	 * Read from the database, since other requests list events too.
 	 *
@@ -70,16 +71,39 @@ final class Index_Retries {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have changed it since this one cached its options.
-		$stored = $wpdb->get_var(
-			$wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, self::OPTION )
+		$rows   = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT option_name, option_value FROM %i WHERE option_name LIKE %s ORDER BY option_id',
+				$wpdb->options,
+				$wpdb->esc_like( self::OPTION_PREFIX ) . '%'
+			)
 		);
-		$events = maybe_unserialize( (string) $stored );
+		$events = array();
 
-		return is_array( $events ) ? $events : array();
+		foreach ( $rows as $row ) {
+			$events[ (int) substr( $row->option_name, strlen( self::OPTION_PREFIX ) ) ] = maybe_unserialize(
+				$row->option_value
+			);
+		}
+
+		uasort( $events, static fn( array $a, array $b ): int => $a['retries'] <=> $b['retries'] );
+
+		return $events;
 	}
 
 	/**
-	 * List an event whose write failed.
+	 * The listed events within the limit, which cron retries every `DELAY`. The daily run retries the others too.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int, array{retries: int, threw: bool}> The events, by post ID.
+	 */
+	public static function due(): array {
+		return array_filter( self::all(), static fn( array $event ): bool => $event['retries'] < self::LIMIT );
+	}
+
+	/**
+	 * List an event whose write failed, and schedule its retry.
 	 *
 	 * Its failed retries are kept if it is listed already, unless they failed
 	 * the other way: errors thrown don't count toward the limit for queries.
@@ -92,22 +116,39 @@ final class Index_Retries {
 	 * @return bool True if it is listed.
 	 */
 	public static function add( int $post_id, bool $threw ): bool {
-		$events = self::all();
-
-		if ( ( $events[ $post_id ]['threw'] ?? null ) === $threw ) {
+		if ( ( self::all()[ $post_id ]['threw'] ?? null ) === $threw ) {
 			return true;
 		}
 
-		$events[ $post_id ] = array(
-			'retries' => 0,
-			'threw'   => $threw,
+		$saved = self::save(
+			$post_id,
+			array(
+				'retries' => 0,
+				'threw'   => $threw,
+			)
 		);
 
-		return self::save( $events );
+		// Now rather than once the retry at the end of the request fails, which a request PHP stops never reaches.
+		self::schedule();
+
+		return $saved;
 	}
 
 	/**
-	 * Count a retry that failed, and schedule the next while the event is within the limit.
+	 * Schedule a retry while any listed event is within the limit.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public static function schedule(): void {
+		if ( self::due() && ! wp_next_scheduled( self::ACTION ) ) {
+			wp_schedule_single_event( time() + self::DELAY, self::ACTION );
+		}
+	}
+
+	/**
+	 * Count a retry that failed.
 	 *
 	 * An event whose retries throw stays listed past the limit, for the daily
 	 * run to retry: that is a plugin's error, and building the index again
@@ -120,8 +161,7 @@ final class Index_Retries {
 	 * @return bool True if it will be retried or isn't listed, false if the whole index has to be built again.
 	 */
 	public static function count_failure( int $post_id ): bool {
-		$events = self::all();
-		$event  = $events[ $post_id ] ?? null;
+		$event = self::all()[ $post_id ] ?? null;
 
 		if ( null === $event ) {
 			return true;
@@ -129,21 +169,7 @@ final class Index_Retries {
 
 		++$event['retries'];
 
-		// Moved to the end, so events that keep failing don't hold up the others.
-		unset( $events[ $post_id ] );
-		$events[ $post_id ] = $event;
-
-		$within = $event['retries'] < self::LIMIT;
-
-		if ( ! self::save( $events ) || ( ! $within && ! $event['threw'] ) ) {
-			return false;
-		}
-
-		if ( $within && ! wp_next_scheduled( self::ACTION ) ) {
-			wp_schedule_single_event( time() + self::DELAY, self::ACTION );
-		}
-
-		return true;
+		return self::save( $post_id, $event ) && ( $event['threw'] || $event['retries'] < self::LIMIT );
 	}
 
 	/**
@@ -156,10 +182,7 @@ final class Index_Retries {
 	 * @return void
 	 */
 	public static function remove( int $post_id ): void {
-		$events = self::all();
-
-		unset( $events[ $post_id ] );
-		self::save( $events );
+		delete_option( self::OPTION_PREFIX . $post_id );
 	}
 
 	/**
@@ -170,22 +193,25 @@ final class Index_Retries {
 	 * @return void
 	 */
 	public static function clear(): void {
-		delete_option( self::OPTION );
+		array_map( array( self::class, 'remove' ), array_keys( self::all() ) );
 	}
 
 	/**
-	 * Save the list.
+	 * Save a listed event.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<int, array{retries: int, threw: bool}> $events The events, by post ID.
+	 * @param int                              $post_id The event's post ID.
+	 * @param array{retries: int, threw: bool} $event   Its failed retries, and how it last failed.
 	 *
 	 * @return bool True if saved.
 	 */
-	private static function save( array $events ): bool {
-		// An update is compared with the cached copy, which another request may have changed since.
-		wp_cache_delete( self::OPTION, 'options' );
+	private static function save( int $post_id, array $event ): bool {
+		$option = self::OPTION_PREFIX . $post_id;
 
-		return $events ? update_option( self::OPTION, $events, false ) : delete_option( self::OPTION );
+		// An update is compared with the cached copy, which another request may have changed since.
+		wp_cache_delete( $option, 'options' );
+
+		return update_option( $option, $event, false );
 	}
 }
