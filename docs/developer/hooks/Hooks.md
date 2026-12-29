@@ -211,7 +211,7 @@
 ## class-scheduler.php
 
 - [`gatherpress_event_end_cache_keys`](gatherpress_event_end_cache_keys.md) Filters cache keys to invalidate when an event ends.
-- [`gatherpress_event_ended`](gatherpress_event_ended.md) This action is documented in includes/core/classes/event/class-scheduler.php
+- [`gatherpress_event_ended`](gatherpress_event_ended.md) Fires when an event reaches its end time.
 - [`gatherpress_event_starting`](gatherpress_event_starting.md) Fires when an event starts, for code that acts on it then.
 - [`gatherpress_event_upcoming_tracking_enabled`](gatherpress_event_upcoming_tracking_enabled.md) Filters whether the upcoming event IDs of every post type with event dates are tracked.
 
