@@ -8,9 +8,18 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Scheduler;
+use GatherPress\Core\Event\Status;
+use GatherPress\Core\Setup as Core_Setup;
 use GatherPress\Tests\Base;
+use GatherPress\Tests\Core\Event\Occurrence\Move_Fixture;
+use PMC\Unit_Test\Utility;
 use WP_Post;
 
 /**
@@ -20,13 +29,15 @@ use WP_Post;
  */
 class Test_Scheduler extends Base {
 
+	use Move_Fixture;
+
 	/**
 	 * Tear down after each test.
 	 *
 	 * @return void
 	 */
 	public function tear_down(): void {
-		wp_clear_scheduled_hook( Scheduler::CRON_ACTION );
+		wp_unschedule_hook( Scheduler::CRON_ACTION );
 		wp_unschedule_hook( Scheduler::START_CRON_ACTION );
 		wp_clear_scheduled_hook( Scheduler::SWEEP_ACTION );
 		remove_all_filters( 'gatherpress_event_end_cache_keys' );
@@ -110,13 +121,31 @@ class Test_Scheduler extends Base {
 				'type'     => 'action',
 				'name'     => Scheduler::ENDED_ACTION,
 				'priority' => 10,
-				'callback' => array( $instance, 'clear_scheduled_cron' ),
+				'callback' => array( $instance, 'handle_ended' ),
 			),
 			array(
 				'type'     => 'action',
-				'name'     => Scheduler::ENDED_ACTION,
+				'name'     => 'added_post_meta',
 				'priority' => 10,
-				'callback' => array( $instance, 'remove_from_tracking' ),
+				'callback' => array( $instance, 'handle_rule_meta_change' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'updated_post_meta',
+				'priority' => 10,
+				'callback' => array( $instance, 'handle_rule_meta_change' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'deleted_post_meta',
+				'priority' => 10,
+				'callback' => array( $instance, 'handle_rule_meta_change' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'shutdown',
+				'priority' => 10,
+				'callback' => array( $instance, 'sync_pending' ),
 			),
 			array(
 				'type'     => 'action',
@@ -832,5 +861,503 @@ class Test_Scheduler extends Base {
 		remove_action( Scheduler::STARTING_ACTION, $listener );
 
 		$this->assertSame( array( $upcoming ), $fired );
+	}
+
+	/**
+	 * A moment in UTC, to the minute as rules store times.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $moment The moment, relative to now.
+	 *
+	 * @return DateTimeImmutable The moment.
+	 */
+	private function minute( string $moment ): DateTimeImmutable {
+		$date = new DateTimeImmutable( $moment, new DateTimeZone( 'UTC' ) );
+
+		return $date->setTime( (int) $date->format( 'G' ), (int) $date->format( 'i' ) );
+	}
+
+	/**
+	 * A rule for an hour every week, whose second occurrence starts at a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable    $second When the second occurrence starts.
+	 * @param array<string, mixed> $row    Optional. Changes to the rule.
+	 *
+	 * @return array<string, mixed> The rule, as a meta row.
+	 */
+	private function weekly( DateTimeImmutable $second, array $row = array() ): array {
+		$first = $second->modify( '-7 days' );
+
+		return array_merge(
+			array(
+				'starts_on' => $first->format( 'Y-m-d' ),
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=' . strtoupper( substr( $first->format( 'D' ), 0, 2 ) ),
+				'times'     => array( $first->format( 'H:i' ) ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			),
+			$row
+		);
+	}
+
+	/**
+	 * A published, tracked weekly series whose second occurrence starts at a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable    $second When the second occurrence starts.
+	 * @param array<string, mixed> $row    Optional. Changes to its rule.
+	 *
+	 * @return int The event post ID.
+	 */
+	private function series( DateTimeImmutable $second, array $row = array() ): int {
+		add_filter( 'gatherpress_event_upcoming_tracking_enabled', '__return_true' );
+
+		// A published event can't be given occurrences in the past.
+		$post_id = $this->create_test_event( array( 'post_status' => 'draft' ) );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array( $this->weekly( $second, $row ) ) ) );
+		wp_publish_post( $post_id );
+
+		return $post_id;
+	}
+
+	/**
+	 * The recurrence ID of an occurrence that starts at a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start.
+	 *
+	 * @return string The recurrence ID.
+	 */
+	private function id( DateTimeImmutable $start ): string {
+		return $start->format( 'Ymd\THis' );
+	}
+
+	/**
+	 * Every scheduled run of a hook for an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $hook    The WP-Cron hook name.
+	 * @param int    $post_id The event post ID.
+	 *
+	 * @return array<int, array<int, mixed>> The timestamp and recurrence ID of each.
+	 */
+	private function scheduled( string $hook, int $post_id ): array {
+		return array_map(
+			static fn( array $run ): array => array( $run['timestamp'], $run['args'][1] ?? '' ),
+			Utility::invoke_hidden_method( Scheduler::get_instance(), 'runs', array( $hook, $post_id ) )
+		);
+	}
+
+	/**
+	 * Assert an event's only runs are for the start of one occurrence and the end of one, an hour long.
+	 *
+	 * @since TBD
+	 *
+	 * @param int               $post_id The event post ID.
+	 * @param DateTimeImmutable $start   When the next occurrence to start does.
+	 * @param DateTimeImmutable $ending  When the next occurrence to end starts.
+	 *
+	 * @return void
+	 */
+	private function assert_runs( int $post_id, DateTimeImmutable $start, DateTimeImmutable $ending ): void {
+		$this->assertSame(
+			array( array( $start->getTimestamp(), $this->id( $start ) ) ),
+			$this->scheduled( Scheduler::START_CRON_ACTION, $post_id ),
+			'The start run.'
+		);
+		$this->assertSame(
+			array( array( $ending->getTimestamp() + HOUR_IN_SECONDS + 1, $this->id( $ending ) ) ),
+			$this->scheduled( Scheduler::CRON_ACTION, $post_id ),
+			'The end run.'
+		);
+	}
+
+	/**
+	 * What an action fires with while a callback runs.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $action   The action.
+	 * @param callable $callback The callback.
+	 *
+	 * @return array<int, array<int, mixed>> The arguments of each call.
+	 */
+	private function fired( string $action, callable $callback ): array {
+		$fired    = array();
+		$listener = static function ( int $post_id, string $recurrence_id ) use ( &$fired ): void {
+			$fired[] = array( $post_id, $recurrence_id );
+		};
+
+		add_action( $action, $listener, 10, 2 );
+		$callback();
+		remove_action( $action, $listener );
+
+		return $fired;
+	}
+
+	/**
+	 * A series published after its first occurrence ended is tracked and scheduled for its next one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sync_event
+	 * @covers ::add_start_cron
+	 * @covers ::add_scheduled_cron
+	 * @covers ::schedule_occurrence
+	 * @covers ::is_repeating
+	 * @covers ::has_ended
+	 *
+	 * @return void
+	 */
+	public function test_series_published_after_first_occurrence(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '+2 hours' );
+		$post_id  = $this->series( $second );
+
+		$this->assertTrue( $instance->is_valid_future_event( $post_id ) );
+		$this->assertFalse( $instance->is_valid_past_event( $post_id ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'is_repeating', array( $post_id ) ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'has_ended', array( $post_id ) ) );
+		$this->assertSame( array( $post_id ), $instance->get_tracked_ids( Event::POST_TYPE ) );
+		$this->assert_runs( $post_id, $second, $second );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertSame( array(), $this->scheduled( Scheduler::START_CRON_ACTION, $post_id ), 'Unpublished.' );
+		$this->assertSame( array(), $this->scheduled( Scheduler::CRON_ACTION, $post_id ), 'Unpublished.' );
+		$this->assertSame( array(), $instance->get_tracked_ids( Event::POST_TYPE ), 'Unpublished.' );
+	}
+
+	/**
+	 * An occurrence's end fires the action for it, and the series goes on with the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_end_run
+	 * @covers ::handle_ended
+	 * @covers ::ended_since
+	 * @covers ::active_ids
+	 * @covers ::fire_ended
+	 * @covers ::now
+	 *
+	 * @return void
+	 */
+	public function test_handle_end_run_for_series(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-90 minutes' );
+		$first    = $second->modify( '-7 days' );
+		$third    = $second->modify( '+7 days' );
+		$post_id  = $this->series( $second );
+		$run      = fn( string $recurrence_id ): array => $this->fired(
+			Scheduler::ENDED_ACTION,
+			static fn() => $instance->handle_end_run( $post_id, $recurrence_id )
+		);
+
+		wp_cache_set( 'gatherpress_upcoming_events', array( $post_id ), 'gatherpress' );
+
+		$this->assertSame( array( array( $post_id, $this->id( $second ) ) ), $run( $this->id( $second ) ) );
+		$this->assert_runs( $post_id, $third, $third );
+		$this->assertSame( array( $post_id ), $instance->get_tracked_ids( Event::POST_TYPE ), 'Still tracked.' );
+		$this->assertFalse( wp_cache_get( 'gatherpress_upcoming_events', 'gatherpress' ) );
+
+		$this->assertSame(
+			array( array( $post_id, $this->id( $first ) ), array( $post_id, $this->id( $second ) ) ),
+			$run( $this->id( $first ) ),
+			'A run a week late covers the occurrence that ended meanwhile.'
+		);
+		$this->assertSame( array(), $run( $this->id( $third ) ), 'One that has not ended.' );
+		$this->assertSame( array(), $run( '20200101T000000' ), 'One the event does not have.' );
+	}
+
+	/**
+	 * A canceled occurrence fires neither action, and the series goes on with the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_start_run
+	 * @covers ::handle_end_run
+	 * @covers ::active_ids
+	 *
+	 * @return void
+	 */
+	public function test_canceled_occurrence_fires_nothing(): void {
+		$instance = Scheduler::get_instance();
+
+		foreach (
+			array(
+				array( '-90 minutes', Scheduler::ENDED_ACTION, 'handle_end_run' ),
+				array( '-10 minutes', Scheduler::STARTING_ACTION, 'handle_start_run' ),
+			) as list( $moment, $action, $method )
+		) {
+			$second  = $this->minute( $moment );
+			$post_id = $this->series( $second );
+			$run     = fn(): array => $this->fired(
+				$action,
+				fn() => $instance->$method( $post_id, $this->id( $second ) )
+			);
+
+			$this->assertCount( 1, $run(), 'Before it is canceled.' );
+
+			$override = get_post( Overrides::get_instance()->save( $post_id, $this->id( $second ) ) );
+
+			$this->assertTrue( Occurrence_Status::set( $override, Status::STATUS_CANCELED ) );
+			$this->assertSame( array(), $run() );
+			$this->assertCount( 1, $this->scheduled( Scheduler::START_CRON_ACTION, $post_id ), 'The next one.' );
+		}
+	}
+
+	/**
+	 * A series whose last occurrence ended is no longer tracked or scheduled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_end_run
+	 * @covers ::handle_ended
+	 * @covers ::sync_event
+	 * @covers ::has_ended
+	 * @covers ::sweep_tracked_id
+	 *
+	 * @return void
+	 */
+	public function test_last_occurrence_ended(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-90 minutes' );
+		$post_id  = $this->series( $second, array( 'ends_on' => $second->format( 'Y-m-d' ) ) );
+		$running  = $this->series( $second );
+		$expected = array( array( $post_id, $this->id( $second ) ) );
+
+		$this->assertTrue( $instance->is_valid_past_event( $post_id ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'has_ended', array( $post_id ) ) );
+		$this->assertSame( array( $running ), $instance->get_tracked_ids( Event::POST_TYPE ), 'Published too late.' );
+
+		foreach (
+			array(
+				'Its end run.' => fn() => $instance->handle_end_run( $post_id, $this->id( $second ) ),
+				'The sweep.'   => static fn() => $instance->sweep_ended_events(),
+			) as $message => $run
+		) {
+			$instance->add_to_tracking( $post_id );
+
+			$this->assertSame( $expected, $this->fired( Scheduler::ENDED_ACTION, $run ), $message );
+			$this->assertSame( array( $running ), $instance->get_tracked_ids( Event::POST_TYPE ), $message );
+			$this->assertSame( array(), $this->scheduled( Scheduler::START_CRON_ACTION, $post_id ), $message );
+			$this->assertSame( array(), $this->scheduled( Scheduler::CRON_ACTION, $post_id ), $message );
+		}
+	}
+
+	/**
+	 * An occurrence's start fires the action for it, and the series goes on with the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_start_run
+	 * @covers ::started_since
+	 * @covers ::fire_starting
+	 *
+	 * @return void
+	 */
+	public function test_handle_start_run_for_series(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-10 minutes' );
+		$third    = $second->modify( '+7 days' );
+		$post_id  = $this->series( $second );
+		$run      = fn( DateTimeImmutable $start ): array => $this->fired(
+			Scheduler::STARTING_ACTION,
+			fn() => $instance->handle_start_run( $post_id, $this->id( $start ) )
+		);
+		$expected = array( array( $post_id, $this->id( $second ) ) );
+
+		$this->assertSame( $expected, $run( $second ) );
+		$this->assert_runs( $post_id, $third, $second );
+		$this->assertSame( $expected, $run( $second->modify( '-7 days' ) ), 'One that has ended does not start.' );
+		$this->assertSame( array(), $run( $third ), 'One that has not started.' );
+		$this->assertSame( array(), $run( $second->modify( '+1 day' ) ), 'One the event does not have.' );
+	}
+
+	/**
+	 * The actions fire once with no recurrence ID for an event that doesn't repeat.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_start_run
+	 * @covers ::handle_end_run
+	 * @covers ::fire_starting
+	 * @covers ::fire_ended
+	 * @covers ::is_repeating
+	 *
+	 * @return void
+	 */
+	public function test_one_off_event_has_no_recurrence_id(): void {
+		$instance = Scheduler::get_instance();
+		$post_id  = $this->create_test_event();
+		$expected = array( array( $post_id, '' ) );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'is_repeating', array( $post_id ) ) );
+		$this->assertSame(
+			$expected,
+			$this->fired( Scheduler::STARTING_ACTION, static fn() => $instance->handle_start_run( $post_id ) )
+		);
+
+		update_post_meta( $post_id, Scheduler::POST_META_KEY, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) );
+		$this->assertSame(
+			$expected,
+			$this->fired( Scheduler::ENDED_ACTION, static fn() => $instance->handle_end_run( $post_id ) )
+		);
+	}
+
+	/**
+	 * Changing a published series' schedule, or removing it, schedules the event again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rule_meta_change
+	 * @covers ::sync_later
+	 * @covers ::sync_pending
+	 * @covers ::clear_runs
+	 * @covers ::runs
+	 *
+	 * @return void
+	 */
+	public function test_rule_change_schedules_again(): void {
+		$instance = Scheduler::get_instance();
+		$first    = $this->minute( '+3 days' );
+		$later    = $this->minute( '+5 days' );
+		$post_id  = $this->create_test_event();
+		$replace  = fn( array $rows ) => $this->assertTrue( ( new Event( $post_id ) )->rules()->replace( $rows ) );
+
+		$replace( array( $this->weekly( $first->modify( '+7 days' ) ) ) );
+		$instance->sync_pending();
+		$this->assert_runs( $post_id, $first, $first );
+
+		$replace( array( $this->weekly( $later->modify( '+7 days' ) ) ) );
+		$instance->sync_pending();
+		$this->assert_runs( $post_id, $later, $later );
+
+		$replace( array() );
+		$instance->sync_pending();
+		$this->assertSame(
+			array( array( $later->getTimestamp(), '' ) ),
+			$this->scheduled( Scheduler::START_CRON_ACTION, $post_id ),
+			'A one-off event has no recurrence ID.'
+		);
+
+		wp_unschedule_hook( Scheduler::START_CRON_ACTION );
+		$instance->handle_rule_meta_change( 1, $post_id, 'other' );
+		$instance->handle_rule_meta_change( 1, 0, Rules::META_KEY );
+		$instance->sync_later( $this->factory()->post->create() );
+		$instance->sync_pending();
+		$this->assertSame( array(), $this->scheduled( Scheduler::START_CRON_ACTION, $post_id ), 'Not noted.' );
+	}
+
+	/**
+	 * Moving the next occurrence moves its runs, which keep its recurrence ID.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sync_later
+	 * @covers ::sync_pending
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Observer::compare
+	 *
+	 * @return void
+	 */
+	public function test_moved_occurrence_schedules_again(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '+2 days' );
+		$moved    = $this->minute( '+3 days' );
+		$post_id  = $this->series( $second );
+
+		$instance->sync_pending();
+		$this->move(
+			$post_id,
+			$this->id( $second ),
+			$moved->format( 'Y-m-d H:i:s' ),
+			$moved->modify( '+2 hours' )->format( 'Y-m-d H:i:s' )
+		);
+		$instance->sync_pending();
+
+		$this->assertSame(
+			array( array( $moved->getTimestamp(), $this->id( $second ) ) ),
+			$this->scheduled( Scheduler::START_CRON_ACTION, $post_id )
+		);
+		$this->assertSame(
+			array( array( $moved->getTimestamp() + 2 * HOUR_IN_SECONDS + 1, $this->id( $second ) ) ),
+			$this->scheduled( Scheduler::CRON_ACTION, $post_id )
+		);
+	}
+
+	/**
+	 * A run that is due but hasn't run yet isn't lost when the series is scheduled again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::schedule_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_due_run_is_kept(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-90 minutes' );
+		$post_id  = $this->series( $second );
+		$due      = $second->getTimestamp() + HOUR_IN_SECONDS + 1;
+
+		wp_unschedule_hook( Scheduler::CRON_ACTION );
+		wp_schedule_single_event( $due, Scheduler::CRON_ACTION, array( $post_id, $this->id( $second ) ) );
+		$instance->sync_later( $post_id );
+		$instance->sync_pending();
+
+		$this->assertSame(
+			array( array( $due, $this->id( $second ) ) ),
+			$this->scheduled( Scheduler::CRON_ACTION, $post_id )
+		);
+
+		Utility::invoke_hidden_method( $instance, 'clear_runs', array( Scheduler::CRON_ACTION, $post_id ) );
+		Utility::invoke_hidden_method(
+			$instance,
+			'schedule_occurrence',
+			array( Scheduler::CRON_ACTION, null, $post_id, 1 )
+		);
+		$this->assertSame( array(), $this->scheduled( Scheduler::CRON_ACTION, $post_id ), 'No occurrence left.' );
+	}
+
+	/**
+	 * A change made inside switch_to_blog() is scheduled on the site it was made on.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::sync_pending
+	 *
+	 * @return void
+	 */
+	public function test_sync_pending_on_another_site(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '+2 hours' );
+		$site_id  = $this->factory()->blog->create();
+
+		switch_to_blog( $site_id );
+		// The plugin isn't network-active here, so the new site's tables are created as activation would.
+		Utility::invoke_hidden_method( Core_Setup::get_instance(), 'create_tables' );
+		$post_id = $this->series( $second );
+		wp_unschedule_hook( Scheduler::START_CRON_ACTION );
+		wp_unschedule_hook( Scheduler::CRON_ACTION );
+		restore_current_blog();
+
+		$instance->sync_pending();
+
+		switch_to_blog( $site_id );
+		$this->assert_runs( $post_id, $second, $second );
+		restore_current_blog();
 	}
 }

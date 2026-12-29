@@ -220,4 +220,58 @@ class Test_Schedule extends Base {
 		$this->assertNull( $empty->first() );
 		$this->assertNull( $empty->next( $this->moment( '2099-01-01' ) ) );
 	}
+
+	/**
+	 * The next start and the next end can be different occurrences, when some overlap.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_start
+	 * @covers ::next_end
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_start
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_end
+	 *
+	 * @return void
+	 */
+	public function test_next_start_and_end(): void {
+		// The second runs from an hour into the first until half an hour before it ends.
+		$schedule = $this->schedule(
+			array(
+				'20990105t190000' => array( '2099-01-05 10:00:00', '2099-01-05 14:00:00' ),
+				'20990112t190000' => array( '2099-01-05 11:00:00', '2099-01-05 13:30:00' ),
+			),
+			array( 'ends_on' => '2099-01-19' )
+		);
+		$first    = '20990105T190000 2099-01-05 10:00';
+		$second   = '20990112T190000 2099-01-05 11:00';
+		$third    = '20990119T190000 2099-01-19 19:00';
+
+		foreach (
+			array(
+				'2099-01-05 09:00:00' => array( $first, $second ),
+				'2099-01-05 10:00:00' => array( $second, $second ),
+				'2099-01-05 11:00:00' => array( $third, $second ),
+				'2099-01-05 13:30:01' => array( $third, $first ),
+				'2099-01-05 14:00:01' => array( $third, $third ),
+				'2099-01-19 19:30:00' => array( '', $third ),
+				'2099-01-19 20:00:01' => array( '', '' ),
+			) as $moment => $expected
+		) {
+			$now = $this->moment( $moment );
+
+			$this->assertSame(
+				$expected,
+				$this->starts( array( $schedule->next_start( $now ), $schedule->next_end( $now ) ) ),
+				$moment
+			);
+		}
+
+		$occurrences = ( new Event( $this->mondays() ) )->occurrences();
+		$now         = $this->moment( '2099-01-05 19:30:00' );
+
+		$this->assertSame(
+			array( '20990112T190000 2099-01-12 19:00', '20990105T190000 2099-01-05 19:00' ),
+			$this->starts( array( $occurrences->next_start( $now ), $occurrences->next_end( $now ) ) )
+		);
+	}
 }

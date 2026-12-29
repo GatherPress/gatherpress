@@ -170,6 +170,48 @@ final class Schedule {
 	}
 
 	/**
+	 * The first occurrence that starts after a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if there is none.
+	 */
+	public function next_start( DateTimeImmutable $now ): ?Occurrence {
+		$next = $this->next( $now );
+		$skip = array();
+
+		// One that is under way comes first, and few are at once.
+		while ( $next && $next->start <= $now ) {
+			$skip[] = strtolower( $next->recurrence_id );
+			$next   = $this->next( $now, $skip );
+		}
+
+		return $next;
+	}
+
+	/**
+	 * The occurrence that ends first among those that haven't ended by a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one has ended.
+	 */
+	public function next_end( DateTimeImmutable $now ): ?Occurrence {
+		$next = $this->next( $now );
+
+		// A shorter one can start later and end sooner, but only by starting before the first one ends.
+		$found = $next ? array( $next, ...$this->in_range( $now, $next->end, true ) ) : array();
+
+		usort( $found, static fn( Occurrence $a, Occurrence $b ): int => $a->end <=> $b->end );
+
+		return $found[0] ?? null;
+	}
+
+	/**
 	 * The last occurrence of each rule that ended before a moment, and every moved one that did, in start order.
 	 *
 	 * @since TBD

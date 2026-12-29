@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+The `gatherpress_event_starting` and `gatherpress_event_ended` actions now fire for every occurrence of a repeating event rather than only the first, with the occurrence's recurrence ID as a new second argument, so code that uses them runs more often for a repeating event. Canceled occurrences don't fire them. A repeating event also stays in the tracked upcoming event IDs until its last occurrence ends. One-off events work as before.

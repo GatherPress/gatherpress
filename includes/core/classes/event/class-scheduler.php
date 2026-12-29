@@ -8,7 +8,10 @@
 
 namespace GatherPress\Core\Event;
 
+use DateTimeImmutable;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
 
@@ -22,6 +25,9 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
  * starts, fires an action other code can hook. When an event concludes,
  * triggers cache invalidation and custom action hooks. Also optionally tracks upcoming event IDs per post type and
  * runs a daily fallback check.
+ *
+ * A repeating event starts and ends once per occurrence. Its runs are for its
+ * next occurrence, and each run schedules the one after.
  *
  * @since 0.37.0
  */
@@ -97,6 +103,14 @@ final class Scheduler {
 	const OPTION_NAME = 'gatherpress_event_upcoming_ids';
 
 	/**
+	 * Events whose schedule changed in this request, to schedule again at shutdown, by site ID.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, true>>
+	 */
+	private array $pending = array();
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since 0.37.0
@@ -117,11 +131,14 @@ final class Scheduler {
 		add_action( 'added_post_meta', array( $this, 'handle_datetime_meta_change' ), 10, 3 );
 		add_action( 'updated_postmeta', array( $this, 'handle_datetime_meta_change' ), 10, 3 );
 		add_action( 'before_delete_post', array( $this, 'handle_before_delete_post' ) );
-		add_action( self::START_CRON_ACTION, array( $this, 'handle_start_run' ) );
-		add_action( self::CRON_ACTION, array( $this, 'handle_end_run' ) );
+		add_action( 'added_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( $this, 'handle_rule_meta_change' ), 10, 3 );
+		add_action( 'shutdown', array( $this, 'sync_pending' ) );
+		add_action( self::START_CRON_ACTION, array( $this, 'handle_start_run' ), 10, 2 );
+		add_action( self::CRON_ACTION, array( $this, 'handle_end_run' ), 10, 2 );
 		add_action( self::ENDED_ACTION, array( $this, 'invalidate_caches' ) );
-		add_action( self::ENDED_ACTION, array( $this, 'clear_scheduled_cron' ) );
-		add_action( self::ENDED_ACTION, array( $this, 'remove_from_tracking' ) );
+		add_action( self::ENDED_ACTION, array( $this, 'handle_ended' ) );
 		add_action( self::SWEEP_ACTION, array( $this, 'sweep_ended_events' ) );
 		// Priority 11: the event post types register on init at 10, and the check reads them.
 		add_action( 'init', array( $this, 'schedule_sweep' ), 11 );
@@ -191,6 +208,71 @@ final class Scheduler {
 	}
 
 	/**
+	 * Notes an event to schedule again when its repeat rules change.
+	 *
+	 * @since TBD
+	 *
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP post meta hook signature.
+	 *
+	 * @param mixed  $meta_id   The meta ID, or IDs when deleted.
+	 * @param int    $object_id Post ID.
+	 * @param string $meta_key  Metadata key.
+	 *
+	 * @return void
+	 */
+	public function handle_rule_meta_change( mixed $meta_id, int $object_id, string $meta_key ): void {
+		if ( $object_id && Rules::META_KEY === $meta_key ) {
+			$this->sync_later( $object_id );
+		}
+	}
+
+	/**
+	 * Schedules an event again at the end of the request.
+	 *
+	 * A schedule change writes a row per rule and moves occurrences after
+	 * them, all in a transaction it can undo, so the event is read once it is done.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return void
+	 */
+	public function sync_later( int $post_id ): void {
+		$this->pending[ get_current_blog_id() ][ $post_id ] = true;
+	}
+
+	/**
+	 * Schedules the events whose schedule changed in this request.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function sync_pending(): void {
+		$current       = get_current_blog_id();
+		$pending       = $this->pending;
+		$this->pending = array();
+
+		foreach ( $pending as $site_id => $post_ids ) {
+			// The schedule may have been written inside switch_to_blog().
+			$switched = $site_id !== $current;
+
+			if ( $switched ) {
+				switch_to_blog( $site_id );
+			}
+
+			foreach ( array_filter( array_keys( $post_ids ), array( $this, 'is_event' ) ) as $post_id ) {
+				$this->sync_event( $post_id, (string) get_post_status( $post_id ) );
+			}
+
+			if ( $switched ) {
+				restore_current_blog();
+			}
+		}
+	}
+
+	/**
 	 * Schedules and tracks the start and end of a published upcoming event, or clears them otherwise.
 	 *
 	 * @since 0.37.0
@@ -238,15 +320,25 @@ final class Scheduler {
 	 * Schedules a single WP-Cron event for an event's start time.
 	 *
 	 * Clears any earlier run first, so a changed start moves it. Nothing is
-	 * scheduled once the start has passed.
+	 * scheduled once the start has passed. For a repeating event, that is the
+	 * start of the next occurrence to start.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Schedules a repeating event's next occurrence.
 	 *
 	 * @param int $post_id The event post ID to schedule.
 	 *
 	 * @return void
 	 */
 	public function add_start_cron( int $post_id ): void {
+		if ( $this->is_repeating( $post_id ) ) {
+			$next = ( new Event( $post_id ) )->occurrences()->next_start( self::now() );
+
+			$this->schedule_occurrence( self::START_CRON_ACTION, $next, $post_id, (int) $next?->start->getTimestamp() );
+
+			return;
+		}
+
 		$this->clear_start_cron( $post_id );
 
 		$start_date      = get_post_meta( $post_id, self::START_META_KEY, true );
@@ -271,23 +363,50 @@ final class Scheduler {
 	 * @return void
 	 */
 	public function clear_start_cron( int $post_id ): void {
-		wp_clear_scheduled_hook( self::START_CRON_ACTION, array( $post_id ) );
+		$this->clear_runs( self::START_CRON_ACTION, $post_id );
 	}
 
 	/**
 	 * Handles the WP-Cron execution at an event's start time.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Handles an occurrence of a repeating event, and schedules the next one.
 	 *
-	 * @param int $post_id The ID of the event that is starting.
+	 * @param int    $post_id       The ID of the event that is starting.
+	 * @param string $recurrence_id The recurrence ID of the occurrence that is starting, for a repeating event.
 	 *
 	 * @return void
 	 */
-	public function handle_start_run( int $post_id ): void {
+	public function handle_start_run( int $post_id, string $recurrence_id = '' ): void {
 		if ( 'publish' !== get_post_status( $post_id ) || ! $this->is_valid_future_event( $post_id ) ) {
 			return;
 		}
 
+		$starting = array( '' );
+
+		if ( $this->is_repeating( $post_id ) ) {
+			$starting = $this->started_since( $post_id, $recurrence_id );
+
+			// Before the action, so a listener that fails doesn't stop the occurrences after this one.
+			$this->sync_event( $post_id, 'publish' );
+		}
+
+		foreach ( $starting as $starting_id ) {
+			$this->fire_starting( $post_id, $starting_id );
+		}
+	}
+
+	/**
+	 * Fires the action for an event, or one of its occurrences, that is starting.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID, or an empty string for a one-off event.
+	 *
+	 * @return void
+	 */
+	private function fire_starting( int $post_id, string $recurrence_id ): void {
 		/**
 		 * Fires when an event starts, for code that acts on it then.
 		 *
@@ -296,33 +415,53 @@ final class Scheduler {
 		 * trashing or deleting the event cancels it. An event published after
 		 * its start does not fire it.
 		 *
+		 * A repeating event fires it once for each occurrence, except those that
+		 * are canceled.
+		 *
 		 * @example
 		 * ```php
 		 * add_action(
 		 *     'gatherpress_event_starting',
-		 *     static function ( int $post_id ): void {
-		 *         // Post the event to a chat channel.
-		 *     }
+		 *     static function ( int $post_id, string $recurrence_id ): void {
+		 *         // Post the event, or its occurrence, to a chat channel.
+		 *     },
+		 *     10,
+		 *     2
 		 * );
 		 * ```
 		 *
 		 * @since 0.37.0
+		 * @since TBD Fires for each occurrence of a repeating event, and added the `$recurrence_id` parameter.
 		 *
-		 * @param int $post_id The post ID of the event that is starting.
+		 * @param int    $post_id       The post ID of the event that is starting.
+		 * @param string $recurrence_id The recurrence ID of the occurrence that is starting, such as
+		 *                              `20261211T200000`, or an empty string for an event that doesn't repeat.
 		 */
-		do_action( 'gatherpress_event_starting', $post_id );
+		do_action( 'gatherpress_event_starting', $post_id, $recurrence_id );
 	}
 
 	/**
 	 * Schedules a single WP-Cron event for when an event reaches its end time.
 	 *
+	 * For a repeating event, that is the end of the next occurrence to end.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Schedules a repeating event's next occurrence.
 	 *
 	 * @param int $post_id The event post ID to schedule.
 	 *
 	 * @return void
 	 */
 	public function add_scheduled_cron( int $post_id ): void {
+		if ( $this->is_repeating( $post_id ) ) {
+			$next = ( new Event( $post_id ) )->occurrences()->next_end( self::now() );
+
+			// One second late, as below.
+			$this->schedule_occurrence( self::CRON_ACTION, $next, $post_id, (int) $next?->end->getTimestamp() + 1 );
+
+			return;
+		}
+
 		$end_date      = get_post_meta( $post_id, self::POST_META_KEY, true );
 		$end_timestamp = is_string( $end_date ) ? strtotime( $end_date ) : false;
 
@@ -346,7 +485,157 @@ final class Scheduler {
 	 * @return void
 	 */
 	public function clear_scheduled_cron( int $post_id ): void {
-		wp_clear_scheduled_hook( self::CRON_ACTION, array( $post_id ) );
+		$this->clear_runs( self::CRON_ACTION, $post_id );
+	}
+
+	/**
+	 * Schedules the run for an occurrence of a repeating event, in place of the event's earlier one.
+	 *
+	 * A run that is already due is left to WP-Cron. It is for an occurrence
+	 * that has just started or ended, and it schedules the next one.
+	 *
+	 * @since TBD
+	 *
+	 * @param string          $hook       The WP-Cron hook name.
+	 * @param Occurrence|null $occurrence The occurrence, or null when there is none left to schedule.
+	 * @param int             $post_id    The event post ID.
+	 * @param int             $timestamp  When to run.
+	 *
+	 * @return void
+	 */
+	private function schedule_occurrence( string $hook, ?Occurrence $occurrence, int $post_id, int $timestamp ): void {
+		foreach ( $this->runs( $hook, $post_id ) as $run ) {
+			if ( $run['timestamp'] <= time() ) {
+				return;
+			}
+		}
+
+		$this->clear_runs( $hook, $post_id );
+
+		if ( $occurrence ) {
+			wp_schedule_single_event( $timestamp, $hook, array( $post_id, $occurrence->recurrence_id ) );
+		}
+	}
+
+	/**
+	 * Clears an event's scheduled runs of a hook, whichever occurrence they are for.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $hook    The WP-Cron hook name.
+	 * @param int    $post_id The event post ID.
+	 *
+	 * @return void
+	 */
+	private function clear_runs( string $hook, int $post_id ): void {
+		foreach ( $this->runs( $hook, $post_id ) as $run ) {
+			wp_unschedule_event( $run['timestamp'], $hook, $run['args'] );
+		}
+	}
+
+	/**
+	 * An event's scheduled runs of a hook, whichever occurrence they are for.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $hook    The WP-Cron hook name.
+	 * @param int    $post_id The event post ID.
+	 *
+	 * @return array<int, array{timestamp: int, args: list<mixed>}> When each one runs, and its arguments.
+	 */
+	private function runs( string $hook, int $post_id ): array {
+		$runs = array();
+
+		// `wp_next_scheduled()` needs the exact arguments, and these have the recurrence ID.
+		foreach ( _get_cron_array() as $timestamp => $hooks ) {
+			foreach ( $hooks[ $hook ] ?? array() as $run ) {
+				if ( ( $run['args'][0] ?? 0 ) === $post_id ) {
+					$runs[] = array(
+						'timestamp' => (int) $timestamp,
+						'args'      => array_values( $run['args'] ),
+					);
+				}
+			}
+		}
+
+		return $runs;
+	}
+
+	/**
+	 * The occurrences that started since one did and are still under way, without canceled ones.
+	 *
+	 * WP-Cron can run late, so another one may have started since the run was due.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The recurrence ID of the occurrence the run is for.
+	 *
+	 * @return string[] Their recurrence IDs, empty when the event no longer has the occurrence or it moved to later.
+	 */
+	private function started_since( int $post_id, string $recurrence_id ): array {
+		$now         = self::now();
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$first       = $occurrences->find( $recurrence_id );
+		$started     = $first ? $occurrences->starting_in( $first->start, $now->modify( '+1 second' ) ) : array();
+
+		return self::active_ids(
+			array_filter( $started, static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now )
+		);
+	}
+
+	/**
+	 * The occurrences that ended since one did, without canceled ones.
+	 *
+	 * WP-Cron can run late, so another one may have ended since the run was due.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The recurrence ID of the occurrence the run is for.
+	 *
+	 * @return string[] Their recurrence IDs, empty when the event no longer has the occurrence or it moved to later.
+	 */
+	private function ended_since( int $post_id, string $recurrence_id ): array {
+		$now         = self::now();
+		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$first       = $occurrences->find( $recurrence_id );
+		$ended       = $first ? $occurrences->in_range( $first->end, $now ) : array();
+
+		return self::active_ids(
+			array_filter( $ended, static fn( Occurrence $occurrence ): bool => $occurrence->end < $now )
+		);
+	}
+
+	/**
+	 * The recurrence IDs of the occurrences that aren't canceled.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[] $occurrences The occurrences.
+	 *
+	 * @return string[] The recurrence IDs.
+	 */
+	private static function active_ids( array $occurrences ): array {
+		$active = array_filter(
+			$occurrences,
+			static fn( Occurrence $occurrence ): bool => ! $occurrence->is_canceled()
+		);
+
+		return array_values(
+			array_map( static fn( Occurrence $occurrence ): string => $occurrence->recurrence_id, $active )
+		);
+	}
+
+	/**
+	 * The current time, to the second as dates are stored.
+	 *
+	 * @since TBD
+	 *
+	 * @return DateTimeImmutable The time.
+	 */
+	private static function now(): DateTimeImmutable {
+		return new DateTimeImmutable( '@' . time() );
 	}
 
 	/**
@@ -355,22 +644,51 @@ final class Scheduler {
 	 * Validates that the event has ended and fires the main action hook.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Handles an occurrence of a repeating event, and schedules the next one.
 	 *
-	 * @param int $post_id The ID of the event that ended.
+	 * @param int    $post_id       The ID of the event that ended.
+	 * @param string $recurrence_id The recurrence ID of the occurrence that ended, for a repeating event.
 	 *
 	 * @return void
 	 */
-	public function handle_end_run( int $post_id ): void {
-		if ( ! $this->is_valid_past_event( $post_id ) ) {
-			return;
+	public function handle_end_run( int $post_id, string $recurrence_id = '' ): void {
+		$ended = $this->is_valid_past_event( $post_id ) ? array( '' ) : array();
+
+		if ( $this->is_repeating( $post_id ) ) {
+			$ended = $this->ended_since( $post_id, $recurrence_id );
+
+			// Before the action, so a listener that fails doesn't stop the occurrences after this one.
+			$this->sync_event( $post_id, (string) get_post_status( $post_id ) );
+
+			// A canceled occurrence doesn't fire the action, and it is past now all the same.
+			$this->invalidate_caches( $post_id );
 		}
 
+		foreach ( $ended as $ended_id ) {
+			$this->fire_ended( $post_id, $ended_id );
+		}
+	}
+
+	/**
+	 * Fires the action for an event, or one of its occurrences, that ended.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID, or an empty string for a one-off event.
+	 *
+	 * @return void
+	 */
+	private function fire_ended( int $post_id, string $recurrence_id ): void {
 		/**
 		 * Fires when an event reaches its end time.
 		 *
 		 * Central hook for event end processing and the transition from upcoming to past.
 		 * Triggered automatically via WP-Cron when an event reaches its scheduled end time,
 		 * or via the daily fallback tracking validator for any missed events.
+		 *
+		 * A repeating event fires it once for each occurrence, except those that are
+		 * canceled, so the event can still have occurrences to come.
 		 *
 		 * Common use cases:
 		 * - Purging custom caches (object caches, external full-page or CDN/Varnish caches).
@@ -383,17 +701,42 @@ final class Scheduler {
 		 * // Purge external cache and trigger post-event workflows when an event concludes:
 		 * add_action(
 		 *     'gatherpress_event_ended',
-		 *     static function ( int $post_id ): void {
-		 *         wp_cache_delete( "my_custom_cache_{$post_id}", 'my_plugin' );
-		 *     }
+		 *     static function ( int $post_id, string $recurrence_id ): void {
+		 *         wp_cache_delete( "my_custom_cache_{$post_id}_{$recurrence_id}", 'my_plugin' );
+		 *     },
+		 *     10,
+		 *     2
 		 * );
 		 * ```
 		 *
 		 * @since 0.37.0
+		 * @since TBD Fires for each occurrence of a repeating event, and added the `$recurrence_id` parameter.
 		 *
-		 * @param int $post_id The post ID of the event that ended.
+		 * @param int    $post_id       The post ID of the event that ended.
+		 * @param string $recurrence_id The recurrence ID of the occurrence that ended, such as
+		 *                              `20261211T200000`, or an empty string for an event that doesn't repeat.
 		 */
-		do_action( 'gatherpress_event_ended', $post_id );
+		do_action( 'gatherpress_event_ended', $post_id, $recurrence_id );
+	}
+
+	/**
+	 * Clears the end run and the tracking of an event that ended.
+	 *
+	 * A repeating event keeps both until its last occurrence ends.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The ID of the event that ended.
+	 *
+	 * @return void
+	 */
+	public function handle_ended( int $post_id ): void {
+		if ( $this->is_repeating( $post_id ) && $this->is_valid_future_event( $post_id ) ) {
+			return;
+		}
+
+		$this->clear_scheduled_cron( $post_id );
+		$this->remove_from_tracking( $post_id );
 	}
 
 	/**
@@ -444,7 +787,8 @@ final class Scheduler {
 	 * Tracked post types keep their published upcoming event IDs in the
 	 * `gatherpress_event_upcoming_ids` option, keyed by post type. An ID is
 	 * removed when its event ends, is unpublished or is deleted, so the list
-	 * can feed a `post__in` query instead of a `meta_query` on the dates.
+	 * can feed a `post__in` query instead of a `meta_query` on the dates. A
+	 * repeating event's ID is removed when its last occurrence ends.
 	 *
 	 * @since 0.37.0
 	 *
@@ -700,9 +1044,11 @@ final class Scheduler {
 			return;
 		}
 
-		if ( ( new Event( $post_id ) )->has_event_past() ) {
-			/** This action is documented in includes/core/classes/event/class-scheduler.php */
-			do_action( 'gatherpress_event_ended', $post_id );
+		if ( $this->is_valid_past_event( $post_id ) ) {
+			// Once every occurrence of a repeating event has ended, the primary one is the last.
+			$last = $this->is_repeating( $post_id ) ? ( new Event( $post_id ) )->occurrences()->primary() : null;
+
+			$this->handle_end_run( $post_id, $last->recurrence_id ?? '' );
 		}
 	}
 
@@ -720,28 +1066,60 @@ final class Scheduler {
 	}
 
 	/**
+	 * Checks whether a post ID belongs to an event with repeat rules.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id Post ID to check.
+	 *
+	 * @return bool True if the event repeats, false otherwise.
+	 */
+	private function is_repeating( int $post_id ): bool {
+		return $this->is_event( $post_id ) && array() !== ( new Event( $post_id ) )->rules()->all();
+	}
+
+	/**
+	 * Checks whether an event has ended: every occurrence of it, for a repeating event.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True if it has ended, false otherwise.
+	 */
+	private function has_ended( int $post_id ): bool {
+		$event = new Event( $post_id );
+
+		return $this->is_repeating( $post_id )
+			? null === $event->occurrences()->next_end( self::now() )
+			: $event->has_event_past();
+	}
+
+	/**
 	 * Validates whether a post ID belongs to an existing future event.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    A repeating event is a future one until its last occurrence ends.
 	 *
 	 * @param int $post_id Post ID to check.
 	 *
 	 * @return bool True if post is a valid future event, false otherwise.
 	 */
 	public function is_valid_future_event( int $post_id ): bool {
-		return $this->is_event( $post_id ) && ! ( new Event( $post_id ) )->has_event_past();
+		return $this->is_event( $post_id ) && ! $this->has_ended( $post_id );
 	}
 
 	/**
 	 * Validates whether a post ID belongs to an existing past event.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    A repeating event is a past one once its last occurrence ends.
 	 *
 	 * @param int $post_id Post ID to check.
 	 *
 	 * @return bool True if post is a valid past event, false otherwise.
 	 */
 	public function is_valid_past_event( int $post_id ): bool {
-		return $this->is_event( $post_id ) && ( new Event( $post_id ) )->has_event_past();
+		return $this->is_event( $post_id ) && $this->has_ended( $post_id );
 	}
 }
