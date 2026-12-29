@@ -648,6 +648,36 @@ class Test_Series extends Base {
 	}
 
 	/**
+	 * An occurrence that starts before the look-ahead ends counts, though the clocks change after it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::uneven_ids
+	 *
+	 * @return void
+	 */
+	public function test_clock_change_after_the_look_ahead(): void {
+		// A year from the start is midnight UTC on March 10, 2030. The last occurrence starts
+		// an hour before that, and the clocks change seven hours after it.
+		$event = new Event(
+			$this->series(
+				array(
+					'starts_on' => '2029-03-10',
+					'ends_on'   => '2030-03-31',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+					'times'     => array( '18:00' ),
+					'duration'  => 600,
+				)
+			)
+		);
+
+		$this->assertSame(
+			array( '20290310T180000', '20291103T180000', '20300309T180000' ),
+			Series_Entry::all( $event )[0]->uneven_ids()
+		);
+	}
+
+	/**
 	 * A rule's own venue is its entry's location, read from an occurrence without a venue of its own.
 	 *
 	 * @since TBD

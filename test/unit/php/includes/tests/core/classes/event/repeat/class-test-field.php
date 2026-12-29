@@ -1058,6 +1058,53 @@ class Test_Field extends Base {
 	}
 
 	/**
+	 * Saving a schedule again keeps its length when the first end is in the hour the clocks skip.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat\Length::of_dates
+	 *
+	 * @return void
+	 */
+	public function test_saving_again_keeps_a_length_that_ends_in_the_skipped_hour(): void {
+		$post_id = $this->event();
+		$field   = array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'WEEKLY' ) ) );
+		$dates   = static fn( string $end, string $timezone = 'America/New_York' ): array => array(
+			'meta' => array(
+				'gatherpress_datetime' => wp_json_encode(
+					array(
+						'dateTimeStart' => '2030-03-09 22:30:00',
+						'dateTimeEnd'   => '2030-03-10 ' . $end,
+						'timezone'      => $timezone,
+					)
+				),
+			),
+		);
+		$length  = function ( array $body ) use ( $post_id ): int {
+			$this->assertSame( 200, $this->save( $post_id, $body )->get_status() );
+
+			return ( new Event( $post_id ) )->rules()->all()[0]->duration;
+		};
+
+		$this->assertSame( 240, $length( $field + $dates( '02:30:00' ) ) );
+		$this->assertSame(
+			'2030-03-10 03:30:00',
+			( new Event( $post_id ) )->get_saved_datetime()['datetime_end'],
+			'There is no 2:30 am that night.'
+		);
+
+		$this->assertSame( 240, $length( $field ), 'The schedule alone.' );
+		$this->assertSame( 240, $length( $field + $dates( '03:30:00' ) ), 'With the dates as the editor has them.' );
+		$this->assertSame( 240, $length( $dates( '03:30:00' ) ), 'The dates alone.' );
+
+		// Edited dates give the length.
+		$this->assertSame( 360, $length( $field + $dates( '04:30:00' ) ) );
+		$this->assertSame( 240, $length( $field + $dates( '02:30:00' ) ) );
+		$this->assertSame( 300, $length( $field + $dates( '03:30:00', 'Asia/Tokyo' ) ) );
+	}
+
+	/**
 	 * A started series with an end date can extend or clear it, and keeps its every-other-week cycle.
 	 *
 	 * @since TBD

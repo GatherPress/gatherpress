@@ -166,9 +166,10 @@ final class Series_Entry {
 		$until   = max( Occurrence_Index::get_instance()->horizon(), $rule->starts_on->modify( '+1 year' ) );
 		$changes = $rule->timezone->getTransitions(
 			$rule->starts_on->modify( '-1 day' )->getTimestamp(),
-			$until->getTimestamp()
+			// An occurrence that starts before the end of the span can cross a change after it.
+			$until->modify( sprintf( '+%d minutes', $rule->duration ) )->getTimestamp()
 		);
-		$ids     = array();
+		$ids = array();
 
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
 		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $change ) {
