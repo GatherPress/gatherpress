@@ -37,8 +37,6 @@ import moment from 'moment';
  * Internal dependencies
  */
 import {
-	REPEAT_FIELD,
-	WEEKDAYS,
 	atVenue,
 	defaultEndDate,
 	defaultPattern,
@@ -48,12 +46,15 @@ import {
 	hasStarted,
 	intervalLabel,
 	matchingChoice,
+	maxInterval,
 	monthlyChoices,
 	monthlyLabel,
+	repeatField,
 	summarize,
 	timeAndLength,
 	toRequest,
 	tomorrowIn,
+	weekdayCodes,
 	weekdayName,
 } from '../../helpers/repeat';
 import DateTimeField from '../DateTimeField';
@@ -185,8 +186,8 @@ const RepeatSchedule = () => {
 		const datetime = select( 'gatherpress/datetime' );
 
 		return {
-			saved: editor.getCurrentPostAttribute( REPEAT_FIELD ),
-			edited: editor.getEditedPostAttribute( REPEAT_FIELD ),
+			saved: editor.getCurrentPostAttribute( repeatField() ),
+			edited: editor.getEditedPostAttribute( repeatField() ),
 			status: editor.getCurrentPostAttribute( 'status' ),
 			savedJson: editor.getCurrentPostAttribute( 'meta' )?.gatherpress_datetime,
 			editedJson: editor.getEditedPostAttribute( 'meta' )?.gatherpress_datetime,
@@ -262,7 +263,7 @@ const RepeatSchedule = () => {
 	 */
 	const update = ( next, { from: nextFrom = from, cancel = canceled } = {} ) => {
 		editPost( {
-			[ REPEAT_FIELD ]: toRequest( next, { from: started ? nextFrom : null, cancel, rsvps } ),
+			[ repeatField() ]: toRequest( next, { from: started ? nextFrom : null, cancel, rsvps } ),
 		} );
 	};
 
@@ -277,7 +278,7 @@ const RepeatSchedule = () => {
 	 */
 	const choose = ( choices ) => {
 		editPost( {
-			[ REPEAT_FIELD ]: toRequest( pattern, { from: started ? from : null, cancel: canceled, rsvps: choices } ),
+			[ repeatField() ]: toRequest( pattern, { from: started ? from : null, cancel: canceled, rsvps: choices } ),
 		} );
 	};
 
@@ -298,7 +299,7 @@ const RepeatSchedule = () => {
 	useEffect( () => {
 		if ( started && editedFrom && editedFrom < tomorrow ) {
 			editPost( {
-				[ REPEAT_FIELD ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled, rsvps } ),
+				[ repeatField() ]: toRequest( edited.pattern, { from: tomorrow, cancel: canceled, rsvps } ),
 			} );
 		}
 	}, [ started, editedFrom, tomorrow, edited, canceled, rsvps, editPost ] );
@@ -506,7 +507,7 @@ const RepeatSchedule = () => {
 					<NumberControl
 						label={ intervalLabel( pattern.frequency ) }
 						min={ 1 }
-						max={ 1000 }
+						max={ maxInterval() }
 						value={ pattern.interval }
 						suffix={
 							<InputControlSuffixWrapper>
@@ -515,7 +516,7 @@ const RepeatSchedule = () => {
 						}
 						onChange={ ( value ) =>
 							change( {
-								interval: Math.min( 1000, Math.max( 1, parseInt( value, 10 ) || 1 ) ),
+								interval: Math.min( maxInterval(), Math.max( 1, parseInt( value, 10 ) || 1 ) ),
 							} )
 						}
 						__next40pxDefaultSize
@@ -530,7 +531,7 @@ const RepeatSchedule = () => {
 								{ __( 'Repeats on', 'gatherpress' ) }
 							</BaseControl.VisualLabel>
 							<HStack spacing={ 1 } justify="flex-start">
-								{ WEEKDAYS.map( ( code ) => {
+								{ weekdayCodes().map( ( code ) => {
 									const isOn = pattern.weekdays.includes( code );
 
 									return (
@@ -554,7 +555,7 @@ const RepeatSchedule = () => {
 												}
 
 												change( {
-													weekdays: WEEKDAYS.filter( ( day ) =>
+													weekdays: weekdayCodes().filter( ( day ) =>
 														day === code ? ! isOn : pattern.weekdays.includes( day ),
 													),
 												} );
@@ -685,7 +686,7 @@ const RepeatSchedule = () => {
 								// A scheduled change canceled apart from this stays canceled. Otherwise it's the
 								// saved value, so the field has no edit left to save.
 								editPost( {
-									[ REPEAT_FIELD ]: canceled
+									[ repeatField() ]: canceled
 										? toRequest( editablePattern( saved.pattern ), { from: tomorrow, cancel: true } )
 										: saved,
 								} );

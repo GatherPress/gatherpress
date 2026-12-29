@@ -38,6 +38,8 @@ use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Rules as Repeat_Rules;
 use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
@@ -305,16 +307,21 @@ final class Setup {
 	}
 
 	/**
-	 * Send the latest year a repeating event's dates can be in to JavaScript.
+	 * Send what the Repeat schedule panel shares with the server to JavaScript.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $data The values sent so far.
 	 *
-	 * @return array<string, mixed> The values, with this one.
+	 * @return array<string, mixed> The values, with these.
 	 */
 	public function add_script_config( array $data ): array {
-		$data['repeatMaxYear'] = Repeat_Year_Limit::MAX_YEAR;
+		$data['repeatField']             = Repeat_Field::FIELD;
+		$data['repeatMaxDuration']       = Repeat_Rule::MAX_DURATION;
+		$data['repeatMaxInterval']       = Repeat_Rule::MAX_INTERVAL;
+		$data['repeatMaxYear']           = Repeat_Year_Limit::MAX_YEAR;
+		$data['repeatPublishedStatuses'] = Repeat_Rules::PUBLISHED_STATUSES;
+		$data['repeatWeekdays']          = Repeat_Rules::WEEKDAYS;
 
 		return $data;
 	}

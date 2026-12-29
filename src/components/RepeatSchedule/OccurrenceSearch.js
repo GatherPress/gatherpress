@@ -25,7 +25,7 @@ import { useEffect, useState } from '@wordpress/element';
  * Internal dependencies
  */
 import { usePostTypeLabel } from '../../helpers/editor';
-import { REPEAT_FIELD } from '../../helpers/repeat';
+import { repeatField } from '../../helpers/repeat';
 
 /**
  * The ID of the description, which the group is described by.
@@ -63,7 +63,7 @@ const OccurrenceSearch = () => {
 
 		return {
 			postId: editor.getCurrentPostId(),
-			saved: editor.getCurrentPostAttribute( REPEAT_FIELD ),
+			saved: editor.getCurrentPostAttribute( repeatField() ),
 			status: editor.getCurrentPostAttribute( 'status' ),
 		};
 	}, [] );

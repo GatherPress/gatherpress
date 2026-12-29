@@ -9,6 +9,7 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import Length from '@src/components/RepeatSchedule/Length';
+import { printConfig } from '../../../print-config';
 
 // The field has tests of its own, through the event's start and end; here only what it's given matters.
 jest.mock( '@src/components/DateTimeField', () => ( { label, value, onChange, focusOnMount } ) => (
@@ -77,5 +78,10 @@ describe( 'Length', () => {
 
 		pick( '2030-01-01T19:00:00' );
 		expect( onChange ).toHaveBeenLastCalledWith( 527040 );
+
+		printConfig( { repeatMaxDuration: 2880 } );
+
+		pick( '2031-01-01T19:00:00' );
+		expect( onChange ).toHaveBeenLastCalledWith( 2880 );
 	} );
 } );

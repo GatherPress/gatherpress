@@ -203,8 +203,15 @@ test.describe( 'Recurring events', () => {
 
 		await openSchedule( page, event.eventId );
 
-		// The editor has the server's limit, for the schedule's year fields (#3246).
-		await expectSentConfig( page, { repeatMaxYear: 9000 } );
+		// The editor has the values the schedule shares with the server (#3246).
+		await expectSentConfig( page, {
+			repeatField: 'gatherpress_repeat',
+			repeatMaxDuration: 527040,
+			repeatMaxInterval: 1000,
+			repeatMaxYear: 9000,
+			repeatPublishedStatuses: [ 'publish', 'private' ],
+			repeatWeekdays: [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ],
+		} );
 
 		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Yearly' );
 
