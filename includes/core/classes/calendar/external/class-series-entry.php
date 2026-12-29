@@ -175,9 +175,9 @@ final class Series_Entry {
 			$moment = new DateTimeImmutable( '@' . $change['ts'] );
 
 			foreach ( $rule->occurrences( $moment, $moment->modify( '+1 second' ), 0, '' ) as $occurrence ) {
-				$minutes = ( $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp() ) / 60;
+				$seconds = $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp();
 
-				if ( $rule->duration !== $minutes ) {
+				if ( $rule->duration * MINUTE_IN_SECONDS !== $seconds ) {
 					$ids[] = $occurrence->recurrence_id;
 				}
 			}

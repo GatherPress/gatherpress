@@ -626,6 +626,13 @@ class Test_Series extends Base {
 				'times'    => array( '19:00' ),
 				'duration' => 60,
 			),
+			// It crosses the change in March, and lasts as long as the others.
+			array(
+				'ends_on'  => '2030-03-30',
+				'rrule'    => 'FREQ=WEEKLY;BYDAY=SU',
+				'times'    => array( '01:30' ),
+				'duration' => 60,
+			),
 			array(
 				'is_all_day' => true,
 				'times'      => array(),
