@@ -300,6 +300,7 @@ final class Calendar_Query {
 	 * Resolves a date string parameter from REST query parameters with a fallback key.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Accepts only valid Y-m-d dates.
 	 *
 	 * @param array<string, mixed> $parameters REST parameters.
 	 * @param string               $primary    Primary parameter key (e.g. 'start_date').
@@ -320,6 +321,7 @@ final class Calendar_Query {
 	 * request cannot list the occurrences of centuries.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Ignores invalid dates and reversed ranges, and covers at most 12 months.
 	 *
 	 * @param array<string, mixed> $parameters REST parameters.
 	 * @param bool                 $is_event   Whether the queried post type supports events.
