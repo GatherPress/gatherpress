@@ -14,7 +14,7 @@ import {
 	resolveEventDateData,
 	withOccurrence,
 } from '../blocks/event-date/helpers';
-import { NO_RSVP_RULES } from '../blocks/rsvp-form/visibility';
+import { noRsvpRules } from '../blocks/rsvp-form/visibility';
 import { CLOSES_BEFORE_META, OPENS_BEFORE_META } from '../components/RsvpWindow';
 import { getFromSettings } from '../helpers/editor-settings';
 import { findEventPostById } from '../helpers/event';
@@ -183,12 +183,13 @@ export const withWindowDate = createHigherOrderComponent(
 		const inherited = useContext( WindowDateContext );
 		const { moments, preview } = inherited;
 		const visibility = attributes?.metadata?.gatherpressRsvpFormVisibility;
+		const rules = noRsvpRules();
 		// In an RSVP Form, a block set to show in one of the states, and what's inside it. One set
 		// to show in several has the date of the state previewed.
 		const ownState = inherited.state
 			? undefined
 			: [ preview, ...Object.keys( moments ) ].find(
-				( key ) => moments[ key ] && 'show' === visibility?.[ NO_RSVP_RULES[ key ] ],
+				( key ) => moments[ key ] && 'show' === visibility?.[ rules[ key ] ],
 			);
 		const state = ownState ?? inherited.state;
 		const value = useMemo( () => ( { ...inherited, state } ), [ inherited, state ] );

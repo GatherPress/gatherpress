@@ -8,20 +8,28 @@ import { describe, expect, it } from '@jest/globals';
  */
 import {
 	getGoogleMapEmbedSrc,
-	GOOGLE_MAP_TYPE_SLUGS,
+	googleMapTypes,
 	LEGACY_EMBED_LETTER_BY_SLUG,
 	parseCoordinates,
 	toGoogleMapType,
 	toMapsEmbedApiMapType,
 } from '@src/helpers/map-embed';
+import { printConfig } from '../../print-config';
 
 describe( 'toGoogleMapType', () => {
-	it.each( GOOGLE_MAP_TYPE_SLUGS )(
+	it.each( googleMapTypes() )(
 		'passes the canonical slug %s through',
 		( slug ) => {
 			expect( toGoogleMapType( slug ) ).toBe( slug );
 		},
 	);
+
+	it( 'takes the types the server sends', () => {
+		printConfig( { mapTypes: [ 'roadmap', 'moon' ] } );
+
+		expect( toGoogleMapType( 'moon' ) ).toBe( 'moon' );
+		expect( toGoogleMapType( 'terrain' ) ).toBe( 'roadmap' );
+	} );
 
 	it( 'falls back to roadmap for unknown slugs', () => {
 		expect( toGoogleMapType( 'moon' ) ).toBe( 'roadmap' );

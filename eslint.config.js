@@ -56,6 +56,10 @@ module.exports = [
 				...globals.browser,
 			},
 		},
+		settings: {
+			// A script module WordPress resolves in the browser, from `src/config/index.js`.
+			'import/core-modules': [ '@gatherpress/config' ],
+		},
 		rules: {
 			'@wordpress/i18n-text-domain': [
 				'error',

@@ -13,8 +13,8 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
+import { getConfig } from './config';
 import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
-import { getFromConfig } from './editor-settings';
 
 /**
  * The REST field the schedule is read and saved through.
@@ -55,14 +55,14 @@ const PUBLISHED_STATUSES = [ 'publish', 'private' ];
 /**
  * The latest year a repeating event's dates can be in, as the server sends it from `Year_Limit::MAX_YEAR`.
  *
- * Without the editor's settings it's 9000, the server's own limit, so the field never
- * takes a year a save would refuse.
+ * Without the server's value it's 9000, the same limit, so the field never takes a
+ * year a save would refuse.
  *
  * @since TBD
  *
  * @return {number} The year.
  */
-export const maxYear = () => getFromConfig( 'repeatMaxYear' ) ?? 9000;
+export const maxYear = () => getConfig( 'repeatMaxYear', 9000 );
 
 /**
  * A weekday's full name.

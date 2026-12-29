@@ -9,6 +9,7 @@
 namespace GatherPress\Tests\Core\Blocks;
 
 use DateTime;
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
@@ -1074,9 +1075,34 @@ class Test_Map extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'register_endpoints' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * JavaScript gets the map types a map can be, so they aren't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'    => 1,
+				'mapTypes' => Options::MAP_TYPES,
+			),
+			Map::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

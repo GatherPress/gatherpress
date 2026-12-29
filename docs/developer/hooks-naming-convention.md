@@ -182,6 +182,8 @@ Current surfaces:
 |---|---|
 | `query-controls` | The Event Query Loop control components |
 
+`@gatherpress/config` is not one of these surfaces. It's an internal script module that carries PHP values to GatherPress's own JavaScript, read with `getConfig()` from `src/helpers/config.js`. It has no global or script handle, and its values can change without notice.
+
 JavaScript filters follow a separate, older pattern, `gatherpress.<camelCaseName>` through `@wordpress/hooks`, for example `gatherpress.eventQueryControls`.
 
 ## Renaming an existing hook

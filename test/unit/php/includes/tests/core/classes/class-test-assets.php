@@ -9,8 +9,13 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Assets;
+use GatherPress\Core\Blocks\Dropdown;
+use GatherPress\Core\Blocks\Modal_Manager;
+use GatherPress\Core\Blocks\Rsvp_Form\Visibility;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Repeat\Year_Limit;
+use GatherPress\Core\Map\Options;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 
@@ -22,7 +27,15 @@ use PMC\Unit_Test\Utility;
 class Test_Assets extends Base {
 
 	/**
-	 * Take the tooltip assets out of the queue, so later tests start without them.
+	 * The script modules a test took out of the queue.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	private array $dequeued_modules = array();
+
+	/**
+	 * Take the tooltip assets out of the queue and put the script modules back, so later tests start without them.
 	 *
 	 * @since TBD
 	 *
@@ -31,6 +44,10 @@ class Test_Assets extends Base {
 	public function tear_down(): void {
 		wp_dequeue_style( 'gatherpress-utility-style' );
 		wp_dequeue_script( 'gatherpress-tooltip-view' );
+
+		wp_dequeue_script_module( Assets::CONFIG_MODULE );
+		array_map( 'wp_enqueue_script_module', $this->dequeued_modules );
+		$this->dequeued_modules = array();
 
 		parent::tear_down();
 	}
@@ -75,6 +92,18 @@ class Test_Assets extends Base {
 				'name'     => 'enqueue_block_editor_assets',
 				'priority' => 10,
 				'callback' => array( $instance, 'enqueue_aql_integration' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'enqueue_block_editor_assets',
+				'priority' => 10,
+				'callback' => array( $instance, 'enqueue_config_module' ),
+			),
+			array(
+				'type'     => 'action',
+				'name'     => 'init',
+				'priority' => 10,
+				'callback' => array( $instance, 'register_config_module' ),
 			),
 			array(
 				'type'     => 'action',
@@ -128,6 +157,49 @@ class Test_Assets extends Base {
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * The editor's page carries every value PHP sends to JavaScript, and a page that doesn't load the module has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::register_config_module
+	 * @covers ::enqueue_config_module
+	 *
+	 * @return void
+	 */
+	public function test_config_module_prints_the_values(): void {
+		// Other tests leave view scripts loaded, and those load the config module too. tear_down() puts them back.
+		$this->dequeued_modules = wp_script_modules()->get_queue();
+		array_map( 'wp_dequeue_script_module', $this->dequeued_modules );
+		wp_deregister_script_module( Assets::CONFIG_MODULE );
+
+		$instance = Assets::get_instance();
+		$print    = array( wp_script_modules(), 'print_script_module_data' );
+		$tag      = 'id="wp-script-module-data-@gatherpress/config"';
+
+		$instance->register_config_module();
+
+		$this->assertStringNotContainsString( $tag, Utility::buffer_and_return( $print ) );
+
+		$instance->enqueue_config_module();
+
+		$output = Utility::buffer_and_return( $print );
+
+		$this->assertStringContainsString( $tag, $output );
+		$this->assertSame(
+			1,
+			preg_match( '#' . preg_quote( $tag, '#' ) . '[^>]*>\s*(.+?)\s*</script>#s', $output, $matches )
+		);
+
+		$data = json_decode( $matches[1], true );
+
+		$this->assertSame( Dropdown::OPEN_QUERY_ARG, $data['dropdownQueryArg'] );
+		$this->assertSame( Modal_Manager::OPEN_QUERY_ARG, $data['modalQueryArg'] );
+		$this->assertSame( Options::MAP_TYPES, $data['mapTypes'] );
+		$this->assertSame( Visibility::NO_RSVP_RULES, $data['noRsvpRules'] );
+		$this->assertSame( Year_Limit::MAX_YEAR, $data['repeatMaxYear'] );
 	}
 
 	/**

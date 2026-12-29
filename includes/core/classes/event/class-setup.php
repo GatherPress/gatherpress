@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use Exception;
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
@@ -172,6 +173,7 @@ final class Setup {
 		add_filter( 'block_bindings_source_value', array( $this, 'get_event_modified_date' ), 10, 4 );
 		add_filter( 'display_post_states', array( $this, 'set_event_archive_labels' ), 10, 2 );
 		add_filter( 'block_editor_settings_all', array( $this, 'add_editor_settings' ) );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
 		add_filter( 'post_class', array( $this, 'add_status_post_class' ), 10, 3 );
 		add_filter( 'get_term', array( $this, 'filter_event_status_term' ), 10, 2 );
 	}
@@ -295,14 +297,26 @@ final class Setup {
 			(string) get_post_type()
 		);
 
-		// The Repeat schedule panel's year field stops where a rule's dates do, so the limit is stated once.
-		$settings['gatherpress']['config']['repeatMaxYear'] = Repeat_Year_Limit::MAX_YEAR;
-
 		// Lets the RSVP manager offer to keep a removed member from RSVPing again, which the RSVP route allows
 		// only to someone who moderates RSVPs.
 		$settings['gatherpress']['config']['canModerateRsvps'] = current_user_can( Rsvp::CAPABILITY );
 
 		return $settings;
+	}
+
+	/**
+	 * Send the latest year a repeating event's dates can be in to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['repeatMaxYear'] = Repeat_Year_Limit::MAX_YEAR;
+
+		return $data;
 	}
 
 	/**

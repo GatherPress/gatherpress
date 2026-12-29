@@ -52,6 +52,29 @@ final class Assets {
 	);
 
 	/**
+	 * The script module that carries PHP values to JavaScript.
+	 *
+	 * WordPress prints a module's data where the module is loaded, in the
+	 * post and site editors and on the front end. `getConfig()` in
+	 * `src/helpers/config.js` reads it. View scripts that read a value import
+	 * this module, so a page without them doesn't print the data.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const CONFIG_MODULE = '@gatherpress/config';
+
+	/**
+	 * The core filter that collects the values `CONFIG_MODULE` carries.
+	 *
+	 * The class that owns a value adds it here, under a camelCase key.
+	 *
+	 * @since TBD
+	 * @var string
+	 */
+	const CONFIG_FILTER = 'script_module_data_' . self::CONFIG_MODULE;
+
+	/**
 	 * An array used to cache data assets.
 	 *
 	 * This property stores data assets in an array for efficient access and management.
@@ -118,6 +141,8 @@ final class Assets {
 		add_action( 'enqueue_block_editor_assets', array( $this, 'editor_enqueue_scripts' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_variation_assets' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_aql_integration' ) );
+		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_config_module' ) );
+		add_action( 'init', array( $this, 'register_config_module' ) );
 		add_action( 'init', array( $this, 'register_variation_assets' ) );
 		// After the variations, since each public handle is an alias of one.
 		add_action( 'init', array( $this, 'register_public_script_handles' ), 11 );
@@ -672,6 +697,33 @@ final class Assets {
 		foreach ( $this->get_block_variations() as $variation ) {
 			$this->register_asset( $variation, 'variations/core/' );
 		}
+	}
+
+	/**
+	 * Register the script module that carries PHP values to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function register_config_module(): void {
+		wp_register_script_module(
+			self::CONFIG_MODULE,
+			$this->build . 'config.js',
+			array(),
+			$this->get_asset_data( 'config' )['version']
+		);
+	}
+
+	/**
+	 * Load the config module in the editor, whose classic scripts can't import it.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function enqueue_config_module(): void {
+		wp_enqueue_script_module( self::CONFIG_MODULE );
 	}
 
 	/**

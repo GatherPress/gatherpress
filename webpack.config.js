@@ -67,10 +67,12 @@ const coverageRules = process.env.E2E_COVERAGE
 	: [];
 
 /**
- * Imports `@wordpress/a11y` in view scripts as an ordinary, static import.
+ * Sets how view scripts import `@wordpress/a11y` and `@gatherpress/config`.
  *
- * By default it becomes `await import()`. The page doesn't wait for a script that awaits, so WordPress could
- * start the blocks before their callbacks were there, and those never ran.
+ * Both become ordinary, static imports of the script module WordPress registers.
+ *
+ * By default `@wordpress/a11y` becomes `await import()`. The page doesn't wait for a script that
+ * awaits, so WordPress could start the blocks before their callbacks were there, and those never ran.
  *
  * @since TBD
  *
@@ -78,7 +80,7 @@ const coverageRules = process.env.E2E_COVERAGE
  *
  * @return {Object} The plugin, or its replacement.
  */
-function withStaticA11y( plugin ) {
+function withStaticImports( plugin ) {
 	const { constructor: Plugin, options } = plugin;
 
 	if ( 'DependencyExtractionWebpackPlugin' !== Plugin.name ) {
@@ -88,7 +90,7 @@ function withStaticA11y( plugin ) {
 	return new Plugin( {
 		...options,
 		requestToExternalModule: ( request ) =>
-			'@wordpress/a11y' === request ? `module ${ request }` : undefined,
+			[ '@wordpress/a11y', '@gatherpress/config' ].includes( request ) ? `module ${ request }` : undefined,
 	} );
 }
 
@@ -200,7 +202,12 @@ module.exports = [
 	// A distinct chunk filename keeps the two chunk namespaces apart.
 	{
 		...defaultConfig[ 1 ],
-		plugins: defaultConfig[ 1 ].plugins.map( withStaticA11y ),
+		entry: {
+			...defaultConfig[ 1 ].entry(),
+			// Carries PHP values to JavaScript, see `src/helpers/config.js`.
+			config: path.resolve( process.cwd(), 'src/config', 'index.js' ),
+		},
+		plugins: defaultConfig[ 1 ].plugins.map( withStaticImports ),
 		module: {
 			...defaultConfig[ 1 ].module,
 			rules: [ ...coverageRules, ...defaultConfig[ 1 ].module.rules ],

@@ -4,6 +4,11 @@
 import { store, getElement, getContext } from '@wordpress/interactivity';
 
 /**
+ * GatherPress dependencies
+ */
+import '@gatherpress/config';
+
+/**
  * Internal dependencies
  */
 import { initPostContext, getNonce, postKey } from '../../helpers/interactivity';
@@ -11,7 +16,7 @@ import {
 	clearFormErrors,
 	reportSubmissionError,
 } from './form-errors';
-import { NO_RSVP_RULES, isNotice } from './visibility';
+import { noRsvpRules, isNotice } from './visibility';
 
 const { state } = store( 'gatherpress', {
 	state: {
@@ -256,7 +261,7 @@ const { state } = store( 'gatherpress', {
 			const urlParams = new URLSearchParams( window.location.search );
 			const isSuccess = 'true' === urlParams.get( 'gatherpress_rsvp_success' );
 			const isPast = 'past' === form.dataset.gatherpressEventState;
-			const noRsvpRule = NO_RSVP_RULES[ form.dataset.gatherpressEventState ];
+			const noRsvpRule = noRsvpRules()[ form.dataset.gatherpressEventState ];
 
 			// Set initial visibility for blocks based on their attributes and current state.
 			const blocksWithVisibility = form.querySelectorAll( '[data-gatherpress-rsvp-form-visibility]' );

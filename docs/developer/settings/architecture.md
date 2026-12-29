@@ -210,7 +210,34 @@ const siteTimezone = getFromConfig( 'siteTimezone' );
 For frontend view scripts, data is provided through:
 
 - **`wp_interactivity_state('gatherpress', ...)`** in `Assets::add_interactivity_state()`: provides the REST API URL to the interactivity store
+- **`script_module_data_@gatherpress/config`**, core's filter for script module data: carries PHP constants, such as `Map\Options::MAP_TYPES`, to view scripts and the editor alike. See below
 - **Block data attributes** in `render.php`: provides per-block values like `mapPlatform` and `pluginUrl` for the venue map
+
+### Sending a PHP Constant to JavaScript
+
+Don't copy a PHP constant into JavaScript, where it goes stale unnoticed. The class that owns it adds it under a camelCase key:
+
+```php
+add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+
+public function add_script_config( array $data ): array {
+	$data['mapTypes'] = Options::MAP_TYPES;
+
+	return $data;
+}
+```
+
+JavaScript reads it with `getConfig()` from `src/helpers/config.js`, when the value is needed rather than while the script loads. The second argument is the fallback, and has to be the same as PHP's value:
+
+```javascript
+const mapTypes = getConfig( 'mapTypes', [ 'roadmap', 'satellite', 'hybrid', 'terrain' ] );
+```
+
+The post and site editors always have the data. On the front end, a page has it when one of its view scripts imports the module that carries it, so a view script that reads a value, also through a helper, needs `import '@gatherpress/config';`.
+
+The fallback is used where the data is missing: in the widget editor in the Customizer, where WordPress doesn't print script module data, after a client-side navigation from a page without it, and in unit tests. So when a PHP value changes, change its fallback too.
+
+Values that depend on the post being edited or on the current user stay in the editor settings, read with `getFromConfig()`.
 
 ## Key Files
 
@@ -227,4 +254,5 @@ For frontend view scripts, data is provided through:
 | `includes/core/classes/settings/class-credits.php` | Credits tab |
 | `includes/core/classes/commands/class-settings-cli.php` | WP-CLI commands |
 | `includes/templates/admin/settings/` | Templates for settings UI |
+| `src/helpers/config.js` | `getConfig()` JS helper, for the editor and view scripts |
 | `src/helpers/editor-settings.js` | `getFromSettings()` and `getFromConfig()` JS helpers |

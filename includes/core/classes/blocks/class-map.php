@@ -11,6 +11,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Geo_Sync;
@@ -116,6 +117,22 @@ final class Map {
 		add_filter( 'render_block_data', array( $this, 'open_loop' ), 10, 3 );
 		add_filter( 'block_type_metadata', array( $this, 'apply_block_attribute_defaults' ) );
 		add_action( 'rest_api_init', array( $this, 'register_endpoints' ) );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the map types a map can be to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['mapTypes'] = Options::MAP_TYPES;
+
+		return $data;
 	}
 
 	/**

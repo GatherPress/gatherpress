@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Admin_List;
 use GatherPress\Core\Event\Meta;
@@ -232,6 +233,12 @@ class Test_Setup extends Base {
 				'name'     => 'block_editor_settings_all',
 				'priority' => 10,
 				'callback' => array( $instance, 'add_editor_settings' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -531,14 +538,18 @@ class Test_Setup extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::add_editor_settings
+	 * @covers ::add_script_config
 	 *
 	 * @return void
 	 */
-	public function test_add_editor_settings_exposes_the_repeat_max_year(): void {
-		$settings = Setup::get_instance()->add_editor_settings( array() );
-
-		$this->assertSame( Repeat_Year_Limit::MAX_YEAR, $settings['gatherpress']['config']['repeatMaxYear'] );
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'         => 1,
+				'repeatMaxYear' => Repeat_Year_Limit::MAX_YEAR,
+			),
+			Setup::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

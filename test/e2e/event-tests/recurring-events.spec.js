@@ -1,5 +1,6 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { expectSentConfig } = require( '../helpers/config' );
 const { createPerson, openAs } = require( '../helpers/people' );
 const { attend: rsvpFor, deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
@@ -201,6 +202,10 @@ test.describe( 'Recurring events', () => {
 		};
 
 		await openSchedule( page, event.eventId );
+
+		// The editor has the server's limit, for the schedule's year fields (#3246).
+		await expectSentConfig( page, { repeatMaxYear: 9000 } );
+
 		await page.getByRole( 'combobox', { name: 'Repeats', exact: true } ).selectOption( 'Yearly' );
 
 		// The preview says what to change, where it used to fail with a server error.
