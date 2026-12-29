@@ -407,6 +407,7 @@ class Test_Current extends Base {
 	 *
 	 * @covers ::from_occurrence
 	 * @covers ::with
+	 * @covers ::with_fields
 	 *
 	 * @return void
 	 */
@@ -432,6 +433,11 @@ class Test_Current extends Base {
 		);
 		$this->assertSame( $set, $current->get( $post_id ), 'The occurrence set before is put back.' );
 		$this->assertSame( 'as is', $current->with( $post_id, null, static fn(): string => 'as is' ) );
+		$this->assertNull(
+			$current->with_fields( $post_id, array(), static fn() => $current->get( $post_id ) ),
+			'Empty fields show the event itself.'
+		);
+		$this->assertSame( $set, $current->with_fields( $post_id, null, static fn() => $current->get( $post_id ) ) );
 
 		$thrown = null;
 
