@@ -207,6 +207,7 @@ test.describe( 'Recurring events', () => {
 		await expectSentConfig( page, {
 			repeatField: 'gatherpress_repeat',
 			repeatMaxDuration: 527040,
+			repeatMaxInterval: 1000,
 			repeatMaxYear: 9000,
 			repeatPublishedStatuses: [ 'publish', 'private' ],
 			repeatWeekdays: [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ],

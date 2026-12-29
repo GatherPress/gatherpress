@@ -592,6 +592,15 @@ export function summarize( pattern ) {
 export const maxLength = () => getConfig( 'repeatMaxDuration', 527040 );
 
 /**
+ * The most days, weeks, months or years between occurrences, as the server sends it from `Rule::MAX_INTERVAL`.
+ *
+ * @since TBD
+ *
+ * @return {number} The interval.
+ */
+export const maxInterval = () => getConfig( 'repeatMaxInterval', 1000 );
+
+/**
  * The Duration dropdown's preset for a length.
  *
  * @since TBD

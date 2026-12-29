@@ -318,6 +318,7 @@ final class Setup {
 	public function add_script_config( array $data ): array {
 		$data['repeatField']             = Repeat_Field::FIELD;
 		$data['repeatMaxDuration']       = Repeat_Rule::MAX_DURATION;
+		$data['repeatMaxInterval']       = Repeat_Rule::MAX_INTERVAL;
 		$data['repeatMaxYear']           = Repeat_Year_Limit::MAX_YEAR;
 		$data['repeatPublishedStatuses'] = Repeat_Rules::PUBLISHED_STATUSES;
 		$data['repeatWeekdays']          = Repeat_Rules::WEEKDAYS;

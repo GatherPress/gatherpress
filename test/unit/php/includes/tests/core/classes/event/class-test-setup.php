@@ -550,6 +550,7 @@ class Test_Setup extends Base {
 				'other'                   => 1,
 				'repeatField'             => Repeat_Field::FIELD,
 				'repeatMaxDuration'       => Repeat_Rule::MAX_DURATION,
+				'repeatMaxInterval'       => Repeat_Rule::MAX_INTERVAL,
 				'repeatMaxYear'           => Repeat_Year_Limit::MAX_YEAR,
 				'repeatPublishedStatuses' => Repeat_Rules::PUBLISHED_STATUSES,
 				'repeatWeekdays'          => Repeat_Rules::WEEKDAYS,

@@ -46,6 +46,7 @@ import {
 	hasStarted,
 	intervalLabel,
 	matchingChoice,
+	maxInterval,
 	monthlyChoices,
 	monthlyLabel,
 	repeatField,
@@ -506,7 +507,7 @@ const RepeatSchedule = () => {
 					<NumberControl
 						label={ intervalLabel( pattern.frequency ) }
 						min={ 1 }
-						max={ 1000 }
+						max={ maxInterval() }
 						value={ pattern.interval }
 						suffix={
 							<InputControlSuffixWrapper>
@@ -515,7 +516,7 @@ const RepeatSchedule = () => {
 						}
 						onChange={ ( value ) =>
 							change( {
-								interval: Math.min( 1000, Math.max( 1, parseInt( value, 10 ) || 1 ) ),
+								interval: Math.min( maxInterval(), Math.max( 1, parseInt( value, 10 ) || 1 ) ),
 							} )
 						}
 						__next40pxDefaultSize
