@@ -150,24 +150,7 @@ final class Schedule {
 	 * @return Occurrence|null The occurrence, or null if there is none.
 	 */
 	public function next( DateTimeImmutable $now, array $skip = array() ): ?Occurrence {
-		$skip  = array_fill_keys( $skip, true );
-		$found = array_filter(
-			array_diff_key( $this->moved, $skip ),
-			static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now
-		);
-
-		foreach ( $this->rules as $rule ) {
-			$next = $rule->next_occurrence( $now, $this->post_id, $this->status );
-
-			// Each step passes one occurrence, and few are moved or skipped.
-			while ( $next && $this->is_passed( $next, $skip ) ) {
-				$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id, $this->status );
-			}
-
-			$found[] = $next;
-		}
-
-		return self::merge( array_filter( $found ) )[0] ?? null;
+		return $this->upcoming( $now, $skip )[0] ?? null;
 	}
 
 	/**
@@ -209,10 +192,8 @@ final class Schedule {
 	 * @return Occurrence|null The occurrence, or null if every one has ended.
 	 */
 	public function next_end( DateTimeImmutable $now ): ?Occurrence {
-		$next = $this->next( $now );
-
-		// A shorter one can start later and end sooner, but only by starting before the first one ends.
-		$found = $next ? array( $next, ...$this->in_range( $now, $next->end, true ) ) : array();
+		// A rule's occurrences last equally long, so the first to start is the first to end.
+		$found = $this->upcoming( $now );
 
 		usort( $found, static fn( Occurrence $a, Occurrence $b ): int => $a->end <=> $b->end );
 
@@ -292,6 +273,37 @@ final class Schedule {
 		usort( $unique, array( Occurrences::class, 'compare_start' ) );
 
 		return $unique;
+	}
+
+	/**
+	 * The first occurrence of each rule that hasn't ended by a moment, and every moved one that hasn't, in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now  The moment.
+	 * @param string[]          $skip Optional. Recurrence IDs in lowercase of occurrences to pass over.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 */
+	private function upcoming( DateTimeImmutable $now, array $skip = array() ): array {
+		$skip  = array_fill_keys( $skip, true );
+		$found = array_filter(
+			array_diff_key( $this->moved, $skip ),
+			static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now
+		);
+
+		foreach ( $this->rules as $rule ) {
+			$next = $rule->next_occurrence( $now, $this->post_id, $this->status );
+
+			// Each step passes one occurrence, and few are moved or skipped.
+			while ( $next && $this->is_passed( $next, $skip ) ) {
+				$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id, $this->status );
+			}
+
+			$found[] = $next;
+		}
+
+		return self::merge( array_filter( $found ) );
 	}
 
 	/**

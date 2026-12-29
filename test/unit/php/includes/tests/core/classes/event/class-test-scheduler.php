@@ -44,6 +44,7 @@ class Test_Scheduler extends Base {
 		remove_all_filters( 'gatherpress_event_upcoming_tracking_enabled' );
 		remove_all_filters( 'gatherpress_event_upcoming_tracking_enabled_' . Event::POST_TYPE );
 		delete_option( Scheduler::OPTION_NAME );
+		Utility::set_and_get_hidden_property( Scheduler::get_instance(), 'pending', array() );
 
 		parent::tear_down();
 	}
@@ -1381,6 +1382,121 @@ class Test_Scheduler extends Base {
 					$instance->handle_end_run( ...$args );
 				}
 			)
+		);
+	}
+
+	/**
+	 * Scheduling a series again after its last occurrence ended keeps the due run, which then clears the rest.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sync_event
+	 * @covers ::has_due_run
+	 *
+	 * @return void
+	 */
+	public function test_due_last_run_is_kept(): void {
+		$instance = Scheduler::get_instance();
+		$second   = $this->minute( '-90 minutes' );
+		$post_id  = $this->series( $second, array( 'ends_on' => $second->format( 'Y-m-d' ) ) );
+		$args     = array( $post_id, $this->id( $second ) );
+		$has_due  = static fn(): bool => Utility::invoke_hidden_method(
+			$instance,
+			'has_due_run',
+			array( Scheduler::CRON_ACTION, $post_id )
+		);
+
+		$this->assertFalse( $has_due() );
+
+		$due = time() - 1;
+
+		$instance->add_to_tracking( $post_id );
+		wp_schedule_single_event( $due, Scheduler::CRON_ACTION, $args );
+		$instance->sync_later( $post_id );
+		$instance->sync_pending();
+
+		$this->assertTrue( $has_due() );
+		$this->assertSame( array( $post_id ), $instance->get_tracked_ids( Event::POST_TYPE ) );
+
+		// WP-Cron unschedules a run before it runs it.
+		wp_unschedule_event( $due, Scheduler::CRON_ACTION, $args );
+		$this->assertSame(
+			array( $args ),
+			$this->fired( Scheduler::ENDED_ACTION, static fn() => $instance->handle_end_run( ...$args ) )
+		);
+		$this->assertSame( array(), $instance->get_tracked_ids( Event::POST_TYPE ) );
+	}
+
+	/**
+	 * A run that is still listed while it runs doesn't stop the next one from being scheduled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_start_run
+	 * @covers ::handle_end_run
+	 *
+	 * @return void
+	 */
+	public function test_listed_run_does_not_hold_back_the_next(): void {
+		$instance = Scheduler::get_instance();
+
+		foreach (
+			array(
+				array( '-90 minutes', Scheduler::CRON_ACTION, 'handle_end_run' ),
+				array( '-10 minutes', Scheduler::START_CRON_ACTION, 'handle_start_run' ),
+			) as list( $moment, $hook, $method )
+		) {
+			$second  = $this->minute( $moment );
+			$post_id = $this->series( $second );
+			$args    = array( $post_id, $this->id( $second ) );
+
+			wp_unschedule_hook( $hook );
+			wp_schedule_single_event( time() - 1, $hook, $args );
+			$instance->$method( ...$args );
+
+			$this->assertSame(
+				array( $this->id( $second->modify( '+7 days' ) ) ),
+				array_column( $this->scheduled( $hook, $post_id ), 1 ),
+				$method
+			);
+		}
+	}
+
+	/**
+	 * A run that is late by more occurrences than one range returns covers them all.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::started_since
+	 * @covers ::ended_since
+	 *
+	 * @return void
+	 */
+	public function test_very_late_run(): void {
+		$instance = Scheduler::get_instance();
+		$first    = ( new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) ) )->modify( '-45 days' );
+		$times    = array_map( static fn( int $hour ): string => sprintf( '%02d:00', $hour ), range( 0, 23 ) );
+		$post_id  = $this->create_test_event( array( 'post_status' => 'draft' ) );
+		$row      = array(
+			'starts_on' => $first->format( 'Y-m-d' ),
+			'rrule'     => 'FREQ=DAILY',
+			'times'     => $times,
+			'timezone'  => 'UTC',
+			'duration'  => 60,
+		);
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array( $row ) ) );
+
+		$args  = array( $post_id, $this->id( $first ) );
+		$ended = Utility::invoke_hidden_method( $instance, 'ended_since', $args );
+
+		$this->assertGreaterThanOrEqual( 45 * 24 - 1, count( $ended ) );
+		$this->assertSame( $ended, array_values( array_unique( $ended ) ), 'Each one once.' );
+		$this->assertSame( $this->id( $first ), $ended[0] );
+		$this->assertContains(
+			gmdate( 'Ymd\TH0000' ),
+			Utility::invoke_hidden_method( $instance, 'started_since', $args ),
+			'The one under way.'
 		);
 	}
 

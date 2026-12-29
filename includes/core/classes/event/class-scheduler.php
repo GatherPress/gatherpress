@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event;
 use DateTimeImmutable;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Traits\Singleton;
 use WP_Post;
@@ -298,6 +299,15 @@ final class Scheduler {
 			return;
 		}
 
+		// The last occurrence ended, and the run that fires the action for it clears the rest.
+		if (
+			'publish' === $status
+			&& $this->is_repeating( $post_id )
+			&& $this->has_due_run( self::CRON_ACTION, $post_id )
+		) {
+			return;
+		}
+
 		$this->clear_start_cron( $post_id );
 		$this->clear_scheduled_cron( $post_id );
 		$this->remove_from_tracking( $post_id );
@@ -393,6 +403,9 @@ final class Scheduler {
 
 		if ( $this->is_repeating( $post_id ) ) {
 			$starting = $this->started_since( $post_id, $recurrence_id );
+
+			// WP-Cron has done this already, but a replacement for it may not, and a due run holds back the next.
+			wp_clear_scheduled_hook( self::START_CRON_ACTION, array( $post_id, $recurrence_id ) );
 
 			// Before the action, so a listener that fails doesn't stop the occurrences after this one.
 			$this->sync_event( $post_id, 'publish' );
@@ -511,10 +524,8 @@ final class Scheduler {
 	 * @return void
 	 */
 	private function schedule_occurrence( string $hook, ?Occurrence $occurrence, int $post_id, int $timestamp ): void {
-		foreach ( $this->runs( $hook, $post_id ) as $run ) {
-			if ( $run['timestamp'] <= time() ) {
-				return;
-			}
+		if ( $this->has_due_run( $hook, $post_id ) ) {
+			return;
 		}
 
 		$this->clear_runs( $hook, $post_id );
@@ -522,6 +533,22 @@ final class Scheduler {
 		if ( $occurrence ) {
 			wp_schedule_single_event( $timestamp, $hook, array( $post_id, $occurrence->recurrence_id ) );
 		}
+	}
+
+	/**
+	 * Whether WP-Cron has a run of a hook for an event that is due and hasn't run yet.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $hook    The WP-Cron hook name.
+	 * @param int    $post_id The event post ID.
+	 *
+	 * @return bool True when it has.
+	 */
+	private function has_due_run( string $hook, int $post_id ): bool {
+		$times = array_column( $this->runs( $hook, $post_id ), 'timestamp' );
+
+		return $times && min( $times ) <= time();
 	}
 
 	/**
@@ -583,11 +610,11 @@ final class Scheduler {
 	private function started_since( int $post_id, string $recurrence_id ): array {
 		$now         = self::now();
 		$occurrences = ( new Event( $post_id ) )->occurrences();
-		$first       = $occurrences->find( $recurrence_id );
-		$started     = $first ? $occurrences->starting_in( $first->start, $now->modify( '+1 second' ) ) : array();
+		$start       = $occurrences->find( $recurrence_id )?->start;
+		$under_way   = $start ? $occurrences->in_range( $now, $now->modify( '+1 second' ) ) : array();
 
 		return self::active_ids(
-			array_filter( $started, static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now )
+			array_filter( $under_way, static fn( Occurrence $occurrence ): bool => $occurrence->start >= $start )
 		);
 	}
 
@@ -607,7 +634,14 @@ final class Scheduler {
 		$now         = self::now();
 		$occurrences = ( new Event( $post_id ) )->occurrences();
 		$first       = $occurrences->find( $recurrence_id );
-		$ended       = $first ? $occurrences->in_range( $first->end, $now ) : array();
+		$page        = $first ? $occurrences->in_range( $first->end, $now ) : array();
+		$ended       = $page;
+
+		// A range returns only so many, so a run that is very late reads on from the last one.
+		while ( isset( $page[ Occurrences::MAX_OCCURRENCES - 1 ] ) ) {
+			$page  = $occurrences->starting_in( end( $page )->start->modify( '+1 second' ), $now );
+			$ended = array_merge( $ended, $page );
+		}
 
 		return self::active_ids(
 			array_filter( $ended, static fn( Occurrence $occurrence ): bool => $occurrence->end < $now )
@@ -663,6 +697,9 @@ final class Scheduler {
 
 		if ( $this->is_repeating( $post_id ) ) {
 			$ended = $this->ended_since( $post_id, $recurrence_id );
+
+			// As for the start, so this run doesn't hold back the next.
+			wp_clear_scheduled_hook( self::CRON_ACTION, array( $post_id, $recurrence_id ) );
 
 			// Before the action, so a listener that fails doesn't stop the occurrences after this one.
 			$this->sync_event( $post_id, (string) get_post_status( $post_id ) );
@@ -1062,7 +1099,7 @@ final class Scheduler {
 		}
 
 		// WP-Cron still has a repeating event's last run, which would fire the action a second time.
-		$is_waiting = $this->is_repeating( $post_id ) && $this->runs( self::CRON_ACTION, $post_id );
+		$is_waiting = $this->is_repeating( $post_id ) && $this->has_due_run( self::CRON_ACTION, $post_id );
 
 		if ( ! $is_waiting && $this->is_valid_past_event( $post_id ) ) {
 			// Once every occurrence of a repeating event has ended, the primary one is the last.

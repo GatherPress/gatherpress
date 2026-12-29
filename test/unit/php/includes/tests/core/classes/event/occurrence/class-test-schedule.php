@@ -222,6 +222,33 @@ class Test_Schedule extends Base {
 	}
 
 	/**
+	 * What is upcoming is each rule's next occurrence that didn't move, and every moved one, unless skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::upcoming
+	 *
+	 * @return void
+	 */
+	public function test_upcoming(): void {
+		$schedule = $this->schedule(
+			array( '20990105t190000' => array( '2099-01-14 19:00:00', '2099-01-14 20:00:00' ) ),
+			array( 'ends_on' => '2099-01-19' )
+		);
+		$upcoming = fn( string $now, string ...$skip ): array => $this->starts(
+			Utility::invoke_hidden_method( $schedule, 'upcoming', array( $this->moment( $now ), $skip ) )
+		);
+		$first    = '20990105T190000 2099-01-14 19:00';
+		$second   = '20990112T190000 2099-01-12 19:00';
+		$third    = '20990119T190000 2099-01-19 19:00';
+
+		$this->assertSame( array( $second, $first ), $upcoming( '2099-01-01' ) );
+		$this->assertSame( array( $first, $third ), $upcoming( '2099-01-01', '20990112t190000' ) );
+		$this->assertSame( array( $third ), $upcoming( '2099-01-15' ) );
+		$this->assertSame( array(), $upcoming( '2099-01-20' ) );
+	}
+
+	/**
 	 * The next start and the next end can be different occurrences, when some overlap.
 	 *
 	 * @since TBD
