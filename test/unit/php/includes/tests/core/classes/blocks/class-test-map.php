@@ -12,7 +12,10 @@ use DateTime;
 use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Map;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Overrides;
+use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Venue\Map\Map as Venue_Map;
@@ -22,6 +25,7 @@ use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Block;
 use WP_Error;
+use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -225,7 +229,7 @@ class Test_Map extends Base {
 	 *
 	 * @covers ::get_markers
 	 * @covers ::prime_venues
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -319,7 +323,7 @@ class Test_Map extends Base {
 	 * An inherited Query Loop maps the posts of the main query.
 	 *
 	 * @covers ::get_markers
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -422,7 +426,7 @@ class Test_Map extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::get_markers
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -456,7 +460,7 @@ class Test_Map extends Base {
 	 *
 	 * @covers ::share_random_selection
 	 * @covers ::record_list_selection
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -809,7 +813,7 @@ class Test_Map extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::share_random_selection
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 * @covers ::is_random
 	 *
 	 * @return void
@@ -846,7 +850,7 @@ class Test_Map extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -1114,7 +1118,7 @@ class Test_Map extends Base {
 	 * @covers ::reuse_random_selection
 	 * @covers ::record_list_selection
 	 * @covers ::selection_of
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -1390,7 +1394,7 @@ class Test_Map extends Base {
 		try {
 			// The series' first two occurrences fill the page.
 			$this->assertSame(
-				array( 'Weekly' ),
+				array( 'Weekly', 'Weekly' ),
 				wp_list_pluck( $this->request_markers( 'editor', $body )->get_data()[0]['events'], 'title' )
 			);
 
@@ -1421,7 +1425,7 @@ class Test_Map extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record_list_selection
-	 * @covers ::get_post_ids
+	 * @covers ::get_rows
 	 *
 	 * @return void
 	 */
@@ -1455,6 +1459,309 @@ class Test_Map extends Base {
 
 		$this->assertContains( 'Post 1', $listed[1], 'The sticky post is listed first.' );
 		$this->assertEqualsCanonicalizing( $listed[1], $mapped );
+	}
+
+	/**
+	 * Creates a published event that repeats every week from tomorrow, and makes the index list its occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $venue          The event's venue term slug, or ''.
+	 * @param string $schedule_venue The schedule's venue term slug, or '' for the event's.
+	 *
+	 * @return int The event's post ID.
+	 */
+	private function make_series( string $venue, string $schedule_venue = '' ): int {
+		$series = $this->factory->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_title'  => 'Weekly',
+				'post_status' => 'draft',
+			)
+		);
+		$term   = '' === $schedule_venue ? null : get_term_by( 'slug', $schedule_venue, Venue::TAXONOMY );
+
+		if ( '' !== $venue ) {
+			wp_set_object_terms( $series, $venue, Venue::TAXONOMY );
+		}
+
+		$this->assertTrue(
+			( new Event( $series ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => gmdate( 'Y-m-d', strtotime( '+1 day' ) ),
+						'rrule'     => 'FREQ=WEEKLY',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+						'venue'     => $term->term_id ?? 0,
+					),
+				)
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $series,
+				'post_status' => 'publish',
+			)
+		);
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		Occurrence_Index::get_instance()->maybe_install();
+
+		return $series;
+	}
+
+	/**
+	 * Gives one occurrence of a weekly series a title and a venue of its own.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $series The event's post ID.
+	 * @param int    $week   Which occurrence, 0 for the first.
+	 * @param string $venue  The venue's term slug.
+	 *
+	 * @return void
+	 */
+	private function move_occurrence_to( int $series, int $week, string $venue ): void {
+		$override = Overrides::get_instance()->save( $series, $this->occurrence_key( $week ) );
+
+		$this->assertIsInt( $override );
+		wp_update_post(
+			array(
+				'ID'         => $override,
+				'post_title' => 'Special',
+			)
+		);
+		wp_set_object_terms( $override, $venue, Venue::TAXONOMY );
+	}
+
+	/**
+	 * The recurrence ID of an occurrence of a weekly series.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $week Which occurrence, 0 for the first.
+	 *
+	 * @return string The recurrence ID.
+	 */
+	private function occurrence_key( int $week ): string {
+		return gmdate( 'Ymd', strtotime( '+' . ( 1 + 7 * $week ) . ' days' ) ) . 'T190000';
+	}
+
+	/**
+	 * The markers of an upcoming loop of three rows, a row for each occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<string, mixed>> The markers, by coordinates.
+	 */
+	private function get_occurrence_markers(): array {
+		$body = array(
+			'query'     => array(
+				'postType'                => 'gatherpress_event',
+				'perPage'                 => 3,
+				'order'                   => 'asc',
+				'orderBy'                 => 'datetime',
+				'gatherpress_event_query' => 'upcoming',
+			),
+			'queryId'   => 71,
+			'namespace' => 'gatherpress-event-query',
+		);
+		$html = do_blocks(
+			'<!-- wp:query ' . wp_json_encode(
+				array_merge_recursive( $body, array( 'query' => array( 'inherit' => false ) ) )
+			) . ' --><div class="wp-block-query"><!-- wp:gatherpress/map {"showQueryLoop":true} /--></div>'
+			. '<!-- /wp:query -->'
+		);
+
+		preg_match( '/data-wp-context="([^"]*)"/', $html, $context );
+
+		$markers = json_decode( html_entity_decode( $context[1] ?? '' ), true )['markers'] ?? array();
+
+		// The editor's map, which the endpoint gives, is the page's.
+		$this->assertEquals( $markers, $this->request_markers( 'editor', $body )->get_data() );
+
+		return array_combine(
+			array_map(
+				static fn( array $marker ): string => $marker['latitude'] . ',' . $marker['longitude'],
+				$markers
+			),
+			$markers
+		);
+	}
+
+	/**
+	 * Each occurrence is mapped at its own venue or its schedule's, not at the event's, as the list shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_markers
+	 * @covers ::get_entry
+	 * @covers ::get_rows
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_maps_each_occurrence_at_its_venue(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$series = $this->make_series( $this->make_venue( '10', '20' ), $this->make_venue( '30', '40' ) );
+
+		$this->move_occurrence_to( $series, 1, $this->make_venue( '50', '60' ) );
+
+		$markers = $this->get_occurrence_markers();
+
+		$this->assertSame( array( '30,40', '50,60' ), array_keys( $markers ) );
+		$this->assertSame( 'Weekly and 1 more event', $markers['30,40']['label'] );
+		$this->assertSame( 'Special', $markers['50,60']['label'] );
+
+		foreach ( array(
+			array( $markers['30,40']['events'][0], 0, 'Weekly' ),
+			array( $markers['50,60']['events'][0], 1, 'Special' ),
+			array( $markers['30,40']['events'][1], 2, 'Weekly' ),
+		) as list( $event, $week, $title ) ) {
+			$this->assertSame( $title, $event['title'] );
+			$this->assertStringContainsStringIgnoringCase( $this->occurrence_key( $week ), $event['url'] );
+			$this->assertStringContainsString(
+				gmdate( 'F j, Y', strtotime( $this->occurrence_key( $week ) ) ),
+				$event['date'],
+				'The date tells the occurrences apart.'
+			);
+		}
+	}
+
+	/**
+	 * A series without a venue is mapped at its schedule's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_markers
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_maps_a_series_with_only_a_schedule_venue(): void {
+		$this->make_series( '', $this->make_venue( '30', '40' ) );
+
+		$markers = $this->get_occurrence_markers();
+
+		$this->assertSame( array( '30,40' ), array_keys( $markers ) );
+		$this->assertCount( 3, $markers['30,40']['events'] );
+	}
+
+	/**
+	 * An occurrence at a venue that isn't public is left out, and the others stay.
+	 *
+	 * @since TBD
+	 *
+	 * @testWith [{"post_status": "private"}]
+	 *           [{"post_password": "secret"}]
+	 *
+	 * @covers ::get_markers
+	 * @covers ::get_entry
+	 *
+	 * @param array<string, string> $change What hides the venue.
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_skips_an_occurrence_at_a_hidden_venue( array $change ): void {
+		$series = $this->make_series( $this->make_venue( '10', '20' ) );
+		$venue  = $this->make_venue( '50', '60' );
+
+		$this->move_occurrence_to( $series, 1, $venue );
+		wp_update_post(
+			array( 'ID' => get_page_by_path( ltrim( $venue, '_' ), OBJECT, Venue::POST_TYPE )->ID ) + $change
+		);
+
+		$markers = $this->get_occurrence_markers();
+
+		$this->assertSame( array( '10,20' ), array_keys( $markers ) );
+		$this->assertSame( array( 'Weekly', 'Weekly' ), wp_list_pluck( $markers['10,20']['events'], 'title' ) );
+	}
+
+	/**
+	 * A series with a password has none of its occurrences on the map.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_markers
+	 * @covers ::get_entry
+	 *
+	 * @return void
+	 */
+	public function test_get_markers_skips_the_occurrences_of_a_protected_series(): void {
+		$series = $this->make_series( $this->make_venue( '10', '20' ), $this->make_venue( '30', '40' ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => 'secret',
+			)
+		);
+
+		$this->assertSame( array(), $this->get_occurrence_markers() );
+	}
+
+	/**
+	 * The entry of a one-off event has no date, as before, and a post without a location has no entry.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_entry
+	 *
+	 * @return void
+	 */
+	public function test_get_entry(): void {
+		$event_id  = $this->make_event( 'Once', $this->make_venue( '10', '20' ) );
+		$get_entry = static fn( int $post_id ): ?array => Utility::invoke_hidden_method(
+			Map::get_instance(),
+			'get_entry',
+			array( $post_id )
+		);
+
+		Geo_Sync::get_instance()->maybe_refresh( $event_id );
+
+		$this->assertSame(
+			array(
+				'latitude'  => 10.0,
+				'longitude' => 20.0,
+				'event'     => array(
+					'title' => 'Once',
+					'url'   => get_permalink( $event_id ),
+				),
+			),
+			$get_entry( $event_id )
+		);
+		$this->assertNull( $get_entry( $this->make_event( 'Nowhere' ) ) );
+	}
+
+	/**
+	 * A row's venue terms are its event's and its occurrence's, so both venues load together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_row_terms
+	 *
+	 * @return void
+	 */
+	public function test_get_row_terms(): void {
+		$hall    = $this->make_venue();
+		$theater = $this->make_venue();
+		$series  = $this->make_series( $hall, $theater );
+		$slugs   = static fn( WP_Post $row ): array => wp_list_pluck(
+			Utility::invoke_hidden_method( Map::get_instance(), 'get_row_terms', array( $row ) ),
+			'slug'
+		);
+
+		$row = clone get_post( $series );
+
+		foreach ( Current::from_occurrence(
+			( new Event( $series ) )->occurrences()->find( $this->occurrence_key( 0 ) )
+		) as $field => $value ) {
+			$row->{Current::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$this->assertSame( array( $hall, $theater ), $slugs( $row ) );
+		$this->assertSame( array(), $slugs( get_post( $this->make_event( 'Nowhere' ) ) ) );
 	}
 
 	/**

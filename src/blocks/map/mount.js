@@ -69,20 +69,20 @@ function createAddressPopup( doc, address ) {
  * @since TBD
  *
  * @param {Document} doc    The wrapper's document.
- * @param {Object[]} events Events at this location, each with `title` and `url`.
+ * @param {Object[]} events Events at this location, each with `title` and `url`, and `date` for an occurrence.
  *
  * @return {HTMLElement} A link per event.
  */
 function createPopup( doc, events ) {
 	const popup = doc.createElement( 'div' );
 
-	events.forEach( ( { title, url } ) => {
+	events.forEach( ( { title, url, date } ) => {
 		const line = doc.createElement( 'div' );
 		const link = doc.createElement( 'a' );
 
 		// Text and href are set as properties, never as HTML.
 		link.href = url;
-		link.textContent = title;
+		link.textContent = date ? `${ title } – ${ date }` : title;
 		line.appendChild( link );
 		popup.appendChild( line );
 	} );
@@ -350,7 +350,11 @@ function mountLeafletMap( wrapper, context, points ) {
 					alt: point.label || context.markerLabel || context.address,
 				} )
 					.addTo( map )
-					.bindPopup( point.events ? createPopup( doc, point.events ) : createAddressPopup( doc, context.address ) );
+					.bindPopup(
+						point.events ? createPopup( doc, point.events ) : createAddressPopup( doc, context.address ),
+						// A place can hold many occurrences of an event, so a long list scrolls within the map.
+						{ maxHeight: 200 },
+					);
 			} );
 
 			// Leaflet reads the container's size at init time. When the wrapper

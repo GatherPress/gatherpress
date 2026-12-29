@@ -877,6 +877,79 @@ test.describe( 'Recurring events', () => {
 		} );
 	} );
 
+	test( 'a visitor finds each occurrence on the map of an event list at its own venue (#3191)', async ( { page, browser } ) => {
+		const suffix = Date.now();
+		const hall = await createVenue( requestUtils, { title: `Town Hall ${ suffix }`, address: '1 Main Street' } );
+
+		venueIds.push( hall.id );
+
+		const theater = await createVenue( requestUtils, {
+			title: `Theater ${ suffix }`,
+			address: '2 Stage Lane',
+			latitude: '41.2',
+		} );
+
+		venueIds.push( theater.id );
+		await seed( [], { content: VENUE_BLOCK } );
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { _gatherpress_venue: [ hall.termId ] },
+		} );
+
+		await test.step( 'the organizer holds the second occurrence somewhere else', async () => {
+			await openOccurrence( page, event.eventId, label( 7 ) );
+			await openPanel( page, 'Venue settings' );
+
+			const picker = page.getByRole( 'combobox', { name: 'Choose a Venue' } );
+
+			await picker.click();
+			await picker.fill( `Theater ${ suffix }` );
+			await page.getByRole( 'option', { name: `Theater ${ suffix }` } ).click();
+			await publish( page );
+		} );
+
+		const attributes = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 3,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( attributes ) } --><div class="wp-block-query">
+<!-- wp:gatherpress/map {"showQueryLoop":true} /--></div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, '/' );
+
+		// The map's images come from an outside service, which the test doesn't need.
+		await visitor.route( /tile\.openstreetmap\.org/, ( route ) => route.abort() );
+		await visitor.goto( `/?page_id=${ pageId }` );
+
+		const links = visitor.locator( '.leaflet-popup' ).getByRole( 'link', { name: event.title } );
+		const expectOccurrences = async ( offsets ) => {
+			await expect( links ).toHaveText( offsets.map( ( offset ) => new RegExp( label( offset ) ) ) );
+
+			for ( const [ index, offset ] of offsets.entries() ) {
+				await expect( links.nth( index ) ).toHaveAttribute( 'href', new RegExp( `${ occurrenceUrl( offset ) }$` ) );
+			}
+		};
+
+		await visitor.getByRole( 'button', { name: event.title, exact: true } ).click();
+		await expectOccurrences( [ 7 ] );
+		await visitor.getByRole( 'button', { name: `${ event.title } and 1 more event`, exact: true } ).click();
+		await expectOccurrences( [ 0, 14 ] );
+	} );
+
 	test( "a member can't read the venue an organizer drafts for one occurrence", async ( { page, browser } ) => {
 		const title = `Back Room ${ Date.now() }`;
 		const room = await createVenue( requestUtils, { title, address: '3 Side Alley' } );

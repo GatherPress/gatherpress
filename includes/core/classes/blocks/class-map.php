@@ -13,7 +13,10 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Assets;
 use GatherPress\Core\Calendar\Query_Builder;
+use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Query;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
@@ -26,6 +29,7 @@ use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
+use WP_Term;
 
 /**
  * Class Map.
@@ -348,7 +352,8 @@ final class Map {
 	/**
 	 * Gets the markers for the posts on the current page of the surrounding Query Loop.
 	 *
-	 * Posts at the same location share one marker, so no pin hides another.
+	 * Posts at the same location share one marker, so no pin hides another. Each
+	 * listed occurrence of a repeating event is mapped at the venue the list shows for it.
 	 *
 	 * @since TBD
 	 *
@@ -357,49 +362,40 @@ final class Map {
 	 * @return list<array{latitude: float, longitude: float, label: string, events: list<array<string, string>>}>
 	 */
 	public static function get_markers( WP_Block $block ): array {
-		$markers  = array();
-		$post_ids = self::get_instance()->get_post_ids( $block );
+		$markers = array();
+		$rows    = self::get_instance()->get_rows( $block );
 
-		self::prime_venues( $post_ids );
+		self::prime_venues( $rows );
 
-		foreach ( $post_ids as $post_id ) {
-			// An event copies its venue's location lazily, so bring it up to date first.
+		// An event copies its venue's location lazily, so bring each up to date first.
+		foreach ( array_unique( array_column( $rows, 'ID' ) ) as $post_id ) {
 			if ( post_type_supports( (string) get_post_type( $post_id ), Venue::ASSIGNMENT_SUPPORT ) ) {
 				Geo_Sync::get_instance()->maybe_refresh( $post_id );
 			}
+		}
 
-			$latitude  = get_post_meta( $post_id, 'geo_latitude', true );
-			$longitude = get_post_meta( $post_id, 'geo_longitude', true );
+		foreach ( $rows as $row ) {
+			// As the list shows the row, so an occurrence has its own venue, title and link.
+			$entry = Current::get_instance()->with_fields(
+				$row->ID,
+				Current::from_post( $row ),
+				static fn(): ?array => self::get_entry( $row->ID )
+			);
 
-			// geo_public is 0 when the event or its venue is not public. Other posts may be
-			// geotagged by another tool, so a locked post and an impossible location are
-			// skipped on their own too.
-			if ( post_password_required( $post_id )
-				|| ! is_numeric( $latitude )
-				|| ! is_numeric( $longitude )
-				|| 90 < abs( (float) $latitude )
-				|| 180 < abs( (float) $longitude )
-				|| 1 !== (int) get_post_meta( $post_id, 'geo_public', true )
-			) {
+			if ( null === $entry ) {
 				continue;
 			}
 
-			// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
-			$title = wp_strip_all_tags( wp_pre_kses_less_than( get_the_title( $post_id ) ) );
-			$title = html_entity_decode( $title, ENT_QUOTES, 'UTF-8' );
-			$key   = (float) $latitude . ',' . (float) $longitude;
+			$key = $entry['latitude'] . ',' . $entry['longitude'];
 
 			$markers[ $key ] ??= array(
-				'latitude'  => (float) $latitude,
-				'longitude' => (float) $longitude,
-				'label'     => $title,
+				'latitude'  => $entry['latitude'],
+				'longitude' => $entry['longitude'],
+				'label'     => $entry['event']['title'],
 				'events'    => array(),
 			);
 
-			$markers[ $key ]['events'][] = array(
-				'title' => $title,
-				'url'   => (string) get_permalink( $post_id ),
-			);
+			$markers[ $key ]['events'][] = $entry['event'];
 		}
 
 		// The label names the pin for screen readers, so it says when the pin holds more events.
@@ -417,6 +413,53 @@ final class Map {
 		}
 
 		return array_values( $markers );
+	}
+
+	/**
+	 * Gets where a post, or its current occurrence, is, and what the map says of it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return array{latitude: float, longitude: float, event: array<string, string>}|null The entry, or null for a
+	 *                                                                                     post that isn't mapped.
+	 */
+	private static function get_entry( int $post_id ): ?array {
+		$location  = Geo_Sync::get_instance()->get_shown_location( $post_id );
+		$latitude  = $location['geo_latitude'];
+		$longitude = $location['geo_longitude'];
+
+		// geo_public is 0 when the event or its venue is not public. Other posts may be
+		// geotagged by another tool, so a locked post and an impossible location are
+		// skipped on their own too.
+		if ( post_password_required( $post_id )
+			|| ! is_numeric( $latitude )
+			|| ! is_numeric( $longitude )
+			|| 90 < abs( (float) $latitude )
+			|| 180 < abs( (float) $longitude )
+			|| 1 !== $location['geo_public']
+		) {
+			return null;
+		}
+
+		// A lone `<`, as in `I <3 WordPress`, is encoded first, or everything after it would be stripped as a tag.
+		$title = wp_strip_all_tags( wp_pre_kses_less_than( get_the_title( $post_id ) ) );
+		$event = array(
+			'title' => html_entity_decode( $title, ENT_QUOTES, 'UTF-8' ),
+			'url'   => (string) get_permalink( $post_id ),
+		);
+
+		// The occurrences of a repeating event mostly share a title, so the date tells them apart.
+		if ( Current::get_instance()->get( $post_id ) && get_post_meta( $post_id, Rules::META_KEY, false ) ) {
+			$event['date'] = ( new Event( $post_id ) )->get_display_datetime( 'start' );
+		}
+
+		return array(
+			'latitude'  => (float) $latitude,
+			'longitude' => (float) $longitude,
+			'event'     => $event,
+		);
 	}
 
 	/**
@@ -580,15 +623,17 @@ final class Map {
 	}
 
 	/**
-	 * Gets the IDs of the posts the post template of the Query Loop lists.
+	 * Gets the rows the post template of the Query Loop lists.
+	 *
+	 * A repeating event has a row for each occurrence listed, which carries that occurrence.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Block $block A block with the Query Loop context.
 	 *
-	 * @return int[] Post IDs, each once, however many occurrences a repeating event has.
+	 * @return WP_Post[] The rows.
 	 */
-	private function get_post_ids( WP_Block $block ): array {
+	private function get_rows( WP_Block $block ): array {
 		global $wp_query;
 
 		if ( ! empty( $block->context['query']['inherit'] ) ) {
@@ -611,47 +656,37 @@ final class Map {
 			}
 		}
 
-		$ids = array();
-
-		foreach ( $posts as $post ) {
-			if ( $post instanceof WP_Post ) {
-				$ids[ $post->ID ] = $post->ID;
-			}
-		}
-
-		return array_values( $ids );
+		return array_values( array_filter( $posts, static fn( $post ): bool => $post instanceof WP_Post ) );
 	}
 
 	/**
-	 * Loads the venues of the given events, and their meta, in one query.
+	 * Loads the venues of the given rows, and their meta, in one query.
+	 *
+	 * Those of the events themselves, and of the occurrences listed.
 	 *
 	 * Bringing an event's location up to date reads its venue, so loading them
 	 * together leaves one lookup by name per venue instead of three.
 	 *
 	 * @since TBD
 	 *
-	 * @param int[] $post_ids The post IDs.
+	 * @param WP_Post[] $rows The rows.
 	 *
 	 * @return void
 	 */
-	private static function prime_venues( array $post_ids ): void {
+	private static function prime_venues( array $rows ): void {
 		$venue_setup = Venue_Setup::get_instance();
 		$names       = array();
 		$types       = array();
 
-		foreach ( $post_ids as $post_id ) {
-			$post_type = (string) get_post_type( $post_id );
-
-			if ( ! post_type_supports( $post_type, Venue::ASSIGNMENT_SUPPORT ) ) {
+		foreach ( $rows as $row ) {
+			if ( ! post_type_supports( $row->post_type, Venue::ASSIGNMENT_SUPPORT ) ) {
 				continue;
 			}
 
-			$terms = get_the_terms( $post_id, $venue_setup->taxonomy_for_event_post_type( $post_type ) );
-
-			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+			foreach ( self::get_row_terms( $row ) as $term ) {
 				if ( $venue_setup->is_venue_term_slug( $term->slug ) ) {
-					$names[ ltrim( $term->slug, '_' ) ]                       = true;
-					$types[ $venue_setup->get_venue_post_type( $post_type ) ] = true;
+					$names[ ltrim( $term->slug, '_' ) ]                            = true;
+					$types[ $venue_setup->get_venue_post_type( $row->post_type ) ] = true;
 				}
 			}
 		}
@@ -671,6 +706,31 @@ final class Map {
 				'ignore_sticky_posts' => true,
 			)
 		);
+	}
+
+	/**
+	 * Gets the venue terms of a row's event, and of the occurrence it carries.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post $row The row.
+	 *
+	 * @return WP_Term[] The terms, some of them twice when the occurrence shares them.
+	 */
+	private static function get_row_terms( WP_Post $row ): array {
+		$taxonomy = Venue_Setup::get_instance()->taxonomy_for_event_post_type( $row->post_type );
+		$terms    = array();
+
+		foreach ( array( array(), Current::from_post( $row ) ) as $occurrence ) {
+			$found = Current::get_instance()->with_fields(
+				$row->ID,
+				$occurrence,
+				static fn() => get_the_terms( $row->ID, $taxonomy )
+			);
+			$terms = array_merge( $terms, is_array( $found ) ? $found : array() );
+		}
+
+		return $terms;
 	}
 
 	/**

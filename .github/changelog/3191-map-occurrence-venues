@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The Query Loop Map shows each occurrence of a repeating event at the venue it is held at, with its date and a link to its own page. Before, all of them shared one pin at the event's own venue.

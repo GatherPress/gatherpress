@@ -83,6 +83,7 @@ afterEach( () => {
 	}
 } );
 const mockPopups = [];
+const mockPopupOptions = [];
 const mockTileHandlers = {};
 
 jest.mock( 'leaflet', () => {
@@ -100,7 +101,10 @@ jest.mock( 'leaflet', () => {
 			} ),
 			marker: () => ( {
 				addTo: () => ( {
-					bindPopup: ( popup ) => mockPopups.push( popup ),
+					bindPopup: ( popup, options ) => {
+						mockPopups.push( popup );
+						mockPopupOptions.push( options );
+					},
 				} ),
 			} ),
 		},
@@ -168,6 +172,7 @@ describe( 'map of a Query Loop\'s posts', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		mockPopups.length = 0;
+		mockPopupOptions.length = 0;
 	} );
 
 	it( 'shows the map, fits every marker and links each event', async () => {
@@ -183,6 +188,25 @@ describe( 'map of a Query Loop\'s posts', () => {
 		);
 		expect( mockPopups[ 0 ].querySelectorAll( 'a' ) ).toHaveLength( 2 );
 		expect( mockPopups[ 0 ].querySelector( 'b' ) ).toBeNull();
+	} );
+
+	it( 'names the date of each occurrence, and scrolls a long list', async () => {
+		const occurrences = [ 'January 4, 2027 7:00 pm', 'January 11, 2027 7:00 pm' ].map( ( date ) => ( {
+			title: 'Book club',
+			url: 'https://example.test/book-club',
+			date,
+		} ) );
+
+		await init( { mapPlatform: 'osm', markers: [ { ...markers[ 1 ], events: occurrences }, markers[ 0 ] ] } );
+
+		const texts = ( popup ) => [ ...popup.querySelectorAll( 'a' ) ].map( ( link ) => link.textContent );
+
+		expect( texts( mockPopups[ 0 ] ) ).toEqual( [
+			'Book club – January 4, 2027 7:00 pm',
+			'Book club – January 11, 2027 7:00 pm',
+		] );
+		expect( texts( mockPopups[ 1 ] ) ).toEqual( [ 'One', '<b>Two</b>' ] );
+		expect( mockPopupOptions ).toEqual( [ { maxHeight: 200 }, { maxHeight: 200 } ] );
 	} );
 
 	it( 'centers a single marker', async () => {
