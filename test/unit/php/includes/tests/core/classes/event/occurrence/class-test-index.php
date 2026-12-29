@@ -916,6 +916,9 @@ class Test_Index extends Base {
 	public function test_resume_build(): void {
 		$index = Occurrence_Index::get_instance();
 
+		// With no events, a build would have nothing to leave to cron.
+		$this->series( 1 );
+
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		$index->build_batch();
 
