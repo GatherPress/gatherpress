@@ -209,4 +209,118 @@ final class Index_Rows {
 
 		return false !== $deleted;
 	}
+
+	/**
+	 * Insert the event's occurrences that start in a range, a month at a time.
+	 *
+	 * Reading by start rather than overlap keeps each read moving forward, and
+	 * a rebuild only replaces rows from its start on. A read that reaches the
+	 * occurrence cap continues from its last start; an occurrence two reads
+	 * both reach is stored once.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $from  Start of the range.
+	 * @param DateTimeImmutable $to    End of the range.
+	 *
+	 * @return bool True if every batch was written.
+	 */
+	public static function insert_between( Event $event, DateTimeImmutable $from, DateTimeImmutable $to ): bool {
+		$occurrences = $event->occurrences();
+		$cursor      = $from;
+		$written     = true;
+
+		while ( $cursor < $to ) {
+			$end     = min( $to, $cursor->modify( '+1 month' ) );
+			$batch   = $occurrences->starting_in( $cursor, $end );
+			$written = self::insert( $batch ) && $written;
+			$cursor  = self::next_cursor( $batch, $cursor, $end );
+		}
+
+		return $written;
+	}
+
+	/**
+	 * Where the next read starts after a batch.
+	 *
+	 * A batch at the cap may stop short of its range, so the next read starts
+	 * at its last start. If that doesn't move forward, as when more occurrences than
+	 * the cap start at one moment, the next read starts at the range's end.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence[]      $batch  The batch, in start order.
+	 * @param DateTimeImmutable $cursor Where the batch's read started.
+	 * @param DateTimeImmutable $end    Where the batch's read ended.
+	 *
+	 * @return DateTimeImmutable Where the next read starts.
+	 */
+	public static function next_cursor(
+		array $batch,
+		DateTimeImmutable $cursor,
+		DateTimeImmutable $end
+	): DateTimeImmutable {
+		$last = count( $batch ) >= Occurrences::MAX_OCCURRENCES ? end( $batch ) : null;
+		$next = $last ? $last->start->setTimezone( new DateTimeZone( 'UTC' ) ) : $end;
+
+		return $next > $cursor ? $next : $end;
+	}
+
+	/**
+	 * Store each of an event's moved occurrences at its new date only.
+	 *
+	 * One that moved and is no longer on the schedule loses its row, which can be
+	 * before the dates a schedule change writes again.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event             $event The event.
+	 * @param DateTimeImmutable $end   Where the event's rows end.
+	 * @param string[]          $keys  Optional. Recurrence IDs of more occurrences to store again, such as one that
+	 *                                 went back to its scheduled date.
+	 *
+	 * @return bool True if written, including when none moved.
+	 */
+	public static function place_moved( Event $event, DateTimeImmutable $end, array $keys = array() ): bool {
+		$occurrences = $event->occurrences();
+		$post_id     = $event->post->ID ?? 0;
+		$moved       = array_column( $occurrences->moved(), null, 'recurrence_id' );
+		// An override's slug is the recurrence ID in lowercase.
+		$stored = array_map( 'strtoupper', array_map( 'strval', array_keys( Move::of_occurrences( $post_id ) ) ) );
+		$keys   = array_unique( array_merge( $keys, $stored ) );
+		$placed = array_filter(
+			array_map(
+				static fn( string $key ): ?Occurrence => $moved[ $key ] ?? $occurrences->find( $key ),
+				$keys
+			),
+			static fn( ?Occurrence $occurrence ): bool => $occurrence && $occurrence->start < $end
+		);
+
+		return self::delete_occurrences( $post_id, $keys ) && self::insert( $placed );
+	}
+
+	/**
+	 * The start of an event's last row within the horizon.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return DateTimeImmutable|null The start, in UTC, or null if it has no rows.
+	 */
+	public static function last_start( int $post_id ): ?DateTimeImmutable {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading this cache table.
+		$last = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT MAX( datetime_start_gmt ) FROM %i WHERE post_id = %d AND past_horizon = 0',
+				Index::table(),
+				$post_id
+			)
+		);
+
+		return $last ? new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) : null;
+	}
 }

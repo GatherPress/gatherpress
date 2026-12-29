@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Repeat\Venues;
 use WP_Error;
 
@@ -214,7 +215,12 @@ final class Schedule_Transaction {
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
 
-		$options = array( Scheduler::OPTION_NAME, Occurrence_Index::STALE_OPTION, Occurrence_Index::BUILD_OPTION );
+		$options = array(
+			Scheduler::OPTION_NAME,
+			Occurrence_Index::STALE_OPTION,
+			Occurrence_Index::BUILD_OPTION,
+			Index_Retries::OPTION,
+		);
 
 		foreach ( $options as $option ) {
 			wp_cache_delete( $option, 'options' );

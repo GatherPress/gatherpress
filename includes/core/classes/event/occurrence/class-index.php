@@ -94,9 +94,9 @@ final class Index {
 	const LOCK_OPTION = 'gatherpress_occurrence_index_lock';
 
 	/**
-	 * Option set when a write to the index fails, so a build running at the time doesn't publish.
+	 * Option set when the whole index has to be built again, so a build running at the time doesn't publish.
 	 *
-	 * Holds the time of the failure, or an empty string while there is none.
+	 * Holds the time it was set, or an empty string while there is none.
 	 * Autoloaded, and kept present by every build, so reading it costs no query.
 	 *
 	 * @since TBD
@@ -145,10 +145,10 @@ final class Index {
 	const TIME_LIMIT = 20;
 
 	/**
-	 * Seconds a scheduled build batch can wait before a page view runs it instead.
+	 * Seconds a build, or its next batch, can wait for WP-Cron before a page view runs it instead.
 	 *
 	 * Where WP-Cron doesn't fire, as in WordPress Playground, the build would
-	 * otherwise never finish, and lists would show each series once. Longer
+	 * otherwise never start or finish, and lists would show each series once. Longer
 	 * than a system cron's usual interval, so such a site's visitors don't
 	 * run its batches.
 	 *
@@ -204,7 +204,7 @@ final class Index {
 	const HORIZON_MONTHS = 12;
 
 	/**
-	 * Events whose rule meta changed outside a rule write, to rebuild at shutdown, by site ID.
+	 * Events to rebuild at shutdown, by site ID: rule meta changed outside a rule write, or a write failed.
 	 *
 	 * @since TBD
 	 * @var array<int, array<int, true>>
@@ -244,7 +244,7 @@ final class Index {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
-		// Once every plugin has loaded, so a build batch run in the request sees their filters on the occurrences.
+		// Once every plugin has loaded, so a batch run where WP-Cron is late sees their filters on the occurrences.
 		add_action( 'wp_loaded', array( $this, 'maybe_install' ) );
 		// Priority 11: after the install above, since scheduling is skipped until the index exists.
 		add_action( 'wp_loaded', array( $this, 'schedule_extend' ), 11 );
@@ -257,6 +257,7 @@ final class Index {
 		add_action( 'shutdown', array( $this, 'rebuild_pending' ) );
 		add_action( self::CRON_ACTION, array( $this, 'run_extend' ) );
 		add_action( self::BUILD_ACTION, array( $this, 'run_build' ) );
+		add_action( Index_Retries::ACTION, array( $this, 'retry_failed' ) );
 	}
 
 	/**
@@ -275,13 +276,14 @@ final class Index {
 	/**
 	 * Whether the current site's index has been built, so queries can join it.
 	 *
-	 * A failed write flags the index stale, and only a build clears the flag,
-	 * when it starts. So whichever of a build and a failed write lands last,
-	 * the index isn't ready while the flag is set.
+	 * A failed write of one event's rows leaves the index ready, and that event
+	 * is retried. A failure that can't be fixed that way flags the index stale,
+	 * and only a build clears the flag, when it starts. So whichever of a build
+	 * and such a failure lands last, the index isn't ready while the flag is set.
 	 *
 	 * @since TBD
 	 *
-	 * @return bool True once the index is built with the current schema and no write has failed since.
+	 * @return bool True once the index is built with the current schema and hasn't gone stale since.
 	 */
 	public function is_ready(): bool {
 		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION )
@@ -289,17 +291,20 @@ final class Index {
 	}
 
 	/**
-	 * Start building the current site's index if it hasn't been built yet.
+	 * See that the current site's index gets built if it isn't ready.
 	 *
-	 * Runs on every request rather than only on an admin visit, and each site
-	 * of a network builds its own. The request empties the index, copies
-	 * every event in with one statement, and expands the first batch of
-	 * events with rules, so a site with few is ready at once, even where
-	 * WP-Cron doesn't fire. Cron expands any more a batch at a time.
+	 * Checked on every request rather than only on an admin visit, and each
+	 * site of a network builds its own. The request only schedules the build,
+	 * or a batch that was lost to a run PHP stopped, so no viewer waits for it.
 	 *
-	 * The index is ready only once every event is in it, so queries never use
-	 * a partial one. A build that fails or stops keeps its lock, so the next
-	 * attempt waits out `LOCK_TIMEOUT` rather than running on every request.
+	 * It does the work itself in three cases. A site without events, such as a
+	 * new one, has nothing to wait for. Where WP-Cron doesn't fire, as in
+	 * WordPress Playground, the build is due for longer than `BUILD_OVERDUE`,
+	 * and each request then runs one batch. And a build that can't be
+	 * scheduled would never run.
+	 *
+	 * Nothing happens while another request holds the lock, or for
+	 * `LOCK_TIMEOUT` after a build that failed, which keeps its lock.
 	 *
 	 * Hooked to `wp_loaded`, so every plugin's filters on the occurrences are in place.
 	 *
@@ -308,21 +313,51 @@ final class Index {
 	 * @return void
 	 */
 	public function maybe_install(): void {
-		if ( $this->is_ready() ) {
+		if ( $this->is_ready() || $this->is_locked() ) {
 			return;
 		}
 
+		$due       = wp_next_scheduled( self::BUILD_ACTION );
+		$scheduled = false === $due
+			? $this->has_events() && wp_schedule_single_event( time(), self::BUILD_ACTION )
+			: time() - $due < self::BUILD_OVERDUE;
+
+		if ( $scheduled ) {
+			return;
+		}
+
+		if ( false !== $due ) {
+			wp_unschedule_event( $due, self::BUILD_ACTION );
+		}
+
+		if ( $this->start_build() ) {
+			$this->build_batch();
+		}
+	}
+
+	/**
+	 * Start a build, unless one is under way: empty the index, and copy every event in with one statement.
+	 *
+	 * The index is ready only once `build_batch()` has expanded the events
+	 * with rules too, so queries never use a partial one. A build that fails
+	 * or stops keeps its lock, so the next attempt waits out `LOCK_TIMEOUT`
+	 * rather than running on every request.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if there is a build to run batches of.
+	 */
+	protected function start_build(): bool {
 		if ( null !== $this->stored( self::BUILD_OPTION ) ) {
-			$this->resume_build();
-
-			return;
+			return true;
 		}
 
-		// Only one request builds, so the first visits after an update don't all repeat the work.
+		// Only one request builds.
 		if ( ! $this->lock() ) {
-			return;
+			return false;
 		}
 
+		$started        = false;
 		$this->building = true;
 
 		try {
@@ -334,6 +369,8 @@ final class Index {
 			update_option( self::STALE_OPTION, '', true );
 			// A daily run left mid-way would continue over the new index, which the build makes whole anyway.
 			update_option( self::EXTEND_OPTION, array(), true );
+			// The build writes every event again. One whose write fails from here on is listed anew.
+			Index_Retries::clear();
 			$this->create_table();
 
 			// The index is a cache of the rules and occurrences, so a build starts empty.
@@ -341,18 +378,34 @@ final class Index {
 				update_option( self::BUILD_OPTION, '0', false );
 				$this->unlock();
 
-				// The first batch runs in this request, so a site with few series is ready at once.
-				$this->build_batch();
+				$started = true;
 			}
 		} finally {
 			$this->building = false;
 		}
+
+		return $started;
 	}
 
 	/**
-	 * Run a build's batches until it is done or the time is up.
+	 * Whether the site has any event to index.
 	 *
-	 * Hooked to `BUILD_ACTION`. A site with thousands of repeating events
+	 * @since TBD
+	 *
+	 * @return bool True if it has.
+	 */
+	protected function has_events(): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read only when a build is needed.
+		return null !== $wpdb->get_var( $wpdb->prepare( 'SELECT post_id FROM %i LIMIT 1', Event::table() ) );
+	}
+
+	/**
+	 * Start a build if none is under way, and run its batches until it is done or the time is up.
+	 *
+	 * Hooked to `BUILD_ACTION`. Nothing happens once the index is ready, as when
+	 * two requests each scheduled the build. A site with thousands of repeating events
 	 * would otherwise wait for a cron run per batch, which takes hours where
 	 * cron runs every few minutes.
 	 *
@@ -361,6 +414,10 @@ final class Index {
 	 * @return void
 	 */
 	public function run_build(): void {
+		if ( $this->is_ready() || ! $this->start_build() ) {
+			return;
+		}
+
 		$this->run_batches(
 			function (): bool {
 				$before = $this->stored( self::BUILD_OPTION );
@@ -408,7 +465,7 @@ final class Index {
 	/**
 	 * Expand the next batch of events with rules, and publish the index after the last.
 	 *
-	 * Run by `run_build()`, and in the request that starts a build.
+	 * Run by `run_build()`, and by `maybe_install()` where WP-Cron is late.
 	 * Each batch schedules the next while more remain. A batch whose
 	 * writes fail, or that finds the index went stale, ends the build and
 	 * keeps the lock, so the next build waits out `LOCK_TIMEOUT`.
@@ -471,31 +528,16 @@ final class Index {
 	}
 
 	/**
-	 * Run the next batch of a build whose batch was lost, or that WP-Cron hasn't run.
-	 *
-	 * A batch can be lost to a run that PHP stopped, and WP-Cron doesn't fire
-	 * everywhere, as in WordPress Playground. Nothing runs while another
-	 * request holds the lock, or while a scheduled batch isn't yet
-	 * `BUILD_OVERDUE`.
+	 * Whether a request is building the index, or a build failed less than `LOCK_TIMEOUT` ago.
 	 *
 	 * @since TBD
 	 *
-	 * @return void
+	 * @return bool True while the lock is held.
 	 */
-	protected function resume_build(): void {
+	protected function is_locked(): bool {
 		$held = $this->stored( self::LOCK_OPTION );
-		$busy = null !== $held && time() - (int) $held < self::LOCK_TIMEOUT;
-		$due  = wp_next_scheduled( self::BUILD_ACTION );
 
-		if ( $busy || ( false !== $due && time() - $due < self::BUILD_OVERDUE ) ) {
-			return;
-		}
-
-		if ( false !== $due ) {
-			wp_unschedule_event( $due, self::BUILD_ACTION );
-		}
-
-		$this->build_batch();
+		return null !== $held && time() - (int) $held < self::LOCK_TIMEOUT;
 	}
 
 	/**
@@ -829,26 +871,106 @@ final class Index {
 	 * don't use the index until it's ready, so an event saved mid-build keeps
 	 * its rows current.
 	 *
+	 * An event listed for a retry also rebuilds in full, since any of its rows
+	 * can be missing, and is taken off the list once written.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $post_id The event's post ID.
 	 *
-	 * @throws Throwable Whatever the rebuild threw, after marking the index unready.
-	 *
 	 * @return void
 	 */
 	public function rebuild( int $post_id ): void {
-		try {
-			$written = $this->rebuild_rows( $post_id );
-		} catch ( Throwable $error ) {
-			// The event's rows may already be deleted.
-			$this->invalidate();
+		$listed  = isset( Index_Retries::all()[ $post_id ] );
+		$written = $this->attempt( $post_id, fn(): bool => $this->rebuild_rows( $post_id, $listed ) );
 
-			throw $error;
+		if ( $listed && $written ) {
+			Index_Retries::remove( $post_id );
+			// A list cached since the failure may lack the event.
+			wp_cache_set_posts_last_changed();
+		}
+	}
+
+	/**
+	 * Write an event's rows, and list the event for a retry if that fails, so no other event is affected.
+	 *
+	 * An error thrown, such as by a plugin's filter on the occurrences, is
+	 * logged rather than passed on, so it stops neither a save nor the events after it.
+	 *
+	 * @since TBD
+	 *
+	 * @param int      $post_id The event's post ID.
+	 * @param callable $write   Writes the rows, and returns whether it worked.
+	 *
+	 * @return bool True if written.
+	 */
+	protected function attempt( int $post_id, callable $write ): bool {
+		$threw = false;
+
+		try {
+			$written = $write();
+		} catch ( Throwable $error ) {
+			$written = false;
+			$threw   = true;
+
+			// Logged on every site, since the plugin at fault has no other sign of it.
+			error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				sprintf(
+					'GatherPress: the occurrences of event %d could not be indexed: %s in %s:%d',
+					$post_id,
+					$error->getMessage(),
+					$error->getFile(),
+					$error->getLine()
+				)
+			);
 		}
 
-		if ( ! $written ) {
+		if ( $written ) {
+			return true;
+		}
+
+		if ( Index_Retries::add( $post_id, $threw ) ) {
+			// Kept here too, since a schedule change that is undone takes the list's change with it.
+			$this->pending[ get_current_blog_id() ][ $post_id ] = true;
+		} else {
 			$this->invalidate();
+		}
+
+		return false;
+	}
+
+	/**
+	 * Rebuild an event, and count a failed retry if it is still listed after.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event's post ID.
+	 *
+	 * @return void
+	 */
+	protected function retry( int $post_id ): void {
+		$this->rebuild( $post_id );
+
+		// Not tried again when this request ends.
+		unset( $this->pending[ get_current_blog_id() ][ $post_id ] );
+
+		if ( ! Index_Retries::count_failure( $post_id ) ) {
+			$this->invalidate();
+		}
+	}
+
+	/**
+	 * Retry the events whose writes failed, up to a batch of them.
+	 *
+	 * Hooked to `Index_Retries::ACTION`, and run by the daily run.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function retry_failed(): void {
+		foreach ( array_slice( array_keys( Index_Retries::all() ), 0, self::BATCH_SIZE ) as $post_id ) {
+			$this->retry( $post_id );
 		}
 	}
 
@@ -857,11 +979,12 @@ final class Index {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event's post ID.
+	 * @param int  $post_id The event's post ID.
+	 * @param bool $full    Optional. Whether to write its past rows again too.
 	 *
 	 * @return bool True if written, or if there is no index to write yet; false if a write failed.
 	 */
-	protected function rebuild_rows( int $post_id ): bool {
+	protected function rebuild_rows( int $post_id, bool $full = false ): bool {
 		unset( $this->pending[ get_current_blog_id() ][ $post_id ] );
 
 		if ( ! $this->is_writable() ) {
@@ -871,15 +994,15 @@ final class Index {
 		$event = new Event( $post_id );
 		$data  = $event->post ? $event->get_saved_datetime() : array();
 		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
-		$from  = $this->rebuild_from( $event );
+		$from  = $full ? null : $this->rebuild_from( $event );
 
 		$written = Index_Rows::delete_past_horizon( $post_id ) && Index_Rows::delete( $post_id, $from );
 
 		if ( $first ) {
 			$end     = $this->rows_end( $event );
-			$written = $this->insert( $event, max( $first, $from ?? $first ), $end ) && $written;
+			$written = Index_Rows::insert_between( $event, max( $first, $from ?? $first ), $end ) && $written;
 			// One can have moved to before the range above, or from there, where rows are kept.
-			$written = $this->place_moved( $event, $end ) && $written;
+			$written = Index_Rows::place_moved( $event, $end ) && $written;
 			// Rows kept from before `$from` too, as a plugin can change which statuses there are.
 			$written = Index_Status::write( $post_id ) && $written;
 			$written = Index_Rows::insert_past_horizon( $event, $end ) && $written;
@@ -909,12 +1032,14 @@ final class Index {
 			return;
 		}
 
-		$event   = new Event( $post_id );
-		$written = $event->rules()->all() ? $this->extend_rows( $post_id, $keys ) : Index_Status::write( $post_id );
+		$event = new Event( $post_id );
 
-		if ( ! $written ) {
-			$this->invalidate();
-		}
+		$this->attempt(
+			$post_id,
+			fn(): bool => $event->rules()->all()
+				? $this->extend_rows( $post_id, $keys )
+				: Index_Status::write( $post_id )
+		);
 
 		// The lists' SQL doesn't name the occurrences canceled, so a cached result would still be found.
 		wp_cache_set_posts_last_changed();
@@ -936,10 +1061,12 @@ final class Index {
 	}
 
 	/**
-	 * Rebuild the events whose rule meta changed outside a rule write.
+	 * Rebuild the events whose rule meta changed outside a rule write, and retry those whose write failed.
 	 *
 	 * Hooked to `shutdown`. A rule write rebuilds its event when it saves the
 	 * occurrences, but rows written directly, such as by an import, need this.
+	 * What made a write fail, such as a lock another request held, has often
+	 * passed by then.
 	 *
 	 * @since TBD
 	 *
@@ -957,7 +1084,7 @@ final class Index {
 			}
 
 			foreach ( array_keys( $post_ids ) as $post_id ) {
-				$this->rebuild( $post_id );
+				$this->retry( $post_id );
 			}
 
 			if ( $switched ) {
@@ -1074,7 +1201,8 @@ final class Index {
 	 * a page view can run one WP-Cron doesn't. Only occurrences after an event's
 	 * last row are added, so a run that stops leaves nothing to undo, and
 	 * the next day's run adds what it missed. Drafts and trashed events
-	 * aren't listed, and rebuild when they're saved.
+	 * aren't listed, and rebuild when they're saved. The first batch also
+	 * retries events whose writes failed.
 	 *
 	 * @since TBD
 	 *
@@ -1090,21 +1218,18 @@ final class Index {
 			return;
 		}
 
-		$batch   = $this->repeating( $after, true );
-		$written = true;
+		if ( 0 === $after ) {
+			$this->retry_failed();
+		}
+
+		$batch = $this->repeating( $after, true );
 
 		if ( null === $batch ) {
 			return;
 		}
 
 		foreach ( $batch as $post_id ) {
-			$written = $this->extend_rows( $post_id ) && $written;
-		}
-
-		if ( ! $written ) {
-			$this->invalidate();
-
-			return;
+			$this->attempt( $post_id, fn(): bool => $this->extend_rows( $post_id ) );
 		}
 
 		// New occurrences change what a cached date-window query finds, and WordPress keys that cache on posts
@@ -1145,7 +1270,7 @@ final class Index {
 	 * @return bool True if written.
 	 */
 	protected function extend_rows( int $post_id, array $keys = array() ): bool {
-		$last = $this->last_indexed( $post_id );
+		$last = Index_Rows::last_start( $post_id );
 
 		if ( ! $last ) {
 			return $this->rebuild_rows( $post_id );
@@ -1161,9 +1286,9 @@ final class Index {
 		// The row past the horizon goes first, since the horizon may have reached its occurrence.
 		return Index_Rows::delete_past_horizon( $post_id )
 			&& Index_Rows::delete( $post_id, $end )
-			&& ( ! $ahead || $this->insert( $event, $next, $end ) )
+			&& ( ! $ahead || Index_Rows::insert_between( $event, $next, $end ) )
 			// After the rows above, which start from the last one stored: a moved occurrence can be later.
-			&& $this->place_moved( $event, $end, $keys )
+			&& Index_Rows::place_moved( $event, $end, $keys )
 			&& Index_Status::write( $post_id )
 			&& Index_Rows::insert_past_horizon( $event, $end );
 	}
@@ -1248,18 +1373,18 @@ final class Index {
 			return;
 		}
 
-		if ( ! Index_Rows::delete( $post_id ) ) {
-			$this->invalidate();
-		}
+		$this->attempt( $post_id, static fn(): bool => Index_Rows::delete( $post_id ) );
 	}
 
 	/**
-	 * Mark the index unready after a failed write, so queries stop using it and it's built again.
+	 * Mark the whole index unready, so queries stop using it and it's built again.
 	 *
-	 * The index only caches what the rules and the events table say, so a
-	 * row that may be wrong is fixed by building it again rather than by
-	 * repairing it. Recording the failure also stops a build that is running
-	 * in another request from publishing.
+	 * For a failure that retrying known events can't fix: the events aren't
+	 * known, they couldn't be listed, or one has failed `Index_Retries::LIMIT`
+	 * retries. Until the build is done, every list falls back to the events
+	 * table, where a running series shows as past, so a failed write of one
+	 * event goes through `attempt()` instead. Recording the failure also stops
+	 * a build that is running in another request from publishing.
 	 *
 	 * @since TBD
 	 *
@@ -1363,34 +1488,11 @@ final class Index {
 			return null;
 		}
 
-		$last = $this->last_indexed( $post_id );
+		$last = Index_Rows::last_start( $post_id );
 
 		return $last ? min( $this->utc( 'today' ), $last ) : null;
 	}
 
-	/**
-	 * The start of an event's last row within the horizon.
-	 *
-	 * @since TBD
-	 *
-	 * @param int $post_id The event's post ID.
-	 *
-	 * @return DateTimeImmutable|null The start, in UTC, or null if it has no rows.
-	 */
-	protected function last_indexed( int $post_id ): ?DateTimeImmutable {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading this cache table.
-		$last = $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT MAX( datetime_start_gmt ) FROM %i WHERE post_id = %d AND past_horizon = 0',
-				self::table(),
-				$post_id
-			)
-		);
-
-		return $last ? $this->utc( $last ) : null;
-	}
 
 	/**
 	 * Where an event's rows end: the horizon, or just after its first occurrence starts if that is later.
@@ -1412,95 +1514,6 @@ final class Index {
 			: $horizon;
 	}
 
-	/**
-	 * Store each of an event's moved occurrences at its new date only.
-	 *
-	 * One that moved and is no longer on the schedule loses its row, which can be
-	 * before the dates a schedule change writes again.
-	 *
-	 * @since TBD
-	 *
-	 * @param Event             $event The event.
-	 * @param DateTimeImmutable $end   Where the event's rows end.
-	 * @param string[]          $keys  Optional. Recurrence IDs of more occurrences to store again, such as one that
-	 *                                 went back to its scheduled date.
-	 *
-	 * @return bool True if written, including when none moved.
-	 */
-	protected function place_moved( Event $event, DateTimeImmutable $end, array $keys = array() ): bool {
-		$occurrences = $event->occurrences();
-		$post_id     = $event->post->ID ?? 0;
-		$moved       = array_column( $occurrences->moved(), null, 'recurrence_id' );
-		// An override's slug is the recurrence ID in lowercase.
-		$stored = array_map( 'strtoupper', array_map( 'strval', array_keys( Move::of_occurrences( $post_id ) ) ) );
-		$keys   = array_unique( array_merge( $keys, $stored ) );
-		$placed = array_filter(
-			array_map(
-				static fn( string $key ): ?Occurrence => $moved[ $key ] ?? $occurrences->find( $key ),
-				$keys
-			),
-			static fn( ?Occurrence $occurrence ): bool => $occurrence && $occurrence->start < $end
-		);
-
-		return Index_Rows::delete_occurrences( $post_id, $keys ) && Index_Rows::insert( $placed );
-	}
-
-	/**
-	 * Insert the event's occurrences that start in a range, a month at a time.
-	 *
-	 * Reading by start rather than overlap keeps each read moving forward, and
-	 * a rebuild only replaces rows from its start on. A read that reaches the
-	 * occurrence cap continues from its last start; an occurrence two reads
-	 * both reach is stored once.
-	 *
-	 * @since TBD
-	 *
-	 * @param Event             $event The event.
-	 * @param DateTimeImmutable $from  Start of the range.
-	 * @param DateTimeImmutable $to    End of the range.
-	 *
-	 * @return bool True if every batch was written.
-	 */
-	protected function insert( Event $event, DateTimeImmutable $from, DateTimeImmutable $to ): bool {
-		$occurrences = $event->occurrences();
-		$cursor      = $from;
-		$written     = true;
-
-		while ( $cursor < $to ) {
-			$end     = min( $to, $cursor->modify( '+1 month' ) );
-			$batch   = $occurrences->starting_in( $cursor, $end );
-			$written = Index_Rows::insert( $batch ) && $written;
-			$cursor  = $this->next_cursor( $batch, $cursor, $end );
-		}
-
-		return $written;
-	}
-
-	/**
-	 * Where the next read starts after a batch.
-	 *
-	 * A batch at the cap may stop short of its range, so the next read starts
-	 * at its last start. If that doesn't move forward, as when more occurrences than
-	 * the cap start at one moment, the next read starts at the range's end.
-	 *
-	 * @since TBD
-	 *
-	 * @param Occurrence[]      $batch  The batch, in start order.
-	 * @param DateTimeImmutable $cursor Where the batch's read started.
-	 * @param DateTimeImmutable $end    Where the batch's read ended.
-	 *
-	 * @return DateTimeImmutable Where the next read starts.
-	 */
-	protected function next_cursor(
-		array $batch,
-		DateTimeImmutable $cursor,
-		DateTimeImmutable $end
-	): DateTimeImmutable {
-		$last = count( $batch ) >= Occurrences::MAX_OCCURRENCES ? end( $batch ) : null;
-		$next = $last ? $last->start->setTimezone( new DateTimeZone( 'UTC' ) ) : $end;
-
-		return $next > $cursor ? $next : $end;
-	}
 
 	/**
 	 * A moment in UTC.

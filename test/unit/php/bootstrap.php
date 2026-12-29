@@ -33,6 +33,16 @@ tests_add_filter(
 	}
 );
 
+// Build the occurrence index as cron would, since the site can have events left in it, such as by the E2E tests.
+// Priority 9: before the plugin's own check, which would only schedule the build.
+tests_add_filter(
+	'wp_loaded',
+	static function (): void {
+		GatherPress\Core\Event\Occurrence\Index::get_instance()->run_build();
+	},
+	9
+);
+
 // Shared fixtures used by more than one test class. PHPUnit collects test
 // files by their `class-test-` prefix and the autoloader's two layouts do not
 // reach into the tests directory, so a helper that is neither gets required.

@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rules;
@@ -45,12 +46,14 @@ class Test_Index extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::LOCK_OPTION );
+		delete_option( Index_Retries::OPTION );
 		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		wp_clear_scheduled_hook( Index_Retries::ACTION );
 		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
 	}
 
 	/**
-	 * Build the index as cron would: start it, then run its batches until it's done.
+	 * Build the index as cron does.
 	 *
 	 * @since TBD
 	 *
@@ -59,13 +62,22 @@ class Test_Index extends Base {
 	 * @return void
 	 */
 	protected function build( Occurrence_Index $index ): void {
+		$index->run_build();
+	}
+
+	/**
+	 * Run a build, or its next batch, in a request, as where WP-Cron doesn't fire.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence_Index $index The index.
+	 *
+	 * @return void
+	 */
+	protected function build_overdue( Occurrence_Index $index ): void {
+		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
+		wp_schedule_single_event( time() - Occurrence_Index::BUILD_OVERDUE - 1, Occurrence_Index::BUILD_ACTION );
 		$index->maybe_install();
-
-		$runs = 0;
-
-		while ( $runs++ < 10 && false !== get_option( Occurrence_Index::BUILD_OPTION ) ) {
-			$index->build_batch();
-		}
 	}
 
 	/**
@@ -279,6 +291,12 @@ class Test_Index extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'run_build' ),
 			),
+			array(
+				'type'     => 'action',
+				'name'     => Index_Retries::ACTION,
+				'priority' => 10,
+				'callback' => array( $instance, 'retry_failed' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -314,11 +332,13 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * Installing copies existing events in and cron expands the series, then nothing happens until the schema changes.
+	 * A build copies existing events in and expands the series, then nothing happens until the schema changes.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::maybe_install
+	 * @covers ::run_build
+	 * @covers ::start_build
 	 * @covers ::build_batch
 	 * @covers ::is_ready
 	 * @covers ::create_table
@@ -382,15 +402,14 @@ class Test_Index extends Base {
 			return $occurrences;
 		};
 
-		// The first batch runs in the request, so a site with few series doesn't wait on WP-Cron.
 		add_filter( 'gatherpress_event_occurrences', $watch );
-		$index->maybe_install();
+		$this->build( $index );
 		remove_filter( 'gatherpress_event_occurrences', $watch );
 
 		$this->assertNotEmpty( $ready_while_expanding );
 		$this->assertNotContains( true, $ready_while_expanding, 'Not ready until every series is expanded.' );
 
-		$this->assertTrue( $index->is_ready(), 'Ready in the request.' );
+		$this->assertTrue( $index->is_ready(), 'Ready after one run.' );
 		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Nothing left for cron.' );
 		$this->assertSame(
 			array(
@@ -429,6 +448,8 @@ class Test_Index extends Base {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) );
 		$index->maybe_install();
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'No build for a ready index.' );
+		$this->build( $index );
 
 		$this->assertSame( array(), $this->rows( $timed ), 'A built index is not built again.' );
 	}
@@ -441,7 +462,7 @@ class Test_Index extends Base {
 	 *
 	 * @covers ::rebuild
 	 * @covers ::rebuild_from
-	 * @covers ::insert
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_between
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
 	 * @covers ::utc
 	 *
@@ -598,7 +619,7 @@ class Test_Index extends Base {
 	 *
 	 * @covers ::extend
 	 * @covers ::extend_rows
-	 * @covers ::last_indexed
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::last_start
 	 * @covers ::rows_end
 	 *
 	 * @return void
@@ -701,9 +722,9 @@ class Test_Index extends Base {
 		$this->assertSame( array(), get_option( Occurrence_Index::EXTEND_OPTION ), 'The last batch leaves no note.' );
 		wp_clear_scheduled_hook( Occurrence_Index::CRON_ACTION, array( $last ) );
 
-		// The request runs the first batch, and a full one leaves the rest to cron.
+		// Where cron is late, a request runs one batch, and a full one leaves the rest to cron.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$index->maybe_install();
+		$this->build_overdue( $index );
 
 		$this->assertSame(
 			(string) $last,
@@ -718,12 +739,11 @@ class Test_Index extends Base {
 		$this->assertTrue( $index->is_ready(), 'The last batch publishes the index.' );
 		$this->assertFalse( get_option( Occurrence_Index::BUILD_OPTION ) );
 
-		// Exactly a batch of series is ready in the request, with no empty batch left to cron.
+		// Exactly a batch of series is ready after one batch, with no empty one left to cron.
 		$index->delete( end( $post_ids ) );
 		wp_delete_post( end( $post_ids ), true );
-		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$index->maybe_install();
+		$this->build_overdue( $index );
 
 		$this->assertTrue( $index->is_ready(), 'A full last batch.' );
 		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ) );
@@ -882,12 +902,13 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * A build's next batch runs on a page view when it was lost or WP-Cron hasn't run it, unless one is running.
+	 * A build's next batch runs on a page view when WP-Cron hasn't run it, and a lost one is scheduled again.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::maybe_install
-	 * @covers ::resume_build
+	 * @covers ::start_build
+	 * @covers ::is_locked
 	 * @covers ::build_batch
 	 *
 	 * @return void
@@ -918,14 +939,12 @@ class Test_Index extends Base {
 		$this->assertSame( '0', get_option( Occurrence_Index::BUILD_OPTION ), 'Left to cron.' );
 
 		// One cron hasn't run, as where it never fires, runs on a page view.
-		wp_clear_scheduled_hook( Occurrence_Index::BUILD_ACTION );
-		wp_schedule_single_event( time() - Occurrence_Index::BUILD_OVERDUE - 1, Occurrence_Index::BUILD_ACTION );
-		$index->maybe_install();
+		$this->build_overdue( $index );
 
 		$this->assertTrue( $index->is_ready(), 'Overdue.' );
 		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Not run again by cron.' );
 
-		// A lost batch, behind a lock left by a run that stopped, runs too.
+		// A lost batch, behind a lock left by a run that stopped, goes back to cron.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		update_option( Occurrence_Index::BUILD_OPTION, '0', false );
 		$stopped = time() - Occurrence_Index::LOCK_TIMEOUT - 1;
@@ -933,7 +952,89 @@ class Test_Index extends Base {
 		add_option( Occurrence_Index::LOCK_OPTION, (string) $stopped, '', false );
 		$index->maybe_install();
 
+		$this->assertFalse( $index->is_ready(), 'No viewer waits for it.' );
+		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'Scheduled again.' );
+
+		$this->build( $index );
+
 		$this->assertTrue( $index->is_ready(), 'Lost.' );
+	}
+
+	/**
+	 * A page view leaves a full build to cron, and starts it only once cron is overdue.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::start_build
+	 * @covers ::has_events
+	 * @covers ::run_build
+	 *
+	 * @return void
+	 */
+	public function test_page_views_leave_a_build_to_cron(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series( 1 )[0];
+		$rows   = $this->rows( $series );
+		$writes = array();
+		$watch  = static function ( string $query ) use ( &$writes ): string {
+			$write = 1 === preg_match( '/^\s*(INSERT|DELETE|UPDATE|CREATE)/', $query );
+
+			if ( $write && str_contains( $query, Occurrence_Index::table() ) ) {
+				$writes[] = $query;
+			}
+
+			return $query;
+		};
+
+		$index->invalidate();
+		add_filter( 'query', $watch );
+		$index->maybe_install();
+		$index->maybe_install();
+		remove_filter( 'query', $watch );
+
+		$this->assertSame( array(), $writes, 'The index is neither emptied nor filled.' );
+		$this->assertSame( $rows, $this->rows( $series ) );
+		$this->assertFalse( $index->is_ready() );
+		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'The build is scheduled.' );
+
+		$this->build_overdue( $index );
+		$this->assertTrue( $index->is_ready(), 'Built in the request once cron is overdue.' );
+
+		// Where nothing can be scheduled, cron would never run it.
+		$index->invalidate();
+		add_filter( 'pre_schedule_event', '__return_false' );
+		$index->maybe_install();
+		remove_filter( 'pre_schedule_event', '__return_false' );
+		$this->assertTrue( $index->is_ready(), 'Built in the request when it cannot be scheduled.' );
+	}
+
+	/**
+	 * A site without events, such as a new one, has its index ready at once, with nothing to wait for.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_install
+	 * @covers ::has_events
+	 *
+	 * @return void
+	 */
+	public function test_site_without_events_is_ready_at_once(): void {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Event::table() ) );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'has_events' ) );
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		$index->maybe_install();
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertFalse( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ) );
+
+		$this->series( 1 );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'has_events' ) );
 	}
 
 	/**
@@ -1060,7 +1161,7 @@ class Test_Index extends Base {
 
 		// A build starts with no run in progress.
 		$note( $batch );
-		$index->maybe_install();
+		$this->build( $index );
 
 		$this->assertSame( array(), $noted(), 'A build clears it.' );
 
@@ -1322,7 +1423,7 @@ class Test_Index extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::insert
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_between
 	 *
 	 * @return void
 	 */
@@ -1348,8 +1449,8 @@ class Test_Index extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::insert
-	 * @covers ::next_cursor
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_between
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::next_cursor
 	 *
 	 * @return void
 	 */
@@ -1387,8 +1488,8 @@ class Test_Index extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::insert
-	 * @covers ::next_cursor
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_between
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::next_cursor
 	 *
 	 * @return void
 	 */
@@ -1539,31 +1640,37 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * A failed write marks the index unready and stale, so queries stop using it and it's built again.
+	 * A failed write of one event's rows lists that event for a retry, and leaves the index ready.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::rebuild
 	 * @covers ::delete
 	 * @covers ::extend
-	 * @covers ::invalidate
+	 * @covers ::refresh_statuses
+	 * @covers ::attempt
 	 *
 	 * @return void
 	 */
-	public function test_failed_writes_invalidate(): void {
+	public function test_failed_write_is_kept_to_its_event(): void {
 		$index  = Occurrence_Index::get_instance();
+		$weekly = array( $this->row( array( 'starts_on' => $this->soon( -14 )->format( 'Y-m-d' ) ) ) );
 		$series = $this->event( 'publish' );
-
-		$weekly = array( $this->row( array( 'starts_on' => $this->soon( 1 )->format( 'Y-m-d' ) ) ) );
+		$other  = $this->event( 'publish' );
 
 		( new Event( $series ) )->rules()->replace( $weekly );
+		( new Event( $other ) )->rules()->replace( $weekly );
 
+		$full  = $this->rows( $series );
+		$rows  = $this->rows( $other );
 		$table = '`' . Occurrence_Index::table() . '`';
 		$cases = array(
-			'rebuild' => array( 'DELETE FROM ' . $table, fn() => $index->rebuild( $series ) ),
-			'delete'  => array( 'DELETE FROM ' . $table, fn() => $index->delete( $series ) ),
-			'extend'  => array(
-				'INSERT IGNORE INTO ' . $table,
+			'rebuild, deleting'  => array( 'DELETE FROM ' . $table, fn() => $index->rebuild( $series ) ),
+			'rebuild, inserting' => array( 'INSERT IGNORE INTO ' . $table, fn() => $index->rebuild( $series ) ),
+			'delete'             => array( 'DELETE FROM ' . $table, fn() => $index->delete( $series ) ),
+			'statuses'           => array( 'SET status', fn() => $index->refresh_statuses( $series ) ),
+			'extend'             => array(
+				'VALUES (' . $series . ',',
 				function () use ( $index, $series ): void {
 					// A month of rows left, so the daily run has occurrences to add.
 					$this->delete_from( $series, $this->soon( 30 ) );
@@ -1573,20 +1680,175 @@ class Test_Index extends Base {
 		);
 
 		foreach ( $cases as $name => $case ) {
-			update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
-			delete_option( Occurrence_Index::STALE_OPTION );
 			$this->while_broken( $case[0], $case[1] );
 
-			$this->assertFalse( $index->is_ready(), $name . ' failing marks the index unready.' );
-			$this->assertNotEmpty( get_option( Occurrence_Index::STALE_OPTION ), $name . ' failing marks it stale.' );
+			$this->assertTrue( $index->is_ready(), $name . ' failing leaves the index ready.' );
+			$this->assertSame(
+				array(
+					$series => array(
+						'retries' => 0,
+						'threw'   => false,
+					),
+				),
+				Index_Retries::all(),
+				$name . ' failing lists the event.'
+			);
+			$this->assertSame( $rows, $this->rows( $other ), $name . ' failing leaves other events alone.' );
+
+			// As the request ends.
+			$index->rebuild_pending();
+
+			$this->assertSame( array(), Index_Retries::all(), $name . ' is retried.' );
+			$this->assertSame( $full, $this->rows( $series ), $name . ' is put right.' );
+		}
+	}
+
+	/**
+	 * A plugin's filter that throws for one event stops neither its save nor the index, and is logged.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild
+	 * @covers ::attempt
+	 * @covers ::retry
+	 * @covers ::retry_failed
+	 *
+	 * @return void
+	 */
+	public function test_throwing_filter_is_kept_to_its_event(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series( 1 )[0];
+		$rows   = $this->rows( $series );
+		$log    = (string) wp_tempnam( 'gatherpress-index' );
+		$throw  = static function (): array {
+			throw new RuntimeException( 'The expansion failed.' );
+		};
+
+		// phpcs:disable WordPress.PHP.IniSet.Risky -- Put back below.
+		$logged_to = (string) ini_set( 'error_log', $log );
+		add_filter( 'gatherpress_event_occurrences', $throw );
+
+		try {
+			do_action( 'gatherpress_event_datetimes_saved', $series );
+
+			// More often than a query may fail, since building the index again would not help.
+			for ( $i = 0; $i <= Index_Retries::LIMIT; $i++ ) {
+				$index->retry_failed();
+			}
+		} finally {
+			remove_filter( 'gatherpress_event_occurrences', $throw );
+			ini_set( 'error_log', $logged_to );
+			// phpcs:enable WordPress.PHP.IniSet.Risky
+			$contents = implode( '', (array) file( $log ) );
+			wp_delete_file( $log );
 		}
 
-		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
-		delete_option( Occurrence_Index::STALE_OPTION );
-		$index->extend();
-		$index->delete( $series );
+		$this->assertStringContainsString( 'event ' . $series, $contents );
+		$this->assertStringContainsString( 'The expansion failed.', $contents );
+		$this->assertTrue( $index->is_ready() );
+		$this->assertTrue( Index_Retries::all()[ $series ]['threw'], 'Still listed.' );
 
-		$this->assertTrue( $index->is_ready(), 'Writes that work leave it ready.' );
+		$index->retry_failed();
+
+		$this->assertSame( array(), Index_Retries::all() );
+		$this->assertSame( $rows, $this->rows( $series ), 'Right again once the filter works.' );
+	}
+
+	/**
+	 * A retry writes an event's past rows again too, since any of them can be missing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rebuild
+	 * @covers ::rebuild_rows
+	 * @covers ::retry_failed
+	 * @covers ::extend
+	 *
+	 * @return void
+	 */
+	public function test_retry_writes_past_rows_again(): void {
+		global $wpdb;
+
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->event( 'publish' );
+		$weekly = $this->row( array( 'starts_on' => $this->soon( -21 )->format( 'Y-m-d' ) ) );
+
+		( new Event( $series ) )->rules()->replace( array( $weekly ) );
+
+		$full = $this->keys( $series );
+		$lose = static function () use ( $wpdb, $series, $full ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->delete(
+				Occurrence_Index::table(),
+				array(
+					'post_id'       => $series,
+					'recurrence_id' => $full[0],
+				)
+			);
+		};
+
+		$lose();
+		$index->rebuild( $series );
+		$this->assertNotContains( $full[0], $this->keys( $series ), 'A save keeps past rows as they are.' );
+
+		Index_Retries::add( $series, false );
+		$changed = wp_cache_get_last_changed( 'posts' );
+		$index->retry_failed();
+		$this->assertSame( $full, $this->keys( $series ) );
+		$this->assertNotSame( $changed, wp_cache_get_last_changed( 'posts' ), 'Cached lists are read again.' );
+
+		// The daily run retries too, but not each of its batches.
+		$lose();
+		Index_Retries::add( $series, false );
+		$index->extend( $series );
+		$this->assertArrayHasKey( $series, Index_Retries::all() );
+		$index->run_extend();
+		$this->assertSame( $full, $this->keys( $series ) );
+		$this->assertSame( array(), Index_Retries::all() );
+	}
+
+	/**
+	 * An event whose retries keep failing, or that can't be listed, has the whole index built again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::retry
+	 * @covers ::attempt
+	 * @covers ::invalidate
+	 * @covers ::start_build
+	 *
+	 * @return void
+	 */
+	public function test_failing_past_the_limit_invalidates(): void {
+		$index  = Occurrence_Index::get_instance();
+		$series = $this->series( 1 )[0];
+		$table  = 'DELETE FROM `' . Occurrence_Index::table() . '`';
+
+		$this->while_broken( $table, fn() => $index->rebuild( $series ) );
+
+		for ( $i = 1; $i < Index_Retries::LIMIT; $i++ ) {
+			$this->while_broken( $table, array( $index, 'retry_failed' ) );
+			$this->assertTrue( $index->is_ready(), 'Within the limit.' );
+			$this->assertSame(
+				array(),
+				Utility::get_hidden_property( $index, 'pending' )[ get_current_blog_id() ],
+				'Not retried again in the same request.'
+			);
+		}
+
+		$this->while_broken( $table, array( $index, 'retry_failed' ) );
+		$this->assertFalse( $index->is_ready() );
+		$this->assertNotEmpty( get_option( Occurrence_Index::STALE_OPTION ) );
+
+		$this->build( $index );
+		$this->assertTrue( $index->is_ready() );
+		$this->assertSame( array(), Index_Retries::all(), 'A build starts the list again.' );
+
+		// Without the list, nothing would retry the event.
+		add_filter( 'pre_update_option_' . Index_Retries::OPTION, '__return_false' );
+		$this->while_broken( $table, fn() => $index->rebuild( $series ) );
+		remove_filter( 'pre_update_option_' . Index_Retries::OPTION, '__return_false' );
+		$this->assertFalse( $index->is_ready() );
 	}
 
 	/**
@@ -1821,7 +2083,7 @@ class Test_Index extends Base {
 		delete_option( Occurrence_Index::LOCK_OPTION );
 		add_filter( 'query', $break );
 		$suppressed = $wpdb->suppress_errors( true );
-		$index->maybe_install();
+		$this->build( $index );
 		$wpdb->suppress_errors( $suppressed );
 		remove_filter( 'query', $break );
 
@@ -1842,9 +2104,9 @@ class Test_Index extends Base {
 	 * @covers ::rebuild_from
 	 * @covers ::rebuild_rows
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete
-	 * @covers ::insert
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert_between
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
-	 * @covers ::next_cursor
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::next_cursor
 	 * @covers ::utc
 	 *
 	 * @return void
@@ -1903,7 +2165,7 @@ class Test_Index extends Base {
 		$this->assertSame( 'UTC', $utc->getTimezone()->getName() );
 		$this->assertSame(
 			$later,
-			Utility::invoke_hidden_method( $index, 'next_cursor', array( array(), $utc, $later ) ),
+			Occurrence_Index_Rows::next_cursor( array(), $utc, $later ),
 			'A short batch moves to the range end.'
 		);
 
@@ -1914,20 +2176,20 @@ class Test_Index extends Base {
 
 		$this->assertEquals(
 			$start,
-			Utility::invoke_hidden_method( $index, 'next_cursor', array( $full, $start->modify( '-1 day' ), $later ) ),
+			Occurrence_Index_Rows::next_cursor( $full, $start->modify( '-1 day' ), $later ),
 			'A full batch continues from its last occurrence.'
 		);
 		$end = $start->modify( '+1 day' );
 
 		$this->assertSame(
 			$end,
-			Utility::invoke_hidden_method( $index, 'next_cursor', array( $full, $start, $end ) ),
+			Occurrence_Index_Rows::next_cursor( $full, $start, $end ),
 			"A full batch that can't move forward moves to the range's end."
 		);
 
 		$index->delete( $series );
 		$this->assertTrue(
-			Utility::invoke_hidden_method( $index, 'insert', array( $event, $this->soon( 1 ), $this->soon( 9 ) ) )
+			Occurrence_Index_Rows::insert_between( $event, $this->soon( 1 ), $this->soon( 9 ) )
 		);
 		$this->assertCount( 2, $this->keys( $series ), 'Two weekly occurrences in eight days.' );
 
@@ -2084,7 +2346,7 @@ class Test_Index extends Base {
 
 		$index->invalidate();
 		add_action( 'delete_option_' . Occurrence_Index::STALE_OPTION, $take );
-		$index->maybe_install();
+		$this->build( $index );
 		remove_action( 'delete_option_' . Occurrence_Index::STALE_OPTION, $take );
 
 		$this->assertSame( $rows, $this->rows( $series ), 'The index is not emptied.' );
@@ -2186,41 +2448,63 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * A rebuild that throws, or a rule delete whose events can't be found, marks the index unready.
+	 * The helpers for retries and for starting a build, called directly for each of their paths.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::rebuild
+	 * @covers ::attempt
+	 * @covers ::retry
+	 * @covers ::start_build
+	 * @covers ::is_locked
+	 *
+	 * @return void
+	 */
+	public function test_retry_and_build_helpers(): void {
+		$index   = Occurrence_Index::get_instance();
+		$series  = $this->series( 1 )[0];
+		$attempt = static fn( bool $written ): bool => Utility::invoke_hidden_method(
+			$index,
+			'attempt',
+			array( $series, static fn(): bool => $written )
+		);
+		$table   = 'DELETE FROM `' . Occurrence_Index::table() . '`';
+		$retry   = static fn() => Utility::invoke_hidden_method( $index, 'retry', array( $series ) );
+
+		$this->assertTrue( $attempt( true ) );
+		$this->assertSame( array(), Index_Retries::all() );
+		$this->assertFalse( $attempt( false ) );
+		$this->assertArrayHasKey( $series, Index_Retries::all() );
+
+		$this->while_broken( $table, $retry );
+		$this->assertSame( 1, Index_Retries::all()[ $series ]['retries'] );
+		$retry();
+		$this->assertSame( array(), Index_Retries::all() );
+
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'is_locked' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'start_build' ), 'Started.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'start_build' ), 'Under way.' );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'lock' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $index, 'is_locked' ) );
+		delete_option( Occurrence_Index::BUILD_OPTION );
+		$this->assertFalse( Utility::invoke_hidden_method( $index, 'start_build' ), 'Another request builds.' );
+	}
+
+	/**
+	 * A rule delete whose events can't be found marks the index unready.
+	 *
+	 * @since TBD
+	 *
 	 * @covers ::handle_rule_meta_bulk_delete
 	 *
 	 * @return void
 	 */
-	public function test_unfixable_rows_invalidate(): void {
+	public function test_unknown_events_invalidate(): void {
 		$index  = Occurrence_Index::get_instance();
-		$series = $this->series( 1 )[0];
-		$stop   = static function (): array {
-			throw new RuntimeException( 'The expansion failed.' );
-		};
-
-		add_filter( 'gatherpress_event_occurrences', $stop );
-
-		try {
-			$index->rebuild( $series );
-		} catch ( RuntimeException $error ) {
-			$this->assertSame( 'The expansion failed.', $error->getMessage(), 'The error is passed on.' );
-		}
-
-		remove_filter( 'gatherpress_event_occurrences', $stop );
-
-		$this->assertFalse( $index->is_ready(), 'A rebuild that threw.' );
-
-		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
-		delete_option( Occurrence_Index::STALE_OPTION );
 		$lookup = fn() => $index->handle_rule_meta_bulk_delete( array( 1 ), 0, Rules::META_KEY );
 
 		$this->while_broken( 'SELECT DISTINCT post_id FROM', $lookup );
 
-		$this->assertFalse( $index->is_ready(), 'A rule delete whose events are unknown.' );
+		$this->assertFalse( $index->is_ready() );
 	}
 
 	/**

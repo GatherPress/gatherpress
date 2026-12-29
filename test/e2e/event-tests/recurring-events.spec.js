@@ -4,6 +4,7 @@ const { expectSentConfig } = require( '../helpers/config' );
 const { createPerson, openAs } = require( '../helpers/people' );
 const { attend: rsvpFor, deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
+const { setIndexFailure } = require( '../helpers/rsvp-failure' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const { createVenue, getCalendarLocation, VENUE_BLOCK } = require( '../helpers/venue' );
 const {
@@ -1239,5 +1240,56 @@ test.describe( 'Recurring events', () => {
 		await visitor.reload();
 		await expect( entries ).toHaveCount( 1 );
 		await expect( entries ).toContainText( label( 0 ) );
+	} );
+
+	test( "a series under way stays in an upcoming list when another event's dates can't be stored (#3189)", async ( { browser } ) => {
+		await seed( [], { first: -42 } );
+		other = await seedEvent( requestUtils, 'Chess club', [], { content, first: -42 } );
+
+		const listOf = ( { title } ) =>
+			`<!-- wp:query ${ JSON.stringify( {
+				queryId: 1,
+				namespace: 'gatherpress-event-query',
+				query: {
+					perPage: 1,
+					postType: 'gatherpress_event',
+					gatherpress_event_query: 'upcoming',
+					include_unfinished: 1,
+					order: 'asc',
+					orderBy: 'datetime',
+					inherit: false,
+					search: title,
+				},
+			} ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:post-title /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`;
+		const repeatOn = ( weekdays ) =>
+			requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				method: 'POST',
+				data: { gatherpress_repeat: { pattern: { frequency: 'WEEKLY', interval: 1, weekdays } } },
+			} );
+
+		pageId = await createPage( `${ listOf( event ) }${ listOf( other ) }` );
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+
+		await expect( entries ).toHaveText( [ event.title, other.title ] );
+
+		await setIndexFailure( requestUtils, true );
+
+		try {
+			await repeatOn( [ 'MO', 'WE' ] );
+			await visitor.reload();
+			await expect( entries.filter( { hasText: other.title } ) ).toHaveCount( 1 );
+		} finally {
+			await setIndexFailure( requestUtils, false );
+		}
+
+		// Saved again once it works, the event is back too.
+		await repeatOn( [ 'MO', 'TH' ] );
+		await visitor.reload();
+		await expect( entries ).toHaveText( [ event.title, other.title ] );
 	} );
 } );
