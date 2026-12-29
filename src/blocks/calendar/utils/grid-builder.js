@@ -5,20 +5,20 @@
  * @since 0.37.0
  */
 
-import { dateI18n, format } from '@wordpress/date';
+import { format } from '@wordpress/date';
 
-import { DATE_FORMAT } from '../constants';
-import { formatCalendarDate, formatDate } from './date-utils';
-import { WEEKDAY_SLUGS, isWeekendDay, getDayNames } from './calendar-utils';
+import { getConfig } from '../../../helpers/config';
+import { formatCalendarDate, formatDate, getSiteToday } from './date-utils';
+import { isWeekendDay, getDayNames, weekdaySlugs } from './calendar-utils';
 
 /**
- * Maximum number of days of one event that the calendar places.
+ * The most days of one event that the calendar places, as the server sends it from `Post_Organizer::MAX_EVENT_SPAN_DAYS`.
  *
- * Mirrors Post_Organizer::MAX_EVENT_SPAN_DAYS: twelve months, the largest view.
+ * @since TBD
  *
- * @since 0.37.0
+ * @return {number} The number of days.
  */
-const MAX_EVENT_SPAN_DAYS = 366;
+const maxEventDays = () => getConfig( 'calendarMaxEventDays', 366 );
 
 /**
  * Milliseconds in one day.
@@ -231,7 +231,7 @@ export function resolvePostDateSpan( post, range = null, eventPostTypes = [] ) {
 		}
 	}
 
-	const shownDays = Math.min( MAX_EVENT_SPAN_DAYS, lastDay - firstDay + 1 );
+	const shownDays = Math.min( maxEventDays(), lastDay - firstDay + 1 );
 	const isAllDay = Boolean(
 		true === post.meta?.gatherpress_is_all_day ||
 		'1' === post.meta?.gatherpress_is_all_day ||
@@ -615,7 +615,7 @@ export function createDayEntry( dateObj, postsByDate, todayStr ) {
 		isPast: dateStr < todayStr,
 		isFuture: dateStr > todayStr,
 		dayOfWeek,
-		weekday: WEEKDAY_SLUGS[ dayOfWeek ],
+		weekday: weekdaySlugs()[ dayOfWeek ],
 		isWeekend: isWeekendDay( dayOfWeek ),
 	};
 }
@@ -640,7 +640,7 @@ export function buildWeeks(
 	postsByDate = {},
 	showWeekends = true,
 ) {
-	const today = dateI18n( DATE_FORMAT, new Date() );
+	const today = formatDate( getSiteToday() );
 	const activeDaysOfWeek = [];
 
 	for ( let i = 0; 7 > i; i++ ) {
@@ -713,7 +713,7 @@ export function buildConsecutiveWeeks(
 	postsByDate = {},
 	showWeekends = true,
 ) {
-	const today = dateI18n( DATE_FORMAT, new Date() );
+	const today = formatDate( getSiteToday() );
 	const weeks = [];
 
 	for ( let w = 0; w < unitCount; w++ ) {
@@ -752,7 +752,7 @@ export function buildConsecutiveDays(
 	unitCount,
 	postsByDate = {},
 ) {
-	const today = dateI18n( DATE_FORMAT, new Date() );
+	const today = formatDate( getSiteToday() );
 	const days = [];
 
 	for ( let i = 0; i < unitCount; i++ ) {

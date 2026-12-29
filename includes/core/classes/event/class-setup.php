@@ -30,6 +30,7 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Move_Observer as Occurrence_Move_Observer;
 use GatherPress\Core\Event\Occurrence\Move_Field as Occurrence_Move_Field;
+use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
@@ -307,7 +308,7 @@ final class Setup {
 	}
 
 	/**
-	 * Send what the Repeat schedule panel shares with the server to JavaScript.
+	 * Send what the Repeat schedule panel and the Occurrence Selector block share with the server to JavaScript.
 	 *
 	 * @since TBD
 	 *
@@ -316,6 +317,7 @@ final class Setup {
 	 * @return array<string, mixed> The values, with these.
 	 */
 	public function add_script_config( array $data ): array {
+		$data['occurrenceMaxCount']      = Nearby_Occurrences::MAX_COUNT;
 		$data['repeatField']             = Repeat_Field::FIELD;
 		$data['repeatMaxDuration']       = Repeat_Rule::MAX_DURATION;
 		$data['repeatMaxInterval']       = Repeat_Rule::MAX_INTERVAL;

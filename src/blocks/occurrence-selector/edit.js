@@ -21,18 +21,19 @@ import { addQueryArgs } from '@wordpress/url';
  * Internal dependencies
  */
 import PatternPicker, { PatternChooserModal } from '../../components/PatternPicker';
+import { getConfig } from '../../helpers/config';
 import { DISABLED_FIELD_OPACITY, findEventPostById } from '../../helpers/event';
 import { useOnReplace, useRestRecords } from '../../helpers/rest';
 import { PATTERNS } from './patterns';
 
 /**
- * The most occurrences the block lists, as `Nearby::MAX_COUNT` on the server.
+ * The most occurrences the block lists, as the server sends it from `Nearby::MAX_COUNT`.
  *
  * @since TBD
  *
- * @type {number}
+ * @return {number} The number of occurrences.
  */
-const MAX_DATES = 50;
+const maxOccurrences = () => getConfig( 'occurrenceMaxCount', 50 );
 
 /**
  * Edit component for the Occurrence Selector block.
@@ -135,7 +136,7 @@ const Edit = ( { attributes, setAttributes, context, clientId } ) => {
 						help={ __( 'The occurrence being viewed and the ones nearest to it.', 'gatherpress' ) }
 						value={ numberOfOccurrences }
 						min={ 1 }
-						max={ MAX_DATES }
+						max={ maxOccurrences() }
 						onChange={ ( value ) => setAttributes( { numberOfOccurrences: value } ) }
 					/>
 					<ToggleControl

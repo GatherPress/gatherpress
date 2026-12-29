@@ -37,12 +37,12 @@ import {
 	clamp,
 	defaultAspectRatio,
 	defaultHeight,
-	defaultMapType,
 	defaultScale,
 	heightRange,
 	scaleOptions,
 	zoomRange,
 } from '../../helpers/map-options';
+import { toGoogleMapType } from '../../helpers/map-embed';
 import { mountMap } from './mount';
 import MapEmbed from '../../components/MapEmbed';
 import {
@@ -58,6 +58,7 @@ import {
 	buildComboKey,
 	pickDescriptorForCombo,
 	getDimensionValue,
+	parseAspectRatio,
 	parsePxDimension,
 	resolveDimensions,
 	usePlaceholderPolling,
@@ -319,6 +320,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	const siteScaleDefault = scaleOptions().includes( rawSiteScale )
 		? rawSiteScale
 		: defaultScale();
+	// The same for the shape. A block without its own takes the plugin's, as on the server.
+	const rawSiteAspectRatio = getFromSettings( 'mapAspectRatio' );
+	const siteAspectRatioDefault = parseAspectRatio( rawSiteAspectRatio )
+		? rawSiteAspectRatio
+		: defaultAspectRatio();
 	// The Query Loop Map is always interactive: its posts change, so no saved image fits.
 	const isStaticMode = ! isQuery && 'static' === renderMode;
 	const isKeylessInteractiveGoogle =
@@ -410,11 +416,15 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			defaultHeight: defaultHeight(),
 		} );
 
+	// The zoom and type the server makes the image with: the zoom within its
+	// limits, and the site's type for a block without its own.
+	const imageZoom = clamp( zoom, zoomRange() );
+	const imageType = toGoogleMapType( type || getFromSettings( 'mapType' ) );
 	const comboKey = buildComboKey(
-		zoom,
+		imageZoom,
 		effectiveWidth,
 		effectiveHeight,
-		type || defaultMapType(),
+		imageType,
 	);
 	const staticMapDescriptor = pickDescriptorForCombo(
 		staticMapDescriptors,
@@ -467,11 +477,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	) {
 		activeCombo = {
 			key: comboKey,
-			zoom,
+			zoom: imageZoom,
 			width: effectiveWidth,
 			height: effectiveHeight,
 			aspectRatio,
-			mapType: type || defaultMapType(),
+			mapType: imageType,
 		};
 	}
 	usePlaceholderPolling( {
@@ -599,11 +609,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 								<RegenerateMapButton
 									venuePostId={ venuePostId }
 									venuePostType={ venuePostType }
-									zoom={ zoom }
+									zoom={ imageZoom }
 									width={ effectiveWidth }
 									height={ effectiveHeight }
 									aspectRatio={ aspectRatio }
-									mapType={ type }
+									mapType={ imageType }
 									label={ __(
 										'Generate map',
 										'gatherpress',
@@ -696,11 +706,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 						<RegenerateMapButton
 							venuePostId={ venuePostId }
 							venuePostType={ venuePostType }
-							zoom={ zoom }
+							zoom={ imageZoom }
 							width={ effectiveWidth }
 							height={ effectiveHeight }
 							aspectRatio={ aspectRatio }
-							mapType={ type }
+							mapType={ imageType }
 							disabled={
 								! address || hasUnsavedMapInputs
 							}
@@ -714,15 +724,15 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 				<ToolsPanelItem
 					label={ __( 'Aspect ratio', 'gatherpress' ) }
 					hasValue={ () =>
-						'' !== aspectRatio &&
-						defaultAspectRatio() !== aspectRatio
+						siteAspectRatioDefault !==
+						( aspectRatio || defaultAspectRatio() )
 					}
 					onDeselect={ () =>
-						setAttributes( { aspectRatio: defaultAspectRatio() } )
+						setAttributes( { aspectRatio: siteAspectRatioDefault } )
 					}
 					resetAllFilter={ ( attrs ) => ( {
 						...attrs,
-						aspectRatio: defaultAspectRatio(),
+						aspectRatio: siteAspectRatioDefault,
 					} ) }
 					isShownByDefault
 					panelId={ clientId }

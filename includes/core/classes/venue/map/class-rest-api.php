@@ -17,6 +17,7 @@ namespace GatherPress\Core\Venue\Map;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Map\Options;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
 use WP_REST_Request;
@@ -198,11 +199,7 @@ final class Rest_Api {
 					if ( ! is_string( $value ) ) {
 						return false;
 					}
-					return in_array(
-						$value,
-						array( 'roadmap', 'satellite', 'hybrid', 'terrain' ),
-						true
-					);
+					return in_array( $value, Options::MAP_TYPES, true );
 				},
 			),
 			'ensure_only'  => array(

@@ -1742,7 +1742,7 @@ final class Map {
 			$map_type = (string) Settings::get_instance()->get( 'map_type' );
 		}
 
-		if ( ! in_array( $map_type, array( 'roadmap', 'satellite', 'hybrid', 'terrain' ), true ) ) {
+		if ( ! in_array( $map_type, Options::MAP_TYPES, true ) ) {
 			$map_type = self::DEFAULT_MAP_TYPE;
 		}
 

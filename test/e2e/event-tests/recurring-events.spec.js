@@ -1044,6 +1044,15 @@ test.describe( 'Recurring events', () => {
 		await page.goto( '/wp-admin/post-new.php?post_type=page' );
 		await page.waitForFunction( () => window.wp?.blocks?.getBlockType( 'gatherpress/calendar' ) );
 
+		// The editor has the values its blocks share with the server (#3246).
+		await expectSentConfig( page, {
+			calendarMaxEventDays: 366,
+			calendarMaxUnits: { month: 12, week: 5, day: 7 },
+			calendarWeekdays: [ 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday' ],
+			customFormat: '__gatherpress_custom__',
+			occurrenceMaxCount: 50,
+		} );
+
 		const calendar = await page.evaluate( () => {
 			const { createBlock, createBlocksFromInnerBlocksTemplate, serialize } = window.wp.blocks;
 			const { attributes, innerBlocks } = window.wp.data
