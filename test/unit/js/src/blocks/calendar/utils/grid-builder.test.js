@@ -30,6 +30,7 @@ import {
 	resolvePostDateSpan,
 	toHour,
 } from '@src/blocks/calendar/utils/grid-builder';
+import { printConfig } from '../../../../print-config';
 
 // The post types that support gatherpress-event-date.
 const EVENT_TYPES = [ 'gatherpress_event' ];
@@ -427,6 +428,24 @@ describe( 'resolvePostDateSpan', () => {
 			isAllDay: false,
 		} );
 		expect( span.startObj ).toEqual( new Date( 2026, 9, 16, 12, 0, 0 ) );
+	} );
+
+	it( 'places no more days of an event than the server does', () => {
+		const long = event( 1, '2026-01-01 10:00:00', '2028-01-01 10:00:00' );
+
+		expect( resolvePostDateSpan( long, null, EVENT_TYPES ).shownDays ).toBe( 366 );
+
+		printConfig( { calendarMaxEventDays: 3 } );
+		expect( resolvePostDateSpan( long, null, EVENT_TYPES ).shownDays ).toBe( 3 );
+	} );
+
+	it( 'names a day as the server does', () => {
+		const sunday = new Date( 2026, 9, 18, 12, 0, 0 );
+
+		expect( createDayEntry( sunday, {}, '2026-10-18' ).weekday ).toBe( 'sunday' );
+
+		printConfig( { calendarWeekdays: [ 'first' ] } );
+		expect( createDayEntry( sunday, {}, '2026-10-18' ).weekday ).toBe( 'first' );
 	} );
 
 	it( 'ignores an end date before the start date', () => {

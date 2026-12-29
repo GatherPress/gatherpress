@@ -31,6 +31,12 @@ describe( 'toGoogleMapType', () => {
 		expect( toGoogleMapType( 'terrain' ) ).toBe( 'roadmap' );
 	} );
 
+	it( 'falls back to the type the server sends', () => {
+		printConfig( { mapDefaultType: 'satellite' } );
+
+		expect( toGoogleMapType( 'moon' ) ).toBe( 'satellite' );
+	} );
+
 	it( 'falls back to roadmap for unknown slugs', () => {
 		expect( toGoogleMapType( 'moon' ) ).toBe( 'roadmap' );
 	} );

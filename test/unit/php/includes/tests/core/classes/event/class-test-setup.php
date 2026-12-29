@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
 use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Query;
@@ -548,6 +549,7 @@ class Test_Setup extends Base {
 		$this->assertSame(
 			array(
 				'other'                   => 1,
+				'occurrenceMaxCount'      => Nearby_Occurrences::MAX_COUNT,
 				'repeatField'             => Repeat_Field::FIELD,
 				'repeatMaxDuration'       => Repeat_Rule::MAX_DURATION,
 				'repeatMaxInterval'       => Repeat_Rule::MAX_INTERVAL,
