@@ -15,7 +15,7 @@ import {
 	withOccurrence,
 } from '../blocks/event-date/helpers';
 import { noRsvpRules } from '../blocks/rsvp-form/visibility';
-import { CLOSES_BEFORE_META, OPENS_BEFORE_META } from '../components/RsvpWindow';
+import { closesBeforeMeta, opensBeforeMeta } from '../components/RsvpWindow';
 import { getFromSettings } from '../helpers/editor-settings';
 import { findEventPostById } from '../helpers/event';
 import { fillWindowDate, getClosing, getOpening } from '../helpers/window-date';
@@ -85,8 +85,8 @@ function useWindowOffset( attributes, context, metaKey ) {
  * @return {{not_open_yet: boolean, closed: boolean}} True for a state with no use.
  */
 export function useUnsetStates( attributes, context ) {
-	const opensBefore = useWindowOffset( attributes, context, OPENS_BEFORE_META );
-	const closesBefore = useWindowOffset( attributes, context, CLOSES_BEFORE_META );
+	const opensBefore = useWindowOffset( attributes, context, opensBeforeMeta() );
+	const closesBefore = useWindowOffset( attributes, context, closesBeforeMeta() );
 	const isOneEvent = !! attributes?.postId || undefined === context?.queryId;
 
 	return useMemo(
@@ -136,8 +136,8 @@ export const WindowDateProvider = ( { attributes, context, state = '', preview =
 	const { postId: ownPostId } = attributes;
 	const { postType, queryId } = context;
 	const postId = ownPostId || context.postId;
-	const opensBefore = useWindowOffset( attributes, context, OPENS_BEFORE_META );
-	const closesBefore = useWindowOffset( attributes, context, CLOSES_BEFORE_META );
+	const opensBefore = useWindowOffset( attributes, context, opensBeforeMeta() );
+	const closesBefore = useWindowOffset( attributes, context, closesBeforeMeta() );
 	const unsetStates = useUnsetStates( attributes, context );
 	const selected = useSelect(
 		( select ) => resolveEventDateData( select, postType, queryId, postId, !! ownPostId ),

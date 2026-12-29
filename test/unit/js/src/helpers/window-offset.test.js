@@ -7,6 +7,7 @@ import { describe, expect, it } from '@jest/globals';
  * Internal dependencies
  */
 import { formatWindowOffset, parseWindowOffset } from '@src/helpers/window-offset';
+import { printConfig } from '../../print-config';
 
 describe( 'window offset helpers', () => {
 	const units = [ 1, 24, 168 ];
@@ -38,5 +39,11 @@ describe( 'window offset helpers', () => {
 		expect( formatWindowOffset( '', 24 ) ).toBe( '' );
 		expect( formatWindowOffset( '-3', 24 ) ).toBe( '' );
 		expect( formatWindowOffset( '5000', 24 ) ).toBe( '999*24' );
+	} );
+
+	it( 'keeps to the largest amount the server sends', () => {
+		printConfig( { rsvpWindowMaxAmount: 50 } );
+
+		expect( formatWindowOffset( '5000', 24 ) ).toBe( '50*24' );
 	} );
 } );

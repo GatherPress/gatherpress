@@ -1013,6 +1013,11 @@ test.describe( 'Recurring events', () => {
 		const days = ( ( new Date( scheduleDay( 0 ).iso ) - new Date( today ) ) / ( 24 * 60 * 60 * 1000 ) ) + 4;
 
 		await openSchedule( page, event.eventId );
+		await expectSentConfig( page, {
+			rsvpClosesBeforeMeta: 'gatherpress_rsvp_closes_before',
+			rsvpOpensBeforeMeta: 'gatherpress_rsvp_opens_before',
+			rsvpWindowMaxAmount: 999,
+		} );
 		await openPanel( page, 'RSVP settings' );
 		await page.getByRole( 'combobox', { name: 'Opens: unit' } ).selectOption( { label: 'Days' } );
 		await page.getByRole( 'spinbutton', { name: 'Opens' } ).fill( String( days ) );
