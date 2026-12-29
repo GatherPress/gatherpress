@@ -10,6 +10,13 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
+import {
+	clamp,
+	defaultAspectRatio,
+	defaultMapType,
+	heightRange,
+	widthRange,
+} from '../../helpers/map-options';
 import { REST_NAMESPACE } from '../../helpers/namespace';
 
 /**
@@ -264,12 +271,12 @@ export const pickDescriptorForCombo = ( descriptors, comboKey, activeSlug ) => {
  * @param {number} zoom    Map zoom level.
  * @param {number} width   Pixel width.
  * @param {number} height  Pixel height.
- * @param {string} mapType Map type slug (defaults to roadmap).
+ * @param {string} mapType Map type slug (defaults to `defaultMapType()`).
  *
  * @return {string} Combo key.
  */
-export const buildComboKey = ( zoom, width, height, mapType = 'roadmap' ) =>
-	`${ zoom }x${ width }x${ height }x${ mapType || 'roadmap' }`;
+export const buildComboKey = ( zoom, width, height, mapType ) =>
+	`${ zoom }x${ width }x${ height }x${ mapType || defaultMapType() }`;
 
 /**
  * Parse an aspect-ratio string (e.g. "16/9" or "4:3") into a float.
@@ -369,7 +376,7 @@ export const getDimensionValue = ( attributes, dimension ) => {
  * Mirrors `Venue\Map::resolve_dimensions()` so the editor renders the map
  * at the same effective pixel size the server will compose. Either
  * dimension can be 0 ("auto") and will be derived from the other side and
- * the aspect ratio. When both are auto, `DEFAULT_HEIGHT` seeds the math.
+ * the aspect ratio. When both are auto, `defaultHeight` seeds the math.
  *
  * @since 0.34.0
  *
@@ -387,7 +394,7 @@ export const resolveDimensions = ( {
 	aspectRatio,
 	defaultHeight,
 } ) => {
-	const ratio = parseAspectRatio( aspectRatio ) ?? 2;
+	const ratio = parseAspectRatio( aspectRatio ) ?? parseAspectRatio( defaultAspectRatio() );
 	let w = Number.isInteger( width ) && 0 < width ? width : 0;
 	let h = Number.isInteger( height ) && 0 < height ? height : 0;
 
@@ -402,8 +409,8 @@ export const resolveDimensions = ( {
 
 	// Mirror the server's clamp_width / clamp_height so the editor's cache
 	// key matches the key the server stored the descriptor under.
-	w = Math.max( 100, Math.min( 4000, w ) );
-	h = Math.max( 100, Math.min( 4000, h ) );
+	w = clamp( w, widthRange() );
+	h = clamp( h, heightRange() );
 
 	return { width: w, height: h };
 };
