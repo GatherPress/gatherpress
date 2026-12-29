@@ -33,6 +33,16 @@ import { Icon, link as linkIcon, mapMarker } from '@wordpress/icons';
 import { isVenuePostType } from '../../helpers/venue';
 import { isInFSETemplate } from '../../helpers/editor';
 import { getFromConfig, getFromSettings } from '../../helpers/editor-settings';
+import {
+	clamp,
+	defaultAspectRatio,
+	defaultHeight,
+	defaultMapType,
+	defaultScale,
+	heightRange,
+	scaleOptions,
+	zoomRange,
+} from '../../helpers/map-options';
 import { mountMap } from './mount';
 import MapEmbed from '../../components/MapEmbed';
 import {
@@ -53,13 +63,7 @@ import {
 	usePlaceholderPolling,
 } from './helpers';
 
-const HEIGHT_MIN = 100;
-const HEIGHT_MAX = 4000;
-const DEFAULT_HEIGHT = 300;
-
-// Presets for the aspect-ratio dropdown. The first entry matches the
-// server-side `Map\Options::DEFAULT_ASPECT_RATIO` (2/1) so freshly inserted
-// blocks keep the behavior that shipped in the first round of static maps.
+// Presets for the aspect-ratio dropdown.
 const ASPECT_RATIO_PRESETS = [
 	{ label: __( 'Landscape - 2:1', 'gatherpress' ), value: '2/1' },
 	{ label: __( 'Wide - 16:9', 'gatherpress' ), value: '16/9' },
@@ -69,12 +73,7 @@ const ASPECT_RATIO_PRESETS = [
 	{ label: __( 'Custom', 'gatherpress' ), value: 'custom' },
 ];
 
-// Allow-list for the `scale` block attribute — mirrors
-// `Map\Options::SCALE_OPTIONS` so JS and PHP can't drift. The Scale
-// SelectControl options are derived from this list; the guard that
-// hides the control when render mode is interactive reads from it too.
-const SCALE_OPTIONS = [ 'cover', 'contain', 'fill' ];
-const SCALE_DEFAULT = 'cover';
+// The names of what `scaleOptions()` gives.
 const SCALE_LABELS = {
 	cover: __( 'Cover', 'gatherpress' ),
 	contain: __( 'Contain', 'gatherpress' ),
@@ -315,11 +314,11 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 	// Resolve the site-wide scale default from Settings so "Reset all"
 	// and the "has value" check on the Scale ToolsPanelItem mirror what
 	// apply_block_attribute_defaults() stamps on the block. Fall back to
-	// SCALE_DEFAULT if Settings carries anything outside the allow-list.
+	// the plugin's default if Settings carries anything outside the allow-list.
 	const rawSiteScale = getFromSettings( 'mapScale' );
-	const siteScaleDefault = SCALE_OPTIONS.includes( rawSiteScale )
+	const siteScaleDefault = scaleOptions().includes( rawSiteScale )
 		? rawSiteScale
-		: SCALE_DEFAULT;
+		: defaultScale();
 	// The Query Loop Map is always interactive: its posts change, so no saved image fits.
 	const isStaticMode = ! isQuery && 'static' === renderMode;
 	const isKeylessInteractiveGoogle =
@@ -408,14 +407,14 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			width: 0,
 			height: heightPx,
 			aspectRatio,
-			defaultHeight: DEFAULT_HEIGHT,
+			defaultHeight: defaultHeight(),
 		} );
 
 	const comboKey = buildComboKey(
 		zoom,
 		effectiveWidth,
 		effectiveHeight,
-		type || 'roadmap',
+		type || defaultMapType(),
 	);
 	const staticMapDescriptor = pickDescriptorForCombo(
 		staticMapDescriptors,
@@ -472,7 +471,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 			width: effectiveWidth,
 			height: effectiveHeight,
 			aspectRatio,
-			mapType: type || 'roadmap',
+			mapType: type || defaultMapType(),
 		};
 	}
 	usePlaceholderPolling( {
@@ -491,12 +490,9 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 		// with the effective height we rendered at to get the new value.
 		// Dragging always commits an explicit height — which takes over
 		// from the aspect ratio's derived shape until reset.
-		const newHeight = Math.max(
-			HEIGHT_MIN,
-			Math.min(
-				HEIGHT_MAX,
-				Math.round( effectiveHeight + delta.height ),
-			),
+		const newHeight = clamp(
+			Math.round( effectiveHeight + delta.height ),
+			heightRange(),
 		);
 
 		setDimensions( { height: `${ newHeight }px` } );
@@ -514,7 +510,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 				? undefined
 				: toCssDimension( heightValue ),
 		aspectRatio:
-			undefined === heightValue ? aspectRatio || '2/1' : undefined,
+			undefined === heightValue ? aspectRatio || defaultAspectRatio() : undefined,
 	};
 
 	// Inside the ResizableBox the box owns the dimensions — the preview must
@@ -558,7 +554,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 								: __( 'Venue map', 'gatherpress' )
 						}
 						style={ {
-							objectFit: SCALE_OPTIONS.includes( scale )
+							objectFit: scaleOptions().includes( scale )
 								? scale
 								: siteScaleDefault,
 						} }
@@ -683,8 +679,7 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 						onChange={ ( value ) =>
 							setAttributes( { zoom: value } )
 						}
-						min={ 1 }
-						max={ 20 }
+						{ ...zoomRange() }
 					/>
 					{ showMapTypeControl && (
 						<SelectControl
@@ -720,14 +715,14 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 					label={ __( 'Aspect ratio', 'gatherpress' ) }
 					hasValue={ () =>
 						'' !== aspectRatio &&
-						'2/1' !== aspectRatio
+						defaultAspectRatio() !== aspectRatio
 					}
 					onDeselect={ () =>
-						setAttributes( { aspectRatio: '2/1' } )
+						setAttributes( { aspectRatio: defaultAspectRatio() } )
 					}
 					resetAllFilter={ ( attrs ) => ( {
 						...attrs,
-						aspectRatio: '2/1',
+						aspectRatio: defaultAspectRatio(),
 					} ) }
 					isShownByDefault
 					panelId={ clientId }
@@ -794,8 +789,8 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 							__next40pxDefaultSize
 							label={ __( 'Scale', 'gatherpress' ) }
 							value={ scale ?? siteScaleDefault }
-							options={ SCALE_OPTIONS.map( ( value ) => ( {
-								label: SCALE_LABELS[ value ],
+							options={ scaleOptions().map( ( value ) => ( {
+								label: SCALE_LABELS[ value ] ?? value,
 								value,
 							} ) ) }
 							onChange={ ( value ) =>
@@ -920,8 +915,8 @@ const MapEdit = ( { attributes, setAttributes, context, clientId, isQuery } ) =>
 								width: 'auto',
 								height: 0 < heightPx ? heightPx : 'auto',
 							} }
-							minHeight={ HEIGHT_MIN }
-							maxHeight={ HEIGHT_MAX }
+							minHeight={ heightRange().min }
+							maxHeight={ heightRange().max }
 							enable={ {
 								top: false,
 								right: false,

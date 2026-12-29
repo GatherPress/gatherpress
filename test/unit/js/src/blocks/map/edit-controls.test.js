@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 
 const mockPolling = jest.fn();
 const mockSettings = {};
@@ -19,8 +20,8 @@ jest.mock( '@wordpress/block-editor', () => ( {
 	useBlockProps: () => ( {} ),
 } ) );
 jest.mock( '@wordpress/components', () => {
-	const Input = ( { label, value, onChange } ) => (
-		<input aria-label={ label } value={ value } onChange={ ( event ) => onChange( event.target.value ) } />
+	const Input = ( { label, min, max, value, onChange } ) => (
+		<input aria-label={ label } min={ min } max={ max } value={ value } onChange={ ( event ) => onChange( event.target.value ) } />
 	);
 
 	return {
@@ -32,10 +33,10 @@ jest.mock( '@wordpress/components', () => {
 		),
 		PanelBody: ( { children } ) => children,
 		RangeControl: Input,
-		ResizableBox: ( { children, onResizeStop, size } ) => {
+		ResizableBox: ( { children, maxHeight, minHeight, onResizeStop, size } ) => {
 			mockResize = ( height ) => onResizeStop( null, 'bottom', null, { height } );
 
-			return <div data-testid="box" data-height={ size.height }>{ children }</div>;
+			return <div data-testid="box" data-height={ size.height } data-limits={ `${ minHeight }-${ maxHeight }` }>{ children }</div>;
 		},
 		SelectControl: ( { label, value, options, onChange } ) => (
 			<select aria-label={ label } value={ value } onChange={ ( event ) => onChange( event.target.value ) }>
@@ -101,6 +102,7 @@ import { useState } from '@wordpress/element';
  */
 import Edit from '@src/blocks/map/edit';
 import metadata from '@src/blocks/map/block.json';
+import { printConfig } from '../../../print-config';
 
 const defaults = Object.fromEntries(
 	Object.entries( metadata.attributes ).map( ( [ name, attribute ] ) => [ name, attribute.default ] ),
@@ -199,6 +201,41 @@ describe( 'Map Edit controls', () => {
 
 		act( () => mockResize( 9000 ) );
 		expect( saved.style.dimensions.height ).toBe( '4000px' );
+	} );
+
+	it( 'uses the options, defaults and limits the server sends', () => {
+		printConfig( {
+			mapDefaultAspectRatio: '3/2',
+			mapDefaultHeight: 200,
+			mapDefaultScale: 'fill',
+			mapDefaultType: 'terrain',
+			mapHeightRange: { min: 150, max: 500 },
+			mapScaleOptions: [ 'fill', 'none' ],
+			mapZoomRange: { min: 3, max: 12 },
+		} );
+		mockVenue = {
+			meta: { ...hall, gatherpress_static_map: { osm: { '16x300x200xterrain': { url: 'https://example.test/sent.png' } } } },
+		};
+		renderMap( { aspectRatio: '', renderMode: 'static', scale: undefined, type: '' } );
+
+		// The image is found by the size and type the server made it with.
+		expect( document.querySelector( 'img' ) ).toHaveAttribute( 'src', 'https://example.test/sent.png' );
+		expect( document.querySelector( 'img' ) ).toHaveStyle( { objectFit: 'fill' } );
+
+		expect( screen.getByLabelText( 'Zoom level' ) ).toHaveAttribute( 'min', '3' );
+		expect( screen.getByLabelText( 'Zoom level' ) ).toHaveAttribute( 'max', '12' );
+
+		// A choice with no name of its own shows its value.
+		expect( [ ...screen.getByLabelText( 'Scale' ).options ].map( ( { text } ) => text ) ).toEqual( [ 'Fill', 'none' ] );
+
+		expect( JSON.parse( screen.getByTestId( 'Aspect ratio' ).dataset.reset ).aspectRatio ).toBe( '3/2' );
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '3/2' );
+		expect( screen.getByTestId( 'Aspect ratio' ) ).toHaveAttribute( 'data-changed', 'false' );
+
+		expect( screen.getByTestId( 'box' ) ).toHaveAttribute( 'data-limits', '150-500' );
+		act( () => mockResize( 9000 ) );
+		expect( saved.style.dimensions.height ).toBe( '500px' );
 	} );
 
 	it( 'has no resize handle while its Venue block is sealed', () => {

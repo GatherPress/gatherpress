@@ -18,6 +18,7 @@ use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Map\Options;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Traits\Singleton;
+use GatherPress\Core\Venue\Map\Map as Venue_Map;
 use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Core\Venue\Venue;
 use WP_Block;
@@ -121,16 +122,33 @@ final class Map {
 	}
 
 	/**
-	 * Send the map types a map can be to JavaScript.
+	 * Send the options a map can have, with their defaults and limits, to JavaScript.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $data The values sent so far.
 	 *
-	 * @return array<string, mixed> The values, with this one.
+	 * @return array<string, mixed> The values, with these.
 	 */
 	public function add_script_config( array $data ): array {
-		$data['mapTypes'] = Options::MAP_TYPES;
+		$data['mapDefaultAspectRatio'] = Options::DEFAULT_ASPECT_RATIO;
+		$data['mapDefaultHeight']      = Options::DEFAULT_HEIGHT;
+		$data['mapDefaultScale']       = Options::DEFAULT_SCALE;
+		$data['mapDefaultType']        = Options::DEFAULT_MAP_TYPE;
+		$data['mapHeightRange']        = array(
+			'min' => Venue_Map::HEIGHT_MIN,
+			'max' => Venue_Map::HEIGHT_MAX,
+		);
+		$data['mapScaleOptions']       = Options::SCALE_OPTIONS;
+		$data['mapTypes']              = Options::MAP_TYPES;
+		$data['mapWidthRange']         = array(
+			'min' => Venue_Map::WIDTH_MIN,
+			'max' => Venue_Map::WIDTH_MAX,
+		);
+		$data['mapZoomRange']          = array(
+			'min' => Options::ZOOM_MIN,
+			'max' => Options::ZOOM_MAX,
+		);
 
 		return $data;
 	}

@@ -1087,7 +1087,7 @@ class Test_Map extends Base {
 	}
 
 	/**
-	 * JavaScript gets the map types a map can be, so they aren't stated twice.
+	 * JavaScript gets the options a map can have, so they aren't stated twice.
 	 *
 	 * @since TBD
 	 *
@@ -1098,8 +1098,25 @@ class Test_Map extends Base {
 	public function test_add_script_config(): void {
 		$this->assertSame(
 			array(
-				'other'    => 1,
-				'mapTypes' => Options::MAP_TYPES,
+				'other'                 => 1,
+				'mapDefaultAspectRatio' => Options::DEFAULT_ASPECT_RATIO,
+				'mapDefaultHeight'      => Options::DEFAULT_HEIGHT,
+				'mapDefaultScale'       => Options::DEFAULT_SCALE,
+				'mapDefaultType'        => Options::DEFAULT_MAP_TYPE,
+				'mapHeightRange'        => array(
+					'min' => Venue_Map::HEIGHT_MIN,
+					'max' => Venue_Map::HEIGHT_MAX,
+				),
+				'mapScaleOptions'       => Options::SCALE_OPTIONS,
+				'mapTypes'              => Options::MAP_TYPES,
+				'mapWidthRange'         => array(
+					'min' => Venue_Map::WIDTH_MIN,
+					'max' => Venue_Map::WIDTH_MAX,
+				),
+				'mapZoomRange'          => array(
+					'min' => Options::ZOOM_MIN,
+					'max' => Options::ZOOM_MAX,
+				),
 			),
 			Map::get_instance()->add_script_config( array( 'other' => 1 ) )
 		);
