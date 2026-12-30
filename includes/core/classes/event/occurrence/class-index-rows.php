@@ -290,8 +290,8 @@ final class Index_Rows {
 		$occurrences = ( new Event( $this->post_id ) )->occurrences();
 		$moved       = array_column( $occurrences->moved(), null, 'recurrence_id' );
 		// An override's slug is the recurrence ID in lowercase.
-		$stored = array_map( 'strtoupper', array_map( 'strval', array_keys( Move::of_occurrences( $this->post_id ) ) ) );
-		$keys   = array_unique( array_merge( $keys, $stored ) );
+		$stored = array_map( 'strval', array_keys( Move::of_occurrences( $this->post_id ) ) );
+		$keys   = array_unique( array_merge( $keys, array_map( 'strtoupper', $stored ) ) );
 		$placed = array_filter(
 			array_map(
 				static fn( string $key ): ?Occurrence => $moved[ $key ] ?? $occurrences->find( $key ),
