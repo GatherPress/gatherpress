@@ -1254,6 +1254,46 @@ class Test_Field extends Base {
 
 		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $pattern ) ) );
 		$this->assertSame( 'FREQ=WEEKLY;BYDAY=SU', ( new Event( $post_id ) )->rules()->all()[0]->rrule() );
+
+		// Nor for an event that didn't repeat before.
+		$once = $this->event();
+
+		$this->save( $once, $dates( '2030-03-30 23:30:00', '2030-03-30 23:59:00' ) );
+		$this->save( $once, array( Repeat_Field::FIELD => array( 'pattern' => $pattern ) ) );
+		$this->assertSame( 'FREQ=WEEKLY;BYDAY=SU', ( new Event( $once ) )->rules()->all()[0]->rrule() );
+
+		// A timed rule from 11:00 pm shows midnight, where all day starts too, but all day is on the day given.
+		$pattern['weekdays'] = array( 'SA' );
+		$field               = array( Repeat_Field::FIELD => array( 'pattern' => $pattern ) );
+
+		$this->save( $once, $field + $dates( '2030-03-30 23:00:00', '2030-03-30 23:30:00' ) );
+
+		$all_day = $dates( '2030-03-31 00:00:00', '2030-03-31 23:59:59' );
+
+		$all_day['meta']['gatherpress_is_all_day'] = true;
+
+		$this->save( $once, $field + $all_day );
+
+		$rule = ( new Event( $once ) )->rules()->all()[0]->to_meta();
+
+		$this->assertTrue( $rule['is_all_day'] );
+		$this->assertSame( '2030-03-31', $rule['starts_on'] );
+
+		// A started series that changes to yearly keeps the date entered as its anniversary.
+		$started = $this->event( 'publish' );
+
+		$this->save( $started, $field + $dates( '2025-03-29 23:30:00', '2025-03-29 23:59:00' ) );
+		$this->save( $started, array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'YEARLY' ) ) ) );
+
+		$rules = ( new Event( $started ) )->rules()->all();
+
+		$this->assertCount( 2, $rules );
+		$this->assertSame( '03-29', $rules[1]->starts_on->format( 'm-d' ) );
+
+		// An event without dates has no first one.
+		$undated = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		$this->assertNull( Timing::saved_first( new Event( $undated ) ) );
 	}
 
 	/**

@@ -437,11 +437,8 @@ final class Planner {
 		array $dates,
 		DateTimeImmutable $from
 	): array|WP_Error {
-		$saved = $event->get_saved_datetime()['datetime_start'];
-
 		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
-		$zone            = $this->event_timezone( $event );
-		$dates['anchor'] = '' === $saved ? $dates['start'] : new DateTimeImmutable( $saved, $zone );
+		$dates['anchor'] = Timing::saved_first( $event ) ?? $dates['first'];
 
 		$groups    = $this->grouped( $event );
 		$current   = $groups['live'][0] ?? null;
@@ -892,7 +889,7 @@ final class Planner {
 		$end        = new DateTimeImmutable( $payload['end'], $zone );
 		$is_all_day = (bool) ( $meta['gatherpress_is_all_day']
 			?? get_post_meta( $post_id, 'gatherpress_is_all_day', true ) );
-		$timing     = Timing::of_dates( $post_id, $payload['start'], $payload['end'], $timezone );
+		$timing     = Timing::of_dates( $post_id, $payload['start'], $payload['end'], $timezone, $is_all_day );
 
 		return array(
 			'start'      => $start,

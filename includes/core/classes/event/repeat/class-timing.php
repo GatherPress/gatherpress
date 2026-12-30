@@ -16,6 +16,7 @@ use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
 
 /**
  * Class Timing.
@@ -37,20 +38,28 @@ final class Timing {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id  The event's post ID, or 0.
-	 * @param string $start    The local start, as `Y-m-d H:i:s`, also one the clocks skip.
-	 * @param string $end      The local end, as `Y-m-d H:i:s`.
-	 * @param string $timezone The timezone.
+	 * @param int    $post_id    The event's post ID, or 0.
+	 * @param string $start      The local start, as `Y-m-d H:i:s`, also one the clocks skip.
+	 * @param string $end        The local end, as `Y-m-d H:i:s`.
+	 * @param string $timezone   The timezone.
+	 * @param bool   $is_all_day Whether the dates are all day, which no timed rule gives.
 	 *
 	 * @return array{first: DateTimeImmutable, duration: int} The first date and time as entered, in UTC, which skips
 	 *                                                        no hour, and the minutes, zero when the end is before
 	 *                                                        the start.
 	 */
-	public static function of_dates( int $post_id, string $start, string $end, string $timezone ): array {
+	public static function of_dates(
+		int $post_id,
+		string $start,
+		string $end,
+		string $timezone,
+		bool $is_all_day = false
+	): array {
 		$utc = new DateTimeZone( 'UTC' );
-
 		// Without a post, `Event` would read the global one.
-		foreach ( $post_id ? ( new Event( $post_id ) )->rules()->all() : array() as $rule ) {
+		$rules = $post_id && ! $is_all_day ? ( new Event( $post_id ) )->rules()->all() : array();
+
+		foreach ( $rules as $rule ) {
 			$first = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
 			$given = array( $first->start->format( Event::DATETIME_FORMAT ), $rule->timezone->getName() );
 
@@ -84,14 +93,25 @@ final class Timing {
 	 * @return DateTimeImmutable|null The date and time, in UTC, or null for an event without dates.
 	 */
 	public static function saved_first( Event $event ): ?DateTimeImmutable {
-		$saved = $event->get_saved_datetime();
+		$post_id  = (int) ( $event->post->ID ?? 0 );
+		$saved    = $event->get_saved_datetime();
+		$start    = $saved['datetime_start'];
+		$timezone = Utility::normalize_timezone_string( $event->get_timezone() );
 
-		return '' === $saved['datetime_start'] ? null : self::of_dates(
-			(int) ( $event->post->ID ?? 0 ),
-			$saved['datetime_start'],
-			$saved['datetime_end'],
-			Utility::normalize_timezone_string( $event->get_timezone() )
-		)['first'];
+		if ( '' === $start ) {
+			return null;
+		}
+
+		// An event that doesn't repeat yet has its start as entered only in its meta.
+		$meta    = json_decode( (string) get_post_meta( $post_id, 'gatherpress_datetime', true ), true );
+		$entered = is_array( $meta ) ? (string) ( $meta['dateTimeStart'] ?? '' ) : '';
+
+		if ( Validate::datetime( $entered ) ) {
+			$shown = new DateTimeImmutable( $entered, new DateTimeZone( $timezone ) );
+			$start = $shown->format( Event::DATETIME_FORMAT ) === $start ? $entered : $start;
+		}
+
+		return self::of_dates( $post_id, $start, $saved['datetime_end'], $timezone )['first'];
 	}
 
 	/**
