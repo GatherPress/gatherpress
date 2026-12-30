@@ -51,7 +51,7 @@ RSVPs move or are canceled when you save. When there are a lot of them, or the s
 
 If some RSVPs can't be moved or canceled, such as when the database has a problem, the schedule is still saved, and a notice at the top of the editor says how many are left. They stay with the removed occurrence, and their attendees aren't told that they moved or were canceled. Click **Try again** to finish. The notice is there again whenever you open the event, until none are left or their dates have passed, and the next change to the schedule tries them again too. The notice also says when RSVPs were moved or canceled but the emails about them couldn't be sent, and **Try again** sends those.
 
-RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
+RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. Someone who then opens the link in their confirmation email is told that the date is no longer on the schedule, and their RSVP isn't confirmed. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
 
 ## Rename a recurring event
 

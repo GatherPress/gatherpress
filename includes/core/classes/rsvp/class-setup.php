@@ -907,8 +907,8 @@ final class Setup {
 	 *               took off the list, redirects to the event without the token.
 	 * @since 0.37.4 Does nothing for an event a session may not act on, besides taking the token out of
 	 *               the address bar. For an event with a password, says to enter it and open the link again.
-	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
-	 *               confirmed, and goes to its own occurrence.
+	 * @since TBD    Refuses to confirm once RSVPs have closed, or once the RSVP's occurrence is off the schedule.
+	 *               Says in the redirect that the RSVP was just confirmed, and goes to its own occurrence.
 	 *
 	 * @return void
 	 */
@@ -937,6 +937,7 @@ final class Setup {
 
 		// An RSVP already confirmed only needs the session.
 		if ( ! $refused && '0' === $status ) {
+			$this->refuse_removed_occurrence( $rsvp_token, $post );
 			$this->refuse_after_closing( $rsvp_token, $post );
 
 			if ( ! $this->is_confirm_request() ) {
@@ -1013,6 +1014,45 @@ final class Setup {
 	public function is_confirm_request(): bool {
 		return 'POST' === strtoupper( Utility::get_server_input( 'REQUEST_METHOD' ) )
 			&& '1' === Utility::get_http_input( INPUT_POST, self::CONFIRM_FIELD );
+	}
+
+	/**
+	 * Stop with a page saying that the RSVP's date is gone, if a schedule change removed its occurrence.
+	 *
+	 * An RSVP waiting for confirmation stays with a removed occurrence, so
+	 * confirming it would make someone an attendee of a date nobody can attend.
+	 * It is left waiting, for the organizer to decide on. The page links to the
+	 * event itself, since the occurrence has no page anymore.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token   $rsvp_token The token of an RSVP waiting for confirmation.
+	 * @param WP_Post $post       The event the RSVP is for.
+	 *
+	 * @return void
+	 */
+	private function refuse_removed_occurrence( Token $rsvp_token, WP_Post $post ): void {
+		$recurrence_id = Occurrence_Link::get_instance()->occurrence_of(
+			(int) $rsvp_token->get_comment()?->comment_ID
+		);
+
+		// Null for an event whose RSVPs aren't kept per occurrence.
+		if (
+			null === $recurrence_id
+			|| null !== ( new Event( $post->ID ) )->occurrences()->find( $recurrence_id )
+		) {
+			return;
+		}
+
+		wp_die(
+			esc_html__( 'This date is no longer on the schedule, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
+			esc_html__( 'Date Removed', 'gatherpress' ),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
 	}
 
 	/**
