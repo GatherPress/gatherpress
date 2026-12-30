@@ -329,6 +329,28 @@ class Test_Permalink extends Base {
 	}
 
 	/**
+	 * The URL keys are kept by the event's post ID, and a post that isn't an event has none.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 * @covers ::post_id
+	 *
+	 * @return void
+	 */
+	public function test_post_id(): void {
+		$post_id = $this->mondays();
+		$page_id = $this->factory()->post->create( array( 'post_type' => 'page' ) );
+		$id_of   = static fn( int $id ): int => Utility::invoke_hidden_method(
+			new Permalink( new Event( $id ) ),
+			'post_id'
+		);
+
+		$this->assertSame( $post_id, $id_of( $post_id ) );
+		$this->assertSame( 0, $id_of( $page_id ) );
+	}
+
+	/**
 	 * What reads an occurrence from a URL gets the moved one's recurrence ID, and links have its new date.
 	 *
 	 * @since TBD
