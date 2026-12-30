@@ -772,7 +772,7 @@ class Test_Waiting_List extends Base {
 			);
 
 			// As cron runs it.
-			do_action( 'gatherpress_process_waiting_list', $post_id, null, 1 );
+			do_action( 'gatherpress_rsvp_waiting_list_process', $post_id, null, 1 );
 		}
 
 		$this->assertSame( array( 0, 0, 0 ), $waiting(), 'Failed to assert the next try fills every occurrence.' );
