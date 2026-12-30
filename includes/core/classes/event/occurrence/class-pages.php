@@ -705,7 +705,7 @@ final class Pages {
 	}
 
 	/**
-	 * Show the occurrence a URL names, or send the visitor where that occurrence went.
+	 * Show the occurrence a URL names, or send the viewer where that occurrence went.
 	 *
 	 * Hooked to `template_redirect`. A repeating event's plain URL goes to its next occurrence.
 	 *
