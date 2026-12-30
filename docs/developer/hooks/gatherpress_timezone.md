@@ -31,7 +31,7 @@ apply_filters( 'gatherpress_timezone', $data['timezone'] )
 apply_filters( 'gatherpress_timezone', $occurrence['timezone'] )
 ```
 
-- [includes/core/classes/event/occurrence/class-occurrence.php:147](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L147)
+- [includes/core/classes/event/occurrence/class-occurrence.php:197](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L197)
 ```php
 apply_filters( 'gatherpress_timezone', $zone->getName() )
 ```
