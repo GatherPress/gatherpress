@@ -14,6 +14,7 @@ use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Status as Event_Status;
 use GatherPress\Core\Mailer;
 use GatherPress\Core\Rsvp;
@@ -1056,13 +1057,15 @@ class Test_Setup extends Base {
 	 * @param string|null $recurrence_id The RSVP's occurrence, or null for an event that doesn't repeat.
 	 * @param bool        $is_own        Whether the occurrence itself is canceled, rather than the event.
 	 * @param string      $message       How the page starts.
+	 * @param string      $title         The page's title.
 	 *
 	 * @return void
 	 */
 	public function test_handle_rsvp_token_refuses_a_canceled_event(
 		?string $recurrence_id,
 		bool $is_own,
-		string $message
+		string $message,
+		string $title
 	): void {
 		$post_id    = null === $recurrence_id
 			? $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) )
@@ -1070,6 +1073,7 @@ class Test_Setup extends Base {
 		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
 		$token      = new Token( $comment_id );
 		$link_url   = '';
+		$page_title = '';
 
 		if ( null !== $recurrence_id ) {
 			Occurrence_Link::get_instance()->link( $comment_id, $post_id, $recurrence_id );
@@ -1080,9 +1084,17 @@ class Test_Setup extends Base {
 
 		add_filter(
 			'wp_die_handler',
-			static function () use ( &$link_url ): callable {
-				return static function ( string $message, string $title, array $args ) use ( &$link_url ): void {
-					$link_url = $args['link_url'] ?? '';
+			static function () use ( &$link_url, &$page_title ): callable {
+				return static function (
+					string $message,
+					string $title,
+					array $args
+				) use (
+					&$link_url,
+					&$page_title
+				): void {
+					$link_url   = $args['link_url'] ?? '';
+					$page_title = $title;
 
 					throw new WPDieException( esc_html( $message ) );
 				};
@@ -1101,11 +1113,15 @@ class Test_Setup extends Base {
 		wp_set_object_terms( $canceled_id, Event_Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
 
 		$this->assertStringStartsWith( $message, $this->run_token_handler() );
-		$this->assertStringContainsString(
-			(string) $recurrence_id,
-			$link_url,
-			'The page links to the occurrence, which keeps its page.'
+		$this->assertSame( $title, $page_title );
+
+		$event_url = (string) Occurrence_Link::get_instance()->with_occurrence_of(
+			$comment_id,
+			static fn(): string => (string) get_permalink( $post_id )
 		);
+
+		$this->assertSame( esc_url( $event_url ), $link_url, 'The page links to the event, on its occurrence.' );
+		$this->assertStringContainsString( (string) $recurrence_id, $link_url );
 
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
@@ -1124,15 +1140,20 @@ class Test_Setup extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @return array<string, array{0: string|null, 1: bool, 2: string}>
+	 * @return array<string, array{0: string|null, 1: bool, 2: string, 3: string}>
 	 */
 	public static function data_canceled_events(): array {
 		$date = 'January 12, 2099 7:00 pm has been canceled, so your RSVP wasn';
 
 		return array(
-			'an event that does not repeat' => array( null, false, 'This event has been canceled, so your RSVP wasn' ),
-			'one occurrence'                => array( '20990112T190000', true, $date ),
-			'a whole repeating event'       => array( '20990112T190000', false, $date ),
+			'an event that does not repeat' => array(
+				null,
+				false,
+				'This event has been canceled, so your RSVP wasn',
+				'Event Has Been Canceled',
+			),
+			'one occurrence'                => array( '20990112T190000', true, $date, 'Date Canceled' ),
+			'a whole repeating event'       => array( '20990112T190000', false, $date, 'Date Canceled' ),
 		);
 	}
 
@@ -1164,6 +1185,69 @@ class Test_Setup extends Base {
 
 		$this->assertSame( '', $this->run_token_handler() );
 		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * An occurrence kept scheduled in a canceled event can still be confirmed.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 * @covers ::refuse_when_canceled
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_confirms_an_occurrence_kept_in_a_canceled_event(): void {
+		$post_id    = $this->create_repeating_event( '2099-01-05', 'FREQ=WEEKLY' );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
+		$token      = new Token( $comment_id );
+		$kept       = Occurrence_Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		$this->assertIsInt( $kept );
+		Event_Status::ensure_term( Event_Status::STATUS_CANCELED );
+		wp_set_object_terms( $post_id, Event_Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
+		$this->assertTrue( Occurrence_Status::set( get_post( $kept ), Event_Status::default_slug() ) );
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler() );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * The button confirms nothing once RSVPs are disabled sitewide, which happens before the link is handled.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_does_nothing_while_rsvps_are_disabled(): void {
+		$comment_id = $this->prepare_magic_link();
+		$instance   = Setup::get_instance();
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertGreaterThan(
+			has_action( 'init', array( $instance, 'maybe_disable_rsvp' ) ),
+			has_action( 'init', array( $instance, 'handle_rsvp_token' ) )
+		);
+
+		remove_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+
+		try {
+			$this->assertSame( '', $this->run_token_handler() );
+		} finally {
+			add_post_type_support( Event::POST_TYPE, Rsvp::SUPPORT );
+		}
+
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved );
 	}
 
 	/**

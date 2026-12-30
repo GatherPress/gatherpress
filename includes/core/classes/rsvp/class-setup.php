@@ -160,7 +160,8 @@ final class Setup {
 		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
-		// After the event status taxonomy is registered at 11, and occurrences get it at 13, to see what is canceled.
+		// After the event taxonomies are registered at 11 and occurrences share them from 13, since it reads the event.
+		// Without its status, a canceled event would look scheduled.
 		add_action( 'init', array( $this, 'handle_rsvp_token' ), 14 );
 		// Before the capacity check at 10, so nothing it does reads the old list.
 		add_action( 'transition_comment_status', array( $this, 'clear_responses_cache' ), 9, 3 );
@@ -908,7 +909,8 @@ final class Setup {
 	 *               took off the list, redirects to the event without the token.
 	 * @since 0.37.4 Does nothing for an event a session may not act on, besides taking the token out of
 	 *               the address bar. For an event with a password, says to enter it and open the link again.
-	 * @since TBD    Refuses to confirm once RSVPs have closed, or once the RSVP's occurrence is off the schedule.
+	 * @since TBD    Refuses to confirm once RSVPs have closed, once the event or the RSVP's occurrence is canceled, or
+	 *               once that occurrence is off the schedule. Does nothing while RSVPs are disabled sitewide.
 	 *               Says in the redirect that the RSVP was just confirmed, and goes to its own occurrence.
 	 *
 	 * @return void
@@ -1091,27 +1093,30 @@ final class Setup {
 		$date     = null === $recurrence_id
 			? ''
 			: (string) Occurrence_Link::get_instance()->occurrence_for( $post->ID, $recurrence_id )?->label();
-		$message  = '' === $date
-			? sprintf(
+
+		if ( '' === $date ) {
+			$message = sprintf(
 				/* translators: %s: Singular post type label, e.g. "event". */
 				__( 'This %s has been canceled, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
 				strtolower( $singular )
-			)
-			: sprintf(
+			);
+			$title = sprintf(
+				/* translators: %s: Singular post type label, e.g. "Event". */
+				__( '%s Has Been Canceled', 'gatherpress' ),
+				$singular
+			);
+		} else {
+			$message = sprintf(
 				/* translators: %s: The canceled date and time, such as "January 12, 2027 7:00 pm". */
 				__( '%s has been canceled, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
 				$date
 			);
+			$title = __( 'Date Canceled', 'gatherpress' );
+		}
 
 		wp_die(
 			esc_html( $message ),
-			esc_html(
-				sprintf(
-					/* translators: %s: Singular post type label, e.g. "Event". */
-					__( '%s Has Been Canceled', 'gatherpress' ),
-					$singular
-				)
-			),
+			esc_html( $title ),
 			array(
 				'response'  => 403,
 				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
