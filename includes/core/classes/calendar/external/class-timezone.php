@@ -56,26 +56,100 @@ final class Timezone {
 	const LAST_KNOWN_YEAR = 2037;
 
 	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeZone $zone The time zone.
+	 */
+	public function __construct( private readonly DateTimeZone $zone ) {}
+
+	/**
+	 * The time zone a name in a file stands for.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $tzid The name.
+	 *
+	 * @return self|null The time zone, or null for a name PHP doesn't know.
+	 */
+	public static function from_tzid( string $tzid ): ?self {
+		$offset = array();
+
+		if ( preg_match( '/^UTC([+-]\d{2})(\d{2})$/', $tzid, $offset ) ) {
+			return new self( new DateTimeZone( $offset[1] . ':' . $offset[2] ) );
+		}
+
+		return in_array( $tzid, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), true )
+			? new self( new DateTimeZone( $tzid ) )
+			: null;
+	}
+
+	/**
 	 * A date property's line, with its value type.
 	 *
 	 * @since TBD
 	 *
-	 * @param string       $name  The property's name, such as `DTSTART`.
-	 * @param string       $value The local date, `Ymd`, or date and time, `Ymd\THis`. Several are separated by commas.
-	 * @param DateTimeZone $zone  The time zone a time is in.
+	 * @param string $name  The property's name, such as `DTSTART`.
+	 * @param string $value The local date, `Ymd`, or date and time, `Ymd\THis`. Several are separated by commas.
 	 *
 	 * @return string The content line.
 	 */
-	public static function line( string $name, string $value, DateTimeZone $zone ): string {
+	public function line( string $name, string $value ): string {
 		if ( ! str_contains( $value, 'T' ) ) {
 			return sprintf( '%s;VALUE=DATE:%s', $name, $value );
 		}
 
-		$tzid = self::tzid( $zone );
+		$tzid = $this->tzid();
 
 		return '' === $tzid
 			? sprintf( '%s:%sZ', $name, str_replace( ',', 'Z,', $value ) )
 			: sprintf( '%s;TZID=%s:%s', $name, $tzid, $value );
+	}
+
+	/**
+	 * The line that says when a timed entry that is one date starts.
+	 *
+	 * A local time that a clock change repeats is read as the first of the two
+	 * (RFC 5545 §3.3.5), so a start at the second is written in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start.
+	 *
+	 * @return string The content line.
+	 */
+	public function start_line( DateTimeImmutable $start ): string {
+		$timezone = $this->is_second_of_two( $start ) ? new self( new DateTimeZone( 'UTC' ) ) : $this;
+
+		return $timezone->line( 'DTSTART', $start->setTimezone( $timezone->zone )->format( 'Ymd\THis' ) );
+	}
+
+	/**
+	 * Whether a moment's time here is one a clock change repeats, and it is the second of the two.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return bool True for the second.
+	 */
+	public function is_second_of_two( DateTimeImmutable $moment ): bool {
+		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
+		$changes = $this->zone->getTransitions(
+			$moment->getTimestamp() - DAY_IN_SECONDS,
+			// PHP leaves out a change at the very end of the span in some timezones, such as Gaza's.
+			$moment->getTimestamp() + 1
+		);
+		$changes = array_filter(
+			$changes ? $changes : array(),
+			static fn( array $change ): bool => $change['ts'] <= $moment->getTimestamp()
+		);
+		$last    = count( $changes ) - 1;
+
+		return 0 < $last
+			&& $moment->getTimestamp() - $changes[ $last ]['ts']
+				< $changes[ $last - 1 ]['offset'] - $changes[ $last ]['offset'];
 	}
 
 	/**
@@ -87,38 +161,35 @@ final class Timezone {
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeImmutable $start The start, in the entry's time zone.
-	 * @param DateTimeImmutable $end   The end, in the entry's time zone.
+	 * @param DateTimeImmutable $start The start.
+	 * @param DateTimeImmutable $end   The end.
 	 *
 	 * @return string The content line, `DTEND` or `DURATION`.
 	 */
-	public static function end_line( DateTimeImmutable $start, DateTimeImmutable $end ): string {
-		$zone = $end->getTimezone();
+	public function end_line( DateTimeImmutable $start, DateTimeImmutable $end ): string {
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
-		$changes = $zone->getTransitions(
+		$changes = $this->zone->getTransitions(
 			$start->getTimestamp() - DAY_IN_SECONDS,
 			$end->getTimestamp() + DAY_IN_SECONDS
 		);
 
 		return $changes && 1 < count( $changes )
 			? sprintf( 'DURATION:PT%dS', $end->getTimestamp() - $start->getTimestamp() )
-			: self::line( 'DTEND', $end->format( 'Ymd\THis' ), $zone );
+			: $this->line( 'DTEND', $end->setTimezone( $this->zone )->format( 'Ymd\THis' ) );
 	}
 
 	/**
-	 * The name a time zone has in a file.
+	 * The name the time zone has in a file.
 	 *
 	 * A fixed offset has no name in the time zone database, so it gets one its
 	 * `VTIMEZONE` defines, without the colon that ends a parameter.
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeZone $zone The time zone.
-	 *
 	 * @return string The name, such as `America/New_York` or `UTC+0530`, or an empty string for UTC.
 	 */
-	public static function tzid( DateTimeZone $zone ): string {
-		$name = $zone->getName();
+	public function tzid(): string {
+		$name = $this->zone->getName();
 
 		if ( in_array( $name, array( 'UTC', '+00:00' ), true ) ) {
 			return '';
@@ -158,10 +229,10 @@ final class Timezone {
 		$blocks = array();
 
 		foreach ( $years as $tzid => $year ) {
-			$zone = self::zone( (string) $tzid );
+			$timezone = self::from_tzid( (string) $tzid );
 
-			if ( $zone ) {
-				$blocks[] = self::definition( (string) $tzid, $zone, $year );
+			if ( $timezone ) {
+				$blocks[] = $timezone->definition( (string) $tzid, $year );
 			}
 		}
 
@@ -169,43 +240,21 @@ final class Timezone {
 	}
 
 	/**
-	 * The time zone a name in a file stands for.
+	 * The time zone's `VTIMEZONE` block.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $tzid The name.
-	 *
-	 * @return DateTimeZone|null The time zone, or null for a name PHP doesn't know.
-	 */
-	private static function zone( string $tzid ): ?DateTimeZone {
-		$offset = array();
-
-		if ( preg_match( '/^UTC([+-]\d{2})(\d{2})$/', $tzid, $offset ) ) {
-			return new DateTimeZone( $offset[1] . ':' . $offset[2] );
-		}
-
-		return in_array( $tzid, timezone_identifiers_list( DateTimeZone::ALL_WITH_BC ), true )
-			? new DateTimeZone( $tzid )
-			: null;
-	}
-
-	/**
-	 * One time zone's `VTIMEZONE` block.
-	 *
-	 * @since TBD
-	 *
-	 * @param string       $tzid The name the file has for it.
-	 * @param DateTimeZone $zone The time zone.
-	 * @param int          $year The year of the earliest date in it.
+	 * @param string $tzid The name the file has for it.
+	 * @param int    $year The year of the earliest date in it.
 	 *
 	 * @return string The block.
 	 */
-	private static function definition( string $tzid, DateTimeZone $zone, int $year ): string {
-		$until = self::known_until( max( $year, (int) gmdate( 'Y' ) ) + self::HORIZON_YEARS );
+	public function definition( string $tzid, int $year ): string {
+		$until = $this->known_until( max( $year, (int) gmdate( 'Y' ) ) + self::HORIZON_YEARS );
 		$lines = array( 'BEGIN:VTIMEZONE', 'TZID:' . $tzid );
 
-		foreach ( self::observances( $zone, $year - 1, $until ) as $observance ) {
-			array_push( $lines, ...self::observance_lines( $observance, $until ) );
+		foreach ( $this->observances( $year - 1, $until ) as $observance ) {
+			array_push( $lines, ...$this->observance_lines( $observance, $until ) );
 		}
 
 		$lines[] = 'END:VTIMEZONE';
@@ -224,7 +273,7 @@ final class Timezone {
 	 *
 	 * @return int The year, or `LAST_KNOWN_YEAR` when PHP doesn't know that far.
 	 */
-	private static function known_until( int $year ): int {
+	private function known_until( int $year ): int {
 		// New York changes its clocks every year. The first entry isn't a change.
 		$changes = ( new DateTimeZone( 'America/New_York' ) )->getTransitions(
 			(int) gmmktime( 0, 0, 0, 1, 1, $year ),
@@ -235,26 +284,25 @@ final class Timezone {
 	}
 
 	/**
-	 * A time zone's offsets over a span of years, with the clock changes that follow one yearly rule as one.
+	 * The time zone's offsets over a span of years, with the clock changes that follow one yearly rule as one.
 	 *
 	 * @since TBD
 	 *
-	 * @param DateTimeZone $zone The time zone.
-	 * @param int          $from The first year.
-	 * @param int          $to   The last year.
+	 * @param int $from The first year.
+	 * @param int $to   The last year.
 	 *
 	 * @return array<int, array<string, mixed>> The offsets, by when each first applied.
 	 * @phpstan-return array<int, Observance>
 	 */
-	private static function observances( DateTimeZone $zone, int $from, int $to ): array {
+	private function observances( int $from, int $to ): array {
 		$begin = (int) gmmktime( 0, 0, 0, 1, 1, $from );
 		$end   = (int) gmmktime( 23, 59, 59, 12, 31, $to );
 
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
-		$changes = $zone->getTransitions( $begin, $end );
+		$changes = $this->zone->getTransitions( $begin, $end );
 		$state   = $changes ? array_shift( $changes ) : array(
-			'offset' => $zone->getOffset( new DateTimeImmutable( '@' . $begin ) ),
-			'abbr'   => $zone->getName(),
+			'offset' => $this->zone->getOffset( new DateTimeImmutable( '@' . $begin ) ),
+			'abbr'   => $this->zone->getName(),
 			'isdst'  => false,
 		);
 
@@ -263,19 +311,19 @@ final class Timezone {
 
 		// Needed unless a clock change in the first year, which is before any date in the file, sets the offset.
 		if ( ! $changes || (int) gmdate( 'Y', $changes[0]['ts'] ) > $from ) {
-			$found[] = self::observance( $begin, $state['offset'], $state );
+			$found[] = $this->observance( $begin, $state['offset'], $state );
 		}
 
 		$offset = $state['offset'];
 
 		foreach ( $changes as $change ) {
-			$next = self::observance( $change['ts'], $offset, $change );
+			$next = $this->observance( $change['ts'], $offset, $change );
 			// The same change each year: to the same offset, in the same month, on the same weekday, at the same time.
 			$rule   = implode(
 				'|',
 				array( $offset, $next['to'], $next['name'], gmdate( 'n|D|His', $change['ts'] + $offset ) )
 			);
-			$merged = isset( $latest[ $rule ] ) ? self::merge( $found[ $latest[ $rule ] ], $next ) : null;
+			$merged = isset( $latest[ $rule ] ) ? $this->merge( $found[ $latest[ $rule ] ], $next ) : null;
 
 			if ( $merged ) {
 				$found[ $latest[ $rule ] ] = $merged;
@@ -304,7 +352,7 @@ final class Timezone {
 	 *                                   the year after.
 	 * @phpstan-return Observance|null
 	 */
-	private static function merge( array $observance, array $next ): ?array {
+	private function merge( array $observance, array $next ): ?array {
 		$ordinals = array_values( array_intersect( $observance['ordinals'], $next['ordinals'] ) );
 
 		if ( ! $ordinals || $observance['year'] !== $next['year'] - 1 ) {
@@ -335,7 +383,7 @@ final class Timezone {
 	 *                              from the start, and -1 for the last.
 	 * @phpstan-return Observance
 	 */
-	private static function observance( int $timestamp, int $from, array $state ): array {
+	private function observance( int $timestamp, int $from, array $state ): array {
 		$local = $timestamp + $from;
 		$day   = (int) gmdate( 'j', $local );
 		$nth   = intdiv( $day - 1, 7 ) + 1;
@@ -368,13 +416,13 @@ final class Timezone {
 	 *
 	 * @return string[] The lines.
 	 */
-	private static function observance_lines( array $observance, int $until ): array {
+	private function observance_lines( array $observance, int $until ): array {
 		$local = $observance['first'] + $observance['from'];
 		$part  = $observance['is_dst'] ? 'DAYLIGHT' : 'STANDARD';
 		$lines = array(
 			'BEGIN:' . $part,
-			'TZOFFSETFROM:' . self::offset( $observance['from'] ),
-			'TZOFFSETTO:' . self::offset( $observance['to'] ),
+			'TZOFFSETFROM:' . $this->offset( $observance['from'] ),
+			'TZOFFSETTO:' . $this->offset( $observance['to'] ),
 			'TZNAME:' . External::escape_ical_text( $observance['name'] ),
 			'DTSTART:' . gmdate( 'Ymd\THis', $local ),
 		);
@@ -407,7 +455,7 @@ final class Timezone {
 	 *
 	 * @return string The offset, such as `-0500`, with seconds only for one that has them.
 	 */
-	private static function offset( int $seconds ): string {
+	private function offset( int $seconds ): string {
 		$format = 0 === $seconds % MINUTE_IN_SECONDS ? 'Hi' : 'His';
 
 		return ( 0 > $seconds ? '-' : '+' ) . gmdate( $format, abs( $seconds ) );

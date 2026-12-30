@@ -28,9 +28,10 @@ use GatherPress\Core\Event\Status;
  * subscriber sees one series however far ahead it runs. An occurrence canceled
  * on its own is left out of it with an `EXDATE`, and one with other changes is
  * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. So is one that a
- * clock change makes longer or shorter than the others. The download of
- * one occurrence is that second `VEVENT` alone, so it doesn't replace the
- * series, or another of its occurrences, in a calendar that has them.
+ * clock change makes longer or shorter than the others, or that starts the
+ * second time the clocks show its time. The download of one occurrence is that
+ * second `VEVENT` alone, so it doesn't replace the series, or another of its
+ * occurrences, in a calendar that has them.
  *
  * @since TBD
  */
@@ -134,7 +135,7 @@ final class Series {
 
 			// One date that doesn't repeat has no series to be told apart from.
 			if ( $entry->repeats ) {
-				$lines[] = Timezone::line( 'RECURRENCE-ID', $instance, $entry->rule->timezone );
+				$lines[] = ( new Timezone( $entry->rule->timezone ) )->line( 'RECURRENCE-ID', $instance );
 			}
 
 			return $this->calendar->get_vevent( $lines, $entry->uid );
@@ -146,7 +147,8 @@ final class Series {
 	/**
 	 * What the occurrences with changes of their own do to each entry.
 	 *
-	 * One that a clock change makes longer or shorter counts as changed, since a repeating entry has one length.
+	 * One that a clock change makes longer or shorter, or that starts in the second of a repeated hour, counts as
+	 * changed, since a repeating entry can't say so.
 	 *
 	 * When two rules make the same occurrence, it belongs to the first entry, and the others leave it out.
 	 *
@@ -161,11 +163,11 @@ final class Series {
 		$statuses = Occurrence_Status::of_occurrences( $post_id );
 		$excluded = array();
 		$owned    = array();
-		$uneven   = array_map( static fn( Series_Entry $entry ): array => $entry->uneven_ids(), $this->entries );
+		$shifted  = array_map( static fn( Series_Entry $entry ): array => $entry->clock_change_ids(), $this->entries );
 		$slugs    = array_unique(
 			array_merge(
 				array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ),
-				array_map( 'strtolower', array_merge( ...$uneven ) )
+				array_map( 'strtolower', array_merge( ...$shifted ) )
 			)
 		);
 
@@ -270,21 +272,22 @@ final class Series {
 	 * @return string[] The content lines.
 	 */
 	private static function shown_date_lines( array $shown, DateTimeZone $zone ): array {
-		$utc   = new DateTimeZone( 'UTC' );
-		$start = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
-		$end   = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
+		$timezone = new Timezone( $zone );
+		$utc      = new DateTimeZone( 'UTC' );
+		$start    = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
+		$end      = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
 
 		if ( Current_Occurrence::is_all_day_recurrence_id( $shown['recurrence_id'] ) ) {
 			return array(
-				Timezone::line( 'DTSTART', $start->format( 'Ymd' ), $zone ),
+				$timezone->line( 'DTSTART', $start->format( 'Ymd' ) ),
 				// It lasts until 23:59:59, and its end in iCal is the day after.
-				Timezone::line( 'DTEND', $end->modify( '+1 day' )->format( 'Ymd' ), $zone ),
+				$timezone->line( 'DTEND', $end->modify( '+1 day' )->format( 'Ymd' ) ),
 			);
 		}
 
 		return array(
-			Timezone::line( 'DTSTART', $start->format( 'Ymd\THis' ), $zone ),
-			Timezone::end_line( $start, $end ),
+			$timezone->start_line( $start ),
+			$timezone->end_line( $start, $end ),
 		);
 	}
 }

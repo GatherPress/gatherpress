@@ -44,31 +44,32 @@ class Test_Timezone extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::__construct
 	 * @covers ::line
 	 * @covers ::tzid
 	 *
 	 * @return void
 	 */
 	public function test_line(): void {
-		$new_york = new DateTimeZone( 'America/New_York' );
+		$new_york = new Timezone( new DateTimeZone( 'America/New_York' ) );
 		$times    = '20300107T190000,20300114T190000';
 
-		$this->assertSame( 'EXDATE;VALUE=DATE:20300107', Timezone::line( 'EXDATE', '20300107', $new_york ) );
+		$this->assertSame( 'EXDATE;VALUE=DATE:20300107', $new_york->line( 'EXDATE', '20300107' ) );
 		$this->assertSame(
 			'EXDATE;TZID=America/New_York:' . $times,
-			Timezone::line( 'EXDATE', $times, $new_york )
+			$new_york->line( 'EXDATE', $times )
 		);
 		$this->assertSame(
 			'EXDATE:20300107T190000Z,20300114T190000Z',
-			Timezone::line( 'EXDATE', $times, new DateTimeZone( 'UTC' ) )
+			( new Timezone( new DateTimeZone( 'UTC' ) ) )->line( 'EXDATE', $times )
 		);
 		$this->assertSame(
 			'DTSTART:20300107T190000Z',
-			Timezone::line( 'DTSTART', '20300107T190000', new DateTimeZone( '+00:00' ) )
+			( new Timezone( new DateTimeZone( '+00:00' ) ) )->line( 'DTSTART', '20300107T190000' )
 		);
 		$this->assertSame(
 			'DTSTART;TZID=UTC+0530:20300107T190000',
-			Timezone::line( 'DTSTART', '20300107T190000', new DateTimeZone( '+05:30' ) ),
+			( new Timezone( new DateTimeZone( '+05:30' ) ) )->line( 'DTSTART', '20300107T190000' ),
 			'A colon would end the parameter.'
 		);
 	}
@@ -85,8 +86,9 @@ class Test_Timezone extends Base {
 	public function test_end_line(): void {
 		$line = static function ( string $start, string $zone ): string {
 			$start = new DateTimeImmutable( $start, new DateTimeZone( $zone ) );
+			$end   = $start->add( new DateInterval( 'PT30M' ) );
 
-			return Timezone::end_line( $start, $start->add( new DateInterval( 'PT30M' ) ) );
+			return ( new Timezone( $start->getTimezone() ) )->end_line( $start, $end );
 		};
 
 		$this->assertSame(
@@ -102,6 +104,56 @@ class Test_Timezone extends Base {
 	}
 
 	/**
+	 * A start at the second of a repeated local time is in UTC, since the local time is read as the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::start_line
+	 * @covers ::is_second_of_two
+	 *
+	 * @return void
+	 */
+	public function test_start_line(): void {
+		$line = static fn( string $moment, string $zone ): string => ( new Timezone( new DateTimeZone( $zone ) ) )
+			->start_line( new DateTimeImmutable( $moment ) );
+
+		// Berlin's clocks show 2:00 to 3:00 am twice, from midnight UTC and from 1:00 am UTC.
+		$first  = 'DTSTART;TZID=Europe/Berlin:20301027T023000';
+		$second = 'DTSTART:20301027T013000Z';
+
+		$this->assertSame( $first, $line( '2030-10-27T00:30:00Z', 'Europe/Berlin' ) );
+		$this->assertSame( 'DTSTART:20301027T010000Z', $line( '2030-10-27T01:00:00Z', 'Europe/Berlin' ) );
+		$this->assertSame( $second, $line( '2030-10-27T01:30:00Z', 'Europe/Berlin' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Europe/Berlin:20301027T030000',
+			$line( '2030-10-27T02:00:00Z', 'Europe/Berlin' )
+		);
+
+		// Lord Howe Island goes back half an hour, at 3:00 pm UTC.
+		$this->assertSame( 'DTSTART:20300406T152900Z', $line( '2030-04-06T15:29:00Z', 'Australia/Lord_Howe' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Australia/Lord_Howe:20300407T020000',
+			$line( '2030-04-06T15:30:00Z', 'Australia/Lord_Howe' )
+		);
+
+		// PHP lists changes that don't follow a yearly rule differently, such as Morocco's for Ramadan. A past one,
+		// since newer time zone data can drop those to come.
+		$this->assertSame( 'DTSTART:20240310T020000Z', $line( '2024-03-10T02:00:00Z', 'Africa/Casablanca' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Africa/Casablanca:20240310T025959',
+			$line( '2024-03-10T01:59:59Z', 'Africa/Casablanca' )
+		);
+
+		// Nothing repeats when the clocks go forward, or never change.
+		$this->assertSame(
+			'DTSTART;TZID=Europe/Berlin:20300331T033000',
+			$line( '2030-03-31T01:30:00Z', 'Europe/Berlin' )
+		);
+		$this->assertSame( 'DTSTART;TZID=UTC+0530:20301027T070000', $line( '2030-10-27T01:30:00Z', '+05:30' ) );
+		$this->assertSame( 'DTSTART:20301027T013000Z', $line( '2030-10-27T01:30:00Z', 'UTC' ) );
+	}
+
+	/**
 	 * Clock changes that follow one rule each year are one repeating part, from the year before the earliest date.
 	 *
 	 * @since TBD
@@ -113,7 +165,7 @@ class Test_Timezone extends Base {
 	 * @covers ::merge
 	 * @covers ::observance_lines
 	 * @covers ::offset
-	 * @covers ::zone
+	 * @covers ::from_tzid
 	 *
 	 * @return void
 	 */
@@ -161,7 +213,7 @@ class Test_Timezone extends Base {
 	 * @covers ::observance
 	 * @covers ::merge
 	 * @covers ::observance_lines
-	 * @covers ::zone
+	 * @covers ::from_tzid
 	 *
 	 * @return void
 	 */
@@ -217,7 +269,7 @@ class Test_Timezone extends Base {
 	 */
 	public function test_known_until(): void {
 		$until = static fn( int $year ): int => Utility::invoke_hidden_method(
-			new Timezone(),
+			new Timezone( new DateTimeZone( 'UTC' ) ),
 			'known_until',
 			array( $year )
 		);
@@ -226,7 +278,7 @@ class Test_Timezone extends Base {
 		$this->assertContains( $until( 2040 ), array( 2040, Timezone::LAST_KNOWN_YEAR ), 'It depends on PHP.' );
 
 		$lines = Utility::invoke_hidden_method(
-			new Timezone(),
+			new Timezone( new DateTimeZone( 'UTC' ) ),
 			'observance_lines',
 			array(
 				array(
@@ -253,7 +305,7 @@ class Test_Timezone extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::definitions
-	 * @covers ::zone
+	 * @covers ::from_tzid
 	 *
 	 * @return void
 	 */
@@ -295,7 +347,7 @@ class Test_Timezone extends Base {
 	 */
 	public function test_merge_and_offset(): void {
 		$change = static fn( string $date ): array => Utility::invoke_hidden_method(
-			new Timezone(),
+			new Timezone( new DateTimeZone( 'UTC' ) ),
 			'observance',
 			array(
 				(int) strtotime( $date . ' UTC' ),
@@ -308,7 +360,7 @@ class Test_Timezone extends Base {
 			)
 		);
 		$merge  = static fn( string $first, string $next ): ?array => Utility::invoke_hidden_method(
-			new Timezone(),
+			new Timezone( new DateTimeZone( 'UTC' ) ),
 			'merge',
 			array( $change( $first ), $change( $next ) )
 		);
@@ -317,6 +369,9 @@ class Test_Timezone extends Base {
 		$this->assertSame( 2, $merge( '2029-03-11', '2030-03-10' )['count'] );
 		$this->assertNull( $merge( '2029-03-11', '2030-03-17' ), 'Another week.' );
 		$this->assertNull( $merge( '2029-03-11', '2031-03-09' ), 'A year without it.' );
-		$this->assertSame( '-045602', Utility::invoke_hidden_method( new Timezone(), 'offset', array( -17762 ) ) );
+		$this->assertSame(
+			'-045602',
+			Utility::invoke_hidden_method( new Timezone( new DateTimeZone( 'UTC' ) ), 'offset', array( -17762 ) )
+		);
 	}
 }

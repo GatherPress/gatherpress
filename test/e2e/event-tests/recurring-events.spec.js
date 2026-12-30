@@ -14,6 +14,7 @@ const {
 	openSchedule,
 	publish,
 	repeatEveryFourWeeks,
+	repeatEveryWeeks,
 	save,
 	toggleWeekdays,
 } = require( '../helpers/schedule-editor' );
@@ -1187,6 +1188,32 @@ test.describe( 'Recurring events', () => {
 		expect( series ).toContain( 'DURATION:PT21600S' );
 		expect( night ).toContain( 'DURATION:PT18000S' );
 		expect( night ).toContain( `RECURRENCE-ID;TZID=America/New_York:${ key( sunday - 1 ) }` );
+	} );
+
+	test( 'later occurrences keep their time when the first starts in the hour the clocks skip', async ( { page, browser } ) => {
+		// 2:30 am on the second Sunday of March, when clocks in New York go from 2:00 to 3:00 am.
+		const year = new Date().getUTCFullYear() + 1;
+		const sunday = 14 - ( ( new Date( Date.UTC( year, 2, 1 ) ).getUTCDay() + 6 ) % 7 );
+		const day = ( date ) => new Date( Date.UTC( year, 2, date ) ).toISOString().slice( 0, 10 );
+		const key = ( date, time ) => `${ day( date ).replaceAll( '-', '' ) }T${ time }`;
+
+		await seed( [], {
+			weekdays: [ 'SU' ],
+			dates: { start: `${ day( sunday ) } 02:30:00`, end: `${ day( sunday ) } 04:30:00` },
+		} );
+
+		// The organizer changes the schedule, with the first date shown as 3:30 am.
+		await openSchedule( page, event.eventId );
+		await repeatEveryWeeks( page, 2 );
+		await save( page );
+
+		const slug = event.title.toLowerCase().replaceAll( ' ', '-' );
+		const visitor = await view( browser, `/event/${ slug }/${ key( sunday, '033000' ) }/` );
+
+		await expect( eventDate( visitor ) ).toContainText( '3:30 am' );
+		await visitor.goto( `/event/${ slug }/${ key( sunday + 14, '023000' ) }/` );
+		await expect( eventDate( visitor ) ).toContainText( '2:30 am' );
+		await expect( eventDate( visitor ) ).toContainText( '4:30 am' );
 	} );
 
 	test( "a visitor's calendar gets the whole series, or the one occurrence they download", async ( { page, browser } ) => {

@@ -163,6 +163,7 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | An occurrence canceled on its own | `EXDATE` | In the `VEVENT` it is left out of. |
 | An occurrence with other changes | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | `RECURRENCE-ID` is the start the rules give it. `DTSTART` and `DTEND` are its own dates, which differ when it moved. |
 | An occurrence that a clock change makes longer or shorter | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | An event from 10pm to 4am lasts five hours, not six, on the night the clocks go forward, and calendars give every date of an `RRULE` the same length. Written as far ahead as the occurrence index goes, 12 months by default, and for at least the rule's first year. |
+| An occurrence that starts in the second of an hour a clock change repeats | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID`, and its `DTSTART` in UTC | Calendars read a repeated local time as the first of the two, and PHP picks the second in some timezones, such as Europe/Berlin. Written as far ahead as the row above. |
 
 An event that doesn't repeat is one `VEVENT` with its times in UTC, as before.
 
@@ -290,7 +291,8 @@ These come from RFC 5545. Each one is easy to break by accident.
 
 - **Don't end an entry at a local time that a clock change repeats.** Calendars read
   it as the first of the two (§3.3.5), which can be before the start. Near a clock
-  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`.
+  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`. A start at the
+  second of the two is written in UTC, by `Timezone::start_line()`.
 
 ## Extending the output
 

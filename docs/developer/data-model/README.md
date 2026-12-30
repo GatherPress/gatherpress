@@ -239,7 +239,7 @@ array(
 
 A rule ends on `ends_on`, so `UNTIL` and `COUNT` are not accepted, and an occurrence lasts at most 366 days. A rule has at most 24 times of day, a limit the `gatherpress_event_rule_max_times` filter can change. A part the pattern leaves out comes from `starts_on`: a weekly rule repeats on its weekday, a monthly one on its day of the month. A row that isn't a valid rule, or whose pattern can never produce an occurrence after `starts_on`, is left out. `Rule::rrule()` returns the pattern in one canonical form.
 
-Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A rule's `duration` is minutes by the clock, not minutes that pass: 10:00 pm to 4:00 am is `360`, also on a night the clocks change. A time in a spring-forward gap starts after the gap, and its recurrence ID uses that shifted start. An all-day occurrence ends at 23:59:59 local on its last day.
+Each occurrence is built from its own local date and time in the rule's timezone, so a clock change on one occurrence never shifts the occurrences after it. A rule's `duration` is minutes by the clock, not minutes that pass: 10:00 pm to 4:00 am is `360`, also on a night the clocks change. A time in a spring-forward gap starts after the gap, and its recurrence ID uses that shifted start. The rule keeps the time as entered, so an event first at 2:30 am on that night shows 3:30 am, and its later occurrences start at 2:30 am. An all-day occurrence ends at 23:59:59 local on its last day.
 
 #### A rule's venue
 
