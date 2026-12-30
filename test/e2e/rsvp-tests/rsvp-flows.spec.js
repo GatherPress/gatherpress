@@ -868,7 +868,7 @@ test.describe( 'RSVP flows', () => {
 		const { link } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
 		const visitor = await openAs( browser, eventId );
 		const email = `sky-${ Date.now() }@example.test`;
-		const removed = 'This date is no longer on the schedule, so your RSVP wasn\'t confirmed.';
+		const removed = `${ scheduleDay( 7 ).label } 7:00 pm is no longer on the schedule, so your RSVP wasn't confirmed.`;
 		let confirmUrl;
 
 		await test.step( 'RSVP to the second occurrence, and open the link in the email', async () => {
