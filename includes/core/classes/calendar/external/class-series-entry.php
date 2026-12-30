@@ -148,10 +148,10 @@ final class Series_Entry {
 	/**
 	 * The recurrence IDs of the rule's occurrences that a clock change makes calendars show wrong.
 	 *
-	 * Calendars give each date of a repeating entry the same length, so an
-	 * event from 10:00 pm to 4:00 am would end an hour off on the night the clocks
-	 * change. They also read a start the clocks show twice as the first of the two, and PHP picks the
-	 * second in some timezones, such as Berlin's. Looks as far ahead as the occurrence index, and at least a year from the rule's start.
+	 * Calendars give each date of a repeating entry the same length, so an event from 10:00 pm to 4:00 am
+	 * would end an hour off on the night the clocks change. They also read a start the clocks show twice
+	 * as the first of the two, and PHP picks the second in some timezones, such as Berlin's. Looks as far
+	 * ahead as the occurrence index, and at least a year from the rule's start.
 	 *
 	 * @since TBD
 	 *
