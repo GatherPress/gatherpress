@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Move;
@@ -59,6 +60,9 @@ class Test_Index_Status extends Base {
 		if ( post_type_exists( 'unit_test_event' ) ) {
 			unregister_post_type( 'unit_test_event' );
 		}
+
+		// A failed write leaves its event here, and the index outlives the test.
+		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
 
 		parent::tear_down();
 	}
@@ -535,7 +539,8 @@ class Test_Index_Status extends Base {
 		$this->assertTrue( $index->is_ready() );
 
 		$this->while_broken( 'SET status', static fn() => $index->refresh_statuses( $series ) );
-		$this->assertFalse( $index->is_ready() );
+		$this->assertTrue( $index->is_ready(), 'Other events are still listed from it.' );
+		$this->assertArrayHasKey( $series, Index_Retries::all(), 'This one is retried.' );
 	}
 
 	/**
@@ -583,7 +588,7 @@ class Test_Index_Status extends Base {
 
 		$this->override( $series, $keys[4], 'canceled' );
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$index->maybe_install();
+		$index->run_build();
 		$this->assertTrue( $index->is_ready() );
 
 		foreach ( $expected as $post_id => $shown ) {
@@ -696,7 +701,7 @@ class Test_Index_Status extends Base {
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		add_filter( 'query', $watch );
-		$index->maybe_install();
+		$index->run_build();
 		remove_filter( 'query', $watch );
 
 		$this->assertTrue( $index->is_ready() );
@@ -755,7 +760,7 @@ class Test_Index_Status extends Base {
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::last_indexed
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::last_start
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active_from
 	 *
 	 * @return void
@@ -906,7 +911,7 @@ class Test_Index_Status extends Base {
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rows_end
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
 	 *
@@ -1008,21 +1013,21 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
-	 * A failed write of a moved occurrence's row leaves the index stale, and nothing moved needs no write.
+	 * A failed write of a moved occurrence's row is reported, and nothing moved needs no write.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
 	 *
 	 * @return void
 	 */
 	public function test_failed_move(): void {
 		$series = $this->series();
-		$place  = static fn(): bool => Utility::invoke_hidden_method(
-			Occurrence_Index::get_instance(),
-			'place_moved',
-			array( new Event( $series ), new DateTimeImmutable( '+1 month' ), array( '20000101T000000' ) )
+		$place  = static fn(): bool => Occurrence_Index_Rows::place_moved(
+			new Event( $series ),
+			new DateTimeImmutable( '+1 month' ),
+			array( '20000101T000000' )
 		);
 
 		$this->assertTrue( Occurrence_Index_Rows::delete_occurrences( $series, array() ) );

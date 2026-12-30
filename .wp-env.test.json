@@ -16,6 +16,7 @@
 		"wp-content/plugins/gatherpress": ".",
 		"wp-content/plugins/gatherpress-e2e-event-field": "./test/e2e/plugins/event-field",
 		"wp-content/plugins/gatherpress-e2e-event-type": "./test/e2e/plugins/event-type",
+		"wp-content/plugins/gatherpress-e2e-index-failure": "./test/e2e/plugins/index-failure",
 		"wp-content/plugins/gatherpress-e2e-mail-failure": "./test/e2e/plugins/mail-failure",
 		"wp-content/plugins/gatherpress-e2e-mail-log": "./test/e2e/plugins/mail-log",
 		"wp-content/plugins/gatherpress-e2e-print-output": "./test/e2e/plugins/print-output",
