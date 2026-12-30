@@ -42,14 +42,15 @@ class Test_Pages extends Base {
 	protected ?array $redirected = null;
 
 	/**
-	 * The `Current_Occurrence` occurrences each test found, put back after it.
+	 * The `Current_Occurrence` occurrences and the `Rewrite_Rules` rules each test found, put back after it.
 	 *
 	 * @since TBD
 	 *
-	 * @var array{current: mixed}
+	 * @var array{current: mixed, tracked: mixed}
 	 */
 	protected array $found = array(
 		'current' => array(),
+		'tracked' => array(),
 	);
 
 	/**
@@ -66,6 +67,7 @@ class Test_Pages extends Base {
 		add_filter( 'wp_redirect', array( $this, 'capture_redirect' ), 10, 2 );
 		$this->found = array(
 			'current' => Utility::get_hidden_property( Current_Occurrence::get_instance(), 'current' ),
+			'tracked' => Utility::get_hidden_property( Rewrite_Rules::get_instance(), 'rules' ),
 		);
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', array() );
 	}
@@ -79,6 +81,7 @@ class Test_Pages extends Base {
 	 */
 	public function tear_down(): void {
 		Utility::set_and_get_hidden_property( Current_Occurrence::get_instance(), 'current', $this->found['current'] );
+		Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', $this->found['tracked'] );
 
 		parent::tear_down();
 	}
@@ -377,7 +380,6 @@ class Test_Pages extends Base {
 		$this->set_permalink_structure( '/%postname%/' );
 
 		$tracker = Rewrite_Rules::get_instance();
-		$before  = Utility::get_hidden_property( $tracker, 'rules' );
 		$regex   = get_post_type_object( Event::POST_TYPE )->rewrite['slug']
 			. '/([^/]+)/(\d{8}(?:T\d{6})?)(?:/([0-9]+))?/?$';
 
@@ -398,7 +400,6 @@ class Test_Pages extends Base {
 				'Saved rules without it are left alone.'
 			);
 		} finally {
-			Utility::set_and_get_hidden_property( $tracker, 'rules', $before );
 			$this->set_permalink_structure( '' );
 		}
 	}

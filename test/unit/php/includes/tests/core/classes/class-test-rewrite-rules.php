@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core;
 
+use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Tests\Base;
@@ -118,6 +119,8 @@ class Test_Rewrite_Rules extends Base {
 	 * @return void
 	 */
 	public function test_maybe_flush(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+
 		$instance = Rewrite_Rules::get_instance();
 
 		$instance->track( 'a/?$', 'index.php?a=1' );
@@ -145,6 +148,92 @@ class Test_Rewrite_Rules extends Base {
 		$instance->maybe_flush();
 
 		$this->assertFalse( get_option( 'rewrite_rules' ), 'When a rule changes, the saved rules are deleted.' );
+	}
+
+	/**
+	 * With plain permalinks, switching between admin and the front end writes nothing.
+	 *
+	 * WordPress fills in a post type's `rewrite` only in admin then, so a post type registered with
+	 * `'rewrite' => true` has occurrence rules in admin and none on the front end.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_flush
+	 *
+	 * @return void
+	 */
+	public function test_plain_permalinks_are_left_alone(): void {
+		$this->set_permalink_structure( '' );
+
+		$writes  = 0;
+		$count   = static function () use ( &$writes ): void {
+			++$writes;
+		};
+		$request = static function ( string $screen ): void {
+			set_current_screen( $screen );
+			// A post type that adds event support without its own rewrite settings, as a companion plugin can.
+			register_post_type(
+				'gatherpress_rr_pt',
+				array(
+					'public'   => true,
+					'rewrite'  => true,
+					'supports' => array( Event::SUPPORT ),
+				)
+			);
+			Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', array() );
+			Occurrence_Pages::get_instance()->add_rewrite_rules();
+			Rewrite_Rules::get_instance()->maybe_flush();
+		};
+
+		try {
+			$request( 'front' );
+
+			add_action( 'add_option_' . Rewrite_Rules::HASH_OPTION, $count );
+			add_action( 'update_option_' . Rewrite_Rules::HASH_OPTION, $count );
+			add_action( 'delete_option_rewrite_rules', $count );
+
+			foreach ( array( 'dashboard', 'front', 'dashboard' ) as $screen ) {
+				$request( $screen );
+			}
+		} finally {
+			set_current_screen( 'front' );
+			unregister_post_type( 'gatherpress_rr_pt' );
+		}
+
+		$this->assertSame( 0, $writes, 'Neither the hash nor the saved rules are written.' );
+	}
+
+	/**
+	 * When the saved rules can't be deleted, the hash isn't saved, so the next request tries again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_flush
+	 *
+	 * @return void
+	 */
+	public function test_a_failed_delete_is_tried_again(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$instance = Rewrite_Rules::get_instance();
+		$block    = static function ( string $query ): string {
+			return str_starts_with( $query, 'DELETE' ) && str_contains( $query, "'rewrite_rules'" ) ? '' : $query;
+		};
+
+		$instance->track( 'a/?$', 'index.php?a=1' );
+		update_option( 'rewrite_rules', array( 'saved' => 'rules' ) );
+		delete_option( Rewrite_Rules::HASH_OPTION );
+
+		add_filter( 'query', $block );
+		$instance->maybe_flush();
+		remove_filter( 'query', $block );
+
+		$this->assertFalse( get_option( Rewrite_Rules::HASH_OPTION ), 'The hash is not saved.' );
+
+		$instance->maybe_flush();
+
+		$this->assertFalse( get_option( 'rewrite_rules' ), 'The next request deletes the saved rules.' );
+		$this->assertIsString( get_option( Rewrite_Rules::HASH_OPTION ), 'And saves the hash.' );
 	}
 
 	/**

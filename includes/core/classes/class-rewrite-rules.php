@@ -90,15 +90,26 @@ final class Rewrite_Rules {
 	/**
 	 * Delete the saved rewrite rules, so WordPress rebuilds them, if GatherPress's rules changed.
 	 *
+	 * Skipped with plain permalinks: WordPress saves no rules then, and fills in a post type's
+	 * `rewrite` only in admin, so a post type registered with `'rewrite' => true` has rules in
+	 * admin and none on the front end, and the hash would change on every switch between them.
+	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function maybe_flush(): void {
+		global $wp_rewrite;
+
 		$hash = md5( (string) wp_json_encode( $this->rules ) );
 
-		if ( get_option( self::HASH_OPTION ) !== $hash ) {
-			delete_option( 'rewrite_rules' );
+		// Plain permalinks save no rules, and a post type's rules can differ between admin and the front end.
+		if ( ! $wp_rewrite->using_permalinks() || get_option( self::HASH_OPTION ) === $hash ) {
+			return;
+		}
+
+		// Keep the old hash if the saved rules can't be deleted, so the next request tries again.
+		if ( false === get_option( 'rewrite_rules' ) || delete_option( 'rewrite_rules' ) ) {
 			update_option( self::HASH_OPTION, $hash, true );
 		}
 	}
