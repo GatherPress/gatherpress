@@ -367,8 +367,7 @@ final class Editor {
 	 */
 	public function keep_series_saved( WP_Query $query ): void {
 		// Core checked the preview nonce in _show_post_preview().
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$preview_id = isset( $_GET['preview_id'] ) ? absint( $_GET['preview_id'] ) : 0;
+		$preview_id = absint( Utility::get_http_input( INPUT_GET, 'preview_id' ) );
 
 		if ( $query->is_main_query() && $query->is_preview() && self::series_of( get_post( $preview_id ) ) ) {
 			remove_filter( 'the_preview', '_set_preview' );
