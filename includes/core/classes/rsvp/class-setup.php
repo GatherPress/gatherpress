@@ -907,8 +907,8 @@ final class Setup {
 	 *               took off the list, redirects to the event without the token.
 	 * @since 0.37.4 Does nothing for an event a session may not act on, besides taking the token out of
 	 *               the address bar. For an event with a password, says to enter it and open the link again.
-	 * @since TBD    Refuses to confirm once RSVPs have closed. Says in the redirect that the RSVP was just
-	 *               confirmed, and goes to its own occurrence.
+	 * @since TBD    Refuses to confirm once RSVPs have closed, or once the RSVP's occurrence is off the schedule.
+	 *               Says in the redirect that the RSVP was just confirmed, and goes to its own occurrence.
 	 *
 	 * @return void
 	 */
@@ -937,10 +937,14 @@ final class Setup {
 
 		// An RSVP already confirmed only needs the session.
 		if ( ! $refused && '0' === $status ) {
-			$this->refuse_after_closing( $rsvp_token, $post );
+			$comment_id    = (int) $rsvp_token->get_comment()?->comment_ID;
+			$recurrence_id = Occurrence_Link::get_instance()->occurrence_of( $comment_id );
+
+			$this->refuse_removed_occurrence( $post, $recurrence_id );
+			$this->refuse_after_closing( $rsvp_token, $post, $recurrence_id );
 
 			if ( ! $this->is_confirm_request() ) {
-				$this->show_confirm_page( $post, (int) $rsvp_token->get_comment()?->comment_ID );
+				$this->show_confirm_page( $post, $comment_id );
 			}
 
 			$rsvp_token->approve_comment();
@@ -1016,6 +1020,51 @@ final class Setup {
 	}
 
 	/**
+	 * Stop with a page saying that the RSVP's date is gone, if a schedule change removed its occurrence.
+	 *
+	 * An RSVP waiting for confirmation stays with a removed occurrence, so
+	 * confirming it would make someone an attendee of a date nobody can attend.
+	 * It is left waiting, for the organizer to decide on. The page names the
+	 * date, since someone can have a link for each of several, and links to the
+	 * event itself, since the occurrence has no page anymore.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post     $post          The event the RSVP is for.
+	 * @param string|null $recurrence_id The RSVP's occurrence, or null for an event whose RSVPs aren't kept per
+	 *                                   occurrence.
+	 *
+	 * @return void
+	 */
+	private function refuse_removed_occurrence( WP_Post $post, ?string $recurrence_id ): void {
+		if (
+			null === $recurrence_id
+			|| null !== ( new Event( $post->ID ) )->occurrences()->find( $recurrence_id )
+		) {
+			return;
+		}
+
+		$date    = (string) Occurrence_Link::get_instance()->occurrence_for( $post->ID, $recurrence_id )?->label();
+		$message = '' === $date
+			? __( 'This date is no longer on the schedule, so your RSVP wasn\'t confirmed.', 'gatherpress' )
+			: sprintf(
+				/* translators: %s: The removed date and time, such as "January 12, 2027 7:00 pm". */
+				__( '%s is no longer on the schedule, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
+				$date
+			);
+
+		wp_die(
+			esc_html( $message ),
+			esc_html__( 'Date Removed', 'gatherpress' ),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
+	}
+
+	/**
 	 * Stop with a page saying when RSVPs closed, if they have.
 	 *
 	 * An RSVP counts from when it is confirmed, so one submitted in time is
@@ -1023,16 +1072,15 @@ final class Setup {
 	 *
 	 * @since TBD
 	 *
-	 * @param Token   $rsvp_token The token of an RSVP waiting for confirmation.
-	 * @param WP_Post $post       The event the RSVP is for.
+	 * @param Token       $rsvp_token    The token of an RSVP waiting for confirmation.
+	 * @param WP_Post     $post          The event the RSVP is for.
+	 * @param string|null $recurrence_id The RSVP's occurrence, or null for an event whose RSVPs aren't kept per
+	 *                                   occurrence.
 	 *
 	 * @return void
 	 */
-	private function refuse_after_closing( Token $rsvp_token, WP_Post $post ): void {
-		$recurrence_id = Occurrence_Link::get_instance()->occurrence_of(
-			(int) $rsvp_token->get_comment()?->comment_ID
-		);
-		$window        = ( new Rsvp( $post->ID, $recurrence_id ) )->window();
+	private function refuse_after_closing( Token $rsvp_token, WP_Post $post, ?string $recurrence_id ): void {
+		$window = ( new Rsvp( $post->ID, $recurrence_id ) )->window();
 
 		if ( Window::CLOSED !== $window->state() ) {
 			return;

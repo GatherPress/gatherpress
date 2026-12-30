@@ -921,6 +921,129 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * Neither the link nor the button confirms a waiting RSVP once a schedule change removed its occurrence.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 * @covers ::refuse_removed_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_refuses_a_removed_occurrence(): void {
+		$post_id    = $this->create_repeating_event( '2099-01-05', 'FREQ=WEEKLY' );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
+		$token      = new Token( $comment_id );
+		$link_url   = '';
+
+		Occurrence_Link::get_instance()->link( $comment_id, $post_id, '20990112T190000' );
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		add_filter(
+			'wp_die_handler',
+			static function () use ( &$link_url ): callable {
+				return static function ( string $message, string $title, array $args ) use ( &$link_url ): void {
+					$link_url = $args['link_url'] ?? '';
+
+					throw new WPDieException( esc_html( $message ) );
+				};
+			},
+			20
+		);
+
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+
+		$this->assertStringContainsString( 'Confirm RSVP', $this->run_token_handler(), 'It can be confirmed first.' );
+
+		// Every four weeks instead leaves out January 12.
+		$this->assertTrue(
+			( new Event( $post_id ) )->rules()->replace(
+				array(
+					array(
+						'starts_on' => '2099-01-05',
+						'rrule'     => 'FREQ=WEEKLY;INTERVAL=4',
+						'times'     => array( '19:00' ),
+						'timezone'  => 'UTC',
+						'duration'  => 60,
+					),
+				)
+			)
+		);
+		$this->assertSame(
+			'20990112T190000',
+			Occurrence_Link::get_instance()->occurrence_of( $comment_id ),
+			'The RSVP stays with the removed occurrence.'
+		);
+
+		$page = $this->run_token_handler();
+
+		$this->assertStringStartsWith( 'January 12, 2099 7:00 pm is no longer on the schedule', $page );
+		$this->assertStringNotContainsString( 'Confirm RSVP', $page );
+		$this->assertSame( esc_url( get_permalink( $post_id ) ), $link_url, 'The page links to the event itself.' );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertStringContainsString( 'is no longer on the schedule', $this->run_token_handler() );
+		$this->assertSame( '0', get_comment( $comment_id )->comment_approved, 'The RSVP stays unconfirmed.' );
+
+		add_filter( 'gatherpress_datetime_format', '__return_empty_string' );
+
+		$this->assertStringStartsWith(
+			'This date is no longer on the schedule',
+			$this->run_token_handler(),
+			'It is a sentence without a date format too.'
+		);
+	}
+
+	/**
+	 * The button confirms a waiting RSVP for an occurrence that is still on the schedule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::handle_rsvp_token
+	 * @covers ::refuse_removed_occurrence
+	 * @dataProvider data_occurrences_on_the_schedule
+	 *
+	 * @param string|null $recurrence_id The occurrence the RSVP is linked to, or null for none.
+	 *
+	 * @return void
+	 */
+	public function test_handle_rsvp_token_confirms_an_occurrence_on_the_schedule( ?string $recurrence_id ): void {
+		$post_id    = $this->create_repeating_event( '2099-01-05', 'FREQ=WEEKLY' );
+		$comment_id = $this->create_rsvp( $post_id, Status::ATTENDING, '0' );
+		$token      = new Token( $comment_id );
+
+		if ( null !== $recurrence_id ) {
+			Occurrence_Link::get_instance()->link( $comment_id, $post_id, $recurrence_id );
+		}
+
+		$token->generate_token();
+		$this->set_url_params( array( 'gatherpress_rsvp_token' => $token->get_token_string() ) );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$this->set_post_params( array( Setup::CONFIRM_FIELD => '1' ) );
+
+		$this->assertSame( '', $this->run_token_handler() );
+		$this->assertSame( '1', get_comment( $comment_id )->comment_approved );
+	}
+
+	/**
+	 * What an RSVP to an occurrence on the schedule is linked to.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string|null}>
+	 */
+	public static function data_occurrences_on_the_schedule(): array {
+		return array(
+			'a later occurrence'                   => array( '20990112T190000' ),
+			'none, from before the event repeated' => array( null ),
+		);
+	}
+
+	/**
 	 * The link of a confirmed RSVP opens the session without asking again.
 	 *
 	 * @since 0.37.2
