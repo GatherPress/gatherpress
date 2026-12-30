@@ -1334,4 +1334,65 @@ test.describe( 'Recurring events', () => {
 		await expect( entries ).toHaveCount( 1 );
 		await expect( entries ).toContainText( label( 0 ) );
 	} );
+
+	test( 'a visitor pages through an event list, and each occurrence keeps its own RSVP count (#3239)', async ( { browser } ) => {
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Ben', 7 ],
+			[ 'Ann', 14 ],
+			[ 'Ben', 14 ],
+			[ 'Cal', 14 ],
+		] );
+
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			enhancedPagination: true,
+			query: {
+				perPage: 2,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:gatherpress/event-date /-->
+<!-- wp:gatherpress/rsvp-count /-->
+<!-- /wp:post-template -->
+<!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination -->
+</div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+		const expectCounts = async ( rows ) => {
+			await expect( entries ).toHaveCount( rows.length );
+
+			for ( const [ index, [ offset, count ] ] of rows.entries() ) {
+				await expect( entries.nth( index ) ).toContainText( label( offset ) );
+				await expect( entries.nth( index ).locator( '.wp-block-gatherpress-rsvp-count' ) ).toHaveText( count );
+			}
+		};
+		const firstPage = [ [ 0, /^\s*1 attendee\s*$/i ], [ 7, /^\s*2 attendees\s*$/i ] ];
+		const secondPage = [ [ 14, /^\s*3 attendees\s*$/i ], [ 21, /^\s*0 attendees\s*$/i ] ];
+
+		await expectCounts( firstPage );
+		// Gone after a full page load, which would show the right counts anyway.
+		await visitor.evaluate( () => {
+			window.gatherpressSamePage = true;
+		} );
+
+		await visitor.getByRole( 'link', { name: 'Next Page' } ).click();
+		await expectCounts( secondPage );
+		await visitor.getByRole( 'link', { name: 'Previous Page' } ).click();
+		await expectCounts( firstPage );
+		expect( await visitor.evaluate( () => window.gatherpressSamePage ) ).toBe( true );
+	} );
 } );
