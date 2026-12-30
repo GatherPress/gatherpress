@@ -1,4 +1,4 @@
-Significance: patch
+Significance: minor
 Type: changed
 
-The RSVP cache class is created for an event, `( new Cache( $post_id ) )->delete()`, instead of being passed one in each static call.
+The `get()`, `set()` and `delete()` methods of the `Rsvp\Cache` class are no longer static. Create the cache for an event first, such as `( new Cache( $post_id ) )->delete()`.

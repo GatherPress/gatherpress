@@ -77,7 +77,7 @@ final class Cache {
 	 * a new one.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the occurrence of a repeating event.
+	 * @since TBD    Takes the occurrence of a repeating event, and is called on the event's cache.
 	 *
 	 * @param string $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
 	 *
@@ -103,7 +103,8 @@ final class Cache {
 	 * doesn't return it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Takes the occurrence of a repeating event, and the generation the value was built in.
+	 * @since TBD    Takes the occurrence of a repeating event, and the generation the value was built in. Called on the
+	 *               event's cache.
 	 *
 	 * @param mixed       $value         The cache value to set.
 	 * @param string      $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
@@ -133,7 +134,8 @@ final class Cache {
 	 * Delete an RSVP cache for the event, every occurrence of it.
 	 *
 	 * @since 0.35.0
-	 * @since TBD    Starts a new generation, so no occurrence's entry counts until it is built again.
+	 * @since TBD    Starts a new generation, so no occurrence's entry counts until it is built again. Called on the
+	 *               event's cache.
 	 *
 	 * @return void
 	 */

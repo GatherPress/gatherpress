@@ -703,10 +703,10 @@ final class Pages {
 		$repeats    = post_type_supports( $post->post_type, Event::SUPPORT )
 			&& '' === $post->post_password
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
-		$event      = new Event( $post->ID );
-		$occurrence = $repeats ? $event->occurrences()->primary() : null;
+		$event      = $repeats ? new Event( $post->ID ) : null;
+		$occurrence = $event?->occurrences()->primary();
 
-		if ( $occurrence ) {
+		if ( $event && $occurrence ) {
 			$entry['loc'] = ( new Permalink( $event ) )->url( (string) get_permalink( $post ), $occurrence );
 		}
 

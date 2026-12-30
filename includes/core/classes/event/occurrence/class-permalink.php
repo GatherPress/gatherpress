@@ -44,7 +44,7 @@ final class Permalink {
 	 *
 	 * @since TBD
 	 *
-	 * @param Event $event The event.
+	 * @param Event $event The event, which has to have a post for its URL keys to be found.
 	 */
 	public function __construct( private readonly Event $event ) {}
 
