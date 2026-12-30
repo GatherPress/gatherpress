@@ -24,15 +24,6 @@ use PMC\Unit_Test\Utility;
 class Test_Rewrite_Rules extends Base {
 
 	/**
-	 * The rules the singleton had tracked before the test, put back afterwards.
-	 *
-	 * @since TBD
-	 *
-	 * @var array<string, string>
-	 */
-	protected array $tracked = array();
-
-	/**
 	 * Start each test with no tracked rules.
 	 *
 	 * @since TBD
@@ -42,19 +33,17 @@ class Test_Rewrite_Rules extends Base {
 	public function set_up(): void {
 		parent::set_up();
 
-		$this->tracked = Utility::get_hidden_property( Rewrite_Rules::get_instance(), 'rules' );
 		Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', array() );
 	}
 
 	/**
-	 * Put back the rules the singleton had tracked.
+	 * Put back plain permalinks.
 	 *
 	 * @since TBD
 	 *
 	 * @return void
 	 */
 	public function tear_down(): void {
-		Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', $this->tracked );
 		$this->set_permalink_structure( '' );
 
 		parent::tear_down();

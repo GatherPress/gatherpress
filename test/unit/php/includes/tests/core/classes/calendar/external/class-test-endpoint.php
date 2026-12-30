@@ -33,16 +33,7 @@ class Test_Endpoint extends Base {
 	private string $permalink_structure = '';
 
 	/**
-	 * The rules `Rewrite_Rules` had tracked before the test, put back afterwards.
-	 *
-	 * @since TBD
-	 *
-	 * @var array<string, string>
-	 */
-	private array $tracked = array();
-
-	/**
-	 * Saves the permalink structure and the tracked rewrite rules.
+	 * Saves the permalink structure.
 	 *
 	 * @since 0.37.0
 	 *
@@ -54,11 +45,10 @@ class Test_Endpoint extends Base {
 		parent::set_up();
 
 		$this->permalink_structure = (string) $wp_rewrite->permalink_structure;
-		$this->tracked             = Utility::get_hidden_property( Rewrite_Rules::get_instance(), 'rules' );
 	}
 
 	/**
-	 * Unregisters the test objects, and restores the permalink structure and the tracked rewrite rules.
+	 * Unregisters the test objects and restores the permalink structure.
 	 *
 	 * @since 0.37.0
 	 *
@@ -73,8 +63,6 @@ class Test_Endpoint extends Base {
 		if ( $wp_rewrite->permalink_structure !== $this->permalink_structure ) {
 			$wp_rewrite->set_permalink_structure( $this->permalink_structure );
 		}
-
-		Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', $this->tracked );
 
 		parent::tear_down();
 	}
