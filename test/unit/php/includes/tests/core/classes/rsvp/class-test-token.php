@@ -459,14 +459,14 @@ class Test_Token extends Base {
 		);
 
 		// Seed the per-event cache so we can confirm it gets deleted.
-		Cache::set( $post->ID, array( 'all' => array( 'count' => 1 ) ) );
-		$this->assertNotNull( Cache::get( $post->ID ) );
+		( new Cache( $post->ID ) )->set( array( 'all' => array( 'count' => 1 ) ) );
+		$this->assertNotNull( ( new Cache( $post->ID ) )->get() );
 
 		$token = new Token( $comment_id );
 		$token->approve_comment();
 
 		$this->assertNull(
-			Cache::get( $post->ID ),
+			( new Cache( $post->ID ) )->get(),
 			'Per-event RSVP cache must be deleted after a successful token redemption.'
 		);
 	}
@@ -540,7 +540,7 @@ class Test_Token extends Base {
 		);
 
 		$fresh = array( 'all' => array( 'count' => 3 ) );
-		Cache::set( $post->ID, $fresh );
+		( new Cache( $post->ID ) )->set( $fresh );
 
 		$purged_ids = array();
 		$spy        = static function ( $purged_post_id ) use ( &$purged_ids ): void {
@@ -555,7 +555,7 @@ class Test_Token extends Base {
 
 		$this->assertSame(
 			$fresh,
-			Cache::get( $post->ID ),
+			( new Cache( $post->ID ) )->get(),
 			'Per-event RSVP cache must NOT be invalidated when the comment was already approved.'
 		);
 		$this->assertNotContains(

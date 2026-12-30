@@ -477,7 +477,7 @@ class Test_Occurrences extends Base {
 		$this->move( $post_id, '20990112T190000', '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
 		$this->assertSame(
 			'20990113T190000',
-			Permalink::key( $post_id, '20990112T190000' ),
+			( new Permalink( new Event( $post_id ) ) )->key( '20990112T190000' ),
 			'The URL key differs from the recurrence ID.'
 		);
 

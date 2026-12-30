@@ -348,7 +348,7 @@ final class Rsvp {
 			return Setup::get_instance()->get_window_markup( $window );
 		}
 
-		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $window ) );
+		return $this->mark_disabled_buttons( ( new Window_Date( $window ) )->fill( do_blocks( $blocks ) ) );
 	}
 
 	/**

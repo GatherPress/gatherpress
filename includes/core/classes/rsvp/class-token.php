@@ -203,7 +203,7 @@ final class Token {
 		$post_id = (int) $this->comment->comment_post_ID;
 
 		if ( $post_id ) {
-			Cache::delete( $post_id );
+			( new Cache( $post_id ) )->delete();
 			clean_post_cache( $post_id );
 		}
 	}

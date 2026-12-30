@@ -459,7 +459,7 @@ final class Occurrence_Link {
 		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
@@ -1133,7 +1133,7 @@ final class Occurrence_Link {
 			$wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id )
 		);
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 

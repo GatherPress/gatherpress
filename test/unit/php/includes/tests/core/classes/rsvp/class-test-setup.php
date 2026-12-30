@@ -1262,11 +1262,11 @@ class Test_Setup extends Base {
 	public function test_clear_responses_cache_skips_other_comments(): void {
 		$post_id    = $this->factory->post->create( array( 'post_type' => Event::POST_TYPE ) );
 		$comment_id = $this->factory->comment->create( array( 'comment_post_ID' => $post_id ) );
-		$generation = Cache::generation( $post_id );
+		$generation = ( new Cache( $post_id ) )->generation();
 
 		wp_set_comment_status( $comment_id, 'spam' );
 
-		$this->assertSame( $generation, Cache::generation( $post_id ), 'Failed to assert the list is kept.' );
+		$this->assertSame( $generation, ( new Cache( $post_id ) )->generation(), 'Failed to assert the list is kept.' );
 	}
 
 	/**

@@ -385,7 +385,7 @@ class Test_Index_Status extends Base {
 		$last   = end( $all );
 
 		// As if the daily run hadn't reached the last one yet.
-		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		( new Occurrence_Index_Rows( $series ) )->delete( new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
 		$this->assertNotContains( $last, array_keys( $this->statuses( $series ) ) );
 
 		foreach ( array_slice( $all, 0, -1 ) as $key ) {
@@ -435,7 +435,7 @@ class Test_Index_Status extends Base {
 		);
 
 		$spoil();
-		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		( new Occurrence_Index_Rows( $series ) )->delete( new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
 		add_filter( 'gatherpress_event_occurrences', $outdated );
 		$index->extend();
 		remove_filter( 'gatherpress_event_occurrences', $outdated );
@@ -858,19 +858,19 @@ class Test_Index_Status extends Base {
 		$series = $this->series();
 		$event  = new Event( $series );
 		$end    = new DateTimeImmutable( '+1 month', new DateTimeZone( 'UTC' ) );
-		$insert = static fn() => Occurrence_Index_Rows::insert_past_horizon( $event, $end );
+		$insert = static fn() => ( new Occurrence_Index_Rows( $event->post->ID ) )->insert_past_horizon( $end );
 		$single = new Event( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
 		$this->assertFalse( $this->while_broken( 'AS canceled', $insert ), 'A failed read.' );
 		$this->assertFalse(
 			$this->while_broken(
 				'past_horizon = 1',
-				static fn() => Occurrence_Index_Rows::delete_past_horizon( $series )
+				static fn() => ( new Occurrence_Index_Rows( $series ) )->delete_past_horizon()
 			),
 			'A failed delete.'
 		);
-		$this->assertTrue( Occurrence_Index_Rows::delete_past_horizon( $series ) );
-		$this->assertTrue( Occurrence_Index_Rows::insert_past_horizon( $single, $end ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->delete_past_horizon() );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $single->post->ID ) )->insert_past_horizon( $end ) );
 		$this->assertNull( $single->occurrences()->next_active_from( $end ) );
 		$this->assertGreaterThanOrEqual( $end, $event->occurrences()->next_active_from( $end )->end );
 	}
@@ -927,7 +927,7 @@ class Test_Index_Status extends Base {
 				'end'   => gmdate( 'Y-m-d 11:00:00', strtotime( $when ) ),
 			);
 
-			$this->assertTrue( Move::set( get_post( $this->override( $series, $key ) ), $dates ) );
+			$this->assertTrue( ( new Move( get_post( $this->override( $series, $key ) ) ) )->set( $dates ) );
 		};
 
 		// Before the last week, after it, and among those to come.
@@ -970,7 +970,7 @@ class Test_Index_Status extends Base {
 		// A row the schedule no longer makes, as an occurrence moved to a past date leaves.
 		$gone = '20000101T000000';
 
-		Occurrence_Index_Rows::insert(
+		( new Occurrence_Index_Rows( $series ) )->insert(
 			array( ( new Event( $series ) )->occurrences()->find( $keys[0] ) )
 		);
 		$this->rename_row( $series, $keys[0], $gone );
@@ -1024,13 +1024,12 @@ class Test_Index_Status extends Base {
 	 */
 	public function test_failed_move(): void {
 		$series = $this->series();
-		$place  = static fn(): bool => Occurrence_Index_Rows::place_moved(
-			new Event( $series ),
+		$place  = static fn(): bool => ( new Occurrence_Index_Rows( $series ) )->place_moved(
 			new DateTimeImmutable( '+1 month' ),
 			array( '20000101T000000' )
 		);
 
-		$this->assertTrue( Occurrence_Index_Rows::delete_occurrences( $series, array() ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->delete_occurrences( array() ) );
 		$this->assertTrue( $place() );
 		$this->assertFalse( $this->while_broken( 'AND recurrence_id IN', $place ) );
 	}

@@ -707,7 +707,7 @@ final class Comments {
 
 		foreach ( array_reverse( $this->urls ) as $url ) {
 			if ( $post && url_to_postid( $url ) === $post_id ) {
-				return Permalink::id( $post_id, Pages::key_in( $url, $post ) );
+				return ( new Permalink( new Event( $post_id ) ) )->id( Pages::key_in( $url, $post ) );
 			}
 		}
 
@@ -744,7 +744,7 @@ final class Comments {
 	protected function feed_scope( WP_Query $query ): array {
 		$link          = Occurrence_Link::get_instance();
 		$post_id       = $query->is_singular() ? (int) ( $query->posts[0]->ID ?? 0 ) : 0;
-		$recurrence_id = Permalink::id( $post_id, (string) $query->get( Pages::QUERY_VAR ) );
+		$recurrence_id = ( new Permalink( new Event( $post_id ) ) )->id( (string) $query->get( Pages::QUERY_VAR ) );
 
 		return '' !== $recurrence_id && $link->has_occurrences( $post_id )
 			? $link->scope_sql( $post_id, $link->current_id( $post_id, $recurrence_id ) )

@@ -240,6 +240,41 @@ final class Occurrences {
 	}
 
 	/**
+	 * Whether the event repeats, or stopped, which put back its first occurrence after that had moved.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when it does, or when the one occurrence it has left had dates of its own.
+	 */
+	public function has_moves_to_report(): bool {
+		$left = $this->rules() ? null : $this->primary();
+
+		return ! $left
+			|| isset( Move::of_occurrences( $left->series_post_id )[ strtolower( $left->recurrence_id ) ] );
+	}
+
+	/**
+	 * The occurrence a page shows, at the date the page shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The occurrence's recurrence ID, from the URL.
+	 *
+	 * @return Occurrence|null The occurrence, or null if the event doesn't have it. A preview shows the date a draft
+	 *                         moves it to.
+	 */
+	public function shown( string $recurrence_id ): ?Occurrence {
+		$occurrence = $this->find( $recurrence_id );
+		$override   = $occurrence && is_preview()
+			? Overrides::get_instance()->find( $occurrence->series_post_id, $recurrence_id )
+			: null;
+		$draft      = $override ? Editor::get_instance()->shown( $override ) : null;
+		$dates      = $draft ? ( new Move( $draft ) )->own() : null;
+
+		return $occurrence && $dates ? $occurrence->moved_to( $dates ) : $occurrence;
+	}
+
+	/**
 	 * The occurrence that moved on its own from a local day.
 	 *
 	 * @since TBD

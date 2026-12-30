@@ -405,7 +405,7 @@ final class Setup {
 	 */
 	public function clear_responses_cache( string $new_status, string $old_status, WP_Comment $comment ): void {
 		if ( Rsvp::is_comment_type( $comment ) ) {
-			Cache::delete( (int) $comment->comment_post_ID );
+			( new Cache( (int) $comment->comment_post_ID ) )->delete();
 		}
 	}
 

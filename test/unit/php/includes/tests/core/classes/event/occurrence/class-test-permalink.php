@@ -45,7 +45,35 @@ class Test_Permalink extends Base {
 	 * @return string|null The recurrence ID, or null for none.
 	 */
 	private function named( int $post_id, string $key ): ?string {
-		return Permalink::find( new Event( $post_id ), $key )?->recurrence_id;
+		return ( new Permalink( new Event( $post_id ) ) )->find( $key )?->recurrence_id;
+	}
+
+	/**
+	 * An occurrence's URL key.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event post ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 *
+	 * @return string The key.
+	 */
+	private function key( int $post_id, string $recurrence_id ): string {
+		return ( new Permalink( new Event( $post_id ) ) )->key( $recurrence_id );
+	}
+
+	/**
+	 * The recurrence ID a key names, or the key itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id The event post ID.
+	 * @param string $key     The key.
+	 *
+	 * @return string The recurrence ID.
+	 */
+	private function id( int $post_id, string $key ): string {
+		return ( new Permalink( new Event( $post_id ) ) )->id( $key );
 	}
 
 	/**
@@ -67,17 +95,17 @@ class Test_Permalink extends Base {
 	public function test_key_follows_each_move(): void {
 		$post_id = $this->mondays();
 
-		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ), 'It has not moved.' );
+		$this->assertSame( self::SECOND, $this->key( $post_id, self::SECOND ), 'It has not moved.' );
 		$this->assertSame( self::SECOND, $this->named( $post_id, self::SECOND ) );
 		$this->assertNull( $this->named( $post_id, '20990113T190000' ) );
 
 		$this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
 
-		$this->assertSame( '20990113T190000', Permalink::key( $post_id, self::SECOND ) );
-		$this->assertSame( '20990119T190000', Permalink::key( $post_id, '20990119T190000' ), 'The next one stays.' );
+		$this->assertSame( '20990113T190000', $this->key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990119T190000', $this->key( $post_id, '20990119T190000' ), 'The next one stays.' );
 		$this->assertSame(
 			Pages::url( 'https://example.org/?p=1', '20990113T190000' ),
-			Permalink::url(
+			( new Permalink( new Event( $post_id ) ) )->url(
 				'https://example.org/?p=1',
 				( new Event( $post_id ) )->occurrences()->find( self::SECOND )
 			)
@@ -85,21 +113,21 @@ class Test_Permalink extends Base {
 
 		// Again, and then back.
 		$this->move( $post_id, self::SECOND, '2099-01-14 18:30:00', '2099-01-14 20:00:00' );
-		$this->assertSame( '20990114T183000', Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990114T183000', $this->key( $post_id, self::SECOND ) );
 
 		foreach ( array( 'moved', 'put back' ) as $state ) {
 			foreach ( array( self::SECOND, '20990113T190000', '20990114T183000' ) as $key ) {
 				$this->assertSame( self::SECOND, $this->named( $post_id, $key ), "{$key} {$state}" );
-				$this->assertSame( self::SECOND, Permalink::id( $post_id, $key ), "{$key} {$state}" );
+				$this->assertSame( self::SECOND, $this->id( $post_id, $key ), "{$key} {$state}" );
 			}
 
 			$this->move( $post_id, self::SECOND, null );
 		}
 
-		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
-		$this->assertSame( '20990115T190000', Permalink::id( $post_id, '20990115T190000' ), 'It names none.' );
-		$this->assertSame( '', Permalink::id( $post_id, '' ) );
-		$this->assertSame( self::SECOND, Permalink::id( 0, self::SECOND ), 'No event.' );
+		$this->assertSame( self::SECOND, $this->key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990115T190000', $this->id( $post_id, '20990115T190000' ), 'It names none.' );
+		$this->assertSame( '', $this->id( $post_id, '' ) );
+		$this->assertSame( self::SECOND, $this->id( 0, self::SECOND ), 'No event.' );
 	}
 
 	/**
@@ -119,20 +147,20 @@ class Test_Permalink extends Base {
 
 		$this->import_dates( $post_id, self::SECOND, '2099-01-19 19:00:00', '2099-01-19 20:00:00' );
 
-		$this->assertSame( self::SECOND, Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( self::SECOND, $this->key( $post_id, self::SECOND ) );
 		$this->assertSame( $third, $this->named( $post_id, $third ) );
 		$this->assertSame( '', get_post_meta( $post_id, Permalink::META_KEY, true ), 'Not its key to keep.' );
 
 		$this->move( $post_id, self::SECOND, '2099-01-21 19:00:00', '2099-01-21 20:00:00' );
 		$this->import_dates( $post_id, $third, '2099-01-21 19:00:00', '2099-01-21 21:00:00' );
 
-		$this->assertSame( '20990121T190000', Permalink::key( $post_id, self::SECOND ), 'The first to move there.' );
-		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
+		$this->assertSame( '20990121T190000', $this->key( $post_id, self::SECOND ), 'The first to move there.' );
+		$this->assertSame( $third, $this->key( $post_id, $third ) );
 
 		$this->move( $post_id, self::SECOND, '2099-01-22 19:00:00', '2099-01-22 20:00:00' );
 
 		$this->assertSame( self::SECOND, $this->named( $post_id, '20990121T190000' ), 'Its old link stays its own.' );
-		$this->assertSame( $third, Permalink::key( $post_id, $third ) );
+		$this->assertSame( $third, $this->key( $post_id, $third ) );
 	}
 
 	/**
@@ -177,8 +205,8 @@ class Test_Permalink extends Base {
 		$this->move( $post_id, self::SECOND, '2099-01-15 19:00:00', '2099-01-15 20:00:00' );
 		$this->move( $post_id, '20990114', '2099-01-15 00:00:00', '2099-01-15 23:59:59' );
 
-		$this->assertSame( '20990115T190000', Permalink::key( $post_id, self::SECOND ) );
-		$this->assertSame( '20990115', Permalink::key( $post_id, '20990114' ) );
+		$this->assertSame( '20990115T190000', $this->key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990115', $this->key( $post_id, '20990114' ) );
 	}
 
 	/**
@@ -198,7 +226,7 @@ class Test_Permalink extends Base {
 		// As an import can write it. On March 8, 2099 the clocks go from 2:00 to 3:00.
 		$this->import_dates( $post_id, self::SECOND, '2099-03-08 02:30:00', '2099-03-08 04:30:00' );
 
-		$this->assertSame( '20990308T033000', Permalink::key( $post_id, self::SECOND ) );
+		$this->assertSame( '20990308T033000', $this->key( $post_id, self::SECOND ) );
 		$this->assertSame( self::SECOND, $this->named( $post_id, '20990308T033000' ) );
 	}
 
@@ -224,7 +252,7 @@ class Test_Permalink extends Base {
 
 		$this->move( $post_id, '20990112', '2099-01-14 00:00:00', '2099-01-14 23:59:59' );
 
-		$this->assertSame( '20990114', Permalink::key( $post_id, '20990112' ) );
+		$this->assertSame( '20990114', $this->key( $post_id, '20990112' ) );
 		$this->assertSame( '20990112', $this->named( $post_id, '20990114' ) );
 
 		$this->move( $post_id, '20990112', '2099-01-15 00:00:00', '2099-01-15 23:59:59' );
@@ -262,7 +290,7 @@ class Test_Permalink extends Base {
 
 		$this->assertSame( '20990112T200000', Aliases::get_instance()->follow( $post_id, self::SECOND ) );
 		$this->assertSame( '20990112T200000', $this->named( $post_id, '20990114T190000' ) );
-		$this->assertSame( '20990121T190000', Permalink::key( $post_id, '20990119T200000' ), 'It stays there.' );
+		$this->assertSame( '20990121T190000', $this->key( $post_id, '20990119T200000' ), 'It stays there.' );
 
 		// All day, the moved one's key is a day. The old key still leads to it.
 		( new Event( $post_id ) )->rules()->replace(
@@ -278,7 +306,7 @@ class Test_Permalink extends Base {
 			)
 		);
 
-		$this->assertSame( '20990121', Permalink::key( $post_id, '20990119' ) );
+		$this->assertSame( '20990121', $this->key( $post_id, '20990119' ) );
 		$this->assertSame( '20990119', $this->named( $post_id, '20990121T190000' ) );
 	}
 

@@ -269,38 +269,38 @@ class Test_Rsvp_Occurrences extends Base {
 	public function test_cache_per_occurrence(): void {
 		$post_id = 123457;
 
-		Cache::set( $post_id, array( 'all' => 1 ), '20990105T190000' );
-		Cache::set( $post_id, array( 'all' => 2 ), '20990112T190000' );
-		Cache::set( $post_id, array( 'all' => 3 ) );
+		( new Cache( $post_id ) )->set( array( 'all' => 1 ), '20990105T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 2 ), '20990112T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 3 ) );
 
-		$this->assertSame( array( 'all' => 1 ), Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertSame( array( 'all' => 2 ), Cache::get( $post_id, '20990112T190000' ) );
-		$this->assertSame( array( 'all' => 3 ), Cache::get( $post_id ) );
-		$this->assertNull( Cache::get( $post_id, '20990119T190000' ) );
+		$this->assertSame( array( 'all' => 1 ), ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertSame( array( 'all' => 2 ), ( new Cache( $post_id ) )->get( '20990112T190000' ) );
+		$this->assertSame( array( 'all' => 3 ), ( new Cache( $post_id ) )->get() );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990119T190000' ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
-		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertNull( Cache::get( $post_id ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get() );
 
 		// A value stored before entries were kept by occurrence isn't taken for a generation.
 		set_transient( sprintf( Cache::CACHE_KEY, $post_id ), array( 'all' => 4 ), MINUTE_IN_SECONDS );
-		$this->assertNull( Cache::get( $post_id ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get() );
 
 		// A value built before the RSVPs changed isn't kept, and doesn't touch another occurrence's.
-		Cache::set( $post_id, array( 'all' => 5 ), '20990105T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 5 ), '20990105T190000' );
 
-		$generation = Cache::generation( $post_id );
+		$generation = ( new Cache( $post_id ) )->generation();
 
-		Cache::delete( $post_id );
-		Cache::set( $post_id, array( 'all' => 6 ), '20990112T190000', $generation );
-		Cache::set( $post_id, array( 'all' => 7 ), '20990119T190000' );
+		( new Cache( $post_id ) )->delete();
+		( new Cache( $post_id ) )->set( array( 'all' => 6 ), '20990112T190000', $generation );
+		( new Cache( $post_id ) )->set( array( 'all' => 7 ), '20990119T190000' );
 
-		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertNull( Cache::get( $post_id, '20990112T190000' ), 'Built before the change.' );
-		$this->assertSame( array( 'all' => 7 ), Cache::get( $post_id, '20990119T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990112T190000' ), 'Built before the change.' );
+		$this->assertSame( array( 'all' => 7 ), ( new Cache( $post_id ) )->get( '20990119T190000' ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**

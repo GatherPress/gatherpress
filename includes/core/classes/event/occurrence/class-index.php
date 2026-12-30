@@ -1007,16 +1007,17 @@ final class Index {
 		$first = empty( $data['datetime_start_gmt'] ) ? null : $this->utc( $data['datetime_start_gmt'] );
 		$from  = $full ? null : $this->rebuild_from( $event );
 
-		$written = Index_Rows::delete_past_horizon( $post_id ) && Index_Rows::delete( $post_id, $from );
+		$rows    = new Index_Rows( $post_id );
+		$written = $rows->delete_past_horizon() && $rows->delete( $from );
 
 		if ( $first ) {
 			$end     = $this->rows_end( $event );
-			$written = Index_Rows::insert_between( $event, max( $first, $from ?? $first ), $end ) && $written;
+			$written = $rows->insert_between( max( $first, $from ?? $first ), $end ) && $written;
 			// One can have moved to before the range above, or from there, where rows are kept.
-			$written = Index_Rows::place_moved( $event, $end ) && $written;
+			$written = $rows->place_moved( $end ) && $written;
 			// Rows kept from before `$from` too, as a plugin can change which statuses there are.
 			$written = Index_Status::write( $post_id ) && $written;
-			$written = Index_Rows::insert_past_horizon( $event, $end ) && $written;
+			$written = $rows->insert_past_horizon( $end ) && $written;
 		}
 
 		return $written;
@@ -1282,7 +1283,8 @@ final class Index {
 	 * @return bool True if written.
 	 */
 	protected function extend_rows( int $post_id, array $keys = array() ): bool {
-		$last = Index_Rows::last_start( $post_id );
+		$rows = new Index_Rows( $post_id );
+		$last = $rows->last_start();
 
 		if ( ! $last ) {
 			return $this->rebuild_rows( $post_id );
@@ -1296,13 +1298,13 @@ final class Index {
 		$ahead = $next < $end && array() !== $event->occurrences()->starting_in( $next, $end );
 
 		// The row past the horizon goes first, since the horizon may have reached its occurrence.
-		return Index_Rows::delete_past_horizon( $post_id )
-			&& Index_Rows::delete( $post_id, $end )
-			&& ( ! $ahead || Index_Rows::insert_between( $event, $next, $end ) )
+		return $rows->delete_past_horizon()
+			&& $rows->delete( $end )
+			&& ( ! $ahead || $rows->insert_between( $next, $end ) )
 			// After the rows above, which start from the last one stored: a moved occurrence can be later.
-			&& Index_Rows::place_moved( $event, $end, $keys )
+			&& $rows->place_moved( $end, $keys )
 			&& Index_Status::write( $post_id )
-			&& Index_Rows::insert_past_horizon( $event, $end );
+			&& $rows->insert_past_horizon( $end );
 	}
 
 	/**
@@ -1389,7 +1391,7 @@ final class Index {
 			return;
 		}
 
-		$this->attempt( $post_id, static fn(): bool => Index_Rows::delete( $post_id ) );
+		$this->attempt( $post_id, static fn(): bool => ( new Index_Rows( $post_id ) )->delete() );
 	}
 
 	/**
@@ -1504,7 +1506,7 @@ final class Index {
 			return null;
 		}
 
-		$last = Index_Rows::last_start( $post_id );
+		$last = ( new Index_Rows( $post_id ) )->last_start();
 
 		return $last ? min( $this->utc( 'today' ), $last ) : null;
 	}

@@ -11,8 +11,6 @@ namespace GatherPress\Core\Event\Occurrence;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateTimeImmutable;
-use DateTimeZone;
 use GatherPress\Core\Event;
 
 /**
@@ -42,28 +40,36 @@ final class Permalink {
 	const META_KEY = 'gatherpress_occurrence_url_keys';
 
 	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event $event The event.
+	 */
+	public function __construct( private readonly Event $event ) {}
+
+	/**
 	 * An occurrence's URL key.
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
 	 * @return string The URL key: the date the occurrence moved to, if that is its own, or its recurrence ID.
 	 */
-	public static function key( int $post_id, string $recurrence_id ): string {
+	public function key( string $recurrence_id ): string {
 		$id       = strtolower( $recurrence_id );
-		$override = Overrides::get_instance()->find( $post_id, $recurrence_id );
+		$override = Overrides::get_instance()->find( $this->post_id(), $recurrence_id );
 
 		// Read for every row of a list, so one that didn't move costs no more than this.
-		if ( ! $override || ! Move::own( $override ) ) {
+		if ( ! $override || ! ( new Move( $override ) )->own() ) {
 			return $recurrence_id;
 		}
 
-		$occurrences = ( new Event( $post_id ) )->occurrences();
+		$occurrences = $this->event->occurrences();
 		$moved       = $occurrences->moved()[ $id ] ?? null;
-		$key         = $moved ? self::key_for( $moved ) : $recurrence_id;
-		$owner       = self::remembered( $post_id )[ $key ] ?? null;
+		$key         = $moved ? $this->key_for( $moved ) : $recurrence_id;
+		$owner       = $this->remembered()[ $key ] ?? null;
 
 		// As `find()` reads it, so a page never redirects to a key that leads elsewhere.
 		return $owner === $recurrence_id && ! $occurrences->find( $key ) ? $key : $recurrence_id;
@@ -79,8 +85,8 @@ final class Permalink {
 	 *
 	 * @return string The URL.
 	 */
-	public static function url( string $permalink, Occurrence $occurrence ): string {
-		return Pages::url( $permalink, self::key( $occurrence->series_post_id, $occurrence->recurrence_id ) );
+	public function url( string $permalink, Occurrence $occurrence ): string {
+		return Pages::url( $permalink, $this->key( $occurrence->recurrence_id ) );
 	}
 
 	/**
@@ -88,14 +94,13 @@ final class Permalink {
 	 *
 	 * @since TBD
 	 *
-	 * @param Event  $event The event.
-	 * @param string $key   The URL key.
+	 * @param string $key The URL key.
 	 *
 	 * @return Occurrence|null The occurrence, or null if the key names none the event has.
 	 */
-	public static function find( Event $event, string $key ): ?Occurrence {
-		$occurrences = $event->occurrences();
-		$owner       = self::remembered( (int) ( $event->post->ID ?? 0 ) )[ $key ] ?? null;
+	public function find( string $key ): ?Occurrence {
+		$occurrences = $this->event->occurrences();
+		$owner       = $this->remembered()[ $key ] ?? null;
 
 		return $occurrences->find( $key ) ?? ( null === $owner ? null : $occurrences->find( $owner ) );
 	}
@@ -105,37 +110,12 @@ final class Permalink {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id The event post ID.
-	 * @param string $key     The URL key.
+	 * @param string $key The URL key.
 	 *
 	 * @return string The recurrence ID, or the key itself when it names none the event has.
 	 */
-	public static function id( int $post_id, string $key ): string {
-		return '' === $key ? '' : self::find( new Event( $post_id ), $key )->recurrence_id ?? $key;
-	}
-
-	/**
-	 * The local day a URL key names.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $key A URL key, `Ymd` or `Ymd\THis`.
-	 *
-	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key or time.
-	 */
-	public static function day_of( string $key ): ?DateTimeImmutable {
-		$utc    = new DateTimeZone( 'UTC' );
-		$format = 8 === strlen( $key ) ? '!Ymd' : '!Ymd\THis';
-		$moment = 1 === preg_match( '/^' . Pages::KEY_PATTERN . '$/', $key )
-			? DateTimeImmutable::createFromFormat( $format, $key, $utc )
-			: false;
-
-		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
-		if ( ! $moment || $moment->format( substr( $format, 1 ) ) !== $key ) {
-			return null;
-		}
-
-		return $moment->setTime( 0, 0 );
+	public function id( string $key ): string {
+		return '' === $key ? '' : $this->find( $key )->recurrence_id ?? $key;
 	}
 
 	/**
@@ -147,16 +127,16 @@ final class Permalink {
 	 *
 	 * @return void
 	 */
-	public static function remember( Occurrence $occurrence ): void {
-		$post_id = $occurrence->series_post_id;
-		$key     = self::key_for( $occurrence );
+	public function remember( Occurrence $occurrence ): void {
+		$post_id = $this->post_id();
+		$key     = $this->key_for( $occurrence );
 
 		// Another request can have kept one since this one read them.
 		wp_cache_delete( $post_id, 'post_meta' );
 
 		// Not a key that leads to an occurrence already, by its recurrence ID or as the first to move there.
-		if ( ! self::find( new Event( $post_id ), $key ) ) {
-			$keys         = self::remembered( $post_id );
+		if ( ! $this->find( $key ) ) {
+			$keys         = $this->remembered();
 			$keys[ $key ] = $occurrence->recurrence_id;
 
 			update_post_meta( $post_id, self::META_KEY, $keys );
@@ -168,36 +148,44 @@ final class Permalink {
 	 *
 	 * @since TBD
 	 *
-	 * @param int                   $post_id The event post ID.
-	 * @param array<string, string> $map     Each carried occurrence's old recurrence ID to its new one.
+	 * @param array<string, string> $map Each carried occurrence's old recurrence ID to its new one.
 	 *
 	 * @return void
 	 */
-	public static function carry( int $post_id, array $map ): void {
-		$keys    = self::remembered( $post_id );
+	public function carry( array $map ): void {
+		$keys    = $this->remembered();
 		$carried = array_map( static fn( string $id ): string => $map[ $id ] ?? $id, $keys );
 
 		if ( $carried !== $keys ) {
-			update_post_meta( $post_id, self::META_KEY, $carried );
+			update_post_meta( $this->post_id(), self::META_KEY, $carried );
 		}
 
 		// A change of timezone, or to all day, gives a moved occurrence another URL key.
-		foreach ( ( new Event( $post_id ) )->occurrences()->moved() as $occurrence ) {
-			self::remember( $occurrence );
+		foreach ( $this->event->occurrences()->moved() as $occurrence ) {
+			$this->remember( $occurrence );
 		}
 	}
 
 	/**
-	 * The dates an event's occurrences moved to, now or before.
+	 * The event's post ID.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @return int The ID, or 0 without an event.
+	 */
+	private function post_id(): int {
+		return $this->event->post->ID ?? 0;
+	}
+
+	/**
+	 * The dates the event's occurrences moved to, now or before.
+	 *
+	 * @since TBD
 	 *
 	 * @return array<int|string, string> Each occurrence's recurrence ID, by the URL key of the date it moved to.
 	 */
-	private static function remembered( int $post_id ): array {
-		$url_keys = get_post_meta( $post_id, self::META_KEY, true );
+	private function remembered(): array {
+		$url_keys = get_post_meta( $this->post_id(), self::META_KEY, true );
 
 		// Meta can be written by an import.
 		return is_array( $url_keys ) ? array_filter( $url_keys, 'is_string' ) : array();
@@ -212,7 +200,7 @@ final class Permalink {
 	 *
 	 * @return string The URL key, `Ymd` for an all-day occurrence or `Ymd\THis`.
 	 */
-	private static function key_for( Occurrence $occurrence ): string {
+	private function key_for( Occurrence $occurrence ): string {
 		return Occurrences::recurrence_id( $occurrence->start, $occurrence->is_all_day );
 	}
 }

@@ -903,7 +903,7 @@ final class Schedule_Change {
 		}
 
 		clean_comment_cache( $comment_ids );
-		Cache::delete( $this->post_id );
+		( new Cache( $this->post_id ) )->delete();
 	}
 
 	/**
@@ -1094,7 +1094,7 @@ final class Schedule_Change {
 
 		wp_delete_object_term_relationships( $comment_id, Status::TAXONOMY );
 		clean_comment_cache( $comment_id );
-		Cache::delete( $this->post_id );
+		( new Cache( $this->post_id ) )->delete();
 		Counts::get_instance()->mark( $this->post_id );
 
 		return true;

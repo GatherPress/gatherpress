@@ -1925,8 +1925,7 @@ class Test_Schedule_Notifier extends Base {
 		$override = Overrides::get_instance()->save( $post_id, $recurrence_id );
 
 		$this->assertTrue(
-			Move::set(
-				get_post( $override ),
+			( new Move( get_post( $override ) ) )->set(
 				array(
 					'start' => $start,
 					'end'   => $end,
@@ -1983,7 +1982,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::record_move
 	 * @covers ::notifies_of_move
 	 * @covers ::records_move
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::affects_attendees
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::is_still_attended
 	 *
 	 * @return void
 	 */
@@ -2064,7 +2063,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::record
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::has_moves_to_report
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::has_moves_to_report
 	 *
 	 * @return void
 	 */
@@ -2117,7 +2116,7 @@ class Test_Schedule_Notifier extends Base {
 		// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 		Change::get_instance()->finish();
 
-		$this->assertSame( $dates, Move::own( get_post( $override ) ) );
+		$this->assertSame( $dates, ( new Move( get_post( $override ) ) )->own() );
 		$this->assertFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
 		$this->assertNull( Change::get_instance()->get( $override ) );
 

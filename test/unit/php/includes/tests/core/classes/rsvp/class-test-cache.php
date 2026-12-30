@@ -34,27 +34,27 @@ class Test_Cache extends Base {
 	public function test_round_trip_and_read_guards(): void {
 		$post_id = 123456;
 
-		$this->assertNull( Cache::get( $post_id ), 'A cold cache reads as null.' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'A cold cache reads as null.' );
 
-		Cache::set( $post_id, array( 'all' => array( 'count' => 2 ) ) );
+		( new Cache( $post_id ) )->set( array( 'all' => array( 'count' => 2 ) ) );
 
 		$this->assertSame(
 			array( 'all' => array( 'count' => 2 ) ),
-			Cache::get( $post_id ),
+			( new Cache( $post_id ) )->get(),
 			'A stored array round-trips.'
 		);
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
-		$this->assertNull( Cache::get( $post_id ), 'Deleting empties the entry.' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'Deleting empties the entry.' );
 
-		Cache::set( $post_id, 'not-an-array' );
-		$this->assertNull( Cache::get( $post_id ), 'Non-array values read as null.' );
+		( new Cache( $post_id ) )->set( 'not-an-array' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'Non-array values read as null.' );
 
-		Cache::set( $post_id, array() );
-		$this->assertNull( Cache::get( $post_id ), 'An empty array reads as null.' );
+		( new Cache( $post_id ) )->set( array() );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'An empty array reads as null.' );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**
@@ -73,16 +73,16 @@ class Test_Cache extends Base {
 		$post_id = 123458;
 
 		for ( $change = 1; $change <= 5; $change++ ) {
-			Cache::delete( $post_id );
-			Cache::set( $post_id, array( 'all' => $change ) );
-			Cache::set( $post_id, array( 'all' => $change ), '20990105T190000' );
+			( new Cache( $post_id ) )->delete();
+			( new Cache( $post_id ) )->set( array( 'all' => $change ) );
+			( new Cache( $post_id ) )->set( array( 'all' => $change ), '20990105T190000' );
 		}
 
 		$this->assertSame( 2, $this->count_entries( $post_id ), 'One entry for the event and one for the occurrence.' );
-		$this->assertSame( array( 'all' => 5 ), Cache::get( $post_id ), 'The last list is the one kept.' );
-		$this->assertSame( array( 'all' => 5 ), Cache::get( $post_id, '20990105T190000' ) );
+		$this->assertSame( array( 'all' => 5 ), ( new Cache( $post_id ) )->get(), 'The last list is the one kept.' );
+		$this->assertSame( array( 'all' => 5 ), ( new Cache( $post_id ) )->get( '20990105T190000' ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**
@@ -97,15 +97,15 @@ class Test_Cache extends Base {
 	 */
 	public function test_older_list_does_not_replace_a_newer_one(): void {
 		$post_id = 123459;
-		$before  = Cache::generation( $post_id );
+		$before  = ( new Cache( $post_id ) )->generation();
 
-		Cache::delete( $post_id );
-		Cache::set( $post_id, array( 'all' => 'new' ) );
-		Cache::set( $post_id, array( 'all' => 'old' ), '', $before );
+		( new Cache( $post_id ) )->delete();
+		( new Cache( $post_id ) )->set( array( 'all' => 'new' ) );
+		( new Cache( $post_id ) )->set( array( 'all' => 'old' ), '', $before );
 
-		$this->assertSame( array( 'all' => 'new' ), Cache::get( $post_id ) );
+		$this->assertSame( array( 'all' => 'new' ), ( new Cache( $post_id ) )->get() );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**
@@ -119,7 +119,7 @@ class Test_Cache extends Base {
 	 */
 	public function test_get_refuses_an_entry_it_cannot_trust(): void {
 		$post_id    = 123460;
-		$generation = Cache::generation( $post_id );
+		$generation = ( new Cache( $post_id ) )->generation();
 		$key        = sprintf( Cache::ENTRY_KEY, $post_id, '' );
 
 		// The RSVPs changed between the check in set() and its write.
@@ -130,16 +130,16 @@ class Test_Cache extends Base {
 				'value'      => array( 'all' => 1 ),
 			)
 		);
-		$this->assertNull( Cache::get( $post_id ), 'An entry of another generation.' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'An entry of another generation.' );
 
 		set_transient( $key, array( 'value' => array( 'all' => 1 ) ) );
-		$this->assertNull( Cache::get( $post_id ), 'An entry without a generation.' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'An entry without a generation.' );
 
 		set_transient( $key, array( 'generation' => $generation ) );
-		$this->assertNull( Cache::get( $post_id ), 'An entry without a value.' );
+		$this->assertNull( ( new Cache( $post_id ) )->get(), 'An entry without a value.' );
 
 		delete_transient( $key );
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**

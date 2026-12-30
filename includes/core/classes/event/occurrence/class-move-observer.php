@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event\Occurrence;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Rsvp\Lock;
@@ -159,14 +160,14 @@ final class Move_Observer {
 			! $before
 			|| ! $now
 			|| $now->recurrence_id !== $before->recurrence_id
-			|| Move::is_same( $before, $now )
+			|| $before->is_same_time( $now )
 			|| doing_action( 'before_delete_post' )
 		) {
 			return;
 		}
 
 		$record = static function () use ( $post_id, $before, $now ): void {
-			Permalink::remember( $now );
+			( new Permalink( new Event( $now->series_post_id ) ) )->remember( $now );
 			Schedule_Notifier::get_instance()->record_move( $post_id, $before, $now );
 		};
 

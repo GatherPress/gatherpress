@@ -430,8 +430,7 @@ class Test_Embed extends Base {
 			)
 		);
 		$this->assertTrue(
-			Move::set(
-				get_post( $override ),
+			( new Move( get_post( $override ) ) )->set(
 				array(
 					'start' => '2099-01-21 19:00:00',
 					'end'   => '2099-01-21 20:00:00',

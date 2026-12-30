@@ -56,7 +56,16 @@ final class Cache {
 	const CACHE_EXPIRATION = 15 * MINUTE_IN_SECONDS;
 
 	/**
-	 * Get the RSVP cache for an event by the event's WordPress post ID.
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The WordPress post ID of the event.
+	 */
+	public function __construct( private readonly int $post_id ) {}
+
+	/**
+	 * Get the RSVP cache for the event.
 	 *
 	 * Backed by a transient so the cache persists across requests on any
 	 * site, and is transparently served from a persistent object cache
@@ -70,14 +79,13 @@ final class Cache {
 	 * @since 0.35.0
 	 * @since TBD    Takes the occurrence of a repeating event.
 	 *
-	 * @param int    $post_id       The WordPress post ID of the event.
 	 * @param string $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
 	 *
 	 * @return array<string, mixed>|null The cached RSVP data, or null when no valid cache exists.
 	 */
-	public static function get( int $post_id, string $recurrence_id = '' ): ?array {
-		$entry      = get_transient( self::entry_key( $post_id, $recurrence_id ) );
-		$is_current = is_array( $entry ) && self::generation( $post_id ) === ( $entry['generation'] ?? null );
+	public function get( string $recurrence_id = '' ): ?array {
+		$entry      = get_transient( $this->entry_key( $recurrence_id ) );
+		$is_current = is_array( $entry ) && $this->generation() === ( $entry['generation'] ?? null );
 		$value      = $is_current ? $entry['value'] ?? null : null;
 
 		return ( empty( $value ) || ! is_array( $value ) ) ? null : $value;
@@ -97,15 +105,14 @@ final class Cache {
 	 * @since 0.35.0
 	 * @since TBD    Takes the occurrence of a repeating event, and the generation the value was built in.
 	 *
-	 * @param int         $post_id       The WordPress post ID of the event.
 	 * @param mixed       $value         The cache value to set.
 	 * @param string      $recurrence_id The occurrence's recurrence ID, or empty for an event not kept per occurrence.
 	 * @param string|null $generation    The generation the value was built in, or null for the current one.
 	 *
 	 * @return void
 	 */
-	public static function set( int $post_id, $value, string $recurrence_id = '', ?string $generation = null ): void {
-		$current      = self::generation( $post_id );
+	public function set( $value, string $recurrence_id = '', ?string $generation = null ): void {
+		$current      = $this->generation();
 		$generation ??= $current;
 
 		if ( $generation !== $current ) {
@@ -113,7 +120,7 @@ final class Cache {
 		}
 
 		set_transient(
-			self::entry_key( $post_id, $recurrence_id ),
+			$this->entry_key( $recurrence_id ),
 			array(
 				'generation' => $generation,
 				'value'      => $value,
@@ -123,36 +130,32 @@ final class Cache {
 	}
 
 	/**
-	 * Delete an RSVP cache for an event, every occurrence of it.
+	 * Delete an RSVP cache for the event, every occurrence of it.
 	 *
 	 * @since 0.35.0
 	 * @since TBD    Starts a new generation, so no occurrence's entry counts until it is built again.
 	 *
-	 * @param int $post_id The WordPress post ID of the event.
-	 *
 	 * @return void
 	 */
-	public static function delete( int $post_id ): void {
-		delete_transient( self::cache_key( $post_id ) );
+	public function delete(): void {
+		delete_transient( $this->cache_key() );
 	}
 
 	/**
-	 * An event's cache generation, started if it has none.
+	 * The event's cache generation, started if it has none.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The WordPress post ID of the event.
-	 *
 	 * @return string The generation.
 	 */
-	public static function generation( int $post_id ): string {
-		$generation = get_transient( self::cache_key( $post_id ) );
+	public function generation(): string {
+		$generation = get_transient( $this->cache_key() );
 
 		// A value stored before entries were kept by occurrence isn't a generation.
 		if ( ! is_string( $generation ) || '' === $generation ) {
 			$generation = wp_generate_password( 12, false );
 
-			set_transient( self::cache_key( $post_id ), $generation, self::CACHE_EXPIRATION );
+			set_transient( $this->cache_key(), $generation, self::CACHE_EXPIRATION );
 		}
 
 		return $generation;
@@ -163,12 +166,10 @@ final class Cache {
 	 *
 	 * @since 0.35.0
 	 *
-	 * @param mixed $post_id The WordPress post ID of the event.
-	 *
-	 * @return string The cache key for the given post ID.
+	 * @return string The event's cache key.
 	 */
-	private static function cache_key( $post_id ): string {
-		return sprintf( self::CACHE_KEY, $post_id );
+	private function cache_key(): string {
+		return sprintf( self::CACHE_KEY, $this->post_id );
 	}
 
 	/**
@@ -176,12 +177,11 @@ final class Cache {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id       The WordPress post ID of the event.
 	 * @param string $recurrence_id The occurrence's recurrence ID, or empty.
 	 *
 	 * @return string The key.
 	 */
-	private static function entry_key( int $post_id, string $recurrence_id ): string {
-		return sprintf( self::ENTRY_KEY, $post_id, $recurrence_id );
+	private function entry_key( string $recurrence_id ): string {
+		return sprintf( self::ENTRY_KEY, $this->post_id, $recurrence_id );
 	}
 }

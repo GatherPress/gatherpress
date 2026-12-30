@@ -453,7 +453,7 @@ final class Rsvp {
 			return self::DEFAULT_SAVE_RESPONSE;
 		}
 
-		Cache::delete( $post->ID );
+		( new Cache( $post->ID ) )->delete();
 
 		return Serializer::to_array( $state );
 	}
@@ -614,7 +614,7 @@ final class Rsvp {
 		}
 
 		// The next request to take the lock counts from the saved responses.
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		// False when the save failed. A removal answers true, and frees its place like any other change.
 		// A draft or an ended event keeps its waiting list, so no one is told they are attending it.
@@ -721,7 +721,7 @@ final class Rsvp {
 			}
 		}
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		return $promoted_count;
 	}
@@ -796,7 +796,7 @@ final class Rsvp {
 		}
 
 		wp_set_object_terms( $comment_id, Status::WAITING_LIST->value, Status::TAXONOMY );
-		Cache::delete( $this->post->ID ?? 0 );
+		( new Cache( $this->post->ID ?? 0 ) )->delete();
 
 		return true;
 	}
@@ -1001,12 +1001,13 @@ final class Rsvp {
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
 		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_occurrence();
+		$cache         = new Cache( $post_id );
 
 		// Read before the RSVPs, so a value built while they change isn't kept.
-		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
+		$generation = $can_use_cache ? $cache->generation() : '';
 
 		if ( $can_use_cache ) {
-			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
+			$cached = $cache->get( (string) $this->recurrence_id );
 
 			if ( is_array( $cached ) ) {
 				return $cached;
@@ -1063,7 +1064,7 @@ final class Rsvp {
 		}
 
 		if ( $can_use_cache ) {
-			Cache::set( $post_id, $retval, (string) $this->recurrence_id, $generation );
+			$cache->set( $retval, (string) $this->recurrence_id, $generation );
 		}
 
 		return $retval;

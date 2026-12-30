@@ -336,7 +336,7 @@ final class Planner {
 
 			// A day the pattern took from the first date moves with it.
 			if ( $before ) {
-				$pattern = Pattern::follow_start( $pattern, $before, $dates['first'] );
+				$pattern = ( new Pattern( $pattern ) )->follow_start( $before, $dates['first'] );
 			}
 
 			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['first']->format( Rule::DATE_FORMAT ) ) );
@@ -662,7 +662,7 @@ final class Planner {
 			return $candidate;
 		}
 
-		if ( ! Pattern::names_its_days( $pattern ) ) {
+		if ( ! ( new Pattern( $pattern ) )->names_its_days() ) {
 			return $this->error( __( 'Choose which days the new schedule repeats on.', 'gatherpress' ) );
 		}
 
@@ -765,7 +765,7 @@ final class Planner {
 		return array(
 			'starts_on'  => $starts_on,
 			'ends_on'    => $pattern['ends_on'] ?? null,
-			'rrule'      => Pattern::rrule( $pattern ),
+			'rrule'      => ( new Pattern( $pattern ) )->rrule(),
 			'is_all_day' => $dates['is_all_day'],
 			'times'      => $dates['is_all_day'] ? array() : ( $pattern['times'] ?? $times ),
 			'timezone'   => $dates['timezone'],

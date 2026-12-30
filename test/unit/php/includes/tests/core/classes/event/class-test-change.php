@@ -1854,8 +1854,7 @@ class Test_Change extends Base {
 			$was
 		): string {
 			$this->new_request();
-			$moved = Occurrence_Move::set(
-				$override,
+			$moved = ( new Occurrence_Move( $override ) )->set(
 				array(
 					'start' => $was->start->modify( $start )->format( Event::DATETIME_FORMAT ),
 					'end'   => $was->end->modify( $end )->format( Event::DATETIME_FORMAT ),

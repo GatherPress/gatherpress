@@ -83,7 +83,12 @@ final class Schedule_Change_Targets {
 			$post_id,
 			$rules,
 			$this->status,
-			array_filter( array_map( array( Move::class, 'own' ), $this->overrides ) )
+			array_filter(
+				array_map(
+					static fn( WP_Post $override ): ?array => ( new Move( $override ) )->own(),
+					$this->overrides
+				)
+			)
 		);
 	}
 

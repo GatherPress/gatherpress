@@ -38,19 +38,27 @@ final class Window_Date {
 	private const PLACEHOLDER = '/\[([^\[\]<>]+)\]/';
 
 	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 *
+	 * @param Window $window The RSVP window of the event, or of one of its dates.
+	 */
+	public function __construct( private readonly Window $window ) {}
+
+	/**
 	 * Replaces each date format in brackets with when RSVPs open or closed.
 	 *
 	 * Only text changes, not attributes, scripts or styles.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $html   The rendered blocks.
-	 * @param Window $window The RSVP window of the event, or of one of its dates.
+	 * @param string $html The rendered blocks.
 	 *
 	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
 	 */
-	public static function fill( string $html, Window $window ): string {
-		return self::replace( $html, $window, false );
+	public function fill( string $html ): string {
+		return $this->replace( $html, false );
 	}
 
 	/**
@@ -60,13 +68,12 @@ final class Window_Date {
 	 *
 	 * @since TBD
 	 *
-	 * @param string $html   The form's rendered blocks.
-	 * @param Window $window The RSVP window of the event, or of one of its dates.
+	 * @param string $html The form's rendered blocks.
 	 *
 	 * @return string The HTML, unchanged when RSVPs are open or the event is canceled.
 	 */
-	public static function fill_notices( string $html, Window $window ): string {
-		return self::replace( $html, $window, true );
+	public function fill_notices( string $html ): string {
+		return $this->replace( $html, true );
 	}
 
 	/**
@@ -75,24 +82,23 @@ final class Window_Date {
 	 * @since TBD
 	 *
 	 * @param string $html            The HTML.
-	 * @param Window $window          The RSVP window.
 	 * @param bool   $is_notices_only Whether to leave text outside a form's notices.
 	 *
 	 * @return string The HTML.
 	 */
-	private static function replace( string $html, Window $window, bool $is_notices_only ): string {
-		if ( ! str_contains( $html, '[' ) || '' === $window->message() ) {
+	private function replace( string $html, bool $is_notices_only ): string {
+		if ( ! str_contains( $html, '[' ) || '' === $this->window->message() ) {
 			return $html;
 		}
 
 		$tag         = new WP_HTML_Tag_Processor( $html );
-		$viewer_time = $window->viewer_time();
+		$viewer_time = $this->window->viewer_time();
 		$tooltips    = array();
 		$notice      = array();
-		$rule        = Visibility::NO_RSVP_RULES[ $window->state() ];
+		$rule        = Visibility::NO_RSVP_RULES[ $this->window->state() ];
 
 		while ( $tag->next_token() ) {
-			$notice = self::track_notice( $tag, $notice, $rule );
+			$notice = $this->track_notice( $tag, $notice, $rule );
 
 			if ( '#text' !== $tag->get_token_type() || ( $is_notices_only && array() === $notice ) ) {
 				continue;
@@ -101,12 +107,12 @@ final class Window_Date {
 			$text   = $tag->get_modifiable_text();
 			$filled = (string) preg_replace_callback(
 				self::PLACEHOLDER,
-				static function ( array $matches ) use ( $window, $viewer_time, &$tooltips ): string {
-					if ( ! self::is_format( $matches[1] ) ) {
+				function ( array $matches ) use ( $viewer_time, &$tooltips ): string {
+					if ( ! $this->is_format( $matches[1] ) ) {
 						return $matches[0];
 					}
 
-					$date = $window->format( $matches[1] );
+					$date = $this->window->format( $matches[1] );
 
 					if ( array() === $viewer_time || '' === Utility::remove_non_time_format_chars( $matches[1] ) ) {
 						return $date;
@@ -140,7 +146,7 @@ final class Window_Date {
 	 *
 	 * @return string[] The same, after this token.
 	 */
-	private static function track_notice( WP_HTML_Tag_Processor $tag, array $notice, string $rule ): array {
+	private function track_notice( WP_HTML_Tag_Processor $tag, array $notice, string $rule ): array {
 		$name = (string) $tag->get_tag();
 
 		if ( '#tag' !== $tag->get_token_type() || WP_HTML_Processor::is_void( $name ) ) {
@@ -178,7 +184,7 @@ final class Window_Date {
 	 *
 	 * @return bool True for a date format.
 	 */
-	private static function is_format( string $text ): bool {
+	private function is_format( string $text ): bool {
 		// A backslash escapes the letter after it, as in "\a\t".
 		$codes = (string) preg_replace( '/\\\\./su', ' ', $text );
 

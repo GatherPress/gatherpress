@@ -12,6 +12,7 @@ namespace GatherPress\Core\Event\Occurrence;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
+use DateTimeZone;
 use GatherPress\Core\Calendar\External\Series as Calendar_Series;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
@@ -384,15 +385,39 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null for a URL key whose page isn't found or an event without any.
 	 */
 	public function leads_to( Event $event, string $key ): ?Occurrence {
-		$day = Permalink::day_of( $key );
+		$day = self::day_of( $key );
 
 		if ( ! $day ) {
 			return null;
 		}
 
-		return Permalink::find( $event, $key )
+		return ( new Permalink( $event ) )->find( $key )
 			?? $this->moved_to( $event, $key )
 			?? ( $this->within_dates( $event, $day ) ? $this->after_removed( $event, $day ) : null );
+	}
+
+	/**
+	 * The local day a URL key names.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $key A URL key, `Ymd` or `Ymd\THis`.
+	 *
+	 * @return DateTimeImmutable|null The day at midnight UTC, or null for a malformed key or time.
+	 */
+	private static function day_of( string $key ): ?DateTimeImmutable {
+		$utc    = new DateTimeZone( 'UTC' );
+		$format = 8 === strlen( $key ) ? '!Ymd' : '!Ymd\THis';
+		$moment = 1 === preg_match( '/^' . self::KEY_PATTERN . '$/', $key )
+			? DateTimeImmutable::createFromFormat( $format, $key, $utc )
+			: false;
+
+		// A day or time that isn't one, such as T996099, rolls over, so it doesn't read back the same.
+		if ( ! $moment || $moment->format( substr( $format, 1 ) ) !== $key ) {
+			return null;
+		}
+
+		return $moment->setTime( 0, 0 );
 	}
 
 	/**
@@ -411,7 +436,7 @@ final class Pages {
 	public function requested( int $post_id ): ?Occurrence {
 		$key = (string) get_query_var( self::QUERY_VAR );
 
-		return '' === $key ? null : Permalink::find( new Event( $post_id ), $key );
+		return '' === $key ? null : ( new Permalink( new Event( $post_id ) ) )->find( $key );
 	}
 
 	/**
@@ -457,7 +482,9 @@ final class Pages {
 			&& ! post_password_required( $post )
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
 
-		return $repeats ? self::url( $link, Permalink::key( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
+		return $repeats
+			? self::url( $link, ( new Permalink( new Event( $post->ID ) ) )->key( $occurrence['recurrence_id'] ) )
+			: $link;
 	}
 
 	/**
@@ -476,7 +503,9 @@ final class Pages {
 		$link       = (string) get_permalink( $post );
 		$occurrence = $this->is_plain_page( $post->ID ) ? Current::get_instance()->get( $post->ID ) : null;
 
-		return $occurrence ? self::url( $link, Permalink::key( $post->ID, $occurrence['recurrence_id'] ) ) : $link;
+		return $occurrence
+			? self::url( $link, ( new Permalink( new Event( $post->ID ) ) )->key( $occurrence['recurrence_id'] ) )
+			: $link;
 	}
 
 	/**
@@ -559,7 +588,7 @@ final class Pages {
 	 * @return string The URL.
 	 */
 	protected function next_url( WP_Post $post, Occurrence $occurrence ): string {
-		$url  = Permalink::url( (string) get_permalink( $post ), $occurrence );
+		$url  = ( new Permalink( new Event( $post->ID ) ) )->url( (string) get_permalink( $post ), $occurrence );
 		$args = array();
 		$own  = array();
 
@@ -674,10 +703,11 @@ final class Pages {
 		$repeats    = post_type_supports( $post->post_type, Event::SUPPORT )
 			&& '' === $post->post_password
 			&& get_post_meta( $post->ID, Rules::META_KEY, false );
-		$occurrence = $repeats ? ( new Event( $post->ID ) )->occurrences()->primary() : null;
+		$event      = new Event( $post->ID );
+		$occurrence = $repeats ? $event->occurrences()->primary() : null;
 
 		if ( $occurrence ) {
-			$entry['loc'] = Permalink::url( (string) get_permalink( $post ), $occurrence );
+			$entry['loc'] = ( new Permalink( $event ) )->url( (string) get_permalink( $post ), $occurrence );
 		}
 
 		return $entry;
@@ -734,12 +764,13 @@ final class Pages {
 		}
 
 		$event      = new Event( $post->ID );
-		$valid      = null !== Permalink::day_of( $key );
-		$named      = $valid ? Permalink::find( $event, $key ) : null;
-		$occurrence = $named ? Move::shown( $event, $named->recurrence_id ) : null;
+		$valid      = null !== self::day_of( $key );
+		$permalink  = new Permalink( $event );
+		$named      = $valid ? $permalink->find( $key ) : null;
+		$occurrence = $named ? $event->occurrences()->shown( $named->recurrence_id ) : null;
 
 		// An occurrence that moved has its new date in its URL. Not a 301, which browsers keep, since it can move back.
-		if ( $named && Permalink::key( $post->ID, $named->recurrence_id ) !== $key && $this->can_redirect( $post ) ) {
+		if ( $named && $permalink->key( $named->recurrence_id ) !== $key && $this->can_redirect( $post ) ) {
 			$this->redirect( $this->next_url( $post, $named ), 302 );
 
 			return;
@@ -773,7 +804,7 @@ final class Pages {
 	 * @return void
 	 */
 	protected function send_elsewhere( WP_Post $post, Event $event, string $key ): void {
-		$day      = Permalink::day_of( $key );
+		$day      = self::day_of( $key );
 		$calendar = $this->is_calendar_request();
 		$moved    = $calendar && 8 !== strlen( $key )
 			? $this->carried_to( $event, $key )
@@ -794,7 +825,7 @@ final class Pages {
 		$permalink = (string) get_permalink( $post );
 		$next      = $this->after_removed( $event, $day );
 
-		$this->redirect( $next ? Permalink::url( $permalink, $next ) : $permalink, 302 );
+		$this->redirect( $next ? ( new Permalink( $event ) )->url( $permalink, $next ) : $permalink, 302 );
 	}
 
 	/**
@@ -870,7 +901,7 @@ final class Pages {
 	 * @return Occurrence|null The occurrence, or null if it's gone.
 	 */
 	protected function moved_to( Event $event, string $key ): ?Occurrence {
-		$day = Permalink::day_of( $key );
+		$day = self::day_of( $key );
 
 		return $this->carried_to( $event, $key )
 			?? ( $day ? $this->first_on( $event, $day ) : null )

@@ -255,7 +255,7 @@ final class Transfer {
 				? self::restore_account( $comment, $value )
 				: self::restore_term( $comment, $meta_key, $value ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		return $restored;
 	}
