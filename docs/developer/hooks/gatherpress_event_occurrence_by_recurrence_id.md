@@ -42,7 +42,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/occurrence/class-occurrences.php:355](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrences.php#L355)
+- [includes/core/classes/event/occurrence/class-occurrences.php:390](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrences.php#L390)
 ```php
 apply_filters(
 				'gatherpress_event_occurrence_by_recurrence_id',

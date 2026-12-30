@@ -26,7 +26,7 @@ add_filter(
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
 
-- [includes/core/classes/event/occurrence/class-occurrence.php:122](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L122)
+- [includes/core/classes/event/occurrence/class-occurrence.php:172](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/occurrence/class-occurrence.php#L172)
 ```php
 apply_filters( 'gatherpress_date_format', $settings->get( 'date_format' ) )
 ```
