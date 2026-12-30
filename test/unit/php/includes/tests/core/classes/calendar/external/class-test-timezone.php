@@ -135,6 +135,13 @@ class Test_Timezone extends Base {
 			$line( '2030-04-06T15:30:00Z', 'Australia/Lord_Howe' )
 		);
 
+		// Morocco's changes follow Ramadan, and PHP lists those differently from yearly ones.
+		$this->assertSame( 'DTSTART:20301222T020000Z', $line( '2030-12-22T02:00:00Z', 'Africa/Casablanca' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Africa/Casablanca:20301222T025959',
+			$line( '2030-12-22T01:59:59Z', 'Africa/Casablanca' )
+		);
+
 		// Nothing repeats when the clocks go forward, or never change.
 		$this->assertSame(
 			'DTSTART;TZID=Europe/Berlin:20300331T033000',

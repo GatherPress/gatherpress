@@ -1006,7 +1006,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( 5 ) . ' 19:00', new DateTimeZone( 'America/New_York' ) ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
-			'time'       => '19:00',
+			'first'      => new DateTimeImmutable( $this->day( 5 ) . ' 19:00' ),
 			'duration'   => 60,
 		);
 
@@ -1167,7 +1167,13 @@ class Test_Field extends Base {
 		);
 		$this->assertSame( $kept, $starts( $dates( '03:30:00', '05:30:00' ) ), 'The dates alone.' );
 
-		// Edited dates give the time.
+		$this->assertSame(
+			array( '03-10 03:30 to 06:00', '03-17 02:30 to 05:00' ),
+			$starts( $field + $dates( '03:30:00', '06:00:00' ) ),
+			'Another end changes only the length.'
+		);
+
+		// An edited start gives the time.
 		$this->assertSame(
 			array( '03-10 03:45 to 05:30', '03-17 03:45 to 05:30' ),
 			$starts( $field + $dates( '03:45:00', '05:30:00' ) )
@@ -1192,6 +1198,62 @@ class Test_Field extends Base {
 
 		$this->assertSame( '02:30', $time( '03:30' ) );
 		$this->assertSame( '03:00', $time( '03:00' ) );
+	}
+
+	/**
+	 * A first start in a skipped hour that ends at midnight keeps its date too, and its weekday when saved again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Timing::of_dates
+	 * @covers \GatherPress\Core\Event\Repeat\Timing::saved_first
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::plan_replace
+	 *
+	 * @return void
+	 */
+	public function test_first_start_moved_past_midnight_keeps_its_date(): void {
+		$post_id = $this->event();
+		$pattern = array(
+			'frequency' => 'WEEKLY',
+			'weekdays'  => array( 'SA' ),
+		);
+		$field   = array( Repeat_Field::FIELD => array( 'pattern' => $pattern ) );
+		$dates   = static fn( string $start, string $end ): array => array(
+			'meta' => array(
+				'gatherpress_datetime' => wp_json_encode(
+					array(
+						'dateTimeStart' => $start,
+						'dateTimeEnd'   => $end,
+						'timezone'      => 'America/Nuuk',
+					)
+				),
+			),
+		);
+		$check   = function ( array $body, string $message ) use ( $post_id ): void {
+			$this->assertSame( 200, $this->save( $post_id, $body )->get_status(), $message );
+
+			$event = new Event( $post_id );
+			$rule  = $event->rules()->all()[0]->to_meta();
+
+			$this->assertSame( '2030-03-30', $rule['starts_on'], $message );
+			$this->assertSame( array( '23:30' ), $rule['times'], $message );
+			$this->assertSame( 'FREQ=WEEKLY;BYDAY=SA', $rule['rrule'], $message );
+			$this->assertSame( '2030-03-31 00:30:00', $event->get_saved_datetime()['datetime_start'], $message );
+		};
+
+		// Clocks in Nuuk go from 11:00 pm on Saturday, March 30, 2030, to midnight.
+		$check( $field + $dates( '2030-03-30 23:30:00', '2030-03-30 23:59:00' ), 'As entered.' );
+		$check( $field, 'The schedule alone.' );
+
+		$shown = ( new Event( $post_id ) )->get_saved_datetime();
+
+		$check( $field + $dates( $shown['datetime_start'], $shown['datetime_end'] ), 'With the dates as shown.' );
+
+		// The event shows a Sunday that night, but Sundays the author picks aren't its first date's weekday.
+		$pattern['weekdays'] = array( 'SU' );
+
+		$this->save( $post_id, array( Repeat_Field::FIELD => array( 'pattern' => $pattern ) ) );
+		$this->assertSame( 'FREQ=WEEKLY;BYDAY=SU', ( new Event( $post_id ) )->rules()->all()[0]->rrule() );
 	}
 
 	/**
@@ -2483,7 +2545,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( 7 ) . ' 19:00', new DateTimeZone( 'America/New_York' ) ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
-			'time'       => '19:00',
+			'first'      => new DateTimeImmutable( $this->day( 7 ) . ' 19:00' ),
 			'duration'   => 90,
 		);
 		$value    = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
@@ -2732,7 +2794,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( -14 ) . ' 19:00', $zone ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
-			'time'       => '19:00',
+			'first'      => new DateTimeImmutable( $this->day( -14 ) . ' 19:00' ),
 			'duration'   => 90,
 		);
 		$tomorrow = ( new DateTimeImmutable( 'tomorrow', $zone ) )->format( 'Y-m-d' );
@@ -2841,7 +2903,7 @@ class Test_Field extends Base {
 			'anchor'     => new DateTimeImmutable( '2026-06-15 19:00', $zone ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
-			'time'       => '19:00',
+			'first'      => new DateTimeImmutable( '2026-07-20 19:00' ),
 			'duration'   => 60,
 		);
 		$first = Utility::invoke_hidden_method(

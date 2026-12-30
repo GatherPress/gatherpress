@@ -332,15 +332,14 @@ final class Planner {
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
 			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
-			$saved   = $post_id ? ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] : '';
+			$before  = $post_id ? Timing::saved_first( new Event( $post_id ) ) : null;
 
 			// A day the pattern took from the first date moves with it.
-			if ( '' !== $saved ) {
-				$before  = new DateTimeImmutable( $saved, $dates['start']->getTimezone() );
-				$pattern = Pattern::follow_start( $pattern, $before, $dates['start'] );
+			if ( $before ) {
+				$pattern = Pattern::follow_start( $pattern, $before, $dates['first'] );
 			}
 
-			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
+			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['first']->format( Rule::DATE_FORMAT ) ) );
 
 			if ( is_wp_error( $row ) ) {
 				return $row;
@@ -764,7 +763,7 @@ final class Planner {
 	 * @return array<string, mixed> The row.
 	 */
 	protected function row( array $pattern, array $dates, string $starts_on ): array {
-		$times = $dates['is_all_day'] ? array() : array( $dates['time'] );
+		$times = $dates['is_all_day'] ? array() : array( $dates['first']->format( 'H:i' ) );
 
 		return array(
 			'starts_on'  => $starts_on,
@@ -871,8 +870,8 @@ final class Planner {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return array{start: DateTimeImmutable, end: DateTimeImmutable, timezone: string, is_all_day: bool,
-	 *     time: string, duration: int}|null The dates, or null without a valid date and timezone. The `time` is the
-	 *     one the rule has, which the `start` shows later when the clocks skip it.
+	 *     first: DateTimeImmutable, duration: int}|null The dates, or null without a valid date and timezone. The
+	 *     `first` is the start as entered, in UTC. The `start` is later than that when the clocks skip it.
 	 */
 	public function request_dates( int $post_id, WP_REST_Request $request ): ?array {
 		$meta     = $request->get_param( 'meta' );
@@ -900,7 +899,7 @@ final class Planner {
 			'end'        => $end,
 			'timezone'   => $timezone,
 			'is_all_day' => $is_all_day,
-			'time'       => $timing['time'],
+			'first'      => $timing['first'],
 			'duration'   => $is_all_day
 				? 1440 * ( (int) $start->diff( $end )->days + 1 )
 				: $timing['duration'],
