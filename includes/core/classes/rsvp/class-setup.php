@@ -158,9 +158,10 @@ final class Setup {
 	protected function setup_hooks(): void {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
 		add_action( 'deleted_comment', array( $this, 'delete_terms' ), 10, 2 );
-		add_action( 'init', array( $this, 'handle_rsvp_token' ) );
 		// Priority 11 ensures post types are already registered (priority 10) before removing RSVP support.
 		add_action( 'init', array( $this, 'maybe_disable_rsvp' ), 11 );
+		// After the event status taxonomy is registered at 11, and occurrences get it at 13, to see what is canceled.
+		add_action( 'init', array( $this, 'handle_rsvp_token' ), 14 );
 		// Before the capacity check at 10, so nothing it does reads the old list.
 		add_action( 'transition_comment_status', array( $this, 'clear_responses_cache' ), 9, 3 );
 		add_action( 'transition_comment_status', array( $this, 'enforce_capacity_on_approval' ), 10, 3 );
@@ -941,6 +942,7 @@ final class Setup {
 			$recurrence_id = Occurrence_Link::get_instance()->occurrence_of( $comment_id );
 
 			$this->refuse_removed_occurrence( $post, $recurrence_id );
+			$this->refuse_when_canceled( $rsvp_token, $post, $recurrence_id );
 			$this->refuse_after_closing( $rsvp_token, $post, $recurrence_id );
 
 			if ( ! $this->is_confirm_request() ) {
@@ -979,8 +981,8 @@ final class Setup {
 	 * Builds the event URL a magic link redirects to.
 	 *
 	 * The event's page, or the page of the RSVP's own occurrence for a repeating
-	 * event, as in the link itself. The page that refuses an RSVP after
-	 * closing links there too. Right after the person confirmed, the URL
+	 * event, as in the link itself. The pages that refuse an RSVP after
+	 * closing or canceling link there too. Right after the person confirmed, the URL
 	 * carries the RSVP's comment ID, so the block showing that RSVP can say what
 	 * happened (see `Blocks\Rsvp::get_confirmation_markup()`). Approving can
 	 * put the RSVP on the waiting list when the event is full, so the block
@@ -1059,6 +1061,60 @@ final class Setup {
 			array(
 				'response'  => 403,
 				'link_url'  => esc_url( (string) get_permalink( $post ) ),
+				'link_text' => esc_html__( 'View event', 'gatherpress' ),
+			)
+		);
+	}
+
+	/**
+	 * Stop with a page saying that the event, or the RSVP's occurrence, is canceled, if it is.
+	 *
+	 * A canceled event takes no new RSVPs, and confirming one would tell someone
+	 * they are attending an event that isn't happening. The RSVP is left waiting,
+	 * so the link works again if the event goes ahead after all before the link expires.
+	 *
+	 * @since TBD
+	 *
+	 * @param Token       $rsvp_token    The token of an RSVP waiting for confirmation.
+	 * @param WP_Post     $post          The event the RSVP is for.
+	 * @param string|null $recurrence_id The RSVP's occurrence, or null for an event whose RSVPs aren't kept per
+	 *                                   occurrence.
+	 *
+	 * @return void
+	 */
+	private function refuse_when_canceled( Token $rsvp_token, WP_Post $post, ?string $recurrence_id ): void {
+		if ( ! ( new Rsvp( $post->ID, $recurrence_id ) )->is_canceled() ) {
+			return;
+		}
+
+		$singular = Utility::post_type_label( 'singular_name', $post->post_type );
+		$date     = null === $recurrence_id
+			? ''
+			: (string) Occurrence_Link::get_instance()->occurrence_for( $post->ID, $recurrence_id )?->label();
+		$message  = '' === $date
+			? sprintf(
+				/* translators: %s: Singular post type label, e.g. "event". */
+				__( 'This %s has been canceled, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
+				strtolower( $singular )
+			)
+			: sprintf(
+				/* translators: %s: The canceled date and time, such as "January 12, 2027 7:00 pm". */
+				__( '%s has been canceled, so your RSVP wasn\'t confirmed.', 'gatherpress' ),
+				$date
+			);
+
+		wp_die(
+			esc_html( $message ),
+			esc_html(
+				sprintf(
+					/* translators: %s: Singular post type label, e.g. "Event". */
+					__( '%s Has Been Canceled', 'gatherpress' ),
+					$singular
+				)
+			),
+			array(
+				'response'  => 403,
+				'link_url'  => esc_url( $this->get_token_landing_url( $rsvp_token, $post, false ) ),
 				'link_text' => esc_html__( 'View event', 'gatherpress' ),
 			)
 		);
