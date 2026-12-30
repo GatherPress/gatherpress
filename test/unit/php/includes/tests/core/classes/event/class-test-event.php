@@ -14,6 +14,7 @@ use GatherPress\Core\Event\Repeat\Rules;
 // Deep import on purpose: test_prior_fqn_resolves_to_current_class asserts
 // Event::class equals the real FQN, which the BC alias intentionally is not.
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Rsvp;
@@ -2073,20 +2074,50 @@ class Test_Event extends Base {
 	}
 
 	/**
-	 * A stored datetime that validates but will not parse reports no datetime
-	 * at all, bailing before the format filter rather than falling back to the
-	 * epoch.
+	 * An occurrence whose dates overflow: June 31st at 25:00.
+	 *
+	 * Saved dates go through `Validate::datetime()`, which refuses this, but an
+	 * occurrence's fields don't.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The recurrence ID, `Ymd` for an all-day occurrence or `Ymd\THis`.
+	 *
+	 * @return array<string, string> The occurrence, keyed by `Current::FIELDS`.
+	 */
+	protected function overflowing_occurrence( string $recurrence_id ): array {
+		return array(
+			'recurrence_id'      => $recurrence_id,
+			'datetime_start'     => '2030-06-31 25:00:00',
+			'datetime_start_gmt' => '2030-06-31 25:00:00',
+			'datetime_end'       => '2030-06-31 26:00:00',
+			'datetime_end_gmt'   => '2030-06-31 26:00:00',
+			'timezone'           => 'UTC',
+		);
+	}
+
+	/**
+	 * A datetime that will not parse reports no datetime at all, bailing
+	 * before the format filter rather than falling back to the epoch.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the value from an occurrence, since a saved one that overflows is treated as missing.
 	 * @covers ::get_formatted_datetime
+	 * @covers ::get_saved_datetime
 	 *
 	 * @return void
 	 */
 	public function test_get_formatted_datetime_returns_empty_for_unparsable_value(): void {
 		$event_id = $this->mock->post( array( 'post_type' => Event::POST_TYPE ) )->get()->ID;
 
-		// Validates as `Y-m-d H:i:s` but has an out-of-range day and hour, so strtotime() rejects it.
+		// Written straight to meta, past `save_datetimes()`.
 		update_post_meta( $event_id, 'gatherpress_datetime_start_gmt', '2030-06-31 25:00:00' );
+
+		$this->assertSame(
+			'',
+			( new Event( $event_id ) )->get_saved_datetime()['datetime_start_gmt'],
+			'Failed to assert an overflowing saved datetime is treated as missing.'
+		);
 
 		$formatted = 0;
 		$counter   = static function ( $format ) use ( &$formatted ) {
@@ -2097,19 +2128,24 @@ class Test_Event extends Base {
 
 		add_filter( 'gatherpress_datetime_format', $counter );
 
-		$result = ( new Event( $event_id ) )->get_formatted_datetime( 'Y-m-d', 'start', false );
+		// strtotime() rejects the out-of-range day and hour.
+		$result = Current::get_instance()->with_fields(
+			$event_id,
+			$this->overflowing_occurrence( '20300630T190000' ),
+			static fn(): string => ( new Event( $event_id ) )->get_formatted_datetime( 'Y-m-d', 'start', false )
+		);
 
 		remove_filter( 'gatherpress_datetime_format', $counter );
 
 		$this->assertSame(
 			'',
 			$result,
-			'Failed to assert an unparsable stored datetime reports no datetime at all.'
+			'Failed to assert an unparsable datetime reports no datetime at all.'
 		);
 		$this->assertSame(
 			0,
 			$formatted,
-			'Failed to assert an unparsable stored datetime bails before the datetime format filter runs.'
+			'Failed to assert an unparsable datetime bails before the datetime format filter runs.'
 		);
 	}
 
@@ -2173,6 +2209,8 @@ class Test_Event extends Base {
 	 * filter path, the GMT path, and the unparsable-datetime bail path.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the unparsable datetime from an occurrence, since a saved one that overflows is treated
+	 *               as missing.
 	 * @covers ::format_datetime
 	 *
 	 * @return void
@@ -2232,12 +2270,7 @@ class Test_Event extends Base {
 			'Failed to assert format_datetime returns a GMT timestamp.'
 		);
 
-		// Unparsable stored datetime bails before the filter runs.
-		update_post_meta( $event_id, 'gatherpress_datetime_start_gmt', '2030-06-31 25:00:00' );
-
-		// New instance so it reads the updated meta instead of the cached datetimes.
-		$event = new Event( $event_id );
-
+		// An unparsable occurrence datetime bails before the filter runs.
 		$formatted = 0;
 		$counter   = static function ( $format ) use ( &$formatted ) {
 			++$formatted;
@@ -2247,10 +2280,14 @@ class Test_Event extends Base {
 		add_filter( 'gatherpress_datetime_format', $counter );
 
 		try {
-			$result = Utility::invoke_hidden_method(
-				$event,
-				'format_datetime',
-				array( 'Y-m-d', 'start', false, true )
+			$result = Current::get_instance()->with_fields(
+				$event_id,
+				$this->overflowing_occurrence( '20300630T190000' ),
+				static fn(): string => Utility::invoke_hidden_method(
+					$event,
+					'format_datetime',
+					array( 'Y-m-d', 'start', false, true )
+				)
 			);
 		} finally {
 			remove_filter( 'gatherpress_datetime_format', $counter );
@@ -2259,12 +2296,12 @@ class Test_Event extends Base {
 		$this->assertSame(
 			'',
 			$result,
-			'Failed to assert an unparsable stored datetime reports no datetime at all.'
+			'Failed to assert an unparsable datetime reports no datetime at all.'
 		);
 		$this->assertSame(
 			0,
 			$formatted,
-			'Failed to assert an unparsable stored datetime bails before the format filter runs.'
+			'Failed to assert an unparsable datetime bails before the format filter runs.'
 		);
 	}
 
@@ -3217,28 +3254,28 @@ class Test_Event extends Base {
 	/**
 	 * An overflowing datetime renders nothing rather than dying.
 	 *
-	 * `Validate::datetime()` accepts what `DateTime::createFromFormat()`
-	 * accepts, which is wider than a real date, so a value like June 31st at
-	 * 25:00 survives `get_datetime()`. Constructing a date from it throws.
+	 * Saved dates go through `Validate::datetime()`, but an occurrence's
+	 * fields don't, so a value like June 31st at 25:00 can reach
+	 * `get_datetime()` that way. Constructing a date from it throws.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the value from an occurrence, since a saved one that overflows is treated as missing.
 	 *
 	 * @covers ::get_formatted_all_day
 	 *
 	 * @return void
 	 */
 	public function test_get_formatted_all_day_with_an_overflowing_datetime(): void {
-		$post = $this->mock->post( array( 'post_type' => 'gatherpress_event' ) )->get();
+		$post_id = $this->mock->post( array( 'post_type' => 'gatherpress_event' ) )->get()->ID;
 
-		update_post_meta( $post->ID, 'gatherpress_is_all_day', true );
-
-		// Written straight to meta: `save_datetimes()` would convert it, and
-		// the point is what happens to a value that never went through it.
-		update_post_meta( $post->ID, 'gatherpress_datetime_start', '2030-06-31 25:00:00' );
-
+		// A recurrence ID without a time makes the occurrence all day.
 		$this->assertSame(
 			'',
-			( new Event( $post->ID ) )->get_formatted_datetime( 'F j, Y', 'start' ),
+			Current::get_instance()->with_fields(
+				$post_id,
+				$this->overflowing_occurrence( '20300630' ),
+				static fn(): string => ( new Event( $post_id ) )->get_formatted_datetime( 'F j, Y', 'start' )
+			),
 			'Failed to assert an overflowing datetime renders nothing.'
 		);
 	}

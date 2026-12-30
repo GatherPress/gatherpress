@@ -626,11 +626,11 @@ class Event {
 			: 'GMT+0000';
 		$tz   = new DateTimeZone( $zone );
 
-		// `Validate::datetime()` accepts what `DateTime::createFromFormat()`
-		// accepts, which is wider than this: an overflowing value like
-		// '2030-06-31 25:00:00' is stored and read back, and constructing a
-		// date from it throws. Report no datetime rather than dying, matching
-		// what the timed path does with the same value.
+		// Saved dates go through `Validate::datetime()`, but a current
+		// occurrence's fields don't, and constructing a date from an
+		// overflowing value like '2030-06-31 25:00:00' throws. Report no
+		// datetime rather than dying, matching what the timed path does with
+		// the same value.
 		$parsed = date_create( $date, $tz );
 
 		if ( false === $parsed ) {
@@ -839,10 +839,10 @@ class Event {
 		if ( ! empty( $date ) ) {
 			$ts = strtotime( $date );
 
-			// Validate::datetime() accepts what DateTime::createFromFormat() accepts,
-			// which is wider than strtotime(): an overflowing value like
-			// '2030-06-31 25:00:00' passes validation and still has no timestamp to
-			// format, so report no datetime rather than falling back to the epoch.
+			// Saved dates go through Validate::datetime(), but a current occurrence's
+			// fields don't: an overflowing value like '2030-06-31 25:00:00' has no
+			// timestamp to format, so report no datetime rather than falling back to
+			// the epoch.
 			if ( false === $ts ) {
 				return '';
 			}

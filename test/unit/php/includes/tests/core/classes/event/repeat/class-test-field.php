@@ -1309,6 +1309,39 @@ class Test_Field extends Base {
 	}
 
 	/**
+	 * An impossible date, in the request or already saved, is refused, not an error page.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 *
+	 * @return void
+	 */
+	public function test_overflowing_date(): void {
+		$post_id = $this->event();
+		$repeat  = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
+		$message = 'The event needs a valid date and timezone before it can repeat.';
+		$sent    = $this->save(
+			$post_id,
+			array(
+				'meta'              => array( 'gatherpress_datetime' => $this->datetime_json( '2026-13-45', '10:00:00' ) ),
+				Repeat_Field::FIELD => $repeat,
+			)
+		);
+
+		// Saved by a request without the field, which the planner never sees.
+		update_post_meta( $post_id, 'gatherpress_datetime', $this->datetime_json( '2027-02-31' ) );
+
+		$saved = $this->save( $post_id, array( Repeat_Field::FIELD => $repeat ) );
+
+		foreach ( array( $sent, $saved ) as $response ) {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
+			$this->assertSame( $message, $response->get_data()['message'] );
+		}
+	}
+
+	/**
 	 * A scheduled change is kept through an edit to the current pattern, unless the request drops it.
 	 *
 	 * @since TBD

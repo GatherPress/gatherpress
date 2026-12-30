@@ -171,6 +171,43 @@ class Test_Preview extends Base {
 	}
 
 	/**
+	 * An impossible date, sent or already saved, is refused with a message, not a server error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preview
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 *
+	 * @return void
+	 */
+	public function test_overflowing_date_is_refused(): void {
+		$post_id = $this->series();
+		$message = 'The event needs a valid date and timezone before it can repeat.';
+		$json    = static fn( string $date ): string => (string) wp_json_encode(
+			array(
+				'dateTimeStart' => "{$date} 10:00:00",
+				'dateTimeEnd'   => "{$date} 12:00:00",
+				'timezone'      => 'UTC',
+			)
+		);
+		$sent    = $this->preview(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			array( 'gatherpress_datetime' => $json( '2026-13-45' ) )
+		);
+
+		update_post_meta( $post_id, 'gatherpress_datetime', $json( '2027-02-31' ) );
+
+		$saved = $this->preview( $post_id, array( 'pattern' => $this->weekly() ) );
+
+		foreach ( array( $sent, $saved ) as $response ) {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
+			$this->assertSame( $message, $response->get_data()['message'] );
+		}
+	}
+
+	/**
 	 * A value the field's schema refuses, as a save would, isn't previewed.
 	 *
 	 * @since TBD
