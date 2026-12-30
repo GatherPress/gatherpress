@@ -11,7 +11,6 @@ namespace GatherPress\Core\Event\Repeat;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -161,7 +160,7 @@ final class Rule {
 	 * @param bool                   $is_all_day Whether each occurrence lasts all day.
 	 * @param string[]               $times      The local times of day, as `H:i`.
 	 * @param DateTimeZone           $timezone   The timezone the dates and times are in.
-	 * @param int                    $duration   Minutes, or whole days of 1440 minutes when all day.
+	 * @param int                    $duration   Minutes by the clock, or whole days of 1440 minutes when all day.
 	 * @param string                 $change_id  The schedule change that created the rule.
 	 * @param int                    $venue      The ID of the venue term its occurrences are at, or 0 for the event's
 	 *                                           venue.
@@ -748,12 +747,10 @@ final class Rule {
 
 		foreach ( $this->times as $time ) {
 			// Built from the local date and time, so PHP moves a time in a
-			// spring-forward gap to after it and picks the first of a repeated hour.
-			// Adding an interval counts elapsed time across a clock change, where
-			// modify() would count wall-clock minutes. A spring-forward gap can
-			// put two showtimes at one instant with one ID; it is kept once below.
+			// spring-forward gap to after it and picks one of a repeated hour's two, by the timezone.
+			// A gap can put two showtimes at one instant with one ID; it is kept once below.
 			$start         = new DateTimeImmutable( $day . ' ' . $time, $this->timezone );
-			$end           = $start->add( new DateInterval( sprintf( 'PT%dM', $this->duration ) ) );
+			$end           = Clock::add_minutes( $start, $this->duration );
 			$recurrence_id = Occurrences::recurrence_id( $start );
 			$occurrences[] = new Occurrence( $post_id, $recurrence_id, $start, $end, false, $status, $this->venue );
 		}
@@ -784,8 +781,8 @@ final class Rule {
 	/**
 	 * How many days back an occurrence still running can have started.
 	 *
-	 * A timed occurrence's end counts elapsed time, so a clock change can push
-	 * it a day past what its duration in days suggests.
+	 * A clock change can move a timed occurrence past midnight, a day further
+	 * than its duration in days suggests.
 	 *
 	 * @since TBD
 	 *

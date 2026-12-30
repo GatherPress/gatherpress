@@ -1062,6 +1062,38 @@ class Test_Rules extends Base {
 	}
 
 	/**
+	 * A saved date that a clock change makes longer or shorter keeps its end time as a rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::seed
+	 *
+	 * @return void
+	 */
+	public function test_seed_counts_by_the_clock(): void {
+		// Clocks in New York go forward on March 10, 2030, and back on November 3.
+		$nights = array(
+			'2030-03-09' => '2030-03-10',
+			'2030-11-02' => '2030-11-03',
+		);
+
+		foreach ( $nights as $evening => $morning ) {
+			$post_id = $this->event( 'publish' );
+
+			$this->save_dates( $post_id, $evening . ' 22:00:00', $morning . ' 04:00:00' );
+
+			$rule = Utility::invoke_hidden_method( ( new Event( $post_id ) )->rules(), 'seed', array( 'change' ) )[0];
+
+			$this->assertSame( 'America/New_York', $rule->timezone->getName() );
+			$this->assertSame( 360, $rule->duration, $evening );
+			$this->assertSame(
+				$morning . ' 04:00:00',
+				$rule->first_occurrence( $post_id, 'publish' )->end->format( Event::DATETIME_FORMAT )
+			);
+		}
+	}
+
+	/**
 	 * The rows a change would leave are its first problem when the new rows or the kept rules can't be built.
 	 *
 	 * @since TBD

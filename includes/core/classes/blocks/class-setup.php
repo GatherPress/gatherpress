@@ -115,6 +115,7 @@ final class Setup {
 		Modal::get_instance();
 		Modal_Manager::get_instance();
 		Online_Event::get_instance();
+		Post_Template::get_instance();
 		Rsvp::get_instance();
 		Rsvp_Form::get_instance();
 		Rsvp_Response::get_instance();

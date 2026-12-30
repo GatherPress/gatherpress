@@ -1161,6 +1161,34 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 
+	test( 'every occurrence ends at the same time when the clocks change during the first', async ( { browser } ) => {
+		// The night clocks in New York go forward: into the second Sunday of March.
+		const year = new Date().getUTCFullYear() + 1;
+		const sunday = 14 - ( ( new Date( Date.UTC( year, 2, 1 ) ).getUTCDay() + 6 ) % 7 );
+		const day = ( date ) => new Date( Date.UTC( year, 2, date ) ).toISOString().slice( 0, 10 );
+		const key = ( date ) => `${ day( date ).replaceAll( '-', '' ) }T220000`;
+
+		await seed( [], {
+			weekdays: [ 'SA' ],
+			dates: { start: `${ day( sunday - 1 ) } 22:00:00`, end: `${ day( sunday ) } 04:00:00` },
+		} );
+
+		const slug = event.title.toLowerCase().replaceAll( ' ', '-' );
+		const visitor = await view( browser, `/event/${ slug }/${ key( sunday - 1 ) }/` );
+
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+		await visitor.goto( `/event/${ slug }/${ key( sunday + 6 ) }/` );
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+
+		// Calendars get the usual six hours for the series, and five for that night.
+		const response = await visitor.request.get( new URL( '../ical/', visitor.url() ).href );
+		const [ , series, night ] = ( await response.text() ).split( 'BEGIN:VEVENT' );
+
+		expect( series ).toContain( 'DURATION:PT21600S' );
+		expect( night ).toContain( 'DURATION:PT18000S' );
+		expect( night ).toContain( `RECURRENCE-ID;TZID=America/New_York:${ key( sunday - 1 ) }` );
+	} );
+
 	test( "a visitor's calendar gets the whole series, or the one occurrence they download", async ( { page, browser } ) => {
 		await seed();
 
@@ -1385,5 +1413,66 @@ test.describe( 'Recurring events', () => {
 		await repeatOn( [ 'MO', 'TH' ] );
 		await visitor.reload();
 		await expect( entries ).toHaveText( [ event.title, other.title ] );
+	} );
+
+	test( 'a visitor pages through an event list, and each occurrence keeps its own RSVP count (#3239)', async ( { browser } ) => {
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Ben', 7 ],
+			[ 'Ann', 14 ],
+			[ 'Ben', 14 ],
+			[ 'Cal', 14 ],
+		] );
+
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			enhancedPagination: true,
+			query: {
+				perPage: 2,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:gatherpress/event-date /-->
+<!-- wp:gatherpress/rsvp-count /-->
+<!-- /wp:post-template -->
+<!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination -->
+</div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+		const expectCounts = async ( rows ) => {
+			await expect( entries ).toHaveCount( rows.length );
+
+			for ( const [ index, [ offset, count ] ] of rows.entries() ) {
+				await expect( entries.nth( index ) ).toContainText( label( offset ) );
+				await expect( entries.nth( index ).locator( '.wp-block-gatherpress-rsvp-count' ) ).toHaveText( count );
+			}
+		};
+		const firstPage = [ [ 0, /^\s*1 attendee\s*$/i ], [ 7, /^\s*2 attendees\s*$/i ] ];
+		const secondPage = [ [ 14, /^\s*3 attendees\s*$/i ], [ 21, /^\s*0 attendees\s*$/i ] ];
+
+		await expectCounts( firstPage );
+		// Gone after a full page load, which would show the right counts anyway.
+		await visitor.evaluate( () => {
+			window.gatherpressSamePage = true;
+		} );
+
+		await visitor.getByRole( 'link', { name: 'Next Page' } ).click();
+		await expectCounts( secondPage );
+		await visitor.getByRole( 'link', { name: 'Previous Page' } ).click();
+		await expectCounts( firstPage );
+		expect( await visitor.evaluate( () => window.gatherpressSamePage ) ).toBe( true );
 	} );
 } );

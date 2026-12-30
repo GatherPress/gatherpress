@@ -37,7 +37,7 @@ final class Schedule_Change_Job {
 	 *
 	 * @var string
 	 */
-	const HOOK = 'gatherpress_finish_schedule_change';
+	const HOOK = 'gatherpress_rsvp_schedule_change_finish';
 
 	/**
 	 * How long after a request starts on the RSVPs the job checks that it finished, in seconds.
