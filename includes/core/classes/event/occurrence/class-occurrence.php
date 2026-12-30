@@ -106,6 +106,56 @@ final class Occurrence {
 	}
 
 	/**
+	 * The occurrence at the dates its override sets.
+	 *
+	 * A schedule change can turn all day on or off for an occurrence that
+	 * already moved. All day, it lasts the whole of the days it moved to.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $dates The local `start` and `end`, as `Move::own()` gives them.
+	 * @phpstan-param array{start: string, end: string} $dates
+	 *
+	 * @return self The occurrence, with its recurrence ID, at its new dates.
+	 */
+	public function moved_to( array $dates ): self {
+		$timezone = $this->start->getTimezone();
+		$start    = new DateTimeImmutable( $dates['start'], $timezone );
+		$end      = new DateTimeImmutable( $dates['end'], $timezone );
+
+		return $this->is_all_day
+			? $this->with_dates( $start->setTime( 0, 0 ), $end->setTime( 23, 59, 59 ) )
+			: $this->with_dates( $start, $end );
+	}
+
+	/**
+	 * Whether another occurrence starts and ends at the same moments.
+	 *
+	 * @since TBD
+	 *
+	 * @param Occurrence $other The other occurrence.
+	 *
+	 * @return bool True when it does.
+	 */
+	public function is_same_time( Occurrence $other ): bool {
+		return $this->start->getTimestamp() === $other->start->getTimestamp()
+			&& $this->end->getTimestamp() === $other->end->getTimestamp();
+	}
+
+	/**
+	 * Whether anyone is still going to the occurrence, so a move of it is worth telling.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True unless it or its event is canceled, or it has ended.
+	 */
+	public function is_still_attended(): bool {
+		return ! $this->is_canceled()
+			&& $this->end->getTimestamp() > time()
+			&& Event_Status::STATUS_CANCELED !== Status::of_series( $this->series_post_id );
+	}
+
+	/**
 	 * The occurrence's start, as the event's date blocks show it.
 	 *
 	 * GatherPress's date format, then its time format unless the occurrence

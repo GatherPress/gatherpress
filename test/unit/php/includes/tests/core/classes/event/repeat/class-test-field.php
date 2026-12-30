@@ -3893,8 +3893,7 @@ class Test_Field extends Base {
 		$override = get_post( Overrides::get_instance()->save( $post_id, '20990119T190000' ) );
 		$last_end = function ( string $day ) use ( $override, $post_id ): string {
 			$this->assertTrue(
-				Move::set(
-					$override,
+				( new Move( $override ) )->set(
 					array(
 						'start' => "{$day} 19:00:00",
 						'end'   => "{$day} 20:00:00",

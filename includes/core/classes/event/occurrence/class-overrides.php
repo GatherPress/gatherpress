@@ -1008,7 +1008,7 @@ final class Overrides {
 			$this->carrying = $was_carrying;
 		}
 
-		Permalink::carry( $post_id, $map );
+		( new Permalink( new Event( $post_id ) ) )->carry( $map );
 
 		return true;
 	}
@@ -1123,7 +1123,7 @@ final class Overrides {
 		$key        = (string) $query->get( Pages::QUERY_VAR );
 		$event      = new Event( $post->ID );
 		$occurrence = '' !== $key
-			? Permalink::find( $event, $key )
+			? ( new Permalink( $event ) )->find( $key )
 			: ( get_post_meta( $post->ID, Rules::META_KEY, false ) ? $event->occurrences()->primary() : null );
 		$override   = $occurrence
 			? Current::get_instance()->with( $post->ID, $occurrence, fn(): ?WP_Post => $this->current( $post ) )

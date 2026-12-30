@@ -729,13 +729,36 @@ class Test_Pages extends Base {
 	}
 
 	/**
+	 * A URL key names a day only when its date and time are real ones.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::day_of
+	 *
+	 * @return void
+	 */
+	public function test_day_of(): void {
+		$day_of = static fn( string $key ): ?string => Utility::invoke_hidden_static_method(
+			Occurrence_Pages::class,
+			'day_of',
+			array( $key )
+		)?->format( 'Y-m-d H:i:s e' );
+
+		$this->assertSame( '2099-01-12 00:00:00 UTC', $day_of( '20990112' ) );
+		$this->assertSame( '2099-01-12 00:00:00 UTC', $day_of( '20990112T190000' ) );
+		$this->assertNull( $day_of( '20990230' ), 'A day that is not one.' );
+		$this->assertNull( $day_of( '20990112T996099' ), 'A time that is not one.' );
+		$this->assertNull( $day_of( 'soon' ), 'Not a key.' );
+	}
+
+	/**
 	 * A date-only URL, or a key whose time moved, goes to that day's date.
 	 *
 	 * @since TBD
 	 *
 	 * @covers ::resolve
 	 * @covers ::send_elsewhere
-	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
+	 * @covers ::day_of
 	 * @covers ::first_on
 	 * @covers ::redirect
 	 *
@@ -1181,7 +1204,7 @@ class Test_Pages extends Base {
 	 *
 	 * @covers ::send_elsewhere
 	 * @covers ::not_found
-	 * @covers \GatherPress\Core\Event\Occurrence\Permalink::day_of
+	 * @covers ::day_of
 	 *
 	 * @return void
 	 */
@@ -2208,8 +2231,7 @@ class Test_Pages extends Base {
 		$override = Occurrence_Overrides::get_instance()->save( $post_id, $key, $status );
 
 		$this->assertTrue(
-			Move::set(
-				get_post( $override ),
+			( new Move( get_post( $override ) ) )->set(
 				array(
 					'start' => "{$day} 19:00:00",
 					'end'   => "{$day} 20:00:00",
@@ -2224,7 +2246,7 @@ class Test_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::resolve
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::shown
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::shown
 	 * @covers ::moved_to
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::moved_from
 	 * @covers ::next_after
@@ -2296,7 +2318,7 @@ class Test_Pages extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Move::shown
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::shown
 	 *
 	 * @return void
 	 */

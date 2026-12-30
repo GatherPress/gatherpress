@@ -1278,7 +1278,7 @@ class Test_Rsvp extends Base {
 
 		update_option( 'gatherpress_settings', array( 'organizer' => wp_json_encode( $organizer ) ) );
 		Utility::set_and_get_hidden_property( Roles::get_instance(), 'user_roles', array() );
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		add_filter(
 			'gatherpress_sub_pages',
 			static function ( array $sub_pages ) use ( &$builds ): array {
@@ -1337,7 +1337,7 @@ class Test_Rsvp extends Base {
 		wp_delete_user( $user_id_2 );
 
 		// User will remain while cached until it expires.
-		Cache::delete( $post->ID );
+		( new Cache( $post->ID ) )->delete();
 
 		$responses = $rsvp->responses();
 
@@ -2163,7 +2163,7 @@ class Test_Rsvp extends Base {
 		$admin_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $admin_id );
 
-		Cache::delete( $event_id );
+		( new Cache( $event_id ) )->delete();
 		$privileged = ( new Rsvp( $event_id ) )->responses();
 
 		$this->assertTrue(
@@ -2176,7 +2176,7 @@ class Test_Rsvp extends Base {
 			'A privileged viewer sees the real identity behind an anonymous RSVP.'
 		);
 		$this->assertNull(
-			Cache::get( $event_id ),
+			( new Cache( $event_id ) )->get(),
 			'A privileged viewer must not populate the capability-agnostic cache.'
 		);
 
@@ -2191,7 +2191,7 @@ class Test_Rsvp extends Base {
 			'An anonymous RSVP is redacted for an unprivileged viewer.'
 		);
 
-		$cached = Cache::get( $event_id );
+		$cached = ( new Cache( $event_id ) )->get();
 		$this->assertIsArray( $cached, 'The public variant is cached for reuse.' );
 		$this->assertSame(
 			__( 'Anonymous', 'gatherpress' ),
@@ -2226,7 +2226,7 @@ class Test_Rsvp extends Base {
 			array( 'comment_ID' => $saved['comment_id'] )
 		);
 		clean_comment_cache( $saved['comment_id'] );
-		Cache::delete( $event_id );
+		( new Cache( $event_id ) )->delete();
 
 		$responses = ( new Rsvp( $event_id ) )->responses();
 		$record    = $responses['attending']['records'][0];
@@ -2237,7 +2237,7 @@ class Test_Rsvp extends Base {
 		$this->assertSame( 0, $record['user_id'] );
 
 		// What the visitor gets, and what is cached for the next one.
-		foreach ( array( $responses, Cache::get( $event_id ) ) as $shown ) {
+		foreach ( array( $responses, ( new Cache( $event_id ) )->get() ) as $shown ) {
 			$json = (string) wp_json_encode( $shown, JSON_UNESCAPED_SLASHES );
 
 			$this->assertStringContainsString( 'Anonymous', $json );

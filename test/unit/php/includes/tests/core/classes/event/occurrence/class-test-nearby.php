@@ -547,8 +547,7 @@ class Test_Nearby extends Base {
 			$override = Occurrence_Overrides::get_instance()->save( $post_id, $this->key( $day ) );
 
 			$this->assertTrue(
-				Move::set(
-					get_post( $override ),
+				( new Move( get_post( $override ) ) )->set(
 					array(
 						'start' => gmdate( 'Y-m-d 08:00:00', strtotime( $start ) ),
 						'end'   => gmdate( 'Y-m-d 08:00:00', strtotime( $end ) ),

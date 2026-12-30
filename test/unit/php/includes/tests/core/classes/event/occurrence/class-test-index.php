@@ -328,7 +328,7 @@ class Test_Index extends Base {
 	 * @return void
 	 */
 	protected function delete_from( int $post_id, DateTimeImmutable $from ): void {
-		Occurrence_Index_Rows::delete( $post_id, $from->setTimezone( new DateTimeZone( 'UTC' ) ) );
+		( new Occurrence_Index_Rows( $post_id ) )->delete( $from->setTimezone( new DateTimeZone( 'UTC' ) ) );
 	}
 
 	/**
@@ -2263,14 +2263,14 @@ class Test_Index extends Base {
 			'From today once indexed ahead.'
 		);
 
-		$this->assertTrue( Occurrence_Index_Rows::insert( array() ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->insert( array() ) );
 		$utc   = Utility::invoke_hidden_method( $index, 'utc', array( '2026-12-01 10:00:00' ) );
 		$later = $utc->modify( '+1 day' );
 
 		$this->assertSame( 'UTC', $utc->getTimezone()->getName() );
 		$this->assertSame(
 			$later,
-			Occurrence_Index_Rows::next_cursor( array(), $utc, $later ),
+			( new Occurrence_Index_Rows( $series ) )->next_cursor( array(), $utc, $later ),
 			'A short batch moves to the range end.'
 		);
 
@@ -2281,35 +2281,44 @@ class Test_Index extends Base {
 
 		$this->assertEquals(
 			$start,
-			Occurrence_Index_Rows::next_cursor( $full, $start->modify( '-1 day' ), $later ),
+			( new Occurrence_Index_Rows( $series ) )->next_cursor( $full, $start->modify( '-1 day' ), $later ),
 			'A full batch continues from its last occurrence.'
 		);
 		$end = $start->modify( '+1 day' );
 
 		$this->assertSame(
 			$end,
-			Occurrence_Index_Rows::next_cursor( $full, $start, $end ),
+			( new Occurrence_Index_Rows( $series ) )->next_cursor( $full, $start, $end ),
 			"A full batch that can't move forward moves to the range's end."
 		);
 
 		$index->delete( $series );
 		$this->assertTrue(
-			Occurrence_Index_Rows::insert_between( $event, $this->soon( 1 ), $this->soon( 9 ) )
+			( new Occurrence_Index_Rows( $series ) )->insert_between( $this->soon( 1 ), $this->soon( 9 ) )
 		);
 		$this->assertCount( 2, $this->keys( $series ), 'Two weekly occurrences in eight days.' );
 
+		$gone = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		wp_delete_post( $gone, true );
+		$this->assertTrue(
+			( new Occurrence_Index_Rows( $gone ) )->insert_between( $this->soon( 1 ), $this->soon( 9 ) ),
+			'An event that is gone has nothing to write.'
+		);
+		$this->assertSame( array(), $this->keys( $gone ) );
+
 		$index->delete( $series );
-		$this->assertTrue( Occurrence_Index_Rows::insert( array( $first ) ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->insert( array( $first ) ) );
 		$this->assertSame( array( $first->recurrence_id ), $this->keys( $series ), 'One row written.' );
 
-		$insert_rows = fn() => Occurrence_Index_Rows::insert( array( $first ) );
-		$delete_rows = fn() => Occurrence_Index_Rows::delete( $series );
+		$insert_rows = fn() => ( new Occurrence_Index_Rows( $series ) )->insert( array( $first ) );
+		$delete_rows = fn() => ( new Occurrence_Index_Rows( $series ) )->delete();
 		$rebuild     = fn() => Utility::invoke_hidden_method( $index, 'rebuild_rows', array( $series ) );
 
 		$this->assertFalse( $this->while_broken( 'INSERT IGNORE INTO', $insert_rows ), 'A failed insert.' );
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $delete_rows ), 'A failed delete.' );
 		$this->assertFalse( $this->while_broken( 'DELETE FROM', $rebuild ), 'A rebuild whose delete failed.' );
-		$this->assertTrue( Occurrence_Index_Rows::delete( $series ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->delete() );
 	}
 
 	/**

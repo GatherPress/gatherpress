@@ -63,14 +63,15 @@ class Test_Window_Date extends Base {
 
 		$this->assertSame(
 			'<p>Opens <b>December 6, 2098</b>, a 6th. [More info] &amp; [date]</p>',
-			Window_Date::fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>', $window )
+			( new Window_Date( $window ) )
+				->fill( '<p>Opens <b>[F j, Y g:i a]</b>, a [jS]. [More info] &amp; [date]</p>' )
 		);
 
 		$untouched = '<a href="?a[Y]=1" title="[Y]">Go</a><script>a[Y] = 1;</script><style>[Y]{}</style>';
 
-		$this->assertSame( $untouched, Window_Date::fill( $untouched, $window ) );
-		$this->assertSame( '<p>Soon</p>', Window_Date::fill( '<p>Soon</p>', $window ) );
-		$this->assertSame( '<p>[Y]</p>', Window_Date::fill( '<p>[Y]</p>', $this->create_window( '' ) ) );
+		$this->assertSame( $untouched, ( new Window_Date( $window ) )->fill( $untouched ) );
+		$this->assertSame( '<p>Soon</p>', ( new Window_Date( $window ) )->fill( '<p>Soon</p>' ) );
+		$this->assertSame( '<p>[Y]</p>', ( new Window_Date( $this->create_window( '' ) ) )->fill( '<p>[Y]</p>' ) );
 	}
 
 	/**
@@ -88,7 +89,7 @@ class Test_Window_Date extends Base {
 		$window   = $this->create_window( '2*1' );
 
 		$settings->set( 'show_viewer_timezone', true );
-		$output = Window_Date::fill( '<p>On [F j] at [g:i a].</p>', $window );
+		$output = ( new Window_Date( $window ) )->fill( '<p>On [F j] at [g:i a].</p>' );
 		$settings->set( 'show_viewer_timezone', false );
 
 		$this->assertStringStartsWith( '<p>On January 5 at <span data-wp-interactive="gatherpress"', $output );
@@ -135,7 +136,7 @@ class Test_Window_Date extends Base {
 	public function test_is_format( string $text, bool $expected ): void {
 		$this->assertSame(
 			$expected,
-			Utility::invoke_hidden_static_method( Window_Date::class, 'is_format', array( $text ) )
+			Utility::invoke_hidden_method( new Window_Date( $this->create_window( '' ) ), 'is_format', array( $text ) )
 		);
 	}
 
@@ -157,9 +158,8 @@ class Test_Window_Date extends Base {
 
 		$this->assertSame(
 			"<p>[Y/N]</p>{$notice}<div>2098<br></div><p>2098</p></div>{$other}[Y]</div><label>[no]</label>",
-			Window_Date::fill_notices(
-				"<p>[Y/N]</p>{$notice}<div>[Y]<br></div><p>[Y]</p></div>{$other}[Y]</div><label>[no]</label>",
-				$window
+			( new Window_Date( $window ) )->fill_notices(
+				"<p>[Y/N]</p>{$notice}<div>[Y]<br></div><p>[Y]</p></div>{$other}[Y]</div><label>[no]</label>"
 			)
 		);
 	}
@@ -174,16 +174,17 @@ class Test_Window_Date extends Base {
 	 * @return void
 	 */
 	public function test_track_notice(): void {
-		$tag    = new WP_HTML_Tag_Processor(
+		$tag         = new WP_HTML_Tag_Processor(
 			'<b></b><p data-gatherpress-rsvp-form-visibility="{&quot;whenNotOpenYet&quot;:&quot;show&quot;}">'
 				. 'a<p></p><br></p>'
 		);
-		$notice = array();
-		$depths = array();
+		$window_date = new Window_Date( $this->create_window( '' ) );
+		$notice      = array();
+		$depths      = array();
 
 		while ( $tag->next_token() ) {
-			$notice   = Utility::invoke_hidden_static_method(
-				Window_Date::class,
+			$notice   = Utility::invoke_hidden_method(
+				$window_date,
 				'track_notice',
 				array( $tag, $notice, 'whenNotOpenYet' )
 			);

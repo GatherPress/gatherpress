@@ -308,7 +308,7 @@ final class Rsvp_Form {
 			return $block_instance->replace_content( $block_content, $block_instance->get_window_markup( $window ) );
 		}
 
-		$block_content  = Window_Date::fill_notices( $block_content, $window );
+		$block_content  = ( new Window_Date( $window ) )->fill_notices( $block_content );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 

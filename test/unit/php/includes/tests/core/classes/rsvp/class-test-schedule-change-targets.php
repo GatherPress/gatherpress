@@ -315,7 +315,7 @@ class Test_Schedule_Change_Targets extends Base {
 			'end'   => '2099-01-29 20:00:00',
 		);
 
-		$this->assertTrue( Move::set( get_post( $override ), $dates ) );
+		$this->assertTrue( ( new Move( get_post( $override ) ) )->set( $dates ) );
 
 		$mondays    = new Targets( $post_id, array( $this->rule( '2099-01-19', 'FREQ=WEEKLY' ) ) );
 		$wednesdays = new Targets(

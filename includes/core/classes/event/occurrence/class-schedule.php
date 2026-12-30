@@ -63,7 +63,7 @@ final class Schedule {
 			$occurrence = $this->scheduled( strtoupper( (string) $key ) );
 
 			if ( $occurrence ) {
-				$moved[ $key ] = Move::apply( $occurrence, $move );
+				$moved[ $key ] = $occurrence->moved_to( $move );
 			}
 		}
 
