@@ -54,6 +54,23 @@ final class Setup {
 	public const NETWORK_ACTIVATION_SITE_LIMIT = 300;
 
 	/**
+	 * The recurring cron events, which are removed on deactivation.
+	 *
+	 * Each is scheduled again by the first page load after reactivation, so
+	 * an event that isn't scheduled on page load doesn't belong here.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	private const RECURRING_CRON_HOOKS = array(
+		Event\Scheduler::SWEEP_ACTION,
+		Event\Reminder::SWEEP_ACTION,
+		Occurrence_Index::CRON_ACTION,
+		Venue\Map\Cleanup::CRON_ACTION,
+	);
+
+	/**
 	 * Constructor for the Setup class.
 	 *
 	 * Initializes and sets up various components of the plugin. Once this
@@ -186,8 +203,8 @@ final class Setup {
 	 * This method handles the activation of the GatherPress plugin. If the plugin
 	 * is being activated network-wide in a multisite installation, it iterates
 	 * through each blog in the network and performs necessary setup actions
-	 * (creating tables). If not network-wide, it only performs the setup actions
-	 * for the current site.
+	 * (creating tables, and scheduling the jobs lost while the plugin was off).
+	 * If not network-wide, it only performs the setup actions for the current site.
 	 *
 	 * A network too large to set up in one web request isn't activated from
 	 * the browser: the network admin is told to use WP-CLI, and WordPress
@@ -195,6 +212,7 @@ final class Setup {
 	 *
 	 * @since 0.27.0
 	 * @since TBD    Sets up every site, not only the first 100, and refuses a network too large for the browser.
+	 * @since TBD    Schedules the jobs lost while the plugin was off again.
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -232,42 +250,92 @@ final class Setup {
 				);
 			}
 
-			// Get all sites in the network and activate plugin on each one.
-			$site_ids = get_sites(
-				array(
-					'fields'     => 'ids',
-					'number'     => 0, // All sites. The default stops at 100.
-					'network_id' => get_current_site()->id,
-				)
-			);
-
-			foreach ( array_values( $site_ids ) as $index => $site_id ) {
-				switch_to_blog( $site_id );
-				$this->create_tables();
-				restore_current_blog();
-
-				// Each site's options stay in memory otherwise, which adds up over thousands of sites from WP-CLI.
-				if ( 0 === ( $index + 1 ) % 100 && wp_cache_supports( 'flush_runtime' ) ) {
-					wp_cache_flush_runtime();
-				}
-			}
+			$this->for_each_site( $this->activate_site( ... ) );
 		} else {
-			$this->create_tables();
+			$this->activate_site();
+		}
+	}
+
+	/**
+	 * Set up the current site on activation.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function activate_site(): void {
+		$this->create_tables();
+
+		// After a time without the plugin, since WP-Cron drops a job that comes due meanwhile.
+		( new Event\Schedule_Jobs() )->resume();
+	}
+
+	/**
+	 * Run a callback on every site of the network.
+	 *
+	 * @since TBD
+	 *
+	 * @param callable $callback The callback, called without arguments while switched to each site.
+	 * @phpstan-param callable(): void $callback
+	 *
+	 * @return void
+	 */
+	private function for_each_site( callable $callback ): void {
+		$site_ids = get_sites(
+			array(
+				'fields'     => 'ids',
+				'number'     => 0, // All sites. The default stops at 100.
+				'network_id' => get_current_site()->id,
+			)
+		);
+
+		foreach ( array_values( $site_ids ) as $index => $site_id ) {
+			switch_to_blog( $site_id );
+			$callback();
+			restore_current_blog();
+
+			// Each site's options stay in memory otherwise, which adds up over thousands of sites from WP-CLI.
+			if ( 0 === ( $index + 1 ) % 100 && wp_cache_supports( 'flush_runtime' ) ) {
+				wp_cache_flush_runtime();
+			}
 		}
 	}
 
 	/**
 	 * Deactivate the GatherPress plugin.
 	 *
-	 * This method is called when deactivating the GatherPress plugin. It flushes the rewrite rules to ensure
-	 * proper functionality.
+	 * Flushes the rewrite rules, and removes the recurring cron events, on
+	 * every site when the plugin is deactivated network-wide. Single events
+	 * stay, since they run late if the plugin is back before WP-Cron gets to them.
 	 *
 	 * @since 0.27.0
+	 * @since TBD    Removes the recurring cron events.
+	 *
+	 * @param bool $network_wide Optional. Whether the plugin is being deactivated network-wide. Default false.
 	 *
 	 * @return void
 	 */
-	public function deactivate_gatherpress_plugin(): void {
+	public function deactivate_gatherpress_plugin( bool $network_wide = false ): void {
+		if ( is_multisite() && $network_wide ) {
+			$this->for_each_site( $this->unschedule_recurring_events( ... ) );
+		} else {
+			$this->unschedule_recurring_events();
+		}
+
 		flush_rewrite_rules();
+	}
+
+	/**
+	 * Remove the current site's recurring cron events.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function unschedule_recurring_events(): void {
+		foreach ( self::RECURRING_CRON_HOOKS as $hook ) {
+			wp_unschedule_hook( $hook );
+		}
 	}
 
 	/**

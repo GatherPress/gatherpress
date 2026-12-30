@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Deactivating GatherPress now removes its recurring scheduled tasks, on every site when it's deactivated for a network. Schedule-change work and emails that hadn't started when the plugin was turned off are picked up again when it's activated.

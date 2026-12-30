@@ -792,7 +792,7 @@ final class Schedule_Notifier {
 	 *
 	 * @return void
 	 */
-	protected function schedule( int $post_id ): void {
+	public function schedule( int $post_id ): void {
 		$time = time() + self::DELAY;
 
 		// Cleared first, since WordPress refuses a second one within ten minutes.

@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Schedule_Jobs;
 use GatherPress\Core\Event\Schedule_Notifier;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
@@ -136,6 +137,34 @@ class Test_Schedule_Notifier extends Base {
 			),
 			$instance
 		);
+	}
+
+	/**
+	 * Attendees still get their email when WP-Cron dropped the job while the plugin was off.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::notify
+	 * @covers ::schedule
+	 * @covers \GatherPress\Core\Event\Schedule_Jobs::resume
+	 *
+	 * @return void
+	 */
+	public function test_job_dropped_while_the_plugin_was_off(): void {
+		$post_id = $this->series();
+
+		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
+		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
+
+		// What WP-Cron does with a due job that no callback is loaded for.
+		wp_clear_scheduled_hook( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+		( new Schedule_Jobs() )->resume();
+
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'moved@example.test' ), $this->recipients() );
 	}
 
 	/**
