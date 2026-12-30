@@ -111,7 +111,7 @@ final class Timezone {
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
 		$changes = $moment->getTimezone()->getTransitions(
 			$moment->getTimestamp() - DAY_IN_SECONDS,
-			// PHP leaves out a change at the very end of the span in some timezones, such as Casablanca's.
+			// PHP leaves out a change at the very end of the span in some timezones, such as Gaza's.
 			$moment->getTimestamp() + 1
 		);
 		$changes = array_filter(
