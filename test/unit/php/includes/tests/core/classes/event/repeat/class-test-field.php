@@ -1190,8 +1190,8 @@ class Test_Field extends Base {
 			)
 		);
 
-		$time = static fn( string $shown ): string => Utility::invoke_hidden_static_method(
-			Timing::class,
+		$time = static fn( string $shown ): string => Utility::invoke_hidden_method(
+			new Timing( null ),
 			'time_of',
 			array( $rule, new DateTimeImmutable( '2030-03-10 ' . $shown, $rule->timezone ) )
 		);
@@ -1293,7 +1293,8 @@ class Test_Field extends Base {
 		// An event without dates has no first one.
 		$undated = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
 
-		$this->assertNull( Timing::saved_first( new Event( $undated ) ) );
+		$this->assertNull( ( new Timing( new Event( $undated ) ) )->saved_first() );
+		$this->assertNull( ( new Timing( null ) )->saved_first() );
 	}
 
 	/**

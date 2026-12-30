@@ -29,6 +29,15 @@ use GatherPress\Core\Validate;
 final class Timing {
 
 	/**
+	 * Class constructor.
+	 *
+	 * @since TBD
+	 *
+	 * @param Event|null $event The event, or null for one not created yet.
+	 */
+	public function __construct( private readonly ?Event $event ) {}
+
+	/**
 	 * The first date and time, and the length by the clock, that an event's dates give a rule.
 	 *
 	 * A time in the hour the clocks skip is saved as the time after it, so an event at 2:30 am shows
@@ -38,7 +47,6 @@ final class Timing {
 	 *
 	 * @since TBD
 	 *
-	 * @param int    $post_id    The event's post ID, or 0.
 	 * @param string $start      The local start, as `Y-m-d H:i:s`, also one the clocks skip.
 	 * @param string $end        The local end, as `Y-m-d H:i:s`.
 	 * @param string $timezone   The timezone.
@@ -48,25 +56,23 @@ final class Timing {
 	 *                                                        no hour, and the minutes, zero when the end is before
 	 *                                                        the start.
 	 */
-	public static function of_dates(
-		int $post_id,
+	public function of_dates(
 		string $start,
 		string $end,
 		string $timezone,
 		bool $is_all_day = false
 	): array {
-		$utc = new DateTimeZone( 'UTC' );
-		// Without a post, `Event` would read the global one.
-		$rules = $post_id && ! $is_all_day ? ( new Event( $post_id ) )->rules()->all() : array();
+		$utc   = new DateTimeZone( 'UTC' );
+		$rules = $this->event && ! $is_all_day ? $this->event->rules()->all() : array();
 
 		foreach ( $rules as $rule ) {
-			$first = $rule->first_occurrence( $post_id, Status::STATUS_SCHEDULED );
+			$first = $rule->first_occurrence( (int) ( $this->event->post->ID ?? 0 ), Status::STATUS_SCHEDULED );
 			$given = array( $first->start->format( Event::DATETIME_FORMAT ), $rule->timezone->getName() );
 
 			if ( ! $rule->is_all_day && array( $start, $timezone ) === $given ) {
 				return array(
 					'first'    => new DateTimeImmutable(
-						$rule->starts_on->format( Rule::DATE_FORMAT ) . ' ' . self::time_of( $rule, $first->start ),
+						$rule->starts_on->format( Rule::DATE_FORMAT ) . ' ' . $this->time_of( $rule, $first->start ),
 						$utc
 					),
 					// Another end changes the length, not the start.
@@ -84,23 +90,26 @@ final class Timing {
 	}
 
 	/**
-	 * The first date and time an event is saved with, as entered.
+	 * The first date and time the event is saved with, as entered.
 	 *
 	 * @since TBD
 	 *
-	 * @param Event $event The event.
-	 *
-	 * @return DateTimeImmutable|null The date and time, in UTC, or null for an event without dates.
+	 * @return DateTimeImmutable|null The date and time, in UTC, or null without saved dates.
 	 */
-	public static function saved_first( Event $event ): ?DateTimeImmutable {
-		$post_id  = (int) ( $event->post->ID ?? 0 );
-		$saved    = $event->get_saved_datetime();
-		$start    = $saved['datetime_start'];
-		$timezone = Utility::normalize_timezone_string( $event->get_timezone() );
+	public function saved_first(): ?DateTimeImmutable {
+		if ( ! $this->event ) {
+			return null;
+		}
+
+		$saved = $this->event->get_saved_datetime();
+		$start = $saved['datetime_start'];
 
 		if ( '' === $start ) {
 			return null;
 		}
+
+		$post_id  = (int) ( $this->event->post->ID ?? 0 );
+		$timezone = Utility::normalize_timezone_string( $this->event->get_timezone() );
 
 		// An event that doesn't repeat yet has its start as entered only in its meta.
 		$meta    = json_decode( (string) get_post_meta( $post_id, 'gatherpress_datetime', true ), true );
@@ -111,7 +120,7 @@ final class Timing {
 			$start = $shown->format( Event::DATETIME_FORMAT ) === $start ? $entered : $start;
 		}
 
-		return self::of_dates( $post_id, $start, $saved['datetime_end'], $timezone )['first'];
+		return $this->of_dates( $start, $saved['datetime_end'], $timezone )['first'];
 	}
 
 	/**
@@ -124,7 +133,7 @@ final class Timing {
 	 *
 	 * @return string The time, as `H:i`.
 	 */
-	private static function time_of( Rule $rule, DateTimeImmutable $start ): string {
+	private function time_of( Rule $rule, DateTimeImmutable $start ): string {
 		$day   = $rule->starts_on->format( Rule::DATE_FORMAT );
 		$times = array_filter(
 			$rule->times,

@@ -332,7 +332,7 @@ final class Planner {
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
 			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
-			$before  = $post_id ? Timing::saved_first( new Event( $post_id ) ) : null;
+			$before  = ( new Timing( $post_id ? new Event( $post_id ) : null ) )->saved_first();
 
 			// A day the pattern took from the first date moves with it.
 			if ( $before ) {
@@ -438,7 +438,7 @@ final class Planner {
 		DateTimeImmutable $from
 	): array|WP_Error {
 		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
-		$dates['anchor'] = Timing::saved_first( $event ) ?? $dates['first'];
+		$dates['anchor'] = ( new Timing( $event ) )->saved_first() ?? $dates['first'];
 
 		$groups    = $this->grouped( $event );
 		$current   = $groups['live'][0] ?? null;
@@ -889,7 +889,9 @@ final class Planner {
 		$end        = new DateTimeImmutable( $payload['end'], $zone );
 		$is_all_day = (bool) ( $meta['gatherpress_is_all_day']
 			?? get_post_meta( $post_id, 'gatherpress_is_all_day', true ) );
-		$timing     = Timing::of_dates( $post_id, $payload['start'], $payload['end'], $timezone, $is_all_day );
+		// Without a post, `Event` would read the global one.
+		$timing = ( new Timing( $post_id ? new Event( $post_id ) : null ) )
+			->of_dates( $payload['start'], $payload['end'], $timezone, $is_all_day );
 
 		return array(
 			'start'      => $start,

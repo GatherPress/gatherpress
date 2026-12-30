@@ -171,7 +171,8 @@ final class Series_Entry {
 			// covers an hour the clocks repeat, which makes one longer than its rule's length.
 			$until->modify( sprintf( '+1 day +%d minutes', $rule->duration ) )->getTimestamp()
 		);
-		$ids = array();
+		$timezone = new Timezone( $rule->timezone );
+		$ids      = array();
 
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
 		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $index => $change ) {
@@ -185,7 +186,7 @@ final class Series_Entry {
 
 				if (
 					$rule->duration * MINUTE_IN_SECONDS !== $seconds
-					|| Timezone::is_second_of_two( $occurrence->start )
+					|| $timezone->is_second_of_two( $occurrence->start )
 				) {
 					$ids[] = $occurrence->recurrence_id;
 				}
@@ -205,19 +206,18 @@ final class Series_Entry {
 	 * @return string[] The content lines.
 	 */
 	public function date_lines( array $excluded ): array {
-		$zone  = $this->rule->timezone;
-		$start = self::local( $this->rule, $this->starts_on, $this->time );
-		$lines = array(
-			Timezone::line( 'DTSTART', self::value( $this->starts_on, $this->time ), $zone ),
+		$timezone = new Timezone( $this->rule->timezone );
+		$start    = self::local( $this->rule, $this->starts_on, $this->time );
+		$lines    = array(
+			$timezone->line( 'DTSTART', self::value( $this->starts_on, $this->time ) ),
 			$this->rule->is_all_day
 				// The end is the day after the last.
-				? Timezone::line(
+				? $timezone->line(
 					'DTEND',
-					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' ),
-					$zone
+					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' )
 				)
 				// The length by the clock, which differs from the first occurrence's when a clock change is in it.
-				: Timezone::end_line(
+				: $timezone->end_line(
 					$start,
 					$start->add( new DateInterval( sprintf( 'PT%dM', $this->rule->duration ) ) )
 				),
@@ -227,7 +227,7 @@ final class Series_Entry {
 		if ( $excluded ) {
 			sort( $excluded );
 
-			$lines[] = Timezone::line( 'EXDATE', implode( ',', $excluded ), $zone );
+			$lines[] = $timezone->line( 'EXDATE', implode( ',', $excluded ) );
 		}
 
 		return $lines;
