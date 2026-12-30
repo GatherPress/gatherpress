@@ -46,7 +46,7 @@ final class Waiting_List {
 	 * @since TBD
 	 * @var string
 	 */
-	public const RETRY_ACTION = 'gatherpress_process_waiting_list';
+	public const RETRY_ACTION = 'gatherpress_rsvp_waiting_list_process';
 
 	/**
 	 * How many times a busy waiting list is tried again, so a site whose database refuses locks doesn't retry forever.

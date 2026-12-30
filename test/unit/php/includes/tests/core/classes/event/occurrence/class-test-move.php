@@ -439,7 +439,7 @@ class Test_Move extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 *
 	 * @return void
 	 */

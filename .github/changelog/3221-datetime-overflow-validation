@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A repeating event with an impossible date or time, such as month 13 or February 31, now gets a message when it's previewed or saved, instead of a server error or a silently moved date.

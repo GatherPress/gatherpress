@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: When the dates of one event can't be stored for event lists, other repeating events no longer disappear from upcoming lists, and the event is tried again on its own.

@@ -4,6 +4,7 @@ const { expectSentConfig } = require( '../helpers/config' );
 const { createPerson, openAs } = require( '../helpers/people' );
 const { attend: rsvpFor, deleteEvent, scheduleDay, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
+const { setIndexFailure } = require( '../helpers/rsvp-failure' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
 const { createVenue, getCalendarLocation, VENUE_BLOCK } = require( '../helpers/venue' );
 const {
@@ -1160,6 +1161,34 @@ test.describe( 'Recurring events', () => {
 		await expect( visitor ).toHaveURL( occurrenceUrl( 7 ) );
 	} );
 
+	test( 'every occurrence ends at the same time when the clocks change during the first', async ( { browser } ) => {
+		// The night clocks in New York go forward: into the second Sunday of March.
+		const year = new Date().getUTCFullYear() + 1;
+		const sunday = 14 - ( ( new Date( Date.UTC( year, 2, 1 ) ).getUTCDay() + 6 ) % 7 );
+		const day = ( date ) => new Date( Date.UTC( year, 2, date ) ).toISOString().slice( 0, 10 );
+		const key = ( date ) => `${ day( date ).replaceAll( '-', '' ) }T220000`;
+
+		await seed( [], {
+			weekdays: [ 'SA' ],
+			dates: { start: `${ day( sunday - 1 ) } 22:00:00`, end: `${ day( sunday ) } 04:00:00` },
+		} );
+
+		const slug = event.title.toLowerCase().replaceAll( ' ', '-' );
+		const visitor = await view( browser, `/event/${ slug }/${ key( sunday - 1 ) }/` );
+
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+		await visitor.goto( `/event/${ slug }/${ key( sunday + 6 ) }/` );
+		await expect( eventDate( visitor ) ).toContainText( '4:00 am' );
+
+		// Calendars get the usual six hours for the series, and five for that night.
+		const response = await visitor.request.get( new URL( '../ical/', visitor.url() ).href );
+		const [ , series, night ] = ( await response.text() ).split( 'BEGIN:VEVENT' );
+
+		expect( series ).toContain( 'DURATION:PT21600S' );
+		expect( night ).toContain( 'DURATION:PT18000S' );
+		expect( night ).toContain( `RECURRENCE-ID;TZID=America/New_York:${ key( sunday - 1 ) }` );
+	} );
+
 	test( "a visitor's calendar gets the whole series, or the one occurrence they download", async ( { page, browser } ) => {
 		await seed();
 
@@ -1333,5 +1362,117 @@ test.describe( 'Recurring events', () => {
 		await visitor.reload();
 		await expect( entries ).toHaveCount( 1 );
 		await expect( entries ).toContainText( label( 0 ) );
+	} );
+
+	test( "a series under way stays in an upcoming list when another event's dates can't be stored (#3189)", async ( { browser } ) => {
+		await seed( [], { first: -42 } );
+		other = await seedEvent( requestUtils, 'Chess club', [], { content, first: -42 } );
+
+		const listOf = ( { title } ) =>
+			`<!-- wp:query ${ JSON.stringify( {
+				queryId: 1,
+				namespace: 'gatherpress-event-query',
+				query: {
+					perPage: 1,
+					postType: 'gatherpress_event',
+					gatherpress_event_query: 'upcoming',
+					include_unfinished: 1,
+					order: 'asc',
+					orderBy: 'datetime',
+					inherit: false,
+					search: title,
+				},
+			} ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:post-title /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`;
+		const repeatOn = ( weekdays ) =>
+			requestUtils.rest( {
+				path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+				method: 'POST',
+				data: { gatherpress_repeat: { pattern: { frequency: 'WEEKLY', interval: 1, weekdays } } },
+			} );
+
+		pageId = await createPage( `${ listOf( event ) }${ listOf( other ) }` );
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+
+		await expect( entries ).toHaveText( [ event.title, other.title ] );
+
+		await setIndexFailure( requestUtils, true );
+
+		try {
+			await repeatOn( [ 'MO', 'WE' ] );
+			await visitor.reload();
+			await expect( entries.filter( { hasText: other.title } ) ).toHaveCount( 1 );
+		} finally {
+			await setIndexFailure( requestUtils, false );
+		}
+
+		// Saved again once it works, the event is back too.
+		await repeatOn( [ 'MO', 'TH' ] );
+		await visitor.reload();
+		await expect( entries ).toHaveText( [ event.title, other.title ] );
+	} );
+
+	test( 'a visitor pages through an event list, and each occurrence keeps its own RSVP count (#3239)', async ( { browser } ) => {
+		await seed( [
+			[ 'Ann', 0 ],
+			[ 'Ann', 7 ],
+			[ 'Ben', 7 ],
+			[ 'Ann', 14 ],
+			[ 'Ben', 14 ],
+			[ 'Cal', 14 ],
+		] );
+
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			enhancedPagination: true,
+			query: {
+				perPage: 2,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:gatherpress/event-date /-->
+<!-- wp:gatherpress/rsvp-count /-->
+<!-- /wp:post-template -->
+<!-- wp:query-pagination --><!-- wp:query-pagination-previous /--><!-- wp:query-pagination-next /--><!-- /wp:query-pagination -->
+</div><!-- /wp:query -->`,
+		);
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entries = visitor.locator( '.wp-block-post-template > li' );
+		const expectCounts = async ( rows ) => {
+			await expect( entries ).toHaveCount( rows.length );
+
+			for ( const [ index, [ offset, count ] ] of rows.entries() ) {
+				await expect( entries.nth( index ) ).toContainText( label( offset ) );
+				await expect( entries.nth( index ).locator( '.wp-block-gatherpress-rsvp-count' ) ).toHaveText( count );
+			}
+		};
+		const firstPage = [ [ 0, /^\s*1 attendee\s*$/i ], [ 7, /^\s*2 attendees\s*$/i ] ];
+		const secondPage = [ [ 14, /^\s*3 attendees\s*$/i ], [ 21, /^\s*0 attendees\s*$/i ] ];
+
+		await expectCounts( firstPage );
+		// Gone after a full page load, which would show the right counts anyway.
+		await visitor.evaluate( () => {
+			window.gatherpressSamePage = true;
+		} );
+
+		await visitor.getByRole( 'link', { name: 'Next Page' } ).click();
+		await expectCounts( secondPage );
+		await visitor.getByRole( 'link', { name: 'Previous Page' } ).click();
+		await expectCounts( firstPage );
+		expect( await visitor.evaluate( () => window.gatherpressSamePage ) ).toBe( true );
 	} );
 } );

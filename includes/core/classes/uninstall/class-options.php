@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Settings;
@@ -73,6 +74,7 @@ final class Options extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::EXTEND_OPTION );
+		Index_Retries::clear();
 		delete_option( Rewrite_Rules::HASH_OPTION );
 	}
 

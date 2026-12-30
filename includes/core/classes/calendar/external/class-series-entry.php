@@ -15,6 +15,7 @@ use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rule;
 
@@ -145,6 +146,49 @@ final class Series_Entry {
 	}
 
 	/**
+	 * The recurrence IDs of the rule's occurrences that a clock change makes longer or shorter.
+	 *
+	 * Calendars give each date of a repeating entry the same length, so an
+	 * event from 10:00 pm to 4:00 am would end an hour off on the night the clocks
+	 * change. Looks as far ahead as the occurrence index, and at least a year from the rule's start.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] The recurrence IDs, none for an all-day rule, which has no times.
+	 */
+	public function uneven_ids(): array {
+		$rule = $this->rule;
+
+		if ( $rule->is_all_day ) {
+			return array();
+		}
+
+		$until   = max( Occurrence_Index::get_instance()->horizon(), $rule->starts_on->modify( '+1 year' ) );
+		$changes = $rule->timezone->getTransitions(
+			$rule->starts_on->modify( '-1 day' )->getTimestamp(),
+			// An occurrence that starts before the end of the span can cross a change after it. The day
+			// covers an hour the clocks repeat, which makes one longer than its rule's length.
+			$until->modify( sprintf( '+1 day +%d minutes', $rule->duration ) )->getTimestamp()
+		);
+		$ids = array();
+
+		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
+		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $change ) {
+			$moment = new DateTimeImmutable( '@' . $change['ts'] );
+
+			foreach ( $rule->occurrences( $moment, $moment->modify( '+1 second' ), 0, '' ) as $occurrence ) {
+				$seconds = $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp();
+
+				if ( $rule->duration * MINUTE_IN_SECONDS !== $seconds ) {
+					$ids[] = $occurrence->recurrence_id;
+				}
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
 	 * The date lines of a repeating entry: its first start and end, its rule, and the dates left out of it.
 	 *
 	 * @since TBD
@@ -165,6 +209,7 @@ final class Series_Entry {
 					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' ),
 					$zone
 				)
+				// The length by the clock, which differs from the first occurrence's when a clock change is in it.
 				: Timezone::end_line(
 					$start,
 					$start->add( new DateInterval( sprintf( 'PT%dM', $this->rule->duration ) ) )

@@ -1188,7 +1188,7 @@ class Test_Map extends Base {
 
 		// Built, so the loop can list each occurrence.
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		Occurrence_Index::get_instance()->maybe_install();
+		Occurrence_Index::get_instance()->run_build();
 
 		$this->assertTrue( Occurrence_Index::get_instance()->is_ready() );
 
@@ -1405,7 +1405,7 @@ class Test_Map extends Base {
 		);
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		Occurrence_Index::get_instance()->maybe_install();
+		Occurrence_Index::get_instance()->run_build();
 
 		$query = array(
 			'postType'                => 'gatherpress_event',
@@ -1540,6 +1540,7 @@ class Test_Map extends Base {
 
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
 		Occurrence_Index::get_instance()->maybe_install();
+		Occurrence_Index::get_instance()->run_build();
 
 		return $series;
 	}
