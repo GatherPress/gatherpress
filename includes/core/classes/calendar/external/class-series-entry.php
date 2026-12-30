@@ -146,17 +146,18 @@ final class Series_Entry {
 	}
 
 	/**
-	 * The recurrence IDs of the rule's occurrences that a clock change makes longer or shorter.
+	 * The recurrence IDs of the rule's occurrences that a clock change makes calendars show wrong.
 	 *
 	 * Calendars give each date of a repeating entry the same length, so an
 	 * event from 10:00 pm to 4:00 am would end an hour off on the night the clocks
-	 * change. Looks as far ahead as the occurrence index, and at least a year from the rule's start.
+	 * change. They also read a start the clocks show twice as the first of the two, and PHP picks the
+	 * second in some timezones, such as Berlin's. Looks as far ahead as the occurrence index, and at least a year from the rule's start.
 	 *
 	 * @since TBD
 	 *
 	 * @return string[] The recurrence IDs, none for an all-day rule, which has no times.
 	 */
-	public function uneven_ids(): array {
+	public function clock_change_ids(): array {
 		$rule = $this->rule;
 
 		if ( $rule->is_all_day ) {
@@ -173,13 +174,19 @@ final class Series_Entry {
 		$ids = array();
 
 		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
-		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $change ) {
+		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $index => $change ) {
 			$moment = new DateTimeImmutable( '@' . $change['ts'] );
+			// When the clocks go back, also those that start while they show the same times again.
+			$again = max( 1, $changes[ $index ]['offset'] - $change['offset'] );
+			$until = $moment->modify( sprintf( '+%d seconds', $again ) );
 
-			foreach ( $rule->occurrences( $moment, $moment->modify( '+1 second' ), 0, '' ) as $occurrence ) {
+			foreach ( $rule->occurrences( $moment, $until, 0, '' ) as $occurrence ) {
 				$seconds = $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp();
 
-				if ( $rule->duration * MINUTE_IN_SECONDS !== $seconds ) {
+				if (
+					$rule->duration * MINUTE_IN_SECONDS !== $seconds
+					|| Timezone::is_second_of_two( $occurrence->start )
+				) {
 					$ids[] = $occurrence->recurrence_id;
 				}
 			}

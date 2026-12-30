@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Event;
+use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
@@ -18,6 +19,7 @@ use GatherPress\Core\Event\Repeat\History;
 use GatherPress\Core\Event\Repeat\Planner as Repeat_Planner;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Repeat\Timing;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -1004,6 +1006,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( 5 ) . ' 19:00', new DateTimeZone( 'America/New_York' ) ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
+			'time'       => '19:00',
 			'duration'   => 60,
 		);
 
@@ -1063,7 +1066,7 @@ class Test_Field extends Base {
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
-	 * @covers \GatherPress\Core\Event\Repeat\Length::of_dates
+	 * @covers \GatherPress\Core\Event\Repeat\Timing::of_dates
 	 *
 	 * @return void
 	 */
@@ -1102,6 +1105,93 @@ class Test_Field extends Base {
 		$this->assertSame( 360, $length( $field + $dates( '04:30:00' ) ) );
 		$this->assertSame( 240, $length( $field + $dates( '02:30:00' ) ) );
 		$this->assertSame( 300, $length( $field + $dates( '03:30:00', 'Asia/Tokyo' ) ) );
+	}
+
+	/**
+	 * A series that first starts in the hour the clocks skip keeps its time on later dates, also when saved again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Timing::of_dates
+	 * @covers \GatherPress\Core\Event\Repeat\Timing::time_of
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::row
+	 *
+	 * @return void
+	 */
+	public function test_first_start_in_the_skipped_hour_keeps_the_time(): void {
+		$post_id = $this->event();
+		$field   = array( Repeat_Field::FIELD => array( 'pattern' => array( 'frequency' => 'WEEKLY' ) ) );
+		$dates   = static fn( string $start, string $end ): array => array(
+			'meta' => array(
+				'gatherpress_datetime' => wp_json_encode(
+					array(
+						'dateTimeStart' => '2030-03-10 ' . $start,
+						'dateTimeEnd'   => '2030-03-10 ' . $end,
+						'timezone'      => 'America/New_York',
+					)
+				),
+			),
+		);
+		$starts  = function ( array $body ) use ( $post_id ): array {
+			$this->assertSame( 200, $this->save( $post_id, $body )->get_status() );
+
+			$rule = ( new Event( $post_id ) )->rules()->all()[0];
+
+			return array_map(
+				static fn( Occurrence $occurrence ): string =>
+					$occurrence->start->format( 'm-d H:i' ) . ' to ' . $occurrence->end->format( 'H:i' ),
+				$rule->starting(
+					new DateTimeImmutable( '2030-03-10' ),
+					new DateTimeImmutable( '2030-03-18' ),
+					$post_id,
+					'',
+					5
+				)
+			);
+		};
+		$kept    = array( '03-10 03:30 to 05:30', '03-17 02:30 to 04:30' );
+
+		$this->assertSame( $kept, $starts( $field + $dates( '02:30:00', '04:30:00' ) ) );
+		$this->assertSame(
+			'2030-03-10 03:30:00',
+			( new Event( $post_id ) )->get_saved_datetime()['datetime_start'],
+			'There is no 2:30 am that night.'
+		);
+
+		$this->assertSame( $kept, $starts( $field ), 'The schedule alone.' );
+		$this->assertSame(
+			$kept,
+			$starts( $field + $dates( '03:30:00', '05:30:00' ) ),
+			'With the dates as the editor has them.'
+		);
+		$this->assertSame( $kept, $starts( $dates( '03:30:00', '05:30:00' ) ), 'The dates alone.' );
+
+		// Edited dates give the time.
+		$this->assertSame(
+			array( '03-10 03:45 to 05:30', '03-17 03:45 to 05:30' ),
+			$starts( $field + $dates( '03:45:00', '05:30:00' ) )
+		);
+
+		// Of a rule's times, it is the one that starts then.
+		$rule = Rule::from_meta(
+			array(
+				'starts_on' => '2030-03-10',
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+				'times'     => array( '02:30', '03:00' ),
+				'timezone'  => 'America/New_York',
+				'duration'  => 60,
+			)
+		);
+
+		$time = static fn( string $shown ): string => Utility::invoke_hidden_static_method(
+			Timing::class,
+			'time_of',
+			array( $rule, new DateTimeImmutable( '2030-03-10 ' . $shown, $rule->timezone ) )
+		);
+
+		$this->assertSame( '02:30', $time( '03:30' ) );
+		$this->assertSame( '03:00', $time( '03:00' ) );
 	}
 
 	/**
@@ -2393,6 +2483,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( 7 ) . ' 19:00', new DateTimeZone( 'America/New_York' ) ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
+			'time'       => '19:00',
 			'duration'   => 90,
 		);
 		$value    = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
@@ -2641,6 +2732,7 @@ class Test_Field extends Base {
 			'start'      => new DateTimeImmutable( $this->day( -14 ) . ' 19:00', $zone ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
+			'time'       => '19:00',
 			'duration'   => 90,
 		);
 		$tomorrow = ( new DateTimeImmutable( 'tomorrow', $zone ) )->format( 'Y-m-d' );
@@ -2749,6 +2841,7 @@ class Test_Field extends Base {
 			'anchor'     => new DateTimeImmutable( '2026-06-15 19:00', $zone ),
 			'timezone'   => 'America/New_York',
 			'is_all_day' => false,
+			'time'       => '19:00',
 			'duration'   => 60,
 		);
 		$first = Utility::invoke_hidden_method(

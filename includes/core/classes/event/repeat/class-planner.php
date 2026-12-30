@@ -764,7 +764,7 @@ final class Planner {
 	 * @return array<string, mixed> The row.
 	 */
 	protected function row( array $pattern, array $dates, string $starts_on ): array {
-		$times = $dates['is_all_day'] ? array() : array( $dates['start']->format( 'H:i' ) );
+		$times = $dates['is_all_day'] ? array() : array( $dates['time'] );
 
 		return array(
 			'starts_on'  => $starts_on,
@@ -871,7 +871,8 @@ final class Planner {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return array{start: DateTimeImmutable, end: DateTimeImmutable, timezone: string, is_all_day: bool,
-	 *     duration: int}|null The dates, or null without a valid date and timezone.
+	 *     time: string, duration: int}|null The dates, or null without a valid date and timezone. The `time` is the
+	 *     one the rule has, which the `start` shows later when the clocks skip it.
 	 */
 	public function request_dates( int $post_id, WP_REST_Request $request ): ?array {
 		$meta     = $request->get_param( 'meta' );
@@ -892,15 +893,17 @@ final class Planner {
 		$end        = new DateTimeImmutable( $payload['end'], $zone );
 		$is_all_day = (bool) ( $meta['gatherpress_is_all_day']
 			?? get_post_meta( $post_id, 'gatherpress_is_all_day', true ) );
+		$timing     = Timing::of_dates( $post_id, $payload['start'], $payload['end'], $timezone );
 
 		return array(
 			'start'      => $start,
 			'end'        => $end,
 			'timezone'   => $timezone,
 			'is_all_day' => $is_all_day,
+			'time'       => $timing['time'],
 			'duration'   => $is_all_day
 				? 1440 * ( (int) $start->diff( $end )->days + 1 )
-				: Length::of_dates( $post_id, $payload['start'], $payload['end'], $timezone ),
+				: $timing['duration'],
 		);
 	}
 

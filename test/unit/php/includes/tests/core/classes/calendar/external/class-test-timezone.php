@@ -102,6 +102,49 @@ class Test_Timezone extends Base {
 	}
 
 	/**
+	 * A start at the second of a repeated local time is in UTC, since the local time is read as the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::start_line
+	 * @covers ::is_second_of_two
+	 *
+	 * @return void
+	 */
+	public function test_start_line(): void {
+		$line = static fn( string $moment, string $zone ): string => Timezone::start_line(
+			( new DateTimeImmutable( $moment ) )->setTimezone( new DateTimeZone( $zone ) )
+		);
+
+		// Berlin's clocks show 2:00 to 3:00 am twice, from midnight UTC and from 1:00 am UTC.
+		$first  = 'DTSTART;TZID=Europe/Berlin:20301027T023000';
+		$second = 'DTSTART:20301027T013000Z';
+
+		$this->assertSame( $first, $line( '2030-10-27T00:30:00Z', 'Europe/Berlin' ) );
+		$this->assertSame( 'DTSTART:20301027T010000Z', $line( '2030-10-27T01:00:00Z', 'Europe/Berlin' ) );
+		$this->assertSame( $second, $line( '2030-10-27T01:30:00Z', 'Europe/Berlin' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Europe/Berlin:20301027T030000',
+			$line( '2030-10-27T02:00:00Z', 'Europe/Berlin' )
+		);
+
+		// Lord Howe Island goes back half an hour, at 3:00 pm UTC.
+		$this->assertSame( 'DTSTART:20300406T152900Z', $line( '2030-04-06T15:29:00Z', 'Australia/Lord_Howe' ) );
+		$this->assertSame(
+			'DTSTART;TZID=Australia/Lord_Howe:20300407T020000',
+			$line( '2030-04-06T15:30:00Z', 'Australia/Lord_Howe' )
+		);
+
+		// Nothing repeats when the clocks go forward, or never change.
+		$this->assertSame(
+			'DTSTART;TZID=Europe/Berlin:20300331T033000',
+			$line( '2030-03-31T01:30:00Z', 'Europe/Berlin' )
+		);
+		$this->assertSame( 'DTSTART;TZID=UTC+0530:20301027T070000', $line( '2030-10-27T01:30:00Z', '+05:30' ) );
+		$this->assertSame( 'DTSTART:20301027T013000Z', $line( '2030-10-27T01:30:00Z', 'UTC' ) );
+	}
+
+	/**
 	 * Clock changes that follow one rule each year are one repeating part, from the year before the earliest date.
 	 *
 	 * @since TBD

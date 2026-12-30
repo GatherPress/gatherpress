@@ -79,6 +79,49 @@ final class Timezone {
 	}
 
 	/**
+	 * The line that says when a timed entry that is one date starts.
+	 *
+	 * A local time that a clock change repeats is read as the first of the two
+	 * (RFC 5545 §3.3.5), so a start at the second is written in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $start The start, in the entry's time zone.
+	 *
+	 * @return string The content line.
+	 */
+	public static function start_line( DateTimeImmutable $start ): string {
+		if ( self::is_second_of_two( $start ) ) {
+			$start = $start->setTimezone( new DateTimeZone( 'UTC' ) );
+		}
+
+		return self::line( 'DTSTART', $start->format( 'Ymd\THis' ), $start->getTimezone() );
+	}
+
+	/**
+	 * Whether a moment's local time is one a clock change repeats, and it is the second of the two.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment, in the time zone to look at.
+	 *
+	 * @return bool True for the second.
+	 */
+	public static function is_second_of_two( DateTimeImmutable $moment ): bool {
+		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
+		$changes = $moment->getTimezone()->getTransitions(
+			$moment->getTimestamp() - DAY_IN_SECONDS,
+			$moment->getTimestamp()
+		);
+		$changes = $changes ? $changes : array();
+		$last    = count( $changes ) - 1;
+
+		return 0 < $last
+			&& $moment->getTimestamp() - $changes[ $last ]['ts']
+				< $changes[ $last - 1 ]['offset'] - $changes[ $last ]['offset'];
+	}
+
+	/**
 	 * The line that says when a timed entry ends.
 	 *
 	 * A local time that a clock change repeats is read as the first of the two

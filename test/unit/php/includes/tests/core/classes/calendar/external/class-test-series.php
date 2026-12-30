@@ -572,7 +572,7 @@ class Test_Series extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::get_vevents
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::uneven_ids
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
 	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
 	 *
 	 * @return void
@@ -642,8 +642,9 @@ class Test_Series extends Base {
 
 		foreach ( $evens as $changes ) {
 			$event = new Event( $this->series( array_merge( $row, $changes ) ) );
+			$ids   = Series_Entry::all( $event )[0]->clock_change_ids();
 
-			$this->assertSame( array(), Series_Entry::all( $event )[0]->uneven_ids(), wp_json_encode( $changes ) );
+			$this->assertSame( array(), $ids, wp_json_encode( $changes ) );
 		}
 	}
 
@@ -652,7 +653,7 @@ class Test_Series extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::uneven_ids
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
 	 *
 	 * @return void
 	 */
@@ -673,7 +674,7 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			array( '20290310T180000', '20291103T180000', '20300309T180000' ),
-			Series_Entry::all( $event )[0]->uneven_ids()
+			Series_Entry::all( $event )[0]->clock_change_ids()
 		);
 
 		// Berlin's last one starts half an hour before midnight UTC, and ends an hour and a half later, not half an
@@ -693,8 +694,65 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			array( '20291028T013000', '20301027T013000' ),
-			Series_Entry::all( $berlin )[0]->uneven_ids()
+			Series_Entry::all( $berlin )[0]->clock_change_ids()
 		);
+	}
+
+	/**
+	 * An occurrence that starts the second time the clocks show its time has an entry of its own, in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::shown_date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
+	 *
+	 * @return void
+	 */
+	public function test_start_in_a_repeated_hour(): void {
+		// Clocks in Berlin go back on October 27, 2030. PHP picks the second 2:30 am, and calendars the first.
+		$row    = array(
+			'starts_on' => '2030-10-20',
+			'ends_on'   => '2030-11-03',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+			'times'     => array( '02:30' ),
+			'timezone'  => 'Europe/Berlin',
+			'duration'  => 60,
+		);
+		$series = $this->series( $row );
+		$night  = array(
+			'DTSTART:20301027T013000Z',
+			'DURATION:PT3600S',
+			'RECURRENCE-ID;TZID=Europe/Berlin:20301027T023000',
+		);
+
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=Europe/Berlin:20301020T023000',
+					'DTEND;TZID=Europe/Berlin:20301020T033000',
+					'RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=20301103T225959Z',
+				),
+				$night,
+			),
+			$this->vevents( $series, array( 'DTSTART', 'DTEND', 'DURATION', 'RRULE', 'RECURRENCE-ID' ) )
+		);
+
+		// PHP and calendars both pick New York's first 1:30 am, on November 3.
+		$new_york = new Event(
+			$this->series(
+				array_merge(
+					$row,
+					array(
+						'times'    => array( '01:30' ),
+						'timezone' => 'America/New_York',
+						'duration' => 15,
+					)
+				)
+			)
+		);
+
+		$this->assertSame( array(), Series_Entry::all( $new_york )[0]->clock_change_ids() );
 	}
 
 	/**
