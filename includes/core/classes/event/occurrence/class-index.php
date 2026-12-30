@@ -149,7 +149,7 @@ final class Index {
 	 *
 	 * Where WP-Cron doesn't fire, as in WordPress Playground, the build would
 	 * otherwise never finish, and lists would show each series once. Longer
-	 * than a system cron's usual interval, so such a site's visitors don't
+	 * than a system cron's usual interval, so such a site's page views don't
 	 * run its batches.
 	 *
 	 * @since TBD
@@ -187,7 +187,7 @@ final class Index {
 	 *
 	 * Where WP-Cron doesn't fire, open-ended series would otherwise stop at the
 	 * horizon of their last build. An hour, longer than a system cron's usual
-	 * interval, so such a site's cron runs them, not its visitors.
+	 * interval, so such a site's cron runs them, not its page views.
 	 *
 	 * @since TBD
 	 *
