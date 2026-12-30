@@ -1321,10 +1321,11 @@ class Test_Field extends Base {
 		$post_id = $this->event();
 		$repeat  = array( 'pattern' => array( 'frequency' => 'DAILY' ) );
 		$message = 'The event needs a valid date and timezone before it can repeat.';
+		$json    = $this->datetime_json( '2026-13-45', '10:00:00' );
 		$sent    = $this->save(
 			$post_id,
 			array(
-				'meta'              => array( 'gatherpress_datetime' => $this->datetime_json( '2026-13-45', '10:00:00' ) ),
+				'meta'              => array( 'gatherpress_datetime' => $json ),
 				Repeat_Field::FIELD => $repeat,
 			)
 		);
