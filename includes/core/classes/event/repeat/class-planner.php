@@ -900,7 +900,7 @@ final class Planner {
 			'is_all_day' => $is_all_day,
 			'duration'   => $is_all_day
 				? 1440 * ( (int) $start->diff( $end )->days + 1 )
-				: max( 0, intdiv( $end->getTimestamp() - $start->getTimestamp(), 60 ) ),
+				: Length::of_dates( $post_id, $payload['start'], $payload['end'], $timezone ),
 		);
 	}
 

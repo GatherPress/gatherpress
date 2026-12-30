@@ -27,7 +27,8 @@ use GatherPress\Core\Event\Status;
  * A series is one repeating `VEVENT` for each rule and time of day, so a
  * subscriber sees one series however far ahead it runs. An occurrence canceled
  * on its own is left out of it with an `EXDATE`, and one with other changes is
- * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. The download of
+ * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. So is one that a
+ * clock change makes longer or shorter than the others. The download of
  * one occurrence is that second `VEVENT` alone, so it doesn't replace the
  * series, or another of its occurrences, in a calendar that has them.
  *
@@ -145,6 +146,8 @@ final class Series {
 	/**
 	 * What the occurrences with changes of their own do to each entry.
 	 *
+	 * One that a clock change makes longer or shorter counts as changed, since a repeating entry has one length.
+	 *
 	 * When two rules make the same occurrence, it belongs to the first entry, and the others leave it out.
 	 *
 	 * @since TBD
@@ -158,8 +161,15 @@ final class Series {
 		$statuses = Occurrence_Status::of_occurrences( $post_id );
 		$excluded = array();
 		$owned    = array();
+		$uneven   = array_map( static fn( Series_Entry $entry ): array => $entry->uneven_ids(), $this->entries );
+		$slugs    = array_unique(
+			array_merge(
+				array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ),
+				array_map( 'strtolower', array_merge( ...$uneven ) )
+			)
+		);
 
-		foreach ( array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ) as $slug ) {
+		foreach ( $slugs as $slug ) {
 			// The slug is the recurrence ID in lowercase.
 			$recurrence_id = strtoupper( (string) $slug );
 			$is_left_out   = Status::STATUS_CANCELED === ( $statuses[ $slug ] ?? '' );

@@ -905,7 +905,7 @@ final class Rules {
 				'timezone'   => $timezone->getName(),
 				'duration'   => $is_all_day
 					? 1440 * ( (int) $start->diff( $end )->days + 1 )
-					: intdiv( $end->getTimestamp() - $start->getTimestamp(), 60 ),
+					: Clock::minutes_between( $data['datetime_start'], $data['datetime_end'] ),
 			)
 		);
 

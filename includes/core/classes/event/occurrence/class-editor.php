@@ -587,7 +587,7 @@ final class Editor {
 				'start'   => $scheduled->start->format( Event::DATETIME_FORMAT ),
 				'end'     => $scheduled->end->format( Event::DATETIME_FORMAT ),
 				'date'    => self::label( $scheduled ),
-				// Its local end can be before its local start when the clocks go back in between.
+				// How long it lasts, for dates whose local end isn't after their local start.
 				'seconds' => $scheduled->end->getTimestamp() - $scheduled->start->getTimestamp(),
 			),
 			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),
