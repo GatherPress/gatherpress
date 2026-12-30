@@ -10,7 +10,7 @@ This is a reference for reading and extending the data, not a guide to any one f
 |---|---|
 | `gatherpress_event` | An event. Declares `gatherpress-event-date`, `gatherpress-rsvp`, `gatherpress-venue` and `gatherpress-online-event` |
 | `gatherpress_venue` | A place. Declares `gatherpress-venue-information` and `gatherpress-venue-map` |
-| `gatherpress_override` | One date's overrides of a repeating event. Not public. Declares `title`, `editor`, `excerpt`, `thumbnail` and `custom-fields`, and no event supports, so it is never an event itself. See [Per-date overrides](#per-occurrence-overrides) |
+| `gatherpress_override` | One date's overrides of a repeating event. Not public. Declares `title`, `editor`, `excerpt`, `thumbnail` and `custom-fields`, and no event supports, so it is never an event itself. See [Per-occurrence overrides](#per-occurrence-overrides) |
 
 Neither slug is load-bearing. GatherPress checks `post_type_supports()` rather than comparing post types, so a companion plugin's own post type gets the same behavior by declaring the same supports. Code that hardcodes `gatherpress_event` is code that breaks for those users.
 
@@ -46,6 +46,9 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `gatherpress_occurrence_url_keys` | The dates an event's occurrences moved to on their own, each with the occurrence's recurrence ID, so their earlier URLs redirect |
 | `gatherpress_earlier_title` | The titles a repeating event had before, one meta row per rename, each a `title` and `until`, when it was replaced, in GMT. See [Per-occurrence overrides](#per-occurrence-overrides) |
 | `_gatherpress_occurrence_dates` | On a `gatherpress_override` post, the local `start` and `end` its occurrence moved to. See [Per-occurrence overrides](#per-occurrence-overrides) |
+| `_gatherpress_default_status_chosen` | On a `gatherpress_override` post, `1` when its occurrence was set to the default status, scheduled. Every override gets that status's term, so without this meta the occurrence follows its series |
+| `gatherpress_occurrence_aliases` | The recurrence IDs a schedule change replaced, each with the current one, so earlier URLs still find their occurrence. See [Through REST](#through-rest-gatherpress_repeat) |
+| `_gatherpress_logistics_change` | The change to the date, time, timezone, venue or status that attendees haven't been told about yet, on the event, or on the `gatherpress_override` post for a change to one occurrence. The editor offers to email them about it. Dropped once the message is sent or the values are put back |
 | `_gatherpress_pending_rsvp_choices` | What a schedule change should still do with the RSVPs of occurrences it removed, by recurrence ID. Dropped once it's done |
 | `_gatherpress_unsent_rsvp_changes` | The removed occurrence of each RSVP that was moved or canceled without its attendee being emailed yet, or is about to be, by the RSVP's comment ID. Dropped once the email is queued |
 | `gatherpress_enable_rsvp` | Whether RSVPs are open |
@@ -56,6 +59,7 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `gatherpress_online_event_link` | The joining link, shown only to attendees |
 | `gatherpress_rsvp_form_schemas` | The RSVP form's custom field definitions, keyed by form id |
 | `gatherpress_event_reminder_sent` | For each reminder timing, the UTC start it was last queued for, so each timing reminds one start once |
+| `gatherpress_event_reminder_sent_occurrences` | The same for each occurrence of a repeating event |
 
 `gatherpress_datetime` is the canonical value the editor and REST write. The [events table](#the-events-table) is derived from it and is what queries read.
 
@@ -85,6 +89,7 @@ RSVPs are comments of type `gatherpress_rsvp`. Their extras live in comment meta
 | `_gatherpress_schedule_heard` | The occurrence the attendee last heard of, after a schedule change moved, removed or brought it back. Dropped when the email about it is queued |
 | `_gatherpress_schedule_moved` | What that queued email says about this RSVP. Dropped once it's sent |
 | `_gatherpress_schedule_removed` | The occurrence the attendee was told is gone. Dropped once they're told that it's back or moved, or change their RSVP |
+| `gatherpress_rsvp_moved_to` | On an RSVP that a schedule change moved to another occurrence, the comment ID of the RSVP that replaced it. See [the RSVP docs](../rsvp/README.md#rsvps-per-occurrence-of-a-repeating-event) |
 
 Custom field answers are covered in [the RSVP docs](../rsvp/README.md#custom-fields-and-the-form-schema), including the schema they are validated against and how a companion plugin supplies one.
 
@@ -204,7 +209,7 @@ Until a site's index is built, queries keep using `gatherpress_events`.
 
 An event post is a series, and an occurrence is one date it takes place. Without repeat rules, an event is a series of one. `Event::occurrences()` returns the event's `Event\Occurrence\Occurrences`, which is where code asks for its occurrences:
 
-- `in_range( $from, $to )` returns the `Event\Occurrence` objects that overlap a range, in start order.
+- `in_range( $from, $to )` returns the `Event\Occurrence\Occurrence` objects that overlap a range, in start order.
 - `find( $recurrence_id )` returns one occurrence by its recurrence ID, or `null`.
 - `on_day( $day )` returns the first occurrence that starts on a date in the event's timezone, or `null`.
 - `primary()` returns the series' primary occurrence, the one it shows by default: the first that has not ended, preferring one that is not canceled, or the last when all have ended.
@@ -361,7 +366,7 @@ One occurrence of a repeating event can have its own title, content, excerpt, te
 
 ## RSVP occurrences
 
-`{prefix}gatherpress_occurrence_comments` links an RSVP to the occurrence of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first occurrence. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first occurrence, and an RSVP form or request naming an occurrence the event no longer has is refused, including any occurrence for an event that has stopped repeating since the page loaded; the form's field is `gatherpress_recurrence_id`, so it can't share a custom field's name. An occurrence asked for that the event doesn't have isn't swapped for another, and while the table isn't there every occurrence's RSVPs are refused rather than kept on the first occurrence. Each site creates the table on its first request, and waits an hour before trying again after a failed attempt. Schedule changes keep the rows on their occurrences while RSVPs are turned off. See [RSVPs per occurrence of a repeating event](../rsvp/README.md#rsvps-per-occurrence-of-a-repeating-event).
+`{prefix}gatherpress_occurrence_comments` links an RSVP to the occurrence of a repeating event it's for: `comment_id` (the key), `series_post_id` and `recurrence_id`, indexed on `(series_post_id, recurrence_id, comment_id)`. Only repeating events whose post type supports both RSVPs and event dates get rows, and an RSVP without one belongs to the event's first occurrence. A new RSVP whose row can't be written is deleted and reported as not saved, rather than kept on the first occurrence, and an RSVP form or request naming an occurrence the event no longer has is refused, including any occurrence for an event that has stopped repeating since the page loaded; the form's field is `gatherpress_recurrence_id`, so it can't share a custom field's name. An occurrence asked for that the event doesn't have isn't swapped for another, and while the table isn't there every occurrence's RSVPs are refused rather than kept on the first occurrence. Each site creates the table on its first request, and waits an hour before trying again after a failed attempt. The option `gatherpress_occurrence_comments_schema` holds the schema version the table was created with. Without it, the next request creates or updates the table, which keeps the rows. Schedule changes keep the rows on their occurrences while RSVPs are turned off. See [RSVPs per occurrence of a repeating event](../rsvp/README.md#rsvps-per-occurrence-of-a-repeating-event).
 
 A series can't stop repeating, as with `{ "pattern": null }`, while an occurrence after its first has RSVPs: its rules are refused with `gatherpress_rules_occurrence_rsvps`, since every occurrence's RSVPs would then count for the one occurrence left. `Rsvp\Occurrence_Link` refuses it through the `gatherpress_event_rules_refusal` filter, which `Event\Repeat\Rules` applies to every write.
 
@@ -376,6 +381,8 @@ The ID is also in the `gatherpress_rsvp_external_id` comment meta, which it is r
 `{prefix}gatherpress_rsvp_counts` holds how many approved RSVPs each occurrence of an event has, so sorting the admin list of events by RSVPs doesn't read every RSVP on the site: `post_id`, `recurrence_id` (together the key) and `approved`. RSVPs without a recorded occurrence are counted under an empty `recurrence_id`, and the sort adds them to the event's first occurrence. An occurrence without approved RSVPs has no row.
 
 `Rsvp\Counts` owns the table. The first sort by RSVPs creates and fills it, so a site that never sorts by them has no table. After that, an event whose RSVPs change is counted again when the request ends. The table only caches what the RSVPs say: when a count can't be written, or the plugin is activated or updated, the next sort fills it again. A sort also fills it again once it is a day old, in case a request was stopped before it counted. When it can't be filled, the sort counts the RSVPs themselves. The numbers in the list's RSVPs column are always counted from the RSVPs.
+
+The option `gatherpress_rsvp_counts_state` holds the schema version and the time the table was filled, or a token while a request fills it. It's safe to delete: the next sort fills the table again.
 
 RSVPs changed directly in the database aren't noticed until then. To have them counted sooner, call `Rsvp\Counts::get_instance()->mark( $post_id )` after changing an event's, or run [`wp gatherpress event recount-rsvps`](../wp-cli/README.md#wp-gatherpress-event-recount-rsvps).
 
@@ -395,6 +402,8 @@ Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST
 | `/event/rsvp-responses` | GET | Someone who can read that event's responses |
 | `/event/email` | POST | Someone who can send that event's notifications |
 | `/event/occurrences` | GET | Someone who can edit that event. The event editor's occurrence search |
+| `/event/email-occurrences` | GET | Someone who can edit that event. The occurrences the editor's Email attendees dialog offers |
+| `/event/repeat-preview` | POST | Someone who can edit that event. Which occurrences an unsaved schedule change would add, remove and move |
 | `/event/nonce` | POST | Same-origin requests only |
 | `/venue/{id}/regenerate-map` | POST | Someone who can edit that venue |
 | `/geocode` | GET | `edit_posts` |
