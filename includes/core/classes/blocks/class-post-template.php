@@ -80,21 +80,26 @@ final class Post_Template {
 	/**
 	 * Mark a Post Template item with the occurrence its row stands for.
 	 *
+	 * Imported rules in two time zones can give two occurrences one recurrence ID, so
+	 * the marker has the occurrence's start too.
+	 *
 	 * @since TBD
 	 *
-	 * @param string[] $classes   The post's classes.
-	 * @param string[] $css_class The classes asked for on top of the post's own.
+	 * @param string[]        $classes   The post's classes.
+	 * @param string[]|string $css_class The classes asked for on top of the post's own. Core passes an array, but a
+	 *                                   plugin that runs this filter itself may pass a string.
 	 *
 	 * @return string[] The classes, with the marker for an item that is an occurrence.
 	 */
-	public function mark_occurrence( array $classes, array $css_class ): array {
+	public function mark_occurrence( array $classes, array|string $css_class ): array {
 		$post       = get_post();
-		$occurrence = $post instanceof WP_Post && in_array( self::ITEM_CLASS, $css_class, true )
+		$occurrence = $post instanceof WP_Post && in_array( self::ITEM_CLASS, (array) $css_class, true )
 			? Current_Occurrence::from_post( $post )
 			: null;
 
 		if ( null !== $occurrence ) {
-			$classes[] = self::MARKER_PREFIX . $occurrence['recurrence_id'];
+			$start     = preg_replace( '/\D/', '', $occurrence['datetime_start_gmt'] );
+			$classes[] = self::MARKER_PREFIX . $start . '-' . $occurrence['recurrence_id'];
 		}
 
 		return $classes;
@@ -123,7 +128,9 @@ final class Post_Template {
 			return $block_content;
 		}
 
-		$lists_each = (bool) ( $instance->context['query'][ Query::PER_OCCURRENCE_PARAM ] ?? true );
+		$query = $instance->context['query'] ?? array();
+		// A list that takes the page's query can still have the setting saved, but doesn't use it.
+		$lists_each = ! empty( $query['inherit'] ) || (bool) ( $query[ Query::PER_OCCURRENCE_PARAM ] ?? true );
 		$processor  = new WP_HTML_Tag_Processor( $block_content );
 		$item       = array(
 			'tag_name'   => 'li',

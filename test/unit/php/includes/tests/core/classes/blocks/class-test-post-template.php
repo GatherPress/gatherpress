@@ -12,14 +12,18 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Blocks\Post_Template;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_HTML_Tag_Processor;
+use WP_Query;
 
 /**
  * Class Test_Post_Template.
+ *
+ * @since TBD
  *
  * @coversDefaultClass \GatherPress\Core\Blocks\Post_Template
  */
@@ -131,6 +135,33 @@ class Test_Post_Template extends Base {
 	}
 
 	/**
+	 * What an occurrence of the series adds to its key: its start and recurrence ID, whose times are both in UTC.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The recurrence ID.
+	 *
+	 * @return string The end of the key.
+	 */
+	protected function occurrence_key( string $recurrence_id ): string {
+		return str_replace( 'T', '', $recurrence_id ) . '-' . $recurrence_id;
+	}
+
+	/**
+	 * The key of the item of an occurrence of the series.
+	 *
+	 * @since TBD
+	 *
+	 * @param int    $post_id       The event's post ID.
+	 * @param string $recurrence_id The recurrence ID.
+	 *
+	 * @return string The key.
+	 */
+	protected function key( int $post_id, string $recurrence_id ): string {
+		return "post-template-item-{$post_id}-" . $this->occurrence_key( $recurrence_id );
+	}
+
+	/**
 	 * Tests the setup_hooks method.
 	 *
 	 * @since TBD
@@ -178,7 +209,7 @@ class Test_Post_Template extends Base {
 
 		$html     = $this->render_list( true );
 		$expected = array_map(
-			static fn( string $recurrence_id ): string => "post-template-item-{$post_id}-{$recurrence_id}",
+			fn( string $recurrence_id ): string => $this->key( $post_id, $recurrence_id ),
 			$recurrence_ids
 		);
 
@@ -188,6 +219,54 @@ class Test_Post_Template extends Base {
 			array_slice( $expected, 1 ),
 			$this->keys( $this->render_list( true, array( 'offset' => 1 ) ) ),
 			'An occurrence keeps its key wherever it is in the list.'
+		);
+	}
+
+	/**
+	 * Occurrences that share a recurrence ID, as imported rules in two time zones can give them, are marked apart.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_occurrence
+	 *
+	 * @return void
+	 */
+	public function test_occurrences_with_one_recurrence_id_are_marked_apart(): void {
+		$post   = $this->factory()->post->create_and_get();
+		$fields = array(
+			'recurrence_id'      => '20270106T180000',
+			'datetime_start'     => '2027-01-06 18:00:00',
+			'datetime_start_gmt' => '2027-01-06 18:00:00',
+			'datetime_end'       => '2027-01-06 19:00:00',
+			'datetime_end_gmt'   => '2027-01-06 19:00:00',
+			'timezone'           => 'UTC',
+		);
+
+		foreach ( $fields as $field => $value ) {
+			$post->{Current_Occurrence::PROPERTY_PREFIX . $field} = $value;
+		}
+
+		$other = clone $post;
+
+		$other->{Current_Occurrence::PROPERTY_PREFIX . 'datetime_start_gmt'} = '2027-01-06 20:00:00';
+
+		$instance = Post_Template::get_instance();
+		$marked   = array();
+
+		foreach ( array( $post, $other ) as $row ) {
+			// A loop's row, which only an import can give the ID of another.
+			$GLOBALS['post'] = $row; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$marked[]        = $instance->mark_occurrence( array(), array( Post_Template::ITEM_CLASS ) );
+		}
+
+		unset( $GLOBALS['post'] );
+
+		$this->assertSame(
+			array(
+				array( Post_Template::MARKER_PREFIX . '20270106180000-20270106T180000' ),
+				array( Post_Template::MARKER_PREFIX . '20270106200000-20270106T180000' ),
+			),
+			$marked
 		);
 	}
 
@@ -223,7 +302,7 @@ class Test_Post_Template extends Base {
 		$keys    = array();
 
 		foreach ( $recurrence_ids as $recurrence_id ) {
-			$keys[] = "post-template-item-{$post_id}-{$recurrence_id}";
+			$keys[] = $this->key( $post_id, $recurrence_id );
 			$keys[] = "post-template-item-{$page_id}";
 		}
 
@@ -273,6 +352,41 @@ class Test_Post_Template extends Base {
 	}
 
 	/**
+	 * A list that takes the page's query shows each occurrence, whatever it saved for events once.
+	 *
+	 * The editor leaves the setting saved when a list starts to take the page's
+	 * query, which doesn't use it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::key_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_inherited_list_ignores_a_saved_once_setting(): void {
+		list( $post_id, $recurrence_ids ) = $this->create_series();
+
+		$this->go_to( add_query_arg( 'post_type', Event::POST_TYPE, home_url( '/' ) ) );
+		set_query_var( Query::EVENT_QUERY_PARAM, 'upcoming' );
+
+		$html = $this->render_list(
+			true,
+			array(
+				'inherit'                   => true,
+				Query::PER_OCCURRENCE_PARAM => 0,
+			)
+		);
+
+		$this->assertSame(
+			array_map(
+				fn( string $recurrence_id ): string => $this->key( $post_id, $recurrence_id ),
+				$recurrence_ids
+			),
+			$this->keys( $html )
+		);
+	}
+
+	/**
 	 * Classes asked for outside a Post Template block, or without a post, get no marker.
 	 *
 	 * @since TBD
@@ -282,13 +396,40 @@ class Test_Post_Template extends Base {
 	 * @return void
 	 */
 	public function test_mark_occurrence_leaves_other_classes_alone(): void {
-		$instance = Post_Template::get_instance();
+		list( $post_id, $recurrence_ids ) = $this->create_series();
 
-		$this->assertSame( array( 'a' ), $instance->mark_occurrence( array( 'a' ), array( 'b' ) ) );
-		$this->assertSame(
-			array( 'a' ),
-			$instance->mark_occurrence( array( 'a' ), array( Post_Template::ITEM_CLASS ) )
+		$instance = Post_Template::get_instance();
+		$item     = array( Post_Template::ITEM_CLASS );
+
+		$this->assertSame( array( 'a' ), $instance->mark_occurrence( array( 'a' ), $item ), 'There is no post.' );
+
+		$list = new WP_Query(
+			array(
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				'posts_per_page'            => 1,
+			)
 		);
+
+		$list->the_post();
+
+		$other  = $instance->mark_occurrence( array( 'a' ), array( 'b' ) );
+		$marked = $instance->mark_occurrence( array( 'a' ), $item );
+
+		$marked_by_string = $instance->mark_occurrence( array( 'a' ), Post_Template::ITEM_CLASS );
+
+		wp_reset_postdata();
+
+		$this->assertSame( array( 'a' ), $other, 'The classes are not for an item of the block.' );
+		$this->assertSame(
+			array( 'a', Post_Template::MARKER_PREFIX . $this->occurrence_key( $recurrence_ids[0] ) ),
+			$marked
+		);
+		$this->assertSame( $marked, $marked_by_string, 'A plugin may pass the class as a string.' );
 	}
 
 	/**
