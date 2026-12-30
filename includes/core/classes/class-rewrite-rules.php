@@ -109,8 +109,31 @@ final class Rewrite_Rules {
 		}
 
 		// Keep the old hash if the saved rules can't be deleted, so the next request tries again.
-		if ( false === get_option( 'rewrite_rules' ) || delete_option( 'rewrite_rules' ) ) {
+		// The database is asked only as a last resort, when delete_option() can't say why it failed.
+		if ( delete_option( 'rewrite_rules' ) || ! $this->rules_saved() ) {
 			update_option( self::HASH_OPTION, $hash, true );
 		}
+	}
+
+	/**
+	 * Whether the database still holds saved rewrite rules.
+	 *
+	 * A last resort, run only when all else fails: when GatherPress's rules have
+	 * changed and `delete_option()` returned false, which it does both when nothing
+	 * was saved and when the delete failed. The options cache can't tell them apart,
+	 * as a failed delete still marks the option as missing there, and a persistent
+	 * object cache keeps that into later requests. Every other request never gets here.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True if a `rewrite_rules` row is still there.
+	 */
+	private function rules_saved(): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The cache is what can't be trusted here.
+		return null !== $wpdb->get_var(
+			$wpdb->prepare( 'SELECT option_id FROM %i WHERE option_name = %s', $wpdb->options, 'rewrite_rules' )
+		);
 	}
 }

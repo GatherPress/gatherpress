@@ -195,9 +195,13 @@ class Test_Rewrite_Rules extends Base {
 	/**
 	 * When the saved rules can't be deleted, the hash isn't saved, so the next request tries again.
 	 *
+	 * The failed delete still marks the option as missing in the options cache, as a persistent
+	 * object cache would carry into the next request, so the retry can't go by `get_option()`.
+	 *
 	 * @since TBD
 	 *
 	 * @covers ::maybe_flush
+	 * @covers ::rules_saved
 	 *
 	 * @return void
 	 */
@@ -207,6 +211,9 @@ class Test_Rewrite_Rules extends Base {
 		$instance = Rewrite_Rules::get_instance();
 		$block    = static function ( string $query ): string {
 			return str_starts_with( $query, 'DELETE' ) && str_contains( $query, "'rewrite_rules'" ) ? '' : $query;
+		};
+		$saved    = static function () use ( $instance ): bool {
+			return Utility::invoke_hidden_method( $instance, 'rules_saved' );
 		};
 
 		$instance->track( 'a/?$', 'index.php?a=1' );
@@ -218,11 +225,58 @@ class Test_Rewrite_Rules extends Base {
 		remove_filter( 'query', $block );
 
 		$this->assertFalse( get_option( Rewrite_Rules::HASH_OPTION ), 'The hash is not saved.' );
+		$this->assertFalse( get_option( 'rewrite_rules' ), 'The options cache says the saved rules are gone.' );
+		$this->assertTrue( $saved(), 'But the database still has them.' );
 
 		$instance->maybe_flush();
 
-		$this->assertFalse( get_option( 'rewrite_rules' ), 'The next request deletes the saved rules.' );
+		$this->assertFalse( $saved(), 'The next try deletes them from the database.' );
 		$this->assertIsString( get_option( Rewrite_Rules::HASH_OPTION ), 'And saves the hash.' );
+	}
+
+	/**
+	 * When GatherPress's rules change and no rules are saved, the hash is saved.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::maybe_flush
+	 * @covers ::rules_saved
+	 *
+	 * @return void
+	 */
+	public function test_a_change_with_no_saved_rules_saves_the_hash(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+
+		$instance = Rewrite_Rules::get_instance();
+
+		$instance->track( 'a/?$', 'index.php?a=1' );
+		delete_option( 'rewrite_rules' );
+		delete_option( Rewrite_Rules::HASH_OPTION );
+		$instance->maybe_flush();
+
+		$this->assertSame(
+			md5( (string) wp_json_encode( array( 'a/?$' => 'index.php?a=1' ) ) ),
+			get_option( Rewrite_Rules::HASH_OPTION )
+		);
+	}
+
+	/**
+	 * The database is asked directly whether rules are saved, past the options cache.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::rules_saved
+	 *
+	 * @return void
+	 */
+	public function test_rules_saved(): void {
+		$instance = Rewrite_Rules::get_instance();
+
+		update_option( 'rewrite_rules', array( 'saved' => 'rules' ) );
+		$this->assertTrue( Utility::invoke_hidden_method( $instance, 'rules_saved' ), 'A saved row is found.' );
+
+		delete_option( 'rewrite_rules' );
+		$this->assertFalse( Utility::invoke_hidden_method( $instance, 'rules_saved' ), 'No row, none found.' );
 	}
 
 	/**
