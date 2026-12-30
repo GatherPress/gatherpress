@@ -2971,7 +2971,9 @@ class Test_Editor extends Base {
 				'preview_nonce' => wp_create_nonce( 'post_preview_' . $preview_id ),
 			);
 
+			// Core's _show_post_preview() reads $_GET, GatherPress reads the request input.
 			$_GET = $args;
+			$this->set_url_params( $args );
 			remove_filter( 'the_preview', '_set_preview' );
 			_show_post_preview();
 			$this->go_to( add_query_arg( $args, $url ) );
@@ -3003,6 +3005,46 @@ class Test_Editor extends Base {
 		);
 
 		$_GET = array();
+	}
+
+	/**
+	 * A preview request that names no occurrence's override leaves core's preview filter in place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_series_saved
+	 *
+	 * @return void
+	 */
+	public function test_keep_series_saved_without_override(): void {
+		$editor   = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$series   = $this->series( $editor );
+		$instance = Occurrence_Editor::get_instance();
+
+		wp_set_current_user( $editor );
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $series ) ) );
+
+		$query = $GLOBALS['wp_query'];
+
+		$this->assertTrue( $query->is_main_query() && $query->is_preview(), 'Failed to set up a preview.' );
+
+		add_filter( 'the_preview', '_set_preview' );
+		$instance->keep_series_saved( $query );
+
+		$this->assertSame(
+			10,
+			has_filter( 'the_preview', '_set_preview' ),
+			'Failed to assert the filter stays without a preview_id.'
+		);
+
+		$this->set_url_params( array( 'preview_id' => (string) $series ) );
+		$instance->keep_series_saved( $query );
+
+		$this->assertSame(
+			10,
+			has_filter( 'the_preview', '_set_preview' ),
+			'Failed to assert the filter stays when the preview_id is not an override.'
+		);
 	}
 
 	/**
