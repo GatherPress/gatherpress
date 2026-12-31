@@ -201,7 +201,12 @@ class Test_Event_Cli extends Base {
 
 		$cli_event = new Event_Cli();
 		$user      = $this->mock->user()->get();
-		$post_id   = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$post_id   = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'draft',
+			)
+		);
 
 		( new Event( $post_id ) )->rules()->replace(
 			array(
@@ -249,8 +254,14 @@ class Test_Event_Cli extends Base {
 
 		$this->assertSame( sprintf( 'Error: Event ID "%d" has no occurrence "0".', $post_id ), trim( $output ) );
 
-		// An occurrence on an event that doesn't repeat is refused, and nothing is saved.
-		$one_off = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		// An occurrence on an event that doesn't repeat is refused, and nothing is saved. Someone else's,
+		// as the author of a published event is on its list.
+		$one_off = $this->factory()->post->create(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $this->factory()->user->create(),
+			)
+		);
 		$output  = Utility::buffer_and_return(
 			array( $cli_event, 'rsvp' ),
 			array(

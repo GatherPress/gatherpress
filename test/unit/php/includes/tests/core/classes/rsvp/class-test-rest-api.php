@@ -3668,6 +3668,8 @@ class Test_Rest_Api extends Base {
 			)
 		);
 
+		// The owner of a published event is on its list already, as its author.
+		$own_rsvp = $rsvp->get( get_current_user_id() );
 		$response = Rest_Api::get_instance()->update_rsvp( $request );
 
 		$this->assertSame( $allowed, $response->get_data()['success'] );
@@ -3676,7 +3678,8 @@ class Test_Rest_Api extends Base {
 			$rsvp->get( $other_id )['status'] ?? null,
 			'The other user should be on the list only when the role may add them.'
 		);
-		$this->assertNull(
+		$this->assertSame(
+			$own_rsvp,
 			$rsvp->get( get_current_user_id() ),
 			'A refused request must not save an RSVP for the user who sent it.'
 		);
@@ -4152,9 +4155,11 @@ class Test_Rest_Api extends Base {
 		);
 		wp_set_current_user( $user_id );
 
+		// Someone else's event, as its author is on the list once it's published.
 		$post_id = $this->factory->post->create(
 			array(
-				'post_type' => Event::POST_TYPE,
+				'post_type'   => Event::POST_TYPE,
+				'post_author' => $this->factory->user->create(),
 			)
 		);
 
