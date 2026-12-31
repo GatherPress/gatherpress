@@ -171,12 +171,12 @@ final class Schedule_Change {
 		};
 
 		// After `Occurrence\Aliases` moves RSVPs with their occurrences at 10, so the rest are the removed ones'.
-		add_filter( 'gatherpress_event_rules_written', $record, 11, 3 );
+		add_filter( 'gatherpress_event_rules_write_result', $record, 11, 3 );
 
 		try {
 			$written = $write();
 		} finally {
-			remove_filter( 'gatherpress_event_rules_written', $record, 11 );
+			remove_filter( 'gatherpress_event_rules_write_result', $record, 11 );
 		}
 
 		// Once the schedule is saved, so an RSVP that can't move doesn't undo it.

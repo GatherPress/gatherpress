@@ -46,7 +46,7 @@ class Test_Aliases extends Base {
 			array(
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_rules_written',
+					'name'     => 'gatherpress_event_rules_write_result',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
 				),
@@ -78,9 +78,9 @@ class Test_Aliases extends Base {
 			return $done;
 		};
 
-		add_filter( 'gatherpress_event_occurrences_carried', $listen, 10, 4 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $listen, 10, 4 );
 		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
-		remove_filter( 'gatherpress_event_occurrences_carried', $listen );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $listen );
 
 		$aliases = Occurrence_Aliases::get_instance();
 

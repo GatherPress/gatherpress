@@ -243,7 +243,7 @@ class Test_Venues extends Base {
 				),
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_rules_written',
+					'name'     => 'gatherpress_event_rules_write_result',
 					'priority' => 10,
 					'callback' => array( $instance, 'follow_rules' ),
 				),
@@ -698,10 +698,10 @@ class Test_Venues extends Base {
 			return false;
 		};
 
-		add_filter( 'gatherpress_event_rules_written', $refuse, 99 );
+		add_filter( 'gatherpress_event_rules_write_result', $refuse, 99 );
 		$undone = ( new Event( $post_id ) )->rules()->replace( $this->rows( '_park' ) );
 		$this->assertInstanceOf( WP_Error::class, $undone );
-		remove_filter( 'gatherpress_event_rules_written', $refuse, 99 );
+		remove_filter( 'gatherpress_event_rules_write_result', $refuse, 99 );
 
 		$this->assertSame( array( 1, array( '_hall', '_park' ) ), $counts, 'Written before it was undone.' );
 		$this->assertSame( 0, get_term( $park->term_id )->count );

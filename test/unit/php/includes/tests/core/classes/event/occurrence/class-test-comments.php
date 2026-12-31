@@ -250,7 +250,7 @@ class Test_Comments extends Base {
 			array( 'filter', 'rest_comment_collection_params', 10, 'add_rest_param' ),
 			array( 'filter', 'rest_comment_query', 10, 'scope_rest_query' ),
 			array( 'action', 'clean_comment_cache', 10, 'forget_occurrence' ),
-			array( 'filter', 'gatherpress_event_occurrences_carried', 11, 'forget_occurrences' ),
+			array( 'filter', 'gatherpress_event_occurrences_carry_result', 11, 'forget_occurrences' ),
 		);
 
 		$this->assert_hooks(

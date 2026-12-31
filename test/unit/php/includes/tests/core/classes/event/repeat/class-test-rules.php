@@ -771,14 +771,43 @@ class Test_Rules extends Base {
 		$rows    = array( $this->row(), $this->row( array( 'times' => array( '09:00' ) ) ) );
 		$one     = static fn(): int => 1;
 
-		add_filter( 'gatherpress_event_rule_max_count', $one );
+		add_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertSame( 'gatherpress_rules_too_many', $rules->replace( $rows )->get_error_code() );
 		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
 
-		remove_filter( 'gatherpress_event_rule_max_count', $one );
+		remove_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertTrue( $rules->replace( $rows ), 'The default allows more.' );
+	}
+
+	/**
+	 * A listener on the write result undoes the write by returning false, and keeps it by returning nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::written
+	 *
+	 * @return void
+	 */
+	public function test_write_result_filter(): void {
+		$post_id = $this->event();
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		add_filter( 'gatherpress_event_rules_write_result', '__return_false', 99 );
+
+		$refused = $rules->replace( array( $this->row() ) );
+
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'The write is undone.' );
+
+		remove_filter( 'gatherpress_event_rules_write_result', '__return_false', 99 );
+		add_filter( 'gatherpress_event_rules_write_result', '__return_null', 99 );
+
+		$this->assertTrue( $rules->replace( array( $this->row() ) ), 'Returning nothing does not refuse.' );
+		$this->assertCount( 1, $this->stored( $post_id ), 'The write is kept.' );
+
+		remove_filter( 'gatherpress_event_rules_write_result', '__return_null', 99 );
 	}
 
 	/**
