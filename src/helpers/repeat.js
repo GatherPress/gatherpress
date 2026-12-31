@@ -51,7 +51,7 @@ export const weekdayCodes = () =>
  *
  * @return {string[]} The statuses.
  */
-const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ 'publish', 'private' ] );
+export const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ 'publish', 'private' ] );
 
 /**
  * The latest year a repeating event's dates can be in, as the server sends it from `Year_Limit::MAX_YEAR`.

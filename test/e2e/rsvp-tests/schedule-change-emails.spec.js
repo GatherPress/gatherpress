@@ -161,6 +161,34 @@ test.describe( 'Schedule change emails', () => {
 		);
 	} );
 
+	// A private event's attendees hear of a change too (#3236).
+	test( 'should email the attendees of a private event', async ( { page } ) => {
+		await test.step( 'seed the event', async () => {
+			event = await seedEvent( requestUtils, 'Board night', [ [ 'Jan', 9 ] ], {
+				weekdays: [ 'MO', 'WE' ],
+				status: 'private',
+			} );
+		} );
+
+		await test.step( 'change Wednesday to Thursday', async () => {
+			await openSchedule( page, event.eventId );
+			await toggleWeekdays( page, [ 'Wednesday', 'Thursday' ] );
+			await expect( note( page ) ).toBeVisible();
+			await save( page );
+		} );
+
+		// The subject carries core's "Private:" title prefix.
+		await test.step( 'check the email', () =>
+			expectEmails( requestUtils, event.title, [
+				[
+					event.people.Jan.email,
+					`New date for your RSVP to Private: ${ event.title }`,
+					[ `${ label( 9 ) } moved to ${ label( 10 ) }.` ],
+				],
+			] ),
+		);
+	} );
+
 	test( 'should email nobody when the change is put back', async ( { page } ) => {
 		await test.step( 'seed the event', () => seed( [ [ 'Fay', 9 ] ] ) );
 

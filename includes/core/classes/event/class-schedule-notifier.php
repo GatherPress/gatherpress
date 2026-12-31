@@ -196,11 +196,11 @@ final class Schedule_Notifier {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True for a published event that isn't canceled, on a site that sends these emails.
+	 * @return bool True for a published or private event that isn't canceled, on a site that sends these emails.
 	 */
 	public function notifies( int $post_id ): bool {
 		return $this->is_enabled()
-			&& 'publish' === get_post_status( $post_id )
+			&& in_array( get_post_status( $post_id ), Event::PUBLISHED_STATUSES, true )
 			&& post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& Status::STATUS_CANCELED !== Occurrence_Status::of_series( $post_id );
 	}
@@ -494,7 +494,7 @@ final class Schedule_Notifier {
 
 		if ( Overrides::POST_TYPE === $post->post_type ) {
 			$this->resume_event( $post->post_parent );
-		} elseif ( 'publish' === $new_status ) {
+		} elseif ( in_array( $new_status, Event::PUBLISHED_STATUSES, true ) ) {
 			$this->resume_event( $post->ID );
 		}
 	}
@@ -578,7 +578,10 @@ final class Schedule_Notifier {
 	 * @return void
 	 */
 	public function notify( int $post_id ): void {
-		if ( 'publish' !== get_post_status( $post_id ) || ( $this->is_enabled() && ! $this->notifies( $post_id ) ) ) {
+		if (
+			! in_array( get_post_status( $post_id ), Event::PUBLISHED_STATUSES, true )
+			|| ( $this->is_enabled() && ! $this->notifies( $post_id ) )
+		) {
 			return;
 		}
 
@@ -1166,15 +1169,18 @@ final class Schedule_Notifier {
 
 		list( $subject, $message ) = self::wording( $changes );
 
+		// A private event has no page to send everyone to, nor a calendar file.
+		$public = 'publish' === get_post_status( $post_id );
+
 		return Email::get_instance()->build_event_email(
 			$post_id,
 			$message,
 			sprintf( $subject, $title ),
-			true,
+			$public,
 			array(
 				'recurrence_id'       => $single,
 				'show_date'           => null !== $single,
-				'show_calendar_links' => null !== $single,
+				'show_calendar_links' => $public && null !== $single,
 				'changes'             => array_map(
 					static fn( array $change ): array => self::describe( $post_id, $change ),
 					$changes
@@ -1275,11 +1281,13 @@ final class Schedule_Notifier {
 					$from,
 					self::label( $post_id, $to, $zoned )
 				),
-			'url'  => (string) Occurrence_Link::get_instance()->with_occurrence(
-				$post_id,
-				(string) $to['id'],
-				static fn(): string => (string) get_permalink( $post_id )
-			),
+			'url'  => 'publish' === get_post_status( $post_id )
+				? (string) Occurrence_Link::get_instance()->with_occurrence(
+					$post_id,
+					(string) $to['id'],
+					static fn(): string => (string) get_permalink( $post_id )
+				)
+				: '',
 		);
 	}
 }

@@ -74,7 +74,7 @@ final class Rules {
 	 * @since TBD
 	 * @var string[]
 	 */
-	const PUBLISHED_STATUSES = array( 'publish', 'private' );
+	const PUBLISHED_STATUSES = Event::PUBLISHED_STATUSES;
 
 	/**
 	 * Most rule rows kept parsed at once, across events, so a rebuild of every event doesn't fill the memory.

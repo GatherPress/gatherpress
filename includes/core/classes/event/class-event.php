@@ -80,6 +80,18 @@ class Event {
 	const POST_TYPE = 'gatherpress_event';
 
 	/**
+	 * Post statuses that count as published for an event's attendees.
+	 *
+	 * People can have RSVPed to a private event too, so its schedule is frozen
+	 * once it has happened and its attendees hear of changes, as for a public one.
+	 *
+	 * @since TBD
+	 *
+	 * @var string[]
+	 */
+	const PUBLISHED_STATUSES = array( 'publish', 'private' );
+
+	/**
 	 * Post type support that makes a post type an event.
 	 *
 	 * @since 0.36.0

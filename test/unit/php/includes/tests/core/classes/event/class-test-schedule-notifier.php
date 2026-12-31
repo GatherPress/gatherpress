@@ -205,6 +205,62 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
+	 * A private event's attendees are emailed their new date, without a link to a page that isn't public (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::notifies
+	 * @covers ::notify
+	 * @covers ::resume
+	 * @covers ::compose
+	 * @covers ::describe
+	 *
+	 * @return void
+	 */
+	public function test_private_event(): void {
+		$post_id = $this->series();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
+		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
+
+		$this->assertTrue( Schedule_Notifier::get_instance()->notifies( $post_id ) );
+
+		// Unpublished before the email, so it waits until the event is private again.
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->recipients() );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'moved@example.test' ), $this->recipients() );
+		$this->assertStringContainsString(
+			'January 19, 2099 7:00 pm moved to January 22, 2099 7:00 pm.',
+			$this->sent[0]['message']
+		);
+		$this->assertStringNotContainsString( 'View or change your RSVP', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'T190000', $this->sent[0]['message'], 'No link to the occurrence.' );
+	}
+
+	/**
 	 * Attendees and the waiting list of a removed occurrence are told so, without another date shown as theirs.
 	 *
 	 * @since TBD

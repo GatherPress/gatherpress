@@ -468,6 +468,28 @@ class Test_Change extends Base {
 	}
 
 	/**
+	 * A private event's attendees hear of a change as a public event's do (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_eligible
+	 * @covers ::store
+	 *
+	 * @return void
+	 */
+	public function test_private_event_date_change_is_stored(): void {
+		$post_id = $this->create_event( 'private' );
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$change = Change::get_instance()->get( $post_id );
+
+		$this->assertSame( 'private', get_post_status( $post_id ) );
+		$this->assertNotNull( $change );
+		$this->assertContains( 'datetime_start', $change->keys );
+	}
+
+	/**
 	 * A draft, and an event published by this request, never look changed.
 	 *
 	 * @covers ::should_snapshot

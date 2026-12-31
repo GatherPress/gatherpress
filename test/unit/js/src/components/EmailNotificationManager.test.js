@@ -159,6 +159,13 @@ describe( 'EmailNotificationManager', () => {
 		expect( createNotice ).not.toHaveBeenCalled();
 	} );
 
+	it( 'offers to tell the attendees of a private event', () => {
+		editor.status = 'private';
+		renderAndSave( change );
+
+		expect( createNotice ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'ignores autosaves', () => {
 		const { rerender } = render( <EmailNotificationManager /> );
 

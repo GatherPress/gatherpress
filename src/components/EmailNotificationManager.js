@@ -10,11 +10,12 @@ import { useEffect, useRef } from '@wordpress/element';
  */
 import { getOccurrenceSeries, isRsvpPostType } from '../helpers/event';
 import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
+import { publishedStatuses } from '../helpers/repeat';
 
 /**
  * Email Notification Manager Component.
  *
- * After a save of a published event with an occurrence still to come, offers to
+ * After a save of a published or private event with an occurrence still to come, offers to
  * tell the attendees when the save changed the date, the time, the time zone,
  * the venue, or the status. The server detects the change and sends it in
  * the save response as `gatherpress_logistics_change`. After any other save, no
@@ -56,7 +57,7 @@ const EmailNotificationManager = () => {
 				// The editor of one occurrence has a post type of its own, and the server
 				// checks its event the same way.
 				shouldShowNotice:
-					'publish' === status &&
+					publishedStatuses().includes( status ) &&
 					( isRsvpPostType() || null !== getOccurrenceSeries( select ) ),
 				// What the last save changed, from the saved record, not the edits.
 				change:

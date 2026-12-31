@@ -25,7 +25,7 @@ use WP_Error;
 use WP_Post;
 
 /**
- * Compares the logistics of a published event before and after a save.
+ * Compares the logistics of a published or private event before and after a save.
  *
  * When the date, the time, the time zone, the venue, or the status changes
  * on a published event that has not started, or a repeating event whose last
@@ -309,7 +309,7 @@ final class Change {
 			}
 
 			/**
-			 * Fires after a save changes the date, venue, or status of a published event.
+			 * Fires after a save changes the date, venue, or status of a published or private event.
 			 *
 			 * Fires once per request, for saves through the editor, the REST API,
 			 * WP-CLI, or code. A site can use it for its own rules, for example to
@@ -677,8 +677,8 @@ final class Change {
 	 *
 	 * @param int $post_id The post ID.
 	 *
-	 * @return bool True for a published event that takes RSVPs, has a start date, and has an occurrence to come,
-	 *              and for the override of an occurrence of one that hasn't ended.
+	 * @return bool True for a published or private event that takes RSVPs, has a start date, and has an occurrence
+	 *              to come, and for the override of an occurrence of one that hasn't ended.
 	 */
 	private function is_eligible( int $post_id ): bool {
 		$post = get_post( $post_id );
@@ -695,7 +695,7 @@ final class Change {
 		return $post instanceof WP_Post
 			&& post_type_supports( $post->post_type, Event::SUPPORT )
 			&& post_type_supports( $post->post_type, Rsvp::SUPPORT )
-			&& 'publish' === $post->post_status
+			&& in_array( $post->post_status, Event::PUBLISHED_STATUSES, true )
 			&& '' !== (string) get_post_meta( $post_id, 'gatherpress_datetime_start', true )
 			&& $this->has_occurrence_to_come( $post_id );
 	}
@@ -752,7 +752,9 @@ final class Change {
 		// The post can stop being published later in the same request. A published override has its own status.
 		$post_status = get_post_field( 'post_status', $post_id );
 
-		if ( ! in_array( $post_status, array( 'publish', Occurrence_Overrides::STATUS ), true ) ) {
+		$counted = array( ...Event::PUBLISHED_STATUSES, Occurrence_Overrides::STATUS );
+
+		if ( ! in_array( $post_status, $counted, true ) ) {
 			delete_post_meta( $post_id, self::META_KEY );
 
 			return array();
