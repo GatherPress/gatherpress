@@ -53,11 +53,15 @@ Crediting is automated from there: when a pull request merges into `develop`, th
 
 The Credits screen has three groups, and every release is credited on its own terms.
 
-**Leads** are the people responsible for the direction of the project. This is a standing role and changes rarely.
+**Leads** are the people responsible for the direction of the project. This is a standing role and changes rarely. Leads get the **GatherPress Team** badge on their WordPress.org profile.
 
-**Noteworthy Contributors** are the people whose work shaped a given release. The bar is not the size of any single contribution, it is showing up repeatedly across a cycle: pull requests landing, issues opened and triaged, reviews given, discussion that moves decisions forward. It also covers work that never appears in git: helping in Slack, shaping ideas, organizing, translating, supporting other contributors. The leads make that call, because it is the part no tool can see.
+**Noteworthy Contributors** are the people whose work shaped a given release. The bar is not the size of any single contribution, it is showing up repeatedly across a cycle: pull requests landing, issues opened and triaged, reviews given, discussion that moves decisions forward. It also covers work that never appears in git: helping in Slack, shaping ideas, organizing, translating, supporting other contributors. The leads make that call, because it is the part no tool can see. Noteworthy Contributors also get the **GatherPress Team** badge.
 
-**Contributors to GatherPress X.Y.Z** is everyone who contributed to that release, however small. A single typo fix belongs here, and belongs here genuinely. It is a real credit, sized to the contribution. The list starts empty for each new minor or major release, with only Leads and Noteworthy carried over. A patch release keeps everyone credited for the release it patches and adds anyone who contributed to the patch.
+**Contributors to GatherPress X.Y.Z** is everyone who contributed to that release, however small. A single typo fix belongs here, and belongs here genuinely. It is a real credit, sized to the contribution. The list starts empty for each new minor or major release, with only Leads and Noteworthy carried over. A patch release keeps everyone credited for the release it patches and adds anyone who contributed to the patch. Anyone credited as a contributor to any release gets the **GatherPress Contributor** badge on their WordPress.org profile.
+
+### WordPress.org profile badges
+
+The badges follow the Credits screen: if your name is in a group there, you qualify for its badge. That includes releases from before the badges existed. Badges are handed out by hand for now, so if you qualify and don't have yours yet, ask in [#gatherpress on the Make WordPress Slack](https://wordpress.slack.com/archives/C07NB4N0ESJ) and a lead will approve it.
 
 ### Moving between groups
 
