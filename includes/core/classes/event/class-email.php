@@ -647,11 +647,14 @@ final class Email {
 		$removed = null !== $recurrence_id
 			&& null === ( new Event( $post_id ) )->occurrences()->find( $link->current_id( $post_id, $recurrence_id ) );
 
+		// Not everyone a private event's email reaches can open its page.
+		$show_button = ! $removed && 'private' !== get_post_status( $post_id );
+
 		return $this->build_event_email(
 			$post_id,
 			(string) ( $payload['message'] ?? '' ),
 			(string) ( $payload['subject'] ?? '' ),
-			! $removed,
+			$show_button,
 			array( 'recurrence_id' => $recurrence_id )
 		);
 	}

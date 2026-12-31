@@ -490,6 +490,36 @@ class Test_Change extends Base {
 	}
 
 	/**
+	 * The message about a private event offers no link to its page (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Email::compose_event_email
+	 *
+	 * @return void
+	 */
+	public function test_private_event_message_has_no_rsvp_button(): void {
+		$post_id = $this->create_event( 'private' );
+
+		( new Rsvp( $post_id ) )->save( 'private@example.test', 'attending' );
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$instance    = Change::get_instance();
+		$description = $instance->describe( $post_id );
+
+		$this->assertTrue( $instance->send( $post_id, false, $description['message'], $description['subject'] ) );
+
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $job ) {
+				Mailer::get_instance()->process_job( ...$job['args'] );
+			}
+		}
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringNotContainsString( 'RSVP Now', $this->sent[0][2] );
+	}
+
+	/**
 	 * A draft, and an event published by this request, never look changed.
 	 *
 	 * @covers ::should_snapshot
