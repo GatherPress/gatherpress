@@ -1890,6 +1890,7 @@ class Test_Geocoding extends Base {
 				'street'       => 'Hauptstraße',
 				'name'         => '',
 				'locality'     => 'Berlin',
+				'sublocality'  => '',
 				'region'       => '',
 				'postcode'     => '10115',
 				'country'      => 'Deutschland',
@@ -1898,6 +1899,86 @@ class Test_Geocoding extends Base {
 			$received,
 			'Every raw component reaches the filter; the duplicate region is blanked.'
 		);
+	}
+
+	/**
+	 * A Japanese address keeps its town and chōme, which Photon returns as `locality`.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Geocoding::format_photon_feature_label
+	 *
+	 * @return void
+	 */
+	public function test_geocoding_japanese_address_keeps_its_town(): void {
+		$instance = Geocoding::get_instance();
+		$jinnan   = array(
+			'housenumber' => '3',
+			'street'      => '21',
+			'locality'    => '神南一丁目',
+			'district'    => '渋谷区',
+			'city'        => '渋谷区',
+			'state'       => '東京都',
+			'postcode'    => '150-0041',
+			'countrycode' => 'JP',
+		);
+
+		$this->assertSame(
+			'神南一丁目21-3, 渋谷区, 東京都, 150-0041',
+			$this->invoke_geocoding_private( $instance, 'format_photon_feature_label', array( $jinnan ) )
+		);
+
+		// Another country's `locality` doesn't change its street line.
+		$this->assertSame(
+			'10 Main Road, Townsville',
+			$this->invoke_geocoding_private(
+				$instance,
+				'format_photon_feature_label',
+				array(
+					array(
+						'housenumber' => '10',
+						'street'      => 'Main Road',
+						'locality'    => 'Old Town',
+						'city'        => 'Townsville',
+						'countrycode' => 'GB',
+					),
+				)
+			)
+		);
+
+		// Without a town, a Japanese address keeps the usual street line.
+		unset( $jinnan['locality'] );
+
+		$this->assertSame(
+			'3 21, 渋谷区, 東京都, 150-0041',
+			$this->invoke_geocoding_private( $instance, 'format_photon_feature_label', array( $jinnan ) )
+		);
+	}
+
+	/**
+	 * The Japanese street line joins the block and building numbers it has after the town.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Geocoding::format_japanese_street_line
+	 *
+	 * @return void
+	 */
+	public function test_geocoding_private_format_japanese_street_line(): void {
+		$instance = Geocoding::get_instance();
+		$cases    = array(
+			'神南一丁目21-3' => array( '神南一丁目', '21', '3' ),
+			'神南一丁目21'   => array( '神南一丁目', '21', '' ),
+			'神南一丁目3'    => array( '神南一丁目', '', '3' ),
+			'神南一丁目'     => array( '神南一丁目', '', '' ),
+		);
+
+		foreach ( $cases as $expected => $args ) {
+			$this->assertSame(
+				$expected,
+				$this->invoke_geocoding_private( $instance, 'format_japanese_street_line', $args )
+			);
+		}
 	}
 
 	/**

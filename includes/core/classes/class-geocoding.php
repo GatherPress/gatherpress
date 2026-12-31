@@ -1194,8 +1194,10 @@ final class Geocoding {
 			}
 		}
 
-		$region   = $pluck( 'state' );
-		$postcode = $pluck( 'postcode' );
+		$region       = $pluck( 'state' );
+		$postcode     = $pluck( 'postcode' );
+		$sublocality  = $pluck( 'locality' );
+		$country_code = $pluck( 'countrycode' );
 
 		// A region that duplicates the locality (city-states like Berlin)
 		// only adds noise — drop it before it reaches the format string.
@@ -1208,6 +1210,11 @@ final class Geocoding {
 		$street_line   = self::normalize_address_line(
 			sprintf( $street_format, $house_number, $street )
 		);
+
+		// A Japanese address has no street name: the town and chōme come first.
+		if ( 'JP' === strtoupper( $country_code ) && '' !== $sublocality ) {
+			$street_line = self::format_japanese_street_line( $sublocality, $street, $house_number );
+		}
 
 		// A feature with no street data (a POI, a station) labels by name.
 		if ( '' === $street_line ) {
@@ -1252,6 +1259,7 @@ final class Geocoding {
 		 *     @type string $street       Street name.
 		 *     @type string $name         Feature name (POIs, stations).
 		 *     @type string $locality     City, falling back to district, then county.
+		 *     @type string $sublocality  Place within the city, such as a Japanese town and chōme. Since TBD.
 		 *     @type string $region       State/region ('' when it duplicates the locality).
 		 *     @type string $postcode     Postal code.
 		 *     @type string $country      Country name.
@@ -1267,13 +1275,45 @@ final class Geocoding {
 					'street'       => $street,
 					'name'         => $name,
 					'locality'     => $locality,
+					'sublocality'  => $sublocality,
 					'region'       => $region,
 					'postcode'     => $postcode,
 					'country'      => $pluck( 'country' ),
-					'country_code' => $pluck( 'countrycode' ),
+					'country_code' => $country_code,
 				)
 			)
 		);
+	}
+
+	/**
+	 * Builds the street line of a Japanese address.
+	 *
+	 * Japanese addresses number blocks within a town instead of naming streets.
+	 * Photon puts the town and chōme in `locality`, the block number in
+	 * `street` and the building number in `housenumber`, so `神南一丁目`, `21`
+	 * and `3` become `神南一丁目21-3`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $sublocality  Town and chōme.
+	 * @param string $block        Block number.
+	 * @param string $house_number Building number.
+	 *
+	 * @return string The street line.
+	 */
+	private static function format_japanese_street_line(
+		string $sublocality,
+		string $block,
+		string $house_number
+	): string {
+		$numbers = array_filter(
+			array( $block, $house_number ),
+			static function ( string $part ): bool {
+				return '' !== $part;
+			}
+		);
+
+		return $sublocality . implode( '-', $numbers );
 	}
 
 	/**
