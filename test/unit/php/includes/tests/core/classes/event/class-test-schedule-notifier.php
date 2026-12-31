@@ -214,6 +214,7 @@ class Test_Schedule_Notifier extends Base {
 	 * @covers ::resume
 	 * @covers ::compose
 	 * @covers ::describe
+	 * @covers \GatherPress\Core\Event\Email::build_event_email
 	 *
 	 * @return void
 	 */
@@ -258,6 +259,7 @@ class Test_Schedule_Notifier extends Base {
 		);
 		$this->assertStringNotContainsString( 'View or change your RSVP', $this->sent[0]['message'] );
 		$this->assertStringNotContainsString( 'T190000', $this->sent[0]['message'], 'No link to the occurrence.' );
+		$this->assertStringNotContainsString( 'Add to calendar:', $this->sent[0]['message'] );
 	}
 
 	/**

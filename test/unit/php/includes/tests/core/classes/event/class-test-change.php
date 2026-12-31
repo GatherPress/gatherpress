@@ -494,7 +494,7 @@ class Test_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Email::compose_event_email
+	 * @covers \GatherPress\Core\Event\Email::build_event_email
 	 *
 	 * @return void
 	 */

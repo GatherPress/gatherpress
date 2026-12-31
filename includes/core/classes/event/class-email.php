@@ -647,14 +647,11 @@ final class Email {
 		$removed = null !== $recurrence_id
 			&& null === ( new Event( $post_id ) )->occurrences()->find( $link->current_id( $post_id, $recurrence_id ) );
 
-		// Not everyone a private event's email reaches can open its page.
-		$show_button = ! $removed && 'private' !== get_post_status( $post_id );
-
 		return $this->build_event_email(
 			$post_id,
 			(string) ( $payload['message'] ?? '' ),
 			(string) ( $payload['subject'] ?? '' ),
-			$show_button,
+			! $removed,
 			array( 'recurrence_id' => $recurrence_id )
 		);
 	}
@@ -810,6 +807,16 @@ final class Email {
 		$recurrence_id = is_string( $sections['recurrence_id'] ?? null ) ? $sections['recurrence_id'] : null;
 
 		unset( $sections['recurrence_id'] );
+
+		// Not everyone a private event's email reaches can open its page, so it links to none of it.
+		if ( 'private' === get_post_status( $post_id ) ) {
+			$show_rsvp_button                = false;
+			$sections['show_calendar_links'] = false;
+			$sections['changes']             = array_map(
+				static fn( array $change ): array => array( 'url' => '' ) + $change,
+				$sections['changes'] ?? array()
+			);
+		}
 
 		$render = static fn(): string => Utility::render_template(
 			$template,

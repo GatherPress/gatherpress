@@ -1169,18 +1169,15 @@ final class Schedule_Notifier {
 
 		list( $subject, $message ) = self::wording( $changes );
 
-		// A private event has no page to send everyone to, nor a calendar file.
-		$public = 'publish' === get_post_status( $post_id );
-
 		return Email::get_instance()->build_event_email(
 			$post_id,
 			$message,
 			sprintf( $subject, $title ),
-			$public,
+			true,
 			array(
 				'recurrence_id'       => $single,
 				'show_date'           => null !== $single,
-				'show_calendar_links' => $public && null !== $single,
+				'show_calendar_links' => null !== $single,
 				'changes'             => array_map(
 					static fn( array $change ): array => self::describe( $post_id, $change ),
 					$changes
@@ -1281,13 +1278,11 @@ final class Schedule_Notifier {
 					$from,
 					self::label( $post_id, $to, $zoned )
 				),
-			'url'  => 'publish' === get_post_status( $post_id )
-				? (string) Occurrence_Link::get_instance()->with_occurrence(
-					$post_id,
-					(string) $to['id'],
-					static fn(): string => (string) get_permalink( $post_id )
-				)
-				: '',
+			'url'  => (string) Occurrence_Link::get_instance()->with_occurrence(
+				$post_id,
+				(string) $to['id'],
+				static fn(): string => (string) get_permalink( $post_id )
+			),
 		);
 	}
 }
