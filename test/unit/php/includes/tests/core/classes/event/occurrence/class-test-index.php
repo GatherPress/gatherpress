@@ -686,6 +686,47 @@ class Test_Index extends Base {
 	}
 
 	/**
+	 * A scheduled event's rows move forward with the horizon, since calendars can show it (#3202).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend
+	 * @covers ::repeating
+	 *
+	 * @return void
+	 */
+	public function test_extend_scheduled_event(): void {
+		$post_id = $this->event();
+		$start   = $this->soon( 1 );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) )
+		);
+
+		$date = gmdate( 'Y-m-d H:i:s', time() + 120 * DAY_IN_SECONDS );
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_status'   => 'future',
+				'post_date'     => $date,
+				'post_date_gmt' => $date,
+				'edit_date'     => true,
+			)
+		);
+
+		$full = $this->keys( $post_id );
+
+		// As if the horizon was a month when it was indexed.
+		$this->delete_from( $post_id, $this->soon( 30 ) );
+
+		Occurrence_Index::get_instance()->extend();
+
+		$this->assertSame( 'future', get_post_status( $post_id ) );
+		$this->assertSame( $full, $this->keys( $post_id ), 'Every occurrence up to the horizon is back.' );
+	}
+
+	/**
 	 * The build and the daily run each work through events a batch at a time.
 	 *
 	 * @since TBD
