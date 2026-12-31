@@ -15,6 +15,7 @@ import moment from 'moment';
  */
 import { getConfig } from './config';
 import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
+import { publishedStatuses } from './event-change';
 
 /**
  * The REST field the schedule is read and saved through, as the server sends it from `Field::FIELD`.
@@ -43,15 +44,6 @@ export const FROZEN_NOTE_ID = 'gatherpress-repeat-schedule-frozen';
  */
 export const weekdayCodes = () =>
 	getConfig( 'repeatWeekdays', [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ] );
-
-/**
- * The statuses whose dates people may already have seen, as the server sends them from `Rules::PUBLISHED_STATUSES`.
- *
- * @since TBD
- *
- * @return {string[]} The statuses.
- */
-export const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ 'publish', 'private' ] );
 
 /**
  * The latest year a repeating event's dates can be in, as the server sends it from `Year_Limit::MAX_YEAR`.

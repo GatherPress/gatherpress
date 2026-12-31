@@ -9,8 +9,11 @@ import { useEffect, useRef } from '@wordpress/element';
  * Internal dependencies
  */
 import { getOccurrenceSeries, isRsvpPostType } from '../helpers/event';
-import { CHANGE_NOTICE_ID, getChangeNoticeText } from '../helpers/event-change';
-import { publishedStatuses } from '../helpers/repeat';
+import {
+	CHANGE_NOTICE_ID,
+	getChangeNoticeText,
+	publishedStatuses,
+} from '../helpers/event-change';
 
 /**
  * Email Notification Manager Component.

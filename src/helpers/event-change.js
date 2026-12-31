@@ -4,6 +4,11 @@
 import { _n, sprintf } from '@wordpress/i18n';
 
 /**
+ * Internal dependencies
+ */
+import { getConfig } from './config';
+
+/**
  * The ID of the editor notice that offers to tell attendees about a change.
  *
  * Shared by the notice and the email modal, which removes the notice once
@@ -14,6 +19,15 @@ import { _n, sprintf } from '@wordpress/i18n';
  * @type {string}
  */
 export const CHANGE_NOTICE_ID = 'gatherpress_event_communication';
+
+/**
+ * The statuses that count as published for attendees, as the server sends them from `Event::PUBLISHED_STATUSES`.
+ *
+ * @since TBD
+ *
+ * @return {string[]} The statuses.
+ */
+export const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ 'publish', 'private' ] );
 
 /**
  * The words of the notice for a change.
