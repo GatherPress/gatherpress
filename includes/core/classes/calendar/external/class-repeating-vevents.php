@@ -22,7 +22,7 @@ use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status;
 
 /**
- * Class Series.
+ * Class Repeating_Vevents.
  *
  * A series is one repeating `VEVENT` for each rule and time of day, so a
  * subscriber sees one series however far ahead it runs. An occurrence canceled
@@ -35,14 +35,14 @@ use GatherPress\Core\Event\Status;
  *
  * @since TBD
  */
-final class Series {
+final class Repeating_Vevents {
 
 	/**
 	 * The series' entries.
 	 *
 	 * @since TBD
 	 *
-	 * @var Series_Entry[]
+	 * @var Repeating_Vevent[]
 	 */
 	private readonly array $entries;
 
@@ -54,7 +54,7 @@ final class Series {
 	 * @param External $calendar The event's calendar output.
 	 */
 	public function __construct( private readonly External $calendar ) {
-		$this->entries = Series_Entry::all( $calendar->event );
+		$this->entries = Repeating_Vevent::all( $calendar->event );
 	}
 
 	/**
@@ -92,8 +92,8 @@ final class Series {
 		$vevents                  = array();
 		list( $excluded, $owned ) = $this->changes();
 
-		$single = array_filter( $this->entries, static fn( Series_Entry $entry ): bool => ! $entry->repeats );
-		$first  = array_map( static fn( Series_Entry $entry ): string => $entry->first_id(), $single );
+		$single = array_filter( $this->entries, static fn( Repeating_Vevent $entry ): bool => ! $entry->repeats );
+		$first  = array_map( static fn( Repeating_Vevent $entry ): string => $entry->first_id(), $single );
 		// All at once, since each look reads every occurrence's changes.
 		$found = $this->calendar->event->occurrences()->find_all( array_merge( $first, ...$owned ) );
 
@@ -163,7 +163,10 @@ final class Series {
 		$statuses = Occurrence_Status::of_occurrences( $post_id );
 		$excluded = array();
 		$owned    = array();
-		$shifted  = array_map( static fn( Series_Entry $entry ): array => $entry->clock_change_ids(), $this->entries );
+		$shifted  = array_map(
+			static fn( Repeating_Vevent $entry ): array => $entry->clock_change_ids(),
+			$this->entries
+		);
 		$slugs    = array_unique(
 			array_merge(
 				array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ),

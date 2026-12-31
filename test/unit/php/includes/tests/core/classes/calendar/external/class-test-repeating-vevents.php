@@ -1,6 +1,6 @@
 <?php
 /**
- * Class handles unit tests for GatherPress\Core\Calendar\External\Series and Series_Entry.
+ * Class handles unit tests for GatherPress\Core\Calendar\External\Repeating_Vevents and Repeating_Vevent.
  *
  * @package GatherPress\Core\Calendar\External
  * @since TBD
@@ -9,8 +9,8 @@
 namespace GatherPress\Tests\Core\Calendar\External;
 
 use GatherPress\Core\Calendar\External\External;
-use GatherPress\Core\Calendar\External\Series;
-use GatherPress\Core\Calendar\External\Series_Entry;
+use GatherPress\Core\Calendar\External\Repeating_Vevents;
+use GatherPress\Core\Calendar\External\Repeating_Vevent;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
@@ -23,11 +23,11 @@ use GatherPress\Tests\Core\Event\Occurrence\Move_Fixture;
 use PMC\Unit_Test\Utility;
 
 /**
- * Class Test_Series.
+ * Class Test_Repeating_Vevents.
  *
- * @coversDefaultClass \GatherPress\Core\Calendar\External\Series
+ * @coversDefaultClass \GatherPress\Core\Calendar\External\Repeating_Vevents
  */
-class Test_Series extends Base {
+class Test_Repeating_Vevents extends Base {
 
 	use Move_Fixture;
 
@@ -165,10 +165,10 @@ class Test_Series extends Base {
 	 * @covers ::__construct
 	 * @covers ::exists
 	 * @covers ::get_vevents
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::__construct
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::until
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::all
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::__construct
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::until
 	 * @covers \GatherPress\Core\Calendar\External\External::get_ical_event_string
 	 * @covers \GatherPress\Core\Calendar\External\External::get_vevent
 	 *
@@ -210,9 +210,9 @@ class Test_Series extends Base {
 	 * @covers ::get_vevents
 	 * @covers ::get_occurrence_vevent
 	 * @covers ::shown_date_lines
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::until
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::value
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::until
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::value
 	 *
 	 * @return void
 	 */
@@ -265,10 +265,10 @@ class Test_Series extends Base {
 	 * @covers ::get_vevents
 	 * @covers ::get_own_vevent
 	 * @covers ::get_occurrence_vevent
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::parts_of
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::first_id
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::has_date
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::all
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::parts_of
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::first_id
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::has_date
 	 *
 	 * @return void
 	 */
@@ -325,7 +325,7 @@ class Test_Series extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::all
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::all
 	 *
 	 * @return void
 	 */
@@ -335,9 +335,9 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			array( $uid, $uid . '_20300107T190000', $uid . '_20300107T190000_2' ),
-			wp_list_pluck( Series_Entry::all( new Event( $series ) ), 'uid' )
+			wp_list_pluck( Repeating_Vevent::all( new Event( $series ) ), 'uid' )
 		);
-		$this->assertSame( array(), Series_Entry::all( new Event( 0 ) ) );
+		$this->assertSame( array(), Repeating_Vevent::all( new Event( 0 ) ) );
 	}
 
 	/**
@@ -441,7 +441,7 @@ class Test_Series extends Base {
 		Occurrence_Overrides::get_instance()->save( $series, '20300121T190000' );
 
 		// The single date and the daily rule start together, and the daily one makes the weekly one's dates too.
-		$changes = Utility::invoke_hidden_method( new Series( new External( $series ) ), 'changes' );
+		$changes = Utility::invoke_hidden_method( new Repeating_Vevents( new External( $series ) ), 'changes' );
 
 		$this->assertSame(
 			array(
@@ -512,9 +512,9 @@ class Test_Series extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::instance
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::has_date
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::local
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::instance
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::has_date
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::local
 	 *
 	 * @return void
 	 */
@@ -526,7 +526,7 @@ class Test_Series extends Base {
 				'times'     => array( '02:30' ),
 			)
 		);
-		$entry  = Series_Entry::all( new Event( $series ) )[0];
+		$entry  = Repeating_Vevent::all( new Event( $series ) )[0];
 
 		$this->assertSame( '20300303T023000', $entry->instance( '20300303T023000' ) );
 		$this->assertSame( '20300310T023000', $entry->instance( '20300310T033000' ) );
@@ -547,7 +547,7 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			'20300908T000000',
-			Series_Entry::all( new Event( $santiago ) )[0]->instance( '20300908T010000' )
+			Repeating_Vevent::all( new Event( $santiago ) )[0]->instance( '20300908T010000' )
 		);
 
 		// Samoa skipped all of Friday, December 30, 2011, so that occurrence is on the next date.
@@ -561,7 +561,7 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			'20111230T190000',
-			Series_Entry::all( new Event( $apia ) )[0]->instance( '20111231T190000' )
+			Repeating_Vevent::all( new Event( $apia ) )[0]->instance( '20111231T190000' )
 		);
 	}
 
@@ -572,8 +572,8 @@ class Test_Series extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::get_vevents
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::date_lines
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::clock_change_ids
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::date_lines
 	 *
 	 * @return void
 	 */
@@ -642,7 +642,7 @@ class Test_Series extends Base {
 
 		foreach ( $evens as $changes ) {
 			$event = new Event( $this->series( array_merge( $row, $changes ) ) );
-			$ids   = Series_Entry::all( $event )[0]->clock_change_ids();
+			$ids   = Repeating_Vevent::all( $event )[0]->clock_change_ids();
 
 			$this->assertSame( array(), $ids, wp_json_encode( $changes ) );
 		}
@@ -653,7 +653,7 @@ class Test_Series extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::clock_change_ids
 	 *
 	 * @return void
 	 */
@@ -674,7 +674,7 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			array( '20290310T180000', '20291103T180000', '20300309T180000' ),
-			Series_Entry::all( $event )[0]->clock_change_ids()
+			Repeating_Vevent::all( $event )[0]->clock_change_ids()
 		);
 
 		// Berlin's last one starts half an hour before midnight UTC, and ends an hour and a half later, not half an
@@ -694,7 +694,7 @@ class Test_Series extends Base {
 
 		$this->assertSame(
 			array( '20291028T013000', '20301027T013000' ),
-			Series_Entry::all( $berlin )[0]->clock_change_ids()
+			Repeating_Vevent::all( $berlin )[0]->clock_change_ids()
 		);
 	}
 
@@ -705,7 +705,7 @@ class Test_Series extends Base {
 	 *
 	 * @covers ::changes
 	 * @covers ::shown_date_lines
-	 * @covers \GatherPress\Core\Calendar\External\Series_Entry::clock_change_ids
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevent::clock_change_ids
 	 *
 	 * @return void
 	 */
@@ -752,7 +752,7 @@ class Test_Series extends Base {
 			)
 		);
 
-		$this->assertSame( array(), Series_Entry::all( $new_york )[0]->clock_change_ids() );
+		$this->assertSame( array(), Repeating_Vevent::all( $new_york )[0]->clock_change_ids() );
 	}
 
 	/**
@@ -822,10 +822,10 @@ class Test_Series extends Base {
 	 * @return void
 	 */
 	public function test_missing(): void {
-		$series = new Series( new External( $this->series() ) );
+		$series = new Repeating_Vevents( new External( $this->series() ) );
 
 		$this->assertSame( '', Utility::invoke_hidden_method( $series, 'get_own_vevent', array( null ) ) );
-		$this->assertFalse( ( new Series( new External( 0 ) ) )->exists() );
+		$this->assertFalse( ( new Repeating_Vevents( new External( 0 ) ) )->exists() );
 		$this->assertSame( '', ( new External( 0 ) )->get_vevent( array(), 'x' ) );
 		$this->assertSame( '', ( new External( 0 ) )->get_ical_event_string() );
 	}

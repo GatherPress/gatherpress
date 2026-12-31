@@ -708,8 +708,10 @@ class Test_Index extends Base {
 			wp_next_scheduled( Occurrence_Index::CRON_ACTION, array( $last ) ),
 			'A full daily batch schedules the next, after its last event.'
 		);
-		$this->assertSame( $last, get_option( Occurrence_Index::EXTEND_OPTION )['after'], 'Noting where it starts.' );
-		$this->assertEqualsWithDelta( time(), get_option( Occurrence_Index::EXTEND_OPTION )['since'], 5, 'And when.' );
+		$note = get_option( 'gatherpress_occurrence_index_extend_state' );
+
+		$this->assertSame( $last, $note['after'], 'Noting where it starts.' );
+		$this->assertEqualsWithDelta( time(), $note['since'], 5, 'And when.' );
 
 		$index->delete( end( $post_ids ) );
 		$index->extend( $last );
@@ -728,7 +730,7 @@ class Test_Index extends Base {
 
 		$this->assertSame(
 			(string) $last,
-			get_option( Occurrence_Index::BUILD_OPTION ),
+			get_option( 'gatherpress_occurrence_index_build_cursor' ),
 			'A full batch moves the cursor.'
 		);
 		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'And schedules the next batch.' );
