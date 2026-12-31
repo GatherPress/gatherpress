@@ -1339,24 +1339,28 @@ final class Query {
 
 		global $wpdb;
 		// One event is read through its own API; the candidates come from
-		// the joined events table.
-		$current = ( new Event( $post->ID ) )->get_datetime()['datetime_start_gmt'];
+		// the joined events table. That table has a repeating event's first
+		// date, so its saved dates are compared, not the occurrence shown.
+		$current = ( new Event( $post->ID ) )->get_saved_datetime()['datetime_start_gmt'];
 
 		// Core compares the publish date and, since 6.9, breaks a tie on ID.
 		// Swap the date for the event start and keep the tiebreak, so events
-		// that start at the same moment can still reach each other.
+		// that start at the same moment can still reach each other. Core has
+		// only the date to leave the post itself out, so leave it out by ID.
 		if ( 'get_previous_post_where' === current_filter() ) {
 			$comparison = $wpdb->prepare(
-				'(gpe.datetime_start_gmt < %s OR (gpe.datetime_start_gmt = %s AND p.ID < %d))',
+				'(gpe.datetime_start_gmt < %s OR (gpe.datetime_start_gmt = %s AND p.ID < %d)) AND p.ID <> %d',
 				$current,
 				$current,
+				$post->ID,
 				$post->ID
 			);
 		} else {
 			$comparison = $wpdb->prepare(
-				'(gpe.datetime_start_gmt > %s OR (gpe.datetime_start_gmt = %s AND p.ID > %d))',
+				'(gpe.datetime_start_gmt > %s OR (gpe.datetime_start_gmt = %s AND p.ID > %d)) AND p.ID <> %d',
 				$current,
 				$current,
+				$post->ID,
 				$post->ID
 			);
 		}
@@ -1386,7 +1390,7 @@ final class Query {
 	 */
 	protected function follows_event_datetime( WP_Post $post ): bool {
 		return post_type_supports( $post->post_type, Event::SUPPORT )
-			&& '' !== ( new Event( $post->ID ) )->get_datetime()['datetime_start_gmt'];
+			&& '' !== ( new Event( $post->ID ) )->get_saved_datetime()['datetime_start_gmt'];
 	}
 
 	/**
