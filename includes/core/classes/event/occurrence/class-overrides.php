@@ -453,7 +453,8 @@ final class Overrides {
 	 *                          occurrence.
 	 *
 	 * @return WP_Post|null The override, or null when no occurrence is shown or the occurrence has no published
-	 *                      override. A preview shows a draft, and the previewer's unsaved changes.
+	 *                      override, or when the event no longer repeats. A preview shows a draft, and the previewer's
+	 *                      unsaved changes.
 	 */
 	public function current( WP_Post|int $post ): ?WP_Post {
 		$post_id = $post instanceof WP_Post ? $post->ID : $post;
@@ -466,7 +467,24 @@ final class Overrides {
 		$occurrence = self::shown_occurrence( $post );
 		$override   = null === $occurrence ? null : $this->find( $post_id, $occurrence['recurrence_id'] );
 
-		return $override ? Editor::get_instance()->shown( $override ) : null;
+		return $override && self::repeats( $post_id ) ? Editor::get_instance()->shown( $override ) : null;
+	}
+
+	/**
+	 * Whether an event repeats, so its occurrences can show changes of their own.
+	 *
+	 * An event that stopped repeating keeps its overrides, for when it repeats
+	 * again. Its one occurrence has the key its first one had, but is the event
+	 * itself, so it shows the event's own values.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return bool True if it has repeat rules.
+	 */
+	public static function repeats( int $post_id ): bool {
+		return (bool) get_post_meta( $post_id, Rules::META_KEY, false );
 	}
 
 	/**

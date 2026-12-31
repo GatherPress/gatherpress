@@ -399,6 +399,66 @@ class Test_Calendar_Query extends Base {
 	}
 
 	/**
+	 * An event that stopped repeating carries nothing its first occurrence had set.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_rest_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_add_rest_occurrences_of_an_event_that_stopped_repeating(): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$post_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'ends_on'   => null,
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$override_id = Occurrence_Overrides::get_instance()->save( $post_id, '20990105T190000' );
+
+		wp_update_post(
+			array(
+				'ID'         => $override_id,
+				'post_title' => 'Kickoff night',
+			)
+		);
+		Occurrence_Status::set( get_post( $override_id ), 'canceled' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/gatherpress_events' );
+
+		$request->set_param( Query_Builder::CALENDAR_QUERY_PARAM, 1 );
+		$request->set_param( 'start_date', '2099-01-01' );
+		$request->set_param( 'end_date', '2099-01-31' );
+		$request->set_param( '_fields', 'id,gatherpress_occurrences' );
+
+		$first = static fn(): array => Calendar_Query::get_instance()->add_rest_occurrences(
+			new WP_REST_Response( array( 'id' => $post_id ) ),
+			get_post( $post_id ),
+			$request
+		)->get_data()['gatherpress_occurrences'][0];
+
+		$this->assertSame( 'canceled', $first()['status'], 'While it repeats.' );
+		$this->assertSame( 'Kickoff night', $first()['override']['title'], 'While it repeats.' );
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array() ) );
+
+		$this->assertSame( '20990105T190000', $first()['recurrence_id'], 'The occurrence it keeps.' );
+		$this->assertArrayNotHasKey( 'status', $first(), 'Once it stopped.' );
+		$this->assertArrayNotHasKey( 'override', $first(), 'Once it stopped.' );
+	}
+
+	/**
 	 * An occurrence's own venue is left out while its password hides it, as the event's own venue is.
 	 *
 	 * @since TBD

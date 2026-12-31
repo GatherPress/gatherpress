@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+An event that no longer repeats shows its own title, content and status in lists, not the changes its first occurrence had.

@@ -21,6 +21,7 @@ use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
@@ -737,6 +738,84 @@ class Test_Overrides extends Base {
 		$this->assertSame( Occurrence_Overrides::DRAFT, get_post_status( $draft ) );
 		$this->assertNull( $instance->current( $series ), "A draft doesn't change its occurrence." );
 		$this->assertSame( $draft, $instance->save( $series, self::FIRST ), 'A draft is found, so no second is made.' );
+	}
+
+	/**
+	 * An event that stopped repeating shows its own title, content, status and meta in a list, as on its page.
+	 *
+	 * Its one occurrence has the key its first one had, whose changes are kept
+	 * for when it repeats again.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::current
+	 * @covers ::repeats
+	 *
+	 * @return void
+	 */
+	public function test_an_event_that_stopped_repeating_ignores_overrides(): void {
+		$instance = Occurrence_Overrides::get_instance();
+		$series   = $this->series();
+		$override = $this->override(
+			$series,
+			self::FIRST,
+			array(
+				'post_title'   => 'Kickoff night',
+				'post_content' => 'Kickoff content.',
+			)
+		);
+
+		update_post_meta( $series, 'gatherpress_online_event_link', 'https://example.org/series' );
+		update_post_meta( $override, 'gatherpress_online_event_link', 'https://example.org/kickoff' );
+		Occurrence_Status::set( get_post( $override ), Status::STATUS_CANCELED );
+
+		$shown = function () use ( $series, $instance ): array {
+			$row = $this->row( $series, self::FIRST );
+
+			$GLOBALS['post'] = $row; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+			$found = array(
+				$instance->current( $row )?->ID,
+				get_the_title( $row ),
+				$instance->single_title( $row->post_title, $row ),
+				$instance->content( array( $row->post_content ), $row ),
+				( new Status( $series ) )->get(),
+				get_post_meta( $series, 'gatherpress_online_event_link', true ),
+			);
+
+			unset( $GLOBALS['post'] );
+
+			return $found;
+		};
+		$rules = get_post_meta( $series, Rules::META_KEY, false );
+		$own   = array(
+			$override,
+			'Kickoff night',
+			'Kickoff night',
+			array( 'Kickoff content.' ),
+			Status::STATUS_CANCELED,
+			'https://example.org/kickoff',
+		);
+
+		$this->assertSame( $own, $shown(), 'While it repeats.' );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array() ) );
+		$this->assertSame(
+			array(
+				null,
+				'Weekly Huddle',
+				'Weekly Huddle',
+				array( 'Series content.' ),
+				Status::STATUS_SCHEDULED,
+				'https://example.org/series',
+			),
+			$shown(),
+			'Once it stopped.'
+		);
+		$this->assertSame( $override, $instance->find( $series, self::FIRST )?->ID, 'The changes are kept.' );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( $rules ) );
+		$this->assertSame( $own, $shown(), 'Once it repeats again.' );
 	}
 
 	/**

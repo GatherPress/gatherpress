@@ -215,7 +215,7 @@ final class Index_Status {
 	public static function write( int $post_id ): bool {
 		$own = array();
 
-		foreach ( Status::of_occurrences( $post_id ) as $key => $slug ) {
+		foreach ( Status::shown_by_occurrences( $post_id ) as $key => $slug ) {
 			// The key is the recurrence ID in lowercase.
 			$own[ $slug ][] = strtoupper( (string) $key );
 		}
