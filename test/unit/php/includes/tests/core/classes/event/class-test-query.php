@@ -3378,6 +3378,8 @@ class Test_Query extends Base {
 	 *
 	 * @covers ::get_adjacent_post_where
 	 * @covers ::follows_event_datetime
+	 * @covers ::get_adjacent_post_join
+	 * @covers ::get_adjacent_post_sort
 	 *
 	 * @return void
 	 */

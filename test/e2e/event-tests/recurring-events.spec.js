@@ -1449,7 +1449,7 @@ test.describe( 'Recurring events', () => {
 
 		await seed( [], { content: links } );
 		// Starts after the event does, and before the occurrence the visitor opens.
-		other = await seedEvent( requestUtils, 'Chess club', [], { content: links, first: 2 } );
+		other = await seedEvent( requestUtils, 'Chess club', [], { content: links, first: 2, weekdays: [ 'WE' ] } );
 
 		const visitor = await view( browser, occurrenceUrl( 7 ) );
 		const previous = visitor.locator( '.entry-content .post-navigation-link-previous' );

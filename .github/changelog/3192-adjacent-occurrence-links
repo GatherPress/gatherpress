@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-The previous and next event links on the page of a repeating event's occurrence no longer lead back to that same page, and the next link no longer skips events that start before the occurrence shown.
+The previous and next event links on the page of a repeating event's occurrence no longer lead back to that same page, and the next link no longer skips events that start after the repeating event's first date but before the occurrence shown.

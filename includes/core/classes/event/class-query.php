@@ -1312,6 +1312,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/get_adjacent_post_where/
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Compares the event's saved dates and leaves the post itself out by ID.
 	 *
 	 * @param string       $where          The WHERE clause in the SQL.
 	 * @param bool         $in_same_term   Whether post should be in the same taxonomy term
@@ -1383,6 +1384,7 @@ final class Query {
 	 * WHERE clause never compares.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the event's saved dates.
 	 *
 	 * @param WP_Post $post The post being navigated from.
 	 *
