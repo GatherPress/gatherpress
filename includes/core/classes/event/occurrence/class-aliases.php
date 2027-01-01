@@ -93,13 +93,13 @@ final class Aliases {
 	 * @return void
 	 */
 	protected function setup_hooks(): void {
-		add_filter( 'gatherpress_event_rules_written', array( $this, 'carry' ), 10, 4 );
+		add_filter( 'gatherpress_event_rules_write_result', array( $this, 'carry' ), 10, 4 );
 	}
 
 	/**
 	 * Carry an event's occurrences over the schedule change just written.
 	 *
-	 * Hooked to `gatherpress_event_rules_written`. Only a published event's
+	 * Hooked to `gatherpress_event_rules_write_result`. Only a published event's
 	 * old links are kept as aliases, but RSVPs follow their occurrences whatever
 	 * the status, since an event taken back to draft keeps the RSVPs it had.
 	 * Part of the write: false or a WP_Error undoes it, so occurrences and what's
@@ -156,7 +156,7 @@ final class Aliases {
 		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
 		 */
 		return apply_filters(
-			'gatherpress_event_occurrences_carried',
+			'gatherpress_event_occurrences_carry_result',
 			true,
 			$post_id,
 			$map,

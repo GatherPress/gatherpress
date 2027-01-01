@@ -198,7 +198,7 @@ final class Overrides {
 		add_filter( 'the_posts', array( $this, 'prime' ) );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_action( 'after_delete_post', array( $this, 'touch_series' ), 10, 2 );
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'carry' ), 10, 3 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'carry' ), 10, 3 );
 		// Last, since it runs the occurrence's title through every title filter itself.
 		add_filter( 'the_title', array( $this, 'title' ), PHP_INT_MAX, 2 );
 		// Before wptexturize() and strip_tags() at 10, so they format the occurrence's title too.
@@ -952,7 +952,7 @@ final class Overrides {
 	/**
 	 * Move overrides with the occurrences a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`. An override belongs to its
+	 * Hooked to `gatherpress_event_occurrences_carry_result`. An override belongs to its
 	 * occurrence, whatever its date and time become, as its RSVPs do. None is
 	 * carried onto another, since `Aliases` carries no occurrence to one with an
 	 * override of its own. Part of the schedule's write, so a failed rename

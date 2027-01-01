@@ -428,7 +428,7 @@ final class Occurrences {
 		 *
 		 * @return Occurrence|null The primary occurrence, or null if the event has none.
 		 */
-		$occurrence = apply_filters( 'gatherpress_event_primary_occurrence', $occurrence, $this->post_id() );
+		$occurrence = apply_filters( 'gatherpress_event_occurrence_primary', $occurrence, $this->post_id() );
 
 		return $occurrence instanceof Occurrence ? $occurrence : null;
 	}

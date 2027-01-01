@@ -108,7 +108,7 @@ final class Venues {
 		// Before an occurrence's own terms replace these at 10.
 		add_filter( 'get_the_terms', array( $this, 'terms' ), 9, 3 );
 		add_action( 'set_object_terms', array( $this, 'keep_carried' ), 10, 4 );
-		add_filter( 'gatherpress_event_rules_written', array( $this, 'follow_rules' ), 10, 2 );
+		add_filter( 'gatherpress_event_rules_write_result', array( $this, 'follow_rules' ), 10, 2 );
 		add_action( 'pre_delete_term', array( $this, 'start_deleting' ) );
 		add_action( 'delete_term', array( $this, 'stop_deleting' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_hooks' ) );
@@ -412,7 +412,7 @@ final class Venues {
 	/**
 	 * Carry the venues of an event's rules once they're written.
 	 *
-	 * Hooked to `gatherpress_event_rules_written`, so it's undone with the write.
+	 * Hooked to `gatherpress_event_rules_write_result`, so it's undone with the write.
 	 *
 	 * @since TBD
 	 *

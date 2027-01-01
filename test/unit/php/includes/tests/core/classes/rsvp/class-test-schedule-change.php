@@ -1427,7 +1427,7 @@ class Test_Schedule_Change extends Base {
 			static function () use ( $post_id, $rule, &$seen ): bool {
 				foreach ( array( array( true, 0 ), array( false, $post_id ) ) as $args ) {
 					// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Ours.
-					$seen[] = apply_filters( 'gatherpress_event_rules_written', $args[0], $args[1], $rule, null );
+					$seen[] = apply_filters( 'gatherpress_event_rules_write_result', $args[0], $args[1], $rule, null );
 				}
 
 				return false;
