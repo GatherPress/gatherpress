@@ -48,7 +48,7 @@ The three RSVP taxonomies are on *comments*, not posts, because an RSVP is a com
 | `_gatherpress_occurrence_dates` | On a `gatherpress_override` post, the local `start` and `end` its occurrence moved to. See [Per-occurrence overrides](#per-occurrence-overrides) |
 | `_gatherpress_default_status_chosen` | On a `gatherpress_override` post, `1` when its occurrence was set to the default status, scheduled. Every override gets that status's term, so without this meta the occurrence follows its series |
 | `gatherpress_occurrence_aliases` | The recurrence IDs a schedule change replaced, each with the current one, so earlier URLs still find their occurrence. See [Through REST](#through-rest-gatherpress_repeat) |
-| `_gatherpress_logistics_change` | The change to the date, time, timezone, venue or status that attendees haven't been told about yet, on the event, or on the `gatherpress_override` post for a change to one occurrence. The editor offers to email them about it. Dropped once the message is sent or the values are put back |
+| `_gatherpress_logistics_change` | The change to the date, time, timezone or venue, or to a canceled, postponed, rescheduled or moved online status, that attendees haven't been told about yet, on the event, or on the `gatherpress_override` post for a change to one occurrence. The editor offers to email them about it. Dropped once the message is sent, the values are put back, or the post is no longer published |
 | `_gatherpress_pending_rsvp_choices` | What a schedule change should still do with the RSVPs of occurrences it removed, by recurrence ID. Dropped once it's done |
 | `_gatherpress_unsent_rsvp_changes` | The removed occurrence of each RSVP that was moved or canceled without its attendee being emailed yet, or is about to be, by the RSVP's comment ID. Dropped once the email is queued |
 | `gatherpress_enable_rsvp` | Whether RSVPs are open |
@@ -402,7 +402,7 @@ Everything is under the `gatherpress/v1` namespace, defined as `GATHERPRESS_REST
 | `/event/rsvp-responses` | GET | Someone who can read that event's responses |
 | `/event/email` | POST | Someone who can send that event's notifications |
 | `/event/occurrences` | GET | Someone who can edit that event. The event editor's occurrence search |
-| `/event/email-occurrences` | GET | Someone who can edit that event. The occurrences the editor's Email attendees dialog offers |
+| `/event/email-occurrences` | GET | Someone who can edit that event. The occurrences with RSVPs that the editor's email modal offers |
 | `/event/repeat-preview` | POST | Someone who can edit that event. Which occurrences an unsaved schedule change would add, remove and move |
 | `/event/nonce` | POST | Same-origin requests only |
 | `/venue/{id}/regenerate-map` | POST | Someone who can edit that venue |
