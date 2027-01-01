@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Calendar feeds no longer keep an old date for a while after one occurrence of a repeating event is moved back to its scheduled date.

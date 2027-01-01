@@ -210,7 +210,7 @@ Typical use cases: routing calendar downloads through a CDN, swapping the host f
 
 ## Resources
 
-- [Recurring events in iCal output](recurring-events.md) describes how recurring events work in core, the shape a repeating series takes in these downloads and feeds, and the filter for their contents.
+- [Recurring events in iCal output](recurring-events.md) describes the shape a repeating series takes in these downloads and feeds, and the filter for their contents. [Recurring events](../recurring-events/README.md) describes how they work in core.
 
 - Full, working code from the Office 365 example is part of **GatherPress Awesome**.
 

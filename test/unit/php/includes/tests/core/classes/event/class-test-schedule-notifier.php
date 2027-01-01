@@ -99,7 +99,7 @@ class Test_Schedule_Notifier extends Base {
 			array(
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_rules_written',
+					'name'     => 'gatherpress_event_rules_write_result',
 					'priority' => 9,
 					'callback' => array( $instance, 'record' ),
 				),
@@ -413,9 +413,9 @@ class Test_Schedule_Notifier extends Base {
 
 		$this->assertTrue( Occurrence_Status::set( $override, Status::STATUS_CANCELED ) );
 
-		add_filter( 'gatherpress_event_rules_written', $listen, 9, 3 );
+		add_filter( 'gatherpress_event_rules_write_result', $listen, 9, 3 );
 		$this->change( $post_id, '2099-01-01', array( 'starts_on' => '2099-01-08' ) );
-		remove_filter( 'gatherpress_event_rules_written', $listen, 9 );
+		remove_filter( 'gatherpress_event_rules_write_result', $listen, 9 );
 
 		$this->assertSame( array( '20990112T190000' ), array_keys( $changed ) );
 		$this->assertSame( 'UTC', $changed['20990112T190000']['timezone'] );

@@ -2906,7 +2906,7 @@ class Test_Field extends Base {
 		$title   = get_the_title( $post_id );
 		$one     = static fn(): int => 1;
 
-		add_filter( 'gatherpress_event_rule_max_count', $one );
+		add_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$response = $this->save(
 			$post_id,
@@ -2922,7 +2922,7 @@ class Test_Field extends Base {
 			)
 		);
 
-		remove_filter( 'gatherpress_event_rule_max_count', $one );
+		remove_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( $title, get_the_title( $post_id ), 'The title is not saved.' );
@@ -3127,7 +3127,7 @@ class Test_Field extends Base {
 
 		$title = get_the_title( $post_id );
 
-		add_filter( 'gatherpress_event_rule_max_count', $one );
+		add_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$response = $this->save(
 			$post_id,
@@ -3143,7 +3143,7 @@ class Test_Field extends Base {
 			)
 		);
 
-		remove_filter( 'gatherpress_event_rule_max_count', $one );
+		remove_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertSame( 400, $response->get_status(), 'The new rule and the kept scheduled change are two.' );
 		$this->assertSame( $title, get_the_title( $post_id ), 'The title is not saved.' );

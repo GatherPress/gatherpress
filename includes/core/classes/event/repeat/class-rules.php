@@ -645,7 +645,7 @@ final class Rules {
 		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
 		 */
 		$carried = apply_filters(
-			'gatherpress_event_rules_written',
+			'gatherpress_event_rules_write_result',
 			true,
 			(int) ( $this->event->post->ID ?? 0 ),
 			$previous,
@@ -921,7 +921,7 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first occurrence.
 	 *
-	 * Rows whose occurrences could share a recurrence ID, or more rows than `gatherpress_event_rule_max_count`
+	 * Rows whose occurrences could share a recurrence ID, or more rows than `gatherpress_event_rules_max_count`
 	 * allows, are refused.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
@@ -1010,7 +1010,7 @@ final class Rules {
 		 *
 		 * @return int The most rules.
 		 */
-		$max_rules = (int) apply_filters( 'gatherpress_event_rule_max_count', self::MAX_RULES );
+		$max_rules = (int) apply_filters( 'gatherpress_event_rules_max_count', self::MAX_RULES );
 
 		if ( count( $rows ) > $max_rules ) {
 			return new WP_Error(

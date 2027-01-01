@@ -135,7 +135,7 @@ final class Comments {
 		add_filter( 'rest_comment_query', array( $this, 'scope_rest_query' ), 10, 2 );
 		add_action( 'clean_comment_cache', array( $this, 'forget_occurrence' ) );
 		// Priority 11: after Occurrence_Link::carry() at 10 moves the comments.
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'forget_occurrences' ), 11 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'forget_occurrences' ), 11 );
 	}
 
 	/**
@@ -436,7 +436,7 @@ final class Comments {
 	/**
 	 * Forget the occurrences read so far, after a schedule change moved them.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`.
+	 * Hooked to `gatherpress_event_occurrences_carry_result`.
 	 *
 	 * @since TBD
 	 *
