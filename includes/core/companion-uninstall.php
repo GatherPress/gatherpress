@@ -27,7 +27,8 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 // gatherpress.php defines this when GatherPress is active; nothing has when it isn't.
 defined( 'GATHERPRESS_CORE_PATH' ) || define( 'GATHERPRESS_CORE_PATH', dirname( __DIR__, 2 ) );
 
-// @codeCoverageIgnoreStart -- Runs only when GatherPress is inactive, and the unit tests always load it.
+// @codeCoverageIgnoreStart
+// Runs only when GatherPress is inactive, and the unit tests always load it.
 if ( ! class_exists( 'GatherPress\Core\Autoloader', false ) ) {
 	require_once __DIR__ . '/register-class-aliases.php';
 	require_once __DIR__ . '/classes/class-autoloader.php';
