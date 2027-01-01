@@ -18,6 +18,7 @@ The core identifier for event post types. Enables event datetime storage and dis
 - RSS feed enrichment with event date information
 - Post date override with event date (when enabled in settings)
 - The Topics taxonomy (`gatherpress_topic`), attached to every post type declaring this support — see [Taxonomies](../taxonomies/README.md)
+- Repeating events, with no separate support to turn on: the Repeat schedule panel in the editor and its `gatherpress_rule` meta, a page for each occurrence (such as `/event/<slug>/20270105T190000/` for events), changes to a single occurrence, edited in the block editor and stored in a `gatherpress_override` post, and RSVPs for each occurrence when the post type also declares `gatherpress-rsvp`. See [Recurring events](../recurring-events/README.md)
 
 Two of those meta keys are editor-writable settings rather than storage:
 

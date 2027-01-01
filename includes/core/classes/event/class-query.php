@@ -1312,6 +1312,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/get_adjacent_post_where/
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Compares the event's saved dates.
 	 *
 	 * @param string       $where          The WHERE clause in the SQL.
 	 * @param bool         $in_same_term   Whether post should be in the same taxonomy term
@@ -1339,8 +1340,9 @@ final class Query {
 
 		global $wpdb;
 		// One event is read through its own API; the candidates come from
-		// the joined events table.
-		$current = ( new Event( $post->ID ) )->get_datetime()['datetime_start_gmt'];
+		// the joined events table. That table has a repeating event's first
+		// date, so its saved dates are compared, not the occurrence shown.
+		$current = ( new Event( $post->ID ) )->get_saved_datetime()['datetime_start_gmt'];
 
 		// Core compares the publish date and, since 6.9, breaks a tie on ID.
 		// Swap the date for the event start and keep the tiebreak, so events
@@ -1379,6 +1381,7 @@ final class Query {
 	 * WHERE clause never compares.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Reads the event's saved dates.
 	 *
 	 * @param WP_Post $post The post being navigated from.
 	 *
@@ -1386,7 +1389,7 @@ final class Query {
 	 */
 	protected function follows_event_datetime( WP_Post $post ): bool {
 		return post_type_supports( $post->post_type, Event::SUPPORT )
-			&& '' !== ( new Event( $post->ID ) )->get_datetime()['datetime_start_gmt'];
+			&& '' !== ( new Event( $post->ID ) )->get_saved_datetime()['datetime_start_gmt'];
 	}
 
 	/**
