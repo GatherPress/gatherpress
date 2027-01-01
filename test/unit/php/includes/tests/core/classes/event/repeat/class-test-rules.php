@@ -787,6 +787,8 @@ class Test_Rules extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::written
+	 * @covers ::in_transaction
+	 * @covers ::not_carried
 	 *
 	 * @return void
 	 */
