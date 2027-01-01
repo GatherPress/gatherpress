@@ -21,6 +21,7 @@
 	<coverage>
 		<include>
 			<directory suffix=".php">./includes/core/classes</directory>
+			<file>./includes/core/companion-uninstall.php</file>
 		</include>
 	</coverage>
 </phpunit>
