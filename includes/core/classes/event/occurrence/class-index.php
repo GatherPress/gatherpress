@@ -118,7 +118,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const BUILD_OPTION = 'gatherpress_occurrence_index_build';
+	const BUILD_OPTION = 'gatherpress_occurrence_index_build_cursor';
 
 	/**
 	 * Cron action that expands the next batch of repeating events during a build.
@@ -180,7 +180,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const EXTEND_OPTION = 'gatherpress_occurrence_index_extend';
+	const EXTEND_OPTION = 'gatherpress_occurrence_index_extend_state';
 
 	/**
 	 * Seconds the daily run, or its next batch, can wait before page views take it on.

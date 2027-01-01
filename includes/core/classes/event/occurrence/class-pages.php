@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
-use GatherPress\Core\Calendar\External\Series as Calendar_Series;
+use GatherPress\Core\Calendar\External\Repeating_Vevents;
 use GatherPress\Core\Calendar\External\Setup as Calendar_Setup;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -527,7 +527,7 @@ final class Pages {
 	protected function show_next( WP_Post $post ): void {
 		// An iCal download of the plain URL is the whole series.
 		$next = get_post_meta( $post->ID, Rules::META_KEY, false )
-			&& ! Calendar_Series::is_download_request()
+			&& ! Repeating_Vevents::is_download_request()
 			? ( new Event( $post->ID ) )->occurrences()->primary()
 			: null;
 

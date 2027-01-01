@@ -12,8 +12,8 @@ Each rule becomes **one repeating `VEVENT` per time of day**, not one `VEVENT`
 per occurrence. A subscriber then sees "every Tuesday at 7pm" as a single series in
 their calendar app, and the feed stays the same size however far ahead the
 series runs. Most series have one rule with one time, so they are one `VEVENT`.
-`Calendar\External\Series_Entry` is one of these entries, and
-`Calendar\External\Series` writes them.
+`Calendar\External\Rule_Vevent` is one of these entries, and
+`Calendar\External\Repeating_Vevents` writes them.
 
 | Model | RFC 5545 | Notes |
 |---|---|---|
@@ -145,7 +145,7 @@ These come from RFC 5545. Each one is easy to break by accident.
   `TZID`. The recurrence ID is already in these forms, but isn't always the
   value to write: when a clock change skips an occurrence's time, its recurrence ID
   has the time after the gap, and the `RRULE` gives the one in it.
-  `Series_Entry::instance()` has the value for a recurrence ID.
+  `Rule_Vevent::instance()` has the value for a recurrence ID.
 - **Give each repeating `VEVENT` its own stable `UID`.** Two `VEVENT`s with the
   same `UID` and no `RECURRENCE-ID` are not allowed, so a series with two rules,
   or one rule with two times, needs one `UID` for each.
