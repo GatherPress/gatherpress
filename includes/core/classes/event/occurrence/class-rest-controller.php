@@ -11,8 +11,12 @@ namespace GatherPress\Core\Event\Occurrence;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use stdClass;
+use WP_Error;
 use WP_Post;
+use WP_Post_Type;
 use WP_REST_Posts_Controller;
+use WP_REST_Request;
 
 /**
  * Serves occurrence overrides over REST only to those who can edit their event.
@@ -24,9 +28,23 @@ use WP_REST_Posts_Controller;
  * as an online link only attendees see. Only the occurrence's editor reads
  * overrides over REST.
  *
+ * Publishing an override takes the right to publish its event's post type,
+ * which a companion plugin's event post type may name differently from posts.
+ *
  * @since TBD
  */
 final class Rest_Controller extends WP_REST_Posts_Controller {
+
+	/**
+	 * The event of the override being saved.
+	 *
+	 * Core checks a sent status without saying which post it is for.
+	 *
+	 * @since TBD
+	 *
+	 * @var WP_Post|null
+	 */
+	private ?WP_Post $series = null;
 
 	/**
 	 * Whether the current user can read an override: only when they can edit it.
@@ -41,5 +59,64 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 */
 	public function check_read_permission( $post ): bool {
 		return current_user_can( 'edit_post', $post->ID );
+	}
+
+	/**
+	 * Prepare an override for saving, noting its event for the status check.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_REST_Request $request The request.
+	 *
+	 * @return stdClass|WP_Error The prepared override, or an error.
+	 */
+	protected function prepare_item_for_database( $request ): stdClass|WP_Error {
+		$this->series = Editor::series_of( get_post( (int) $request['id'] ) );
+
+		return parent::prepare_item_for_database( $request );
+	}
+
+	/**
+	 * Check a sent status against what the user may do with the override's event.
+	 *
+	 * @since TBD
+	 *
+	 * @param string       $post_status The status.
+	 * @param WP_Post_Type $post_type   The override post type.
+	 *
+	 * @return string|WP_Error The status, or an error.
+	 */
+	protected function handle_status_param( $post_status, $post_type ): string|WP_Error {
+		if ( $this->series ) {
+			$post_type = get_post_type_object( $this->series->post_type );
+		}
+
+		return parent::handle_status_param( $post_status, $post_type );
+	}
+
+	/**
+	 * Offer publishing to whoever can publish the override's event.
+	 *
+	 * The block editor shows "Submit for Review" without this link.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post         $post    The override.
+	 * @param WP_REST_Request $request The request.
+	 *
+	 * @return string[] The link relations the user has.
+	 */
+	protected function get_available_actions( $post, $request ): array {
+		$rels   = parent::get_available_actions( $post, $request );
+		$series = Editor::series_of( $post );
+
+		if ( $series
+			&& 'edit' === $request['context']
+			&& current_user_can( get_post_type_object( $series->post_type )->cap->publish_posts )
+		) {
+			$rels[] = 'https://api.w.org/action-publish';
+		}
+
+		return $rels;
 	}
 }

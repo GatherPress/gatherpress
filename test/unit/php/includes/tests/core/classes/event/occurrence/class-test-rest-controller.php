@@ -104,4 +104,115 @@ class Test_Rest_Controller extends Base {
 		$this->assertSame( 200, $response->get_status(), "The event's author." );
 		$this->assertStringContainsString( 'Room 4', $response->get_data()['content']['rendered'] );
 	}
+
+	/**
+	 * A date's changes are published by whoever can publish its event's post type.
+	 *
+	 * The user has no rights on posts, and a user with rights on posts has none
+	 * on the event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prepare_item_for_database
+	 * @covers ::handle_status_param
+	 * @covers ::get_available_actions
+	 * @covers \GatherPress\Core\Event\Occurrence\Editor::map_meta_cap
+	 * @covers \GatherPress\Core\Event\Occurrence\Editor::event_type_caps
+	 *
+	 * @return void
+	 */
+	public function test_publishing_follows_the_event_post_type(): void {
+		register_post_type(
+			'test_event',
+			array(
+				'capability_type' => array( 'test_event', 'test_events' ),
+				'map_meta_cap'    => true,
+				'show_in_rest'    => true,
+				'supports'        => array( 'title', 'editor', Event::SUPPORT ),
+			)
+		);
+
+		$manager = $this->factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+
+		foreach ( array( 'edit', 'edit_published', 'edit_others', 'publish' ) as $cap ) {
+			$manager->add_cap( $cap . '_test_events' );
+		}
+
+		$post_id = $this->factory()->post->create(
+			array(
+				'post_type'   => 'test_event',
+				'post_status' => 'draft',
+			)
+		);
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		$override_id = Occurrence_Overrides::get_instance()->save(
+			$post_id,
+			'20990105T190000',
+			Occurrence_Overrides::DRAFT
+		);
+		$item        = '/wp/v2/' . Occurrence_Overrides::POST_TYPE . '/' . $override_id;
+		$publish     = static function () use ( $item ): int {
+			$request = new WP_REST_Request( 'PUT', $item );
+			$request->set_param( 'status', 'publish' );
+
+			return rest_do_request( $request )->get_status();
+		};
+		$links       = static function () use ( $item ): array {
+			$request = new WP_REST_Request( 'GET', $item );
+			$request->set_param( 'context', 'edit' );
+
+			return array_keys( rest_do_request( $request )->get_links() );
+		};
+		$load_type   = static function (): int {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/types/' . Occurrence_Overrides::POST_TYPE );
+			$request->set_param( 'context', 'edit' );
+
+			return rest_do_request( $request )->get_status();
+		};
+
+		// Rights on posts give no say over this event.
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		$this->assertSame( 403, $publish(), 'An editor of posts only is refused.' );
+
+		// Editing without publishing.
+		$manager->remove_cap( 'publish_test_events' );
+		wp_set_current_user( $manager->ID );
+
+		$this->assertNotContains( 'https://api.w.org/action-publish', $links(), 'No publish link.' );
+		$this->assertSame( 403, $publish(), 'Publishing is refused.' );
+
+		$manager->add_cap( 'publish_test_events' );
+		wp_set_current_user( 0 );
+		wp_set_current_user( $manager->ID );
+
+		$this->assertSame( 200, $load_type(), 'The block editor can load the type.' );
+		$this->assertContains( 'https://api.w.org/action-publish', $links(), 'The publish link.' );
+		$this->assertSame( 200, $publish(), 'Publishing is allowed.' );
+		$this->assertSame( Occurrence_Overrides::STATUS, get_post_status( $override_id ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( 403, $load_type(), 'No event post type to edit.' );
+
+		unregister_post_type( 'test_event' );
+	}
 }

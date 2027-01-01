@@ -236,6 +236,8 @@ final class Overrides {
 				// Only the occurrence's editor reads overrides over REST.
 				'rest_controller_class' => Rest_Controller::class,
 				'map_meta_cap'          => true,
+				// Its own names, which no role has: `Editor::map_meta_cap()` answers them from the event post types.
+				'capability_type'       => array( 'gatherpress_override', 'gatherpress_overrides' ),
 				// Only created for an occurrence its event has, by Editor::open().
 				'capabilities'          => array( 'create_posts' => 'do_not_allow' ),
 				// Hierarchical so a slug only has to be unique among its series' overrides.

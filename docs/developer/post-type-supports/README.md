@@ -18,6 +18,7 @@ The core identifier for event post types. Enables event datetime storage and dis
 - RSS feed enrichment with event date information
 - Post date override with event date (when enabled in settings)
 - The Topics taxonomy (`gatherpress_topic`), attached to every post type declaring this support — see [Taxonomies](../taxonomies/README.md)
+- Repeat rules and occurrence overrides. Editing or publishing one date's changes takes the same capabilities as editing or publishing the event, including a post type's own `capability_type`
 
 Two of those meta keys are editor-writable settings rather than storage:
 
