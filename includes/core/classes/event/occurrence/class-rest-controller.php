@@ -68,6 +68,8 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 *
 	 * @param WP_REST_Request $request The request.
 	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
 	 * @return stdClass|WP_Error The prepared override, or an error.
 	 */
 	protected function prepare_item_for_database( $request ): stdClass|WP_Error {
@@ -87,11 +89,9 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 * @return string|WP_Error The status, or an error.
 	 */
 	protected function handle_status_param( $post_status, $post_type ): string|WP_Error {
-		if ( $this->series ) {
-			$post_type = get_post_type_object( $this->series->post_type );
-		}
+		$series_type = $this->series ? get_post_type_object( $this->series->post_type ) : null;
 
-		return parent::handle_status_param( $post_status, $post_type );
+		return parent::handle_status_param( $post_status, $series_type ?? $post_type );
 	}
 
 	/**
@@ -104,15 +104,18 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 * @param WP_Post         $post    The override.
 	 * @param WP_REST_Request $request The request.
 	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 *
 	 * @return string[] The link relations the user has.
 	 */
 	protected function get_available_actions( $post, $request ): array {
 		$rels   = parent::get_available_actions( $post, $request );
 		$series = Editor::series_of( $post );
+		$type   = $series ? get_post_type_object( $series->post_type ) : null;
 
-		if ( $series
+		if ( $type
 			&& 'edit' === $request['context']
-			&& current_user_can( get_post_type_object( $series->post_type )->cap->publish_posts )
+			&& current_user_can( $type->cap->publish_posts )
 		) {
 			$rels[] = 'https://api.w.org/action-publish';
 		}

@@ -328,7 +328,14 @@ final class Editor {
 	 */
 	protected static function event_type_caps( string $type_cap, int $user_id, array $caps ): array {
 		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$caps = array( get_post_type_object( $post_type )->cap->$type_cap );
+			$type = get_post_type_object( $post_type );
+
+			// Support can be declared for a post type that isn't registered.
+			if ( ! $type ) {
+				continue;
+			}
+
+			$caps = array( $type->cap->$type_cap );
 
 			if ( user_can( $user_id, $caps[0] ) ) {
 				break;

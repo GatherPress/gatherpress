@@ -610,6 +610,31 @@ class Test_Editor extends Base {
 	}
 
 	/**
+	 * A post type that declares event support but isn't registered is skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::event_type_caps
+	 *
+	 * @return void
+	 */
+	public function test_event_type_caps_skips_unregistered_post_types(): void {
+		$subscriber = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		add_post_type_support( 'unregistered_event', Event::SUPPORT );
+
+		$caps = Utility::invoke_hidden_method(
+			Occurrence_Editor::get_instance(),
+			'event_type_caps',
+			array( 'edit_posts', $subscriber, array( 'custom' ) )
+		);
+
+		remove_post_type_support( 'unregistered_event', Event::SUPPORT );
+
+		$this->assertSame( array( 'edit_posts' ), $caps );
+	}
+
+	/**
 	 * Core's terms endpoints list an override's venue and topics only for whoever can edit its event.
 	 *
 	 * A draft override's terms aren't public yet, and neither are those of an
