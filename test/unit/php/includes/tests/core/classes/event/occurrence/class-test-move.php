@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
+use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index;
@@ -141,6 +142,37 @@ class Test_Move extends Base {
 
 		// The write never came, so nothing compared what was noted for it.
 		Utility::set_and_get_hidden_property( Move_Observer::get_instance(), 'before', array() );
+	}
+
+	/**
+	 * A feed read between an occurrence's save and its move is built again once the occurrence has moved.
+	 *
+	 * The editor saves the occurrence first and its dates after, and a feed
+	 * asked for in between would otherwise stay cached with the old date. A move
+	 * back to the schedule's date writes no other meta that would refresh it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set
+	 * @covers ::store
+	 * @covers \GatherPress\Core\Calendar\External\Cache::mark_changed_for_meta
+	 *
+	 * @return void
+	 */
+	public function test_moving_back_refreshes_the_calendar(): void {
+		$series   = $this->mondays();
+		$override = $this->move( $series, self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
+		$feed     = static fn(): string => Cache::get_instance()->remember(
+			'test-moving-back',
+			static fn(): string => ( new Event( $series ) )->occurrences()
+				->find( self::SECOND )->start->format( 'Y-m-d' )
+		);
+
+		wp_update_post( array( 'ID' => $override->ID ) );
+		$this->assertSame( '2099-01-13', $feed(), 'Read before the dates are saved.' );
+
+		$this->assertTrue( ( new Move( get_post( $override->ID ) ) )->set( null ) );
+		$this->assertSame( '2099-01-12', $feed(), 'Read after.' );
 	}
 
 	/**
