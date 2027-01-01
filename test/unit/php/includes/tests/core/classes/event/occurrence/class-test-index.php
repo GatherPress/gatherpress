@@ -719,6 +719,7 @@ class Test_Index extends Base {
 
 		// As if the horizon was a month when it was indexed.
 		$this->delete_from( $post_id, $this->soon( 30 ) );
+		$this->assertGreaterThan( count( $this->keys( $post_id ) ), count( $full ), 'Later occurrences are missing.' );
 
 		Occurrence_Index::get_instance()->extend();
 
