@@ -1312,7 +1312,7 @@ final class Query {
 	 * @see https://developer.wordpress.org/reference/hooks/get_adjacent_post_where/
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Compares the event's saved dates and leaves the post itself out by ID.
+	 * @since TBD    Compares the event's saved dates.
 	 *
 	 * @param string       $where          The WHERE clause in the SQL.
 	 * @param bool         $in_same_term   Whether post should be in the same taxonomy term
@@ -1346,22 +1346,19 @@ final class Query {
 
 		// Core compares the publish date and, since 6.9, breaks a tie on ID.
 		// Swap the date for the event start and keep the tiebreak, so events
-		// that start at the same moment can still reach each other. Core has
-		// only the date to leave the post itself out, so leave it out by ID.
+		// that start at the same moment can still reach each other.
 		if ( 'get_previous_post_where' === current_filter() ) {
 			$comparison = $wpdb->prepare(
-				'(gpe.datetime_start_gmt < %s OR (gpe.datetime_start_gmt = %s AND p.ID < %d)) AND p.ID <> %d',
+				'(gpe.datetime_start_gmt < %s OR (gpe.datetime_start_gmt = %s AND p.ID < %d))',
 				$current,
 				$current,
-				$post->ID,
 				$post->ID
 			);
 		} else {
 			$comparison = $wpdb->prepare(
-				'(gpe.datetime_start_gmt > %s OR (gpe.datetime_start_gmt = %s AND p.ID > %d)) AND p.ID <> %d',
+				'(gpe.datetime_start_gmt > %s OR (gpe.datetime_start_gmt = %s AND p.ID > %d))',
 				$current,
 				$current,
-				$post->ID,
 				$post->ID
 			);
 		}

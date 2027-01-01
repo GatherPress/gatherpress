@@ -2974,7 +2974,7 @@ class Test_Query extends Base {
 		// phpcs:ignore Generic.Files.LineLength.TooLong
 		$initial_where = "WHERE (p.post_date < '2024-01-01 00:00:00' OR (p.post_date = '2024-01-01 00:00:00' AND p.ID < {$post_id})) AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
 		// phpcs:ignore Generic.Files.LineLength.TooLong
-		$expected_where = "WHERE (gpe.datetime_start_gmt < '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID < {$post_id})) AND p.ID <> {$post_id} AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
+		$expected_where = "WHERE (gpe.datetime_start_gmt < '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID < {$post_id})) AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
 
 		$instance = Query::get_instance();
 		$result   = $instance->get_adjacent_post_where(
@@ -3018,7 +3018,7 @@ class Test_Query extends Base {
 		// phpcs:ignore Generic.Files.LineLength.TooLong
 		$initial_where = "WHERE (p.post_date > '2024-01-01 00:00:00' OR (p.post_date = '2024-01-01 00:00:00' AND p.ID > {$post_id})) AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
 		// phpcs:ignore Generic.Files.LineLength.TooLong
-		$expected_where = "WHERE (gpe.datetime_start_gmt > '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID > {$post_id})) AND p.ID <> {$post_id} AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
+		$expected_where = "WHERE (gpe.datetime_start_gmt > '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID > {$post_id})) AND p.post_type = 'gatherpress_event' AND p.post_status = 'publish'";
 
 		$instance = Query::get_instance();
 		$result   = $instance->get_adjacent_post_where(
@@ -3062,7 +3062,7 @@ class Test_Query extends Base {
 		// phpcs:ignore Generic.Files.LineLength.TooLong
 		$initial_where = "WHERE (p.post_date<'2024-01-01 00:00:00' OR (p.post_date='2024-01-01 00:00:00' AND p.ID<{$post_id})) AND p.post_type = 'gatherpress_event'";
 		// phpcs:ignore Generic.Files.LineLength.TooLong
-		$expected_where = "WHERE (gpe.datetime_start_gmt < '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID < {$post_id})) AND p.ID <> {$post_id} AND p.post_type = 'gatherpress_event'";
+		$expected_where = "WHERE (gpe.datetime_start_gmt < '{$datetime}' OR (gpe.datetime_start_gmt = '{$datetime}' AND p.ID < {$post_id})) AND p.post_type = 'gatherpress_event'";
 
 		$instance = Query::get_instance();
 		$result   = $instance->get_adjacent_post_where(
