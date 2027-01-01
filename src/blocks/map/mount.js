@@ -305,9 +305,7 @@ function mountLeafletMap( wrapper, context, points ) {
 			// loaded — a few stray edge-tile errors on an otherwise-working
 			// basemap shouldn't trip the message (#1731).
 			const errorEl = doc.createElement( 'output' );
-			// With the old name too, until 0.39.0.
-			errorEl.className =
-				'gatherpress-map__tile-error gatherpress-venue-map__tile-error';
+			errorEl.className = 'gatherpress-map__tile-error';
 			errorEl.textContent = i18n.tileError || '';
 			errorEl.style.cssText =
 				'position:absolute;inset:0;display:none;align-items:flex-start;' +

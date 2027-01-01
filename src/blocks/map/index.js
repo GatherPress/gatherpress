@@ -15,8 +15,6 @@ import { registerBlockType } from '@wordpress/blocks';
 import edit from './edit';
 import metadata from './block.json';
 import './style.scss';
-// The block's old name, kept for one release.
-import './legacy';
 
 /**
  * Register the Map block.

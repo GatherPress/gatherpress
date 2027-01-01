@@ -1,7 +1,4 @@
-// The old block's class too, which the editor keeps where it can't replace the
-// block. Remove in 0.39.0.
-.wp-block-gatherpress-map,
-.wp-block-gatherpress-venue-map {
+.wp-block-gatherpress-map {
 	// Create new stacking context to contain Leaflet's z-index values.
 	isolation: isolate;
 
