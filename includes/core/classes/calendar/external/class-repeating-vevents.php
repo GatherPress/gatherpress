@@ -24,8 +24,8 @@ use GatherPress\Core\Event\Status;
 /**
  * Class Repeating_Vevents.
  *
- * A series is one repeating `VEVENT` for each rule and time of day, so a
- * subscriber sees one series however far ahead it runs. An occurrence canceled
+ * A repeating event is written as one repeating `VEVENT` for each rule and
+ * time of day, so a subscriber sees one series however far ahead it runs. An occurrence canceled
  * on its own is left out of it with an `EXDATE`, and one with other changes is
  * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. So is one that a
  * clock change makes longer or shorter than the others, or that starts the
@@ -38,11 +38,11 @@ use GatherPress\Core\Event\Status;
 final class Repeating_Vevents {
 
 	/**
-	 * The series' entries.
+	 * The event's entries.
 	 *
 	 * @since TBD
 	 *
-	 * @var Repeating_Vevent[]
+	 * @var Rule_Vevent[]
 	 */
 	private readonly array $entries;
 
@@ -54,7 +54,7 @@ final class Repeating_Vevents {
 	 * @param External $calendar The event's calendar output.
 	 */
 	public function __construct( private readonly External $calendar ) {
-		$this->entries = Repeating_Vevent::all( $calendar->event );
+		$this->entries = Rule_Vevent::all( $calendar->event );
 	}
 
 	/**
@@ -92,8 +92,8 @@ final class Repeating_Vevents {
 		$vevents                  = array();
 		list( $excluded, $owned ) = $this->changes();
 
-		$single = array_filter( $this->entries, static fn( Repeating_Vevent $entry ): bool => ! $entry->repeats );
-		$first  = array_map( static fn( Repeating_Vevent $entry ): string => $entry->first_id(), $single );
+		$single = array_filter( $this->entries, static fn( Rule_Vevent $entry ): bool => ! $entry->repeats );
+		$first  = array_map( static fn( Rule_Vevent $entry ): string => $entry->first_id(), $single );
 		// All at once, since each look reads every occurrence's changes.
 		$found = $this->calendar->event->occurrences()->find_all( array_merge( $first, ...$owned ) );
 
@@ -164,7 +164,7 @@ final class Repeating_Vevents {
 		$excluded = array();
 		$owned    = array();
 		$shifted  = array_map(
-			static fn( Repeating_Vevent $entry ): array => $entry->clock_change_ids(),
+			static fn( Rule_Vevent $entry ): array => $entry->clock_change_ids(),
 			$this->entries
 		);
 		$slugs    = array_unique(

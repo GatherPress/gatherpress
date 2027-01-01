@@ -20,7 +20,7 @@ use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rule;
 
 /**
- * Class Repeating_Vevent.
+ * Class Rule_Vevent.
  *
  * An `RRULE` can't say "4:00 PM and 6:30 PM", so a rule with several times of
  * day is an entry for each. A rule also counts its start date when its pattern
@@ -30,7 +30,7 @@ use GatherPress\Core\Event\Repeat\Rule;
  *
  * @since TBD
  */
-final class Repeating_Vevent {
+final class Rule_Vevent {
 
 	/**
 	 * Class constructor.
