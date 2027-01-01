@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A repeating event that is scheduled to publish later keeps its upcoming dates up to date, so a calendar that shows scheduled events no longer misses months of them.
