@@ -613,7 +613,7 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * The daily run adds a published series' occurrences after its last row, and leaves drafts alone.
+	 * The daily run adds a published series' occurrences after its last row, and leaves drafts and the trash alone.
 	 *
 	 * @since TBD
 	 *
@@ -627,21 +627,25 @@ class Test_Index extends Base {
 	public function test_extend(): void {
 		global $wpdb;
 
-		$index  = Occurrence_Index::get_instance();
-		$series = $this->event( 'publish' );
-		$draft  = $this->event();
-		$start  = $this->soon( -14 );
-		$weekly = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
+		$index   = Occurrence_Index::get_instance();
+		$series  = $this->event( 'publish' );
+		$draft   = $this->event();
+		$trashed = $this->event( 'trash' );
+		$start   = $this->soon( -14 );
+		$weekly  = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 
 		( new Event( $series ) )->rules()->replace( $weekly );
 		( new Event( $draft ) )->rules()->replace( $weekly );
+		( new Event( $trashed ) )->rules()->replace( $weekly );
 
 		$full = $this->keys( $series );
 
 		// As if the horizon was a month when they were indexed, and a past row was marked.
 		$this->delete_from( $series, $this->soon( 30 ) );
 		$this->delete_from( $draft, $this->soon( 30 ) );
-		$draft_keys = $this->keys( $draft );
+		$this->delete_from( $trashed, $this->soon( 30 ) );
+		$draft_keys   = $this->keys( $draft );
+		$trashed_keys = $this->keys( $trashed );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->update(
 			Occurrence_Index::table(),
@@ -663,6 +667,7 @@ class Test_Index extends Base {
 		);
 		$this->assertSame( 'Marked', $this->rows( $series )[0]['timezone'], 'Earlier rows are left as they were.' );
 		$this->assertSame( $draft_keys, $this->keys( $draft ), 'A draft is skipped.' );
+		$this->assertSame( $trashed_keys, $this->keys( $trashed ), 'A trashed event is skipped.' );
 
 		$month = static fn(): int => 1;
 
@@ -692,6 +697,9 @@ class Test_Index extends Base {
 	 *
 	 * @covers ::extend
 	 * @covers ::repeating
+	 * @covers ::extend_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::last_start
+	 * @covers ::rows_end
 	 *
 	 * @return void
 	 */

@@ -144,7 +144,7 @@ final class Index {
 	 * @since TBD
 	 * @var string[]
 	 */
-	const EXTENDED_STATUSES = array( 'publish', 'private', 'future' );
+	const EXTEND_STATUSES = array( ...Rules::PUBLISHED_STATUSES, 'future' );
 
 	/**
 	 * How long a cron run works through batches before it leaves the rest to the next, in seconds.
@@ -807,7 +807,7 @@ final class Index {
 	 * @since TBD
 	 *
 	 * @param int  $after          List events after this post ID.
-	 * @param bool $extended_only  Whether to list only events the daily run extends, see `EXTENDED_STATUSES`.
+	 * @param bool $extended_only  Whether to list only events the daily run extends, see `EXTEND_STATUSES`.
 	 * @param int  $limit          How many to list.
 	 *
 	 * @return int[]|null Up to `$limit` post IDs, in order, or null if the query failed.
@@ -818,12 +818,12 @@ final class Index {
 		$statuses = '';
 
 		if ( $extended_only ) {
-			$placeholders = implode( ', ', array_fill( 0, count( self::EXTENDED_STATUSES ), '%s' ) );
+			$placeholders = implode( ', ', array_fill( 0, count( self::EXTEND_STATUSES ), '%s' ) );
 			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per status.
 			$statuses = $wpdb->prepare(
 				" INNER JOIN %i p ON p.ID = e.post_id AND p.post_status IN ( {$placeholders} )",
 				$wpdb->posts,
-				...self::EXTENDED_STATUSES
+				...self::EXTEND_STATUSES
 			);
 			// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
@@ -1217,7 +1217,7 @@ final class Index {
 	}
 
 	/**
-	 * Move a batch of published and scheduled repeating events' rows forward to the horizon.
+	 * Move a batch of published, private and scheduled repeating events' rows forward to the horizon.
 	 *
 	 * Each full batch schedules the next, which `EXTEND_OPTION` notes so
 	 * a page view can run one WP-Cron doesn't. Only occurrences after an event's
