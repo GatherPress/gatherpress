@@ -5,7 +5,7 @@
 
 ## class-aliases.php
 
-- [`gatherpress_event_occurrences_carried`](gatherpress_event_occurrences_carried.md) Filters whether what's bound to a repeating event's occurrences followed them over a schedule change.
+- [`gatherpress_event_occurrences_carry_result`](gatherpress_event_occurrences_carry_result.md) Filters whether what's bound to a repeating event's occurrences followed them over a schedule change.
 
 ## class-assets.php
 
@@ -51,6 +51,10 @@
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
 - [`gatherpress_site_message_active_days`](gatherpress_site_message_active_days.md) Filters the choices for how far back an active user's last RSVP can be.
 - [`gatherpress_site_message_subject`](gatherpress_site_message_subject.md) Filters the subject line of a site-wide message.
+
+## class-event-query.php
+
+- [`gatherpress_query_loop_vars`](gatherpress_query_loop_vars.md) This filter is documented in includes/core/classes/blocks/class-event-query.php
 
 ## class-event.php
 
@@ -132,8 +136,8 @@
 ## class-occurrences.php
 
 - [`gatherpress_event_occurrence_by_recurrence_id`](gatherpress_event_occurrence_by_recurrence_id.md) Lets repeat rules supply the occurrence for a recurrence ID.
+- [`gatherpress_event_occurrence_primary`](gatherpress_event_occurrence_primary.md) Lets repeat rules pick a series' primary occurrence.
 - [`gatherpress_event_occurrences`](gatherpress_event_occurrences.md) Lets repeat rules supply an event's occurrences within a range.
-- [`gatherpress_event_primary_occurrence`](gatherpress_event_primary_occurrence.md) Lets repeat rules pick a series' primary occurrence.
 
 ## class-osm.php
 
@@ -196,10 +200,10 @@
 
 ## class-rules.php
 
-- [`gatherpress_event_rule_max_count`](gatherpress_event_rule_max_count.md) Filters the most repeat rules one event can have.
 - [`gatherpress_event_rule_meta_write_allowed`](gatherpress_event_rule_meta_write_allowed.md) Filters whether rule meta may be written directly, outside the `Rules` write methods.
+- [`gatherpress_event_rules_max_count`](gatherpress_event_rules_max_count.md) Filters the most repeat rules one event can have.
 - [`gatherpress_event_rules_refusal`](gatherpress_event_rules_refusal.md) Filters why an event's repeat rules can't be saved, so what's bound to its occurrences can refuse to lose
-- [`gatherpress_event_rules_written`](gatherpress_event_rules_written.md) Filters whether what's bound to an event's occurrences followed a write of its repeat rules.
+- [`gatherpress_event_rules_write_result`](gatherpress_event_rules_write_result.md) Filters whether what's bound to an event's occurrences followed a write of its repeat rules.
 
 ## class-saved-image.php
 
@@ -235,7 +239,6 @@
 
 ## class-shadow-source.php
 
-- [`gatherpress_query_loop_vars`](gatherpress_query_loop_vars.md) This filter is documented in includes/core/classes/blocks/class-event-query.php
 - [`gatherpress_shadow_taxonomy_args`](gatherpress_shadow_taxonomy_args.md) Filters the taxonomy registration args for a shadow-source post type.
 - [`gatherpress_shadow_taxonomy_object_types`](gatherpress_shadow_taxonomy_object_types.md) Filters which event post types the shadow taxonomy should be
 - [`the_title`](the_title.md)
@@ -286,6 +289,6 @@
 
 - [`gatherpress_loaded`](gatherpress_loaded.md) Fires once GatherPress has finished bootstrapping its core classes.
 
-## network-page.php
+## index.php
 
 - [`gatherpress_settings_section`](gatherpress_settings_section.md) Fires so tabs that render via the GatherPress settings section action
