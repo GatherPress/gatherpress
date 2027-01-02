@@ -2488,8 +2488,14 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::__construct
+	 * @covers ::finish
+	 * @covers ::resume
 	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
+	 * @covers ::attempt
 	 * @covers ::batch
+	 * @covers ::query_args
 	 * @covers ::moves
 	 * @covers ::expect
 	 *
@@ -2539,9 +2545,15 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::finish
+	 * @covers ::resume
 	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
 	 * @covers ::attempt
+	 * @covers ::batch
+	 * @covers ::carries_on
 	 * @covers ::forget_finished
+	 * @covers ::unfinished
 	 * @covers ::left
 	 *
 	 * @return void
@@ -2563,7 +2575,7 @@ class Test_Schedule_Change extends Base {
 		};
 
 		// Each run tries one, then stops.
-		foreach ( array( 1, 2, 3 ) as $tried ) {
+		foreach ( array( array( $ann ), array( $ann, $bob ), array( $ann, $bob, $cat ) ) as $tried ) {
 			$this->assertSame( array(), $fail() );
 			$this->assertTrue( $change->carries_on(), 'There is more to try.' );
 			$this->assertSame(
@@ -2597,11 +2609,15 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
+	 * @covers ::finish
 	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
 	 * @covers ::attempt
+	 * @covers ::batch
 	 * @covers ::moves
 	 * @covers ::unfinished
 	 * @covers ::left
+	 * @covers ::count_left
 	 *
 	 * @return void
 	 */
@@ -2620,7 +2636,12 @@ class Test_Schedule_Change extends Base {
 
 		$loaded = 0;
 		$watch  = static function ( string $query ) use ( $wpdb, &$loaded ): string {
-			$loaded += (int) str_contains( $query, $wpdb->commentmeta );
+			$reads_comments = str_contains( $query, "FROM {$wpdb->comments}" )
+				|| str_contains( $query, "`{$wpdb->comments}`" );
+			$loaded        += (int) (
+				str_contains( $query, $wpdb->commentmeta )
+				|| ( $reads_comments && ! str_contains( $query, 'COUNT(' ) )
+			);
 
 			return $query;
 		};
@@ -2636,7 +2657,7 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
-	 * A batch reads the oldest RSVPs with a status, after those that stay.
+	 * A batch reads the oldest RSVPs with a status, without those that stay.
 	 *
 	 * @since TBD
 	 *
@@ -2648,17 +2669,18 @@ class Test_Schedule_Change extends Base {
 	public function test_batch(): void {
 		$post_id = $this->series();
 
-		$this->respond( $post_id, '12' );
+		$ann    = $this->respond( $post_id, '12' );
 		$bob    = $this->respond( $post_id, '12' );
 		$change = new Schedule_Change( $post_id, 1 );
-		$read   = static fn( Status $status, int $offset ): array => array_map(
+		$read   = static fn( Status $status, array $stay ): array => array_map(
 			static fn( object $comment ): int => (int) $comment->comment_ID,
-			Utility::invoke_hidden_method( $change, 'batch', array( '20990112T190000', $status, $offset ) )
+			Utility::invoke_hidden_method( $change, 'batch', array( '20990112T190000', $status, $stay ) )
 		);
 
-		$this->assertSame( array( $bob ), $read( Status::ATTENDING, 1 ) );
-		$this->assertSame( array(), $read( Status::ATTENDING, 2 ) );
-		$this->assertSame( array(), $read( Status::WAITING_LIST, 0 ) );
+		$this->assertSame( array( $ann ), $read( Status::ATTENDING, array() ) );
+		$this->assertSame( array( $bob ), $read( Status::ATTENDING, array( $ann ) ) );
+		$this->assertSame( array(), $read( Status::ATTENDING, array( $ann, $bob ) ) );
+		$this->assertSame( array(), $read( Status::WAITING_LIST, array() ) );
 	}
 
 	/**
@@ -2683,8 +2705,167 @@ class Test_Schedule_Change extends Base {
 			array( 1, null, Status::ATTENDING, &$entry, &$changed )
 		);
 
-		$this->assertSame( 1, $entry['unreadable'] );
-		$this->assertSame( array( 'attending' => 1 ), $entry['skip'] );
+		$this->assertSame( array( 1 ), $entry['unreadable'] );
+		$this->assertSame( array( 'attending' => array( 1 ) ), $entry['skip'] );
 		$this->assertSame( array(), $changed );
+	}
+
+	/**
+	 * An RSVP that was stepped past and then leaves the query doesn't make the next run miss one behind it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::resume
+	 * @covers ::carry_out_batches
+	 * @covers ::attempt
+	 * @covers ::batch
+	 *
+	 * @return void
+	 */
+	public function test_stepped_past_rsvp_leaves(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12' );
+		$bob     = $this->respond( $post_id, '12' );
+		$cat     = $this->respond( $post_id, '12' );
+		$change  = new Schedule_Change( $post_id, 1 );
+
+		$this->leave_all( $post_id );
+
+		// The first run tries Ann, who fails, and stops.
+		$this->refusing(
+			array( 'UPDATE', Schedule_Change::MOVED ),
+			static fn(): array => $change->finish( 0 )
+		);
+		$this->assertTrue( $change->carries_on() );
+
+		// A moderator holds Ann before the next run.
+		wp_set_comment_status( $ann, 'hold' );
+
+		$moved = array();
+
+		while ( $change->carries_on() ) {
+			$moved = array_merge( $moved, $change->finish( 0 ) );
+		}
+
+		$this->assertSame( array( $bob, $cat ), $moved, 'Nobody behind the held one is missed.' );
+		$this->assertSame( 0, $change->unfinished() );
+	}
+
+	/**
+	 * A failure in a later batch is stepped past, and the rest of that batch and the next still move.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
+	 * @covers ::attempt
+	 * @covers ::batch
+	 * @covers ::unfinished
+	 *
+	 * @return void
+	 */
+	public function test_failure_in_a_later_batch(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12' );
+		$bob     = $this->respond( $post_id, '12' );
+		$cat     = $this->respond( $post_id, '12' );
+		$dan     = $this->respond( $post_id, '12' );
+		$eve     = $this->respond( $post_id, '12' );
+		$change  = new Schedule_Change( $post_id, 2 );
+
+		$this->leave_all( $post_id );
+
+		$moved = $this->refusing(
+			array( 'UPDATE', Schedule_Change::MOVED, "`comment_ID` = {$cat}" ),
+			static fn(): array => $change->finish()
+		);
+
+		$this->assertSame( array( $ann, $bob, $dan, $eve ), $moved );
+		$this->assertSame( 1, $change->unfinished() );
+	}
+
+	/**
+	 * RSVPs that can't be read are counted once, and only while they are still there.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::finish
+	 * @covers ::resume
+	 * @covers ::attempt
+	 * @covers ::unfinished
+	 * @covers ::left
+	 * @covers ::count_left
+	 *
+	 * @return void
+	 */
+	public function test_unreadable_counted_while_there(): void {
+		$post_id = $this->series();
+		$user_id = $this->factory()->user->create();
+		$lost    = $this->respond( $post_id, '12', $user_id );
+		$change  = new Schedule_Change( $post_id );
+
+		$this->respond( $post_id, '12' );
+		wp_delete_user( $user_id );
+		wp_cache_flush();
+
+		// Both passes leave the one that fails, and step past the one that can't be read.
+		$this->leave_all( $post_id );
+		$this->assertSame( 1, $change->unfinished(), 'After the first pass.' );
+
+		$this->refusing(
+			array( 'UPDATE', Schedule_Change::MOVED ),
+			static fn(): array => $change->finish()
+		);
+		$this->assertSame( 1, $change->unfinished(), 'A second pass counts the one it can\'t read once.' );
+
+		wp_trash_comment( $lost );
+
+		$this->assertSame( 1, $change->unfinished(), 'Once it is gone, the one that failed is still counted.' );
+	}
+
+	/**
+	 * A new schedule change starts its choices over, without what an earlier pass noted.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::record
+	 * @covers ::pending
+	 *
+	 * @return void
+	 */
+	public function test_record_forgets_the_last_pass(): void {
+		$post_id = $this->series();
+		$change  = new Schedule_Change( $post_id );
+
+		$this->respond( $post_id, '12' );
+		$this->leave_all( $post_id );
+
+		$pending                                  = get_post_meta( $post_id, Schedule_Change::PENDING_META, true );
+		$pending['20990112T190000']['skip']       = array( 'attending' => array( 1 ) );
+		$pending['20990112T190000']['unreadable'] = array( 1 );
+
+		update_post_meta( $post_id, Schedule_Change::PENDING_META, $pending );
+
+		$rules = ( new Event( $post_id ) )->rules()->all();
+
+		$this->assertTrue( Utility::invoke_hidden_method( $change, 'record', array( $rules, array() ) ) );
+		$this->assertSame(
+			array( 'choice', 'start' ),
+			array_keys( get_post_meta( $post_id, Schedule_Change::PENDING_META, true )['20990112T190000'] )
+		);
+	}
+
+	/**
+	 * A batch size below one reads one at a time, rather than every RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::__construct
+	 *
+	 * @return void
+	 */
+	public function test_batch_size_is_at_least_one(): void {
+		$this->assertSame( 1, Utility::get_hidden_property( new Schedule_Change( 1, 0 ), 'batch_size' ) );
 	}
 }
