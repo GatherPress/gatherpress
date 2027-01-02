@@ -93,7 +93,7 @@ The RSVP Form takes one RSVP every 15 seconds from an IP address, and every test
 
 ## Post types with their own query var
 
-`plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off, and an event type with child events. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.
+`plugins/query-vars/` registers two event types, a host type (hosts work as venues do) and a taxonomy, each of which renames its query var or turns it off, an event type with child events, and a taxonomy without rewrites. The calendar links and feeds have to work for those too. A spec activates it in `beforeAll` and deactivates it in `afterAll`.
 
 ## A field of another plugin
 

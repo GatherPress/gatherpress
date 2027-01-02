@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The calendar feed of a taxonomy registered with rewrites disabled now works, and the link to it in the term archive's head opens it with pretty permalinks.

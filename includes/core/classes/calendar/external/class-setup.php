@@ -1193,8 +1193,10 @@ final class Setup {
 	/**
 	 * Checks if the terms of a taxonomy have a calendar feed.
 	 *
-	 * Only a public, viewable taxonomy of an event post type, with rewrites on,
-	 * gets a feed endpoint. No other taxonomy's feed is linked to.
+	 * Only a public, viewable taxonomy of an event post type gets a feed
+	 * endpoint. No other taxonomy's feed is linked to. A taxonomy with rewrites
+	 * disabled has one too, which answers to its `?feed=ical` query string link,
+	 * unless it is a shadow taxonomy (see `Feed_Request::is_routable_taxonomy()`).
 	 *
 	 * @since TBD
 	 *
@@ -1208,7 +1210,7 @@ final class Setup {
 		return $taxonomy_object instanceof WP_Taxonomy
 			&& $taxonomy_object->public
 			&& is_taxonomy_viewable( $taxonomy_object )
-			&& false !== $taxonomy_object->rewrite
+			&& Feed_Request::get_instance()->is_routable_taxonomy( $taxonomy_object )
 			&& $this->has_post_type_for_taxonomy( $taxonomy );
 	}
 

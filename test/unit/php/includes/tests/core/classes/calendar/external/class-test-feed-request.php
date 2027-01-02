@@ -85,6 +85,30 @@ class Test_Feed_Request extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'fix_query_string_feed_link' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'category_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'tag_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'taxonomy_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'fix_query_string_feed_link' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => 'taxonomy_feed_link',
+				'priority' => 10,
+				'callback' => array( $instance, 'name_term_without_query_var' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
@@ -281,12 +305,12 @@ class Test_Feed_Request extends Base {
 		$instance = Feed_Request::get_instance();
 
 		$this->assertSame(
-			'http://example.org/?my_venue=slug&feed=ical',
+			'http://example.org/?feed=ical&my_venue=slug',
 			$instance->fix_query_string_feed_link( 'http://example.org/?my_venue=slug/feed/ical/' ),
 			'A trailing slash should be dropped with the path.'
 		);
 		$this->assertSame(
-			'http://example.org/?my_venue=slug&feed=ical',
+			'http://example.org/?feed=ical&my_venue=slug',
 			$instance->fix_query_string_feed_link( 'http://example.org/?my_venue=slug/feed/ical' )
 		);
 
@@ -302,6 +326,87 @@ class Test_Feed_Request extends Base {
 				$instance->fix_query_string_feed_link( $url ),
 				sprintf( 'The link of %s should stay as it is.', $label )
 			);
+		}
+	}
+
+	/**
+	 * With plain permalinks, a taxonomy without a query var links its term's feed, not the whole site's.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::name_term_without_query_var
+	 *
+	 * @return void
+	 */
+	public function test_name_term_without_query_var(): void {
+		$this->set_permalink_structure( '' );
+		register_taxonomy(
+			'gp_test_genre',
+			Event::POST_TYPE,
+			array(
+				'query_var' => false,
+				'rewrite'   => false,
+			)
+		);
+
+		try {
+			$term_id = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_test_genre',
+					'slug'     => 'alpha',
+				)
+			);
+			$link    = (string) get_term_feed_link( $term_id, 'gp_test_genre', Setup::ICAL_SLUG );
+
+			$this->assertSame(
+				home_url( '?feed=ical&taxonomy=gp_test_genre&term=alpha' ),
+				wp_specialchars_decode( $link )
+			);
+			$this->assert_feed_link_activates(
+				new External\Taxonomy_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, 'gp_test_genre' ),
+				$link,
+				'term'
+			);
+			$this->assertStringNotContainsString(
+				'taxonomy=',
+				(string) get_term_feed_link( $term_id, 'gp_test_genre', 'atom' ),
+				'Only the calendar feed link should change.'
+			);
+		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
+		}
+	}
+
+	/**
+	 * A taxonomy is routable with rewrites, or without them unless it is a shadow taxonomy.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_routable_taxonomy
+	 *
+	 * @return void
+	 */
+	public function test_is_routable_taxonomy(): void {
+		$instance = Feed_Request::get_instance();
+		$cases    = array(
+			'gp_test_with_rewrites' => array( array(), true ),
+			'gp_test_no_rewrites'   => array( array( 'rewrite' => false ), true ),
+			'_gp_test_shadow'       => array( array( 'rewrite' => false ), false ),
+			'_gp_test_shadow_rule'  => array( array(), true ),
+		);
+
+		foreach ( $cases as $name => list( $args, $expected ) ) {
+			$taxonomy = register_taxonomy( $name, 'post', $args );
+
+			try {
+				$this->assertSame(
+					$expected,
+					$instance->is_routable_taxonomy( $taxonomy ),
+					sprintf( 'Unexpected result for %s.', $name )
+				);
+			} finally {
+				unregister_taxonomy( $name );
+			}
 		}
 	}
 
@@ -349,7 +454,7 @@ class Test_Feed_Request extends Base {
 	}
 
 	/**
-	 * A post type archive or venue registered without rewrites reaches its endpoint with pretty permalinks.
+	 * A post type archive, venue or taxonomy registered without rewrites reaches its endpoint with pretty permalinks.
 	 *
 	 * @since TBD
 	 *
@@ -380,8 +485,15 @@ class Test_Feed_Request extends Base {
 			)
 		);
 		register_taxonomy( '_gp_test_venue', 'gp_test_calendar', array( 'public' => false ) );
+		register_taxonomy( 'gp_test_genre', 'gp_test_calendar', array( 'rewrite' => false ) );
 
 		try {
+			$term_id  = $this->factory->term->create(
+				array(
+					'taxonomy' => 'gp_test_genre',
+					'slug'     => 'alpha',
+				)
+			);
 			$venue_id = $this->factory->post->create(
 				array(
 					'post_type' => 'gp_test_venue',
@@ -405,14 +517,26 @@ class Test_Feed_Request extends Base {
 					),
 					get_post_comments_feed_link( $venue_id, Setup::ICAL_SLUG ),
 				),
+				'term'          => array(
+					new External\Taxonomy_Feed( array( $this->ical_template() ), Setup::QUERY_VAR, 'gp_test_genre' ),
+					get_term_feed_link( $term_id, 'gp_test_genre', Setup::ICAL_SLUG ),
+				),
 			);
 
-			$this->assertStringContainsString( 'gp_test_venue=town-hall&feed=ical', (string) $cases['venue'][1] );
+			$this->assertStringContainsString( 'feed=ical&gp_test_venue=town-hall', (string) $cases['venue'][1] );
+			$this->assertStringContainsString( 'feed=ical&gp_test_genre=alpha', (string) $cases['term'][1] );
 
 			foreach ( $cases as $label => list( $endpoint, $link ) ) {
 				$this->assert_feed_link_activates( $endpoint, (string) $link, $label );
+				// Only the query string, as core drops the port of the test site's address.
+				$this->assertSame(
+					wp_parse_url( (string) $link, PHP_URL_QUERY ),
+					wp_parse_url( (string) ( redirect_canonical( (string) $link, false ) ?? $link ), PHP_URL_QUERY ),
+					sprintf( 'The %s link should open its feed without a redirect.', $label )
+				);
 			}
 		} finally {
+			unregister_taxonomy( 'gp_test_genre' );
 			unregister_taxonomy( '_gp_test_venue' );
 			unregister_post_type( 'gp_test_venue' );
 			unregister_post_type( 'gp_test_calendar' );

@@ -95,7 +95,7 @@ Almost always one of three things:
 
 1. **Rules were not flushed.** Visiting Settings, Permalinks and saving forces a rebuild. If this fixes it permanently, something registered a rewrite without flushing.
 2. **Registration order.** Feed endpoints have to be registered before single endpoints, or the rules are saved in an order where the single rule matches first and swallows the feed. `Calendar\External\Setup` registers them in that order deliberately, and the code says so.
-3. **Plain permalinks.** With `permalink_structure` empty, WordPress has no pretty URLs to attach to and none of these routes exist.
+3. **Plain permalinks.** With `permalink_structure` empty, WordPress has no pretty URLs to attach to, so none of these routes exist. The calendar feeds still work as query strings, such as `/?feed=ical`, and the links GatherPress adds to a page use that form.
 
 To see what actually got registered:
 
