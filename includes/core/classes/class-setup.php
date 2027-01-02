@@ -42,6 +42,18 @@ final class Setup {
 	use Singleton;
 
 	/**
+	 * The most sites a network activation sets up from the browser.
+	 *
+	 * Setting up more takes longer than a web request is allowed to run, so a
+	 * larger network activates with WP-CLI, which has no time limit.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	public const NETWORK_ACTIVATION_SITE_LIMIT = 300;
+
+	/**
 	 * Constructor for the Setup class.
 	 *
 	 * Initializes and sets up various components of the plugin. Once this
@@ -177,7 +189,12 @@ final class Setup {
 	 * (creating tables). If not network-wide, it only performs the setup actions
 	 * for the current site.
 	 *
+	 * A network too large to set up in one web request isn't activated from
+	 * the browser: the network admin is told to use WP-CLI, and WordPress
+	 * doesn't record the activation.
+	 *
 	 * @since 0.27.0
+	 * @since TBD    Sets up every site, not only the first 100, and refuses a network too large for the browser.
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
@@ -187,18 +204,52 @@ final class Setup {
 	 */
 	public function activate_gatherpress_plugin( bool $network_wide ): void {
 		if ( is_multisite() && $network_wide ) {
+			if ( $this->is_too_large_to_activate() ) {
+				$command = sprintf(
+					'wp plugin activate %s --network',
+					dirname( plugin_basename( GATHERPRESS_CORE_FILE ) )
+				);
+
+				wp_die(
+					wp_kses(
+						sprintf(
+							/* translators: 1: number of sites, 2: WP-CLI command. */
+							__(
+								// phpcs:ignore Generic.Files.LineLength.TooLong
+								'GatherPress was not activated. Setting up a network of more than %1$s sites takes longer than the browser allows, so activate it with WP-CLI instead: %2$s',
+								'gatherpress'
+							),
+							number_format_i18n( $this->network_activation_site_limit() ),
+							'<code>' . esc_html( $command ) . '</code>'
+						),
+						array( 'code' => array() )
+					),
+					esc_html__( 'GatherPress was not activated', 'gatherpress' ),
+					array(
+						'back_link' => true,
+						'response'  => 200,
+					)
+				);
+			}
+
 			// Get all sites in the network and activate plugin on each one.
 			$site_ids = get_sites(
 				array(
 					'fields'     => 'ids',
+					'number'     => 0, // All sites. The default stops at 100.
 					'network_id' => get_current_site()->id,
 				)
 			);
 
-			foreach ( $site_ids as $site_id ) {
+			foreach ( array_values( $site_ids ) as $index => $site_id ) {
 				switch_to_blog( $site_id );
 				$this->create_tables();
 				restore_current_blog();
+
+				// Each site's options stay in memory otherwise, which adds up over thousands of sites from WP-CLI.
+				if ( 0 === ( $index + 1 ) % 100 && wp_cache_supports( 'flush_runtime' ) ) {
+					wp_cache_flush_runtime();
+				}
 			}
 		} else {
 			$this->create_tables();
@@ -610,5 +661,54 @@ final class Setup {
 	 */
 	public function smash_table(): void {
 		header( 'X-Bills-Mafia: Go Bills!' );
+	}
+
+	/**
+	 * Whether the network has more sites than a browser activation can set up.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when the network should be activated with WP-CLI instead.
+	 */
+	private function is_too_large_to_activate(): bool {
+		return get_sites(
+			array(
+				'count'      => true,
+				'network_id' => get_current_site()->id,
+			)
+		) > $this->network_activation_site_limit();
+	}
+
+	/**
+	 * The most sites a network activation sets up in this request.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The site limit, unlimited from WP-CLI.
+	 */
+	private function network_activation_site_limit(): int {
+		$is_cli = defined( 'WP_CLI' ) && WP_CLI;
+
+		/**
+		 * Filters the most sites a network activation sets up from the browser.
+		 * Raise it on a host that allows long requests, so a larger network can
+		 * be activated from the Plugins screen instead of WP-CLI.
+		 *
+		 * A network over the limit is not activated, and the network admin is
+		 * told to use WP-CLI. WP-CLI has no time limit, so there the limit starts
+		 * out unlimited (`PHP_INT_MAX`); change it only when `$is_cli` is false.
+		 *
+		 * @since TBD
+		 *
+		 * @param int  $limit  The most sites to set up.
+		 * @param bool $is_cli Whether WP-CLI runs the activation.
+		 *
+		 * @return int The most sites to set up.
+		 */
+		return (int) apply_filters(
+			'gatherpress_network_activation_site_limit',
+			$is_cli ? PHP_INT_MAX : self::NETWORK_ACTIVATION_SITE_LIMIT,
+			$is_cli
+		);
 	}
 }

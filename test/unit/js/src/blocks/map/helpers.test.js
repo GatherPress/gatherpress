@@ -62,6 +62,7 @@ import {
 	resolveDimensions,
 	usePlaceholderPolling,
 } from '@src/blocks/map/helpers';
+import { printConfig } from '../../../print-config';
 
 describe( 'RegenerateMapButton', () => {
 	const defaultProps = {
@@ -526,9 +527,37 @@ describe( 'resolveDimensions', () => {
 			} ),
 		).toEqual( { width: 800, height: 400 } );
 	} );
+	it( 'keeps both sides within the same limits as the server', () => {
+		expect(
+			resolveDimensions( { ...defaults, width: 5000, height: 50, aspectRatio: '2/1' } ),
+		).toEqual( { width: 4000, height: 100 } );
+	} );
+	it( 'uses the ratio and the limits the server sends', () => {
+		printConfig( {
+			mapDefaultAspectRatio: '3/1',
+			mapWidthRange: { min: 200, max: 700 },
+			mapHeightRange: { min: 150, max: 250 },
+		} );
+
+		expect(
+			resolveDimensions( { ...defaults, width: 0, height: 200, aspectRatio: '' } ),
+		).toEqual( { width: 600, height: 200 } );
+		expect(
+			resolveDimensions( { ...defaults, width: 900, height: 900, aspectRatio: '' } ),
+		).toEqual( { width: 700, height: 250 } );
+		expect(
+			resolveDimensions( { ...defaults, width: 10, height: 10, aspectRatio: '' } ),
+		).toEqual( { width: 200, height: 150 } );
+	} );
 } );
 
 describe( 'buildComboKey', () => {
+	it( 'uses the map type the server sends for a map without its own', () => {
+		printConfig( { mapDefaultType: 'terrain' } );
+
+		expect( buildComboKey( 16, 600, 300, '' ) ).toBe( '16x600x300xterrain' );
+	} );
+
 	it( 'includes map type in the combo key', () => {
 		expect( buildComboKey( 16, 600, 300, 'hybrid' ) ).toBe(
 			'16x600x300xhybrid',
@@ -542,9 +571,8 @@ describe( 'buildComboKey', () => {
 	} );
 
 	it( 'defaults to roadmap when map type is omitted entirely', () => {
-		// Exercises the default parameter rather than the `|| 'roadmap'`
-		// fallback above — callers that predate the map-type argument still
-		// resolve to the same key.
+		// Callers that predate the map-type argument still resolve to the
+		// same key.
 		expect( buildComboKey( 16, 600, 300 ) ).toBe( '16x600x300xroadmap' );
 	} );
 } );

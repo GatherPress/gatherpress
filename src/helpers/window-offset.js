@@ -1,11 +1,16 @@
 /**
- * The largest amount, in any unit. Matches `Window_Offset::MAX_AMOUNT` in PHP.
+ * Internal dependencies
+ */
+import { getConfig } from './config';
+
+/**
+ * The largest amount, in any unit, as the server sends it from `Window_Offset::MAX_AMOUNT`.
  *
  * @since TBD
  *
- * @type {number}
+ * @return {number} The amount.
  */
-export const MAX_AMOUNT = 999;
+export const maxAmount = () => getConfig( 'rsvpWindowMaxAmount', 999 );
 
 /**
  * Reads a stored offset, such as `2*168` for 2 weeks.
@@ -57,7 +62,7 @@ export function parseWindowOffset( value, units ) {
  * @return {string} The value, or empty when there is no amount.
  */
 export function formatWindowOffset( amount, unit, min = 1 ) {
-	const whole = Math.min( MAX_AMOUNT, parseInt( amount, 10 ) );
+	const whole = Math.min( maxAmount(), parseInt( amount, 10 ) );
 
 	return whole >= min ? `${ whole }*${ unit }` : '';
 }

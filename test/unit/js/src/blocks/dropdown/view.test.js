@@ -51,6 +51,7 @@ import { store, getElement } from '@wordpress/interactivity';
  * Internal dependencies
  */
 import '@src/blocks/dropdown/view';
+import { printConfig } from '../../../print-config';
 
 /**
  * Builds a click-mode dropdown between two outside links.
@@ -378,6 +379,17 @@ describe( 'dropdown without JavaScript (#3006)', () => {
 
 		expect( actions.toggleDropdown.sync ).toBe( true );
 		expect( click.defaultPrevented ).toBe( true );
+	} );
+
+	it( 'drops the query arg the server names', () => {
+		setupOpenedDom();
+
+		printConfig( { dropdownQueryArg: 'ref' } );
+
+		callbacks.takeOverOpenedDropdown();
+
+		expect( new URLSearchParams( window.location.search ).has( 'ref' ) ).toBe( false );
+		expect( window.location.search ).toContain( '=42-1' );
 	} );
 
 	it( 'keeps a panel the server opened open, leaves focus alone and drops the query arg', () => {

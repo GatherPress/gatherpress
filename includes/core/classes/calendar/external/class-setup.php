@@ -523,6 +523,7 @@ final class Setup {
 	 * clean results in the form of `domain.tld/venue/my-sample-venue/feed/ical/`.
 	 *
 	 * @since 0.34.0
+	 * @since 0.37.4 Leaves out the feed of a post whose password the viewer hasn't entered.
 	 *
 	 * @param WP_Post $post The queried shadow-source post (e.g. a venue).
 	 * @param array   $args Label args from `alternate_link_label_args()`.
@@ -531,6 +532,11 @@ final class Setup {
 	 * @return array<int,array{url:string,attr:string}>
 	 */
 	protected function collect_singular_tax_like_alternate_links( WP_Post $post, array $args ): array {
+		// The feed needs the password, like the post.
+		if ( post_password_required( $post ) ) {
+			return array();
+		}
+
 		// the_title_attribute() returns nothing for an empty title.
 		$title = the_title_attribute( array( 'echo' => false ) );
 		$title = is_string( $title ) ? $title : '';
@@ -889,7 +895,7 @@ final class Setup {
 			$filename = $queried_object->slug;
 		} elseif ( is_post_type_archive() && $queried_object instanceof WP_Post_Type ) {
 			// `rewrite` is false when the post type opted out of rewrite rules.
-			$filename = is_array( $queried_object->rewrite ) ? $queried_object->rewrite['slug'] : $filename;
+			$filename = $queried_object->rewrite['slug'] ?? $filename;
 		} elseif ( is_feed() && ! is_singular() && ! is_tax() ) {
 			$host = wp_parse_url( home_url(), PHP_URL_HOST );
 
@@ -984,7 +990,7 @@ final class Setup {
 	public function get_ics_cache_key(): string {
 		$queried_object = get_queried_object();
 		$scope          = array(
-			'feed'       => is_feed() ? 1 : 0,
+			'feed'       => (int) is_feed(),
 			'paged'      => (int) get_query_var( 'paged' ),
 			'object'     => 0,
 			'type'       => '',
@@ -1318,6 +1324,7 @@ final class Setup {
 	 * event-bearing taxonomy archives, event post-type archives, and the sitewide feed.
 	 *
 	 * @since 0.36.0
+	 * @since 0.37.4 Gives no feed for a venue whose password the viewer hasn't entered.
 	 * @since TBD    Gives a repeating event's occurrence page its own download.
 	 *
 	 * @return string|false Calendar feed or download URL, or false if not an event-related request.
@@ -1337,7 +1344,9 @@ final class Setup {
 			}
 
 			if ( $this->is_tax_like_type_for_event_supporting_types( $queried->post_type ) ) {
-				return get_post_comments_feed_link( $queried->ID, self::ICAL_SLUG );
+				return post_password_required( $queried )
+					? false
+					: get_post_comments_feed_link( $queried->ID, self::ICAL_SLUG );
 			}
 		}
 

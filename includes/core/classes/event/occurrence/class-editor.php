@@ -348,7 +348,7 @@ final class Editor {
 		$key       = (string) get_query_var( Pages::QUERY_VAR );
 
 		return get_queried_object_id() === $series_id
-			&& strtolower( Permalink::id( $series_id, $key ) ) === $override->post_name;
+			&& strtolower( ( new Permalink( new Event( $series_id ) ) )->id( $key ) ) === $override->post_name;
 	}
 
 	/**
@@ -367,8 +367,7 @@ final class Editor {
 	 */
 	public function keep_series_saved( WP_Query $query ): void {
 		// Core checked the preview nonce in _show_post_preview().
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$preview_id = isset( $_GET['preview_id'] ) ? absint( $_GET['preview_id'] ) : 0;
+		$preview_id = absint( Utility::get_http_input( INPUT_GET, 'preview_id' ) );
 
 		if ( $query->is_main_query() && $query->is_preview() && self::series_of( get_post( $preview_id ) ) ) {
 			remove_filter( 'the_preview', '_set_preview' );
@@ -412,7 +411,7 @@ final class Editor {
 		}
 
 		// The slug is the recurrence ID in lowercase.
-		$key = Permalink::key( $series->ID, strtoupper( $post->post_name ) );
+		$key = ( new Permalink( new Event( $series->ID ) ) )->key( strtoupper( $post->post_name ) );
 
 		return Pages::url( (string) get_permalink( $series ), $key );
 	}
@@ -561,7 +560,8 @@ final class Editor {
 		}
 
 		$fields    = Current::from_occurrence( $occurrence );
-		$scheduled = Move::scheduled( $override ) ?? $occurrence;
+		$permalink = new Permalink( new Event( $series->ID ) );
+		$scheduled = ( new Move( $override ) )->scheduled() ?? $occurrence;
 
 		return array(
 			'id'             => $series->ID,
@@ -574,7 +574,7 @@ final class Editor {
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $occurrence->recurrence_id,
 			'date'           => self::label( $occurrence ),
-			'url'            => Permalink::url( (string) get_permalink( $series ), $occurrence ),
+			'url'            => $permalink->url( (string) get_permalink( $series ), $occurrence ),
 			// The occurrence as event blocks read it from a list row, so they show this occurrence.
 			'occurrence'     => array(
 				'recurrence_id' => $occurrence->recurrence_id,
@@ -588,7 +588,7 @@ final class Editor {
 				'start'   => $scheduled->start->format( Event::DATETIME_FORMAT ),
 				'end'     => $scheduled->end->format( Event::DATETIME_FORMAT ),
 				'date'    => self::label( $scheduled ),
-				// Its local end can be before its local start when the clocks go back in between.
+				// How long it lasts, for dates whose local end isn't after their local start.
 				'seconds' => $scheduled->end->getTimestamp() - $scheduled->start->getTimestamp(),
 			),
 			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),
@@ -620,7 +620,8 @@ final class Editor {
 		$search      = self::normalize( (string) $request['search'] );
 		$event       = new Event( $series_id );
 		$matches     = self::upcoming_matches( $event, $search, self::searched_day( (string) $request['search'] ) );
-		$permalink   = (string) get_permalink( $series_id );
+		$link        = (string) get_permalink( $series_id );
+		$permalink   = new Permalink( $event );
 		$overrides   = Overrides::get_instance();
 		$statuses    = Status::of_occurrences( $series_id );
 		$occurrences = array();
@@ -631,7 +632,7 @@ final class Editor {
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => self::label( $occurrence ),
-				'url'           => Permalink::url( $permalink, $occurrence ),
+				'url'           => $permalink->url( $link, $occurrence ),
 				'edit_link'     => self::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => self::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
 				'status_label'  => null === $own ? null : Event_Status::label( $own ),

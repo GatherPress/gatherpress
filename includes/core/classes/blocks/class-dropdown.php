@@ -15,6 +15,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
@@ -118,6 +119,22 @@ final class Dropdown {
 		add_filter( $render_block_hook, array( $this, 'generate_block_styles' ), 10, 2 );
 		// After `apply_dropdown_attributes()` at 10, which marks every trigger as closed.
 		add_filter( $render_block_hook, array( $this, 'open_dropdown_without_javascript' ), 11, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the query arg that opens a dropdown to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['dropdownQueryArg'] = self::OPEN_QUERY_ARG;
+
+		return $data;
 	}
 
 	/**

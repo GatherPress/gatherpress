@@ -239,7 +239,7 @@ final class Projection {
 			'compare' => 'EXISTS',
 		);
 
-		unset( $query_args['date_query'], $query_args[ Query::OCCURRENCES_PARAM ] );
+		unset( $query_args['date_query'], $query_args[ Query::PER_OCCURRENCE_PARAM ] );
 
 		// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- One key, and only past the horizon.
 		$query_args['meta_query'] = empty( $query_args['meta_query'] )

@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+The `get()`, `set()` and `delete()` methods of the `Rsvp\Cache` class are no longer static. Create the cache for an event first, such as `( new Cache( $post_id ) )->delete()`.

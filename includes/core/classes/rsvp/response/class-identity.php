@@ -12,6 +12,7 @@ namespace GatherPress\Core\Rsvp\Response;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use InvalidArgumentException;
+use WP_User;
 
 /**
  * Identity of the issuer of an RSVP response.
@@ -45,6 +46,30 @@ final class Identity {
 		public readonly string|int $value
 	) {
 		$this->assert_valid();
+	}
+
+	/**
+	 * The identities this person RSVPs under: an account and its email address.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return Identity[] This identity, or the account's user ID and email address.
+	 */
+	public function same_person(): array {
+		$user = match ( $this->type ) {
+			Identity_Type::WP_USER_ID => get_userdata( (int) $this->value ),
+			Identity_Type::EMAIL      => get_user_by( 'email', (string) $this->value ),
+			default                   => false,
+		};
+
+		if ( ! $user instanceof WP_User ) {
+			return array( $this );
+		}
+
+		return array(
+			new self( Identity_Type::WP_USER_ID, $user->ID ),
+			new self( Identity_Type::EMAIL, $user->user_email ),
+		);
 	}
 
 	/**

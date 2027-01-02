@@ -3,6 +3,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 
 const mockPolling = jest.fn();
 const mockSettings = {};
@@ -19,8 +20,8 @@ jest.mock( '@wordpress/block-editor', () => ( {
 	useBlockProps: () => ( {} ),
 } ) );
 jest.mock( '@wordpress/components', () => {
-	const Input = ( { label, value, onChange } ) => (
-		<input aria-label={ label } value={ value } onChange={ ( event ) => onChange( event.target.value ) } />
+	const Input = ( { label, min, max, value, onChange } ) => (
+		<input aria-label={ label } min={ min } max={ max } value={ value } onChange={ ( event ) => onChange( event.target.value ) } />
 	);
 
 	return {
@@ -32,10 +33,10 @@ jest.mock( '@wordpress/components', () => {
 		),
 		PanelBody: ( { children } ) => children,
 		RangeControl: Input,
-		ResizableBox: ( { children, onResizeStop, size } ) => {
+		ResizableBox: ( { children, maxHeight, minHeight, onResizeStop, size } ) => {
 			mockResize = ( height ) => onResizeStop( null, 'bottom', null, { height } );
 
-			return <div data-testid="box" data-height={ size.height }>{ children }</div>;
+			return <div data-testid="box" data-height={ size.height } data-limits={ `${ minHeight }-${ maxHeight }` }>{ children }</div>;
 		},
 		SelectControl: ( { label, value, options, onChange } ) => (
 			<select aria-label={ label } value={ value } onChange={ ( event ) => onChange( event.target.value ) }>
@@ -101,6 +102,7 @@ import { useState } from '@wordpress/element';
  */
 import Edit from '@src/blocks/map/edit';
 import metadata from '@src/blocks/map/block.json';
+import { printConfig } from '../../../print-config';
 
 const defaults = Object.fromEntries(
 	Object.entries( metadata.attributes ).map( ( [ name, attribute ] ) => [ name, attribute.default ] ),
@@ -190,6 +192,31 @@ describe( 'Map Edit controls', () => {
 		expect( saved.aspectRatio ).toBe( '2/1' );
 	} );
 
+	it( "resets its shape to the site's choice", () => {
+		mockSettings.mapAspectRatio = '16/9';
+		renderMap( { aspectRatio: '1/1' } );
+		const panel = () => screen.getByTestId( 'Aspect ratio' ).dataset;
+
+		expect( panel().changed ).toBe( 'true' );
+		expect( JSON.parse( panel().reset ).aspectRatio ).toBe( '16/9' );
+
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '16/9' );
+		expect( panel().changed ).toBe( 'false' );
+
+		// Without a shape of its own, the map has the plugin's, so it can still be reset.
+		change( 'Aspect ratio', 'custom' );
+		expect( panel().changed ).toBe( 'true' );
+	} );
+
+	it( "resets its shape to the plugin's when the site's choice isn't a shape", () => {
+		mockSettings.mapAspectRatio = 'wide';
+		renderMap( { aspectRatio: '1/1' } );
+
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '2/1' );
+	} );
+
 	it( 'keeps a height dragged past its limits within them', () => {
 		renderMap();
 
@@ -199,6 +226,41 @@ describe( 'Map Edit controls', () => {
 
 		act( () => mockResize( 9000 ) );
 		expect( saved.style.dimensions.height ).toBe( '4000px' );
+	} );
+
+	it( 'uses the options, defaults and limits the server sends', () => {
+		printConfig( {
+			mapDefaultAspectRatio: '3/2',
+			mapDefaultHeight: 200,
+			mapDefaultScale: 'fill',
+			mapDefaultType: 'terrain',
+			mapHeightRange: { min: 150, max: 500 },
+			mapScaleOptions: [ 'fill', 'none' ],
+			mapZoomRange: { min: 3, max: 12 },
+		} );
+		mockVenue = {
+			meta: { ...hall, gatherpress_static_map: { osm: { '12x300x200xterrain': { url: 'https://example.test/sent.png' } } } },
+		};
+		renderMap( { aspectRatio: '', renderMode: 'static', scale: undefined, type: '' } );
+
+		// The image is found by the zoom, size and type the server made it with.
+		expect( document.querySelector( 'img' ) ).toHaveAttribute( 'src', 'https://example.test/sent.png' );
+		expect( document.querySelector( 'img' ) ).toHaveStyle( { objectFit: 'fill' } );
+
+		expect( screen.getByLabelText( 'Zoom level' ) ).toHaveAttribute( 'min', '3' );
+		expect( screen.getByLabelText( 'Zoom level' ) ).toHaveAttribute( 'max', '12' );
+
+		// A choice with no name of its own shows its value.
+		expect( [ ...screen.getByLabelText( 'Scale' ).options ].map( ( { text } ) => text ) ).toEqual( [ 'Fill', 'none' ] );
+
+		expect( JSON.parse( screen.getByTestId( 'Aspect ratio' ).dataset.reset ).aspectRatio ).toBe( '3/2' );
+		fireEvent.click( screen.getByText( 'Reset Aspect ratio' ) );
+		expect( saved.aspectRatio ).toBe( '3/2' );
+		expect( screen.getByTestId( 'Aspect ratio' ) ).toHaveAttribute( 'data-changed', 'false' );
+
+		expect( screen.getByTestId( 'box' ) ).toHaveAttribute( 'data-limits', '150-500' );
+		act( () => mockResize( 9000 ) );
+		expect( saved.style.dimensions.height ).toBe( '500px' );
 	} );
 
 	it( 'has no resize handle while its Venue block is sealed', () => {
@@ -226,6 +288,25 @@ describe( 'Map Edit controls', () => {
 			expect( img().alt ).toBe( 'Map of 1 Main Street' );
 			expect( screen.getByText( 'Regenerate map' ).disabled ).toBe( false );
 			expect( mockPolling.mock.lastCall[ 0 ] ).toMatchObject( { active: false, combo: null } );
+		} );
+
+		it.each( [
+			[ 'past the largest zoom', { zoom: 25 }, '20x600x300xroadmap', 20, 'roadmap' ],
+			[ 'below the smallest zoom', { zoom: 0 }, '1x600x300xroadmap', 1, 'roadmap' ],
+			[ "without a type, which has the site's", { type: '' }, '16x600x300xsatellite', 16, 'satellite' ],
+			[ 'with an unknown type', { type: 'moon' }, '16x600x300xroadmap', 16, 'roadmap' ],
+		] )( 'finds the image the server made for a map %s', ( name, attributes, key, zoom, mapType ) => {
+			mockSettings.mapType = 'satellite';
+			mockVenue.meta.gatherpress_static_map = {};
+			const { unmount } = renderStatic( attributes );
+
+			// Without the image, the editor asks for the one it will look for.
+			expect( mockPolling.mock.lastCall[ 0 ].combo ).toMatchObject( { key, zoom, mapType } );
+			unmount();
+
+			mockVenue.meta.gatherpress_static_map = { osm: { [ key ]: { url: 'https://example.test/found.png' } } };
+			renderStatic( attributes );
+			expect( img().src ).toBe( 'https://example.test/found.png' );
 		} );
 
 		it( 'names an image left from before the address was removed', () => {

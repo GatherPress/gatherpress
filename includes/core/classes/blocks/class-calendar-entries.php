@@ -283,7 +283,10 @@ final class Calendar_Entries {
 			return '';
 		}
 
-		$inner_content = $this->render_entry_inner_content( $post, $block, $span_data );
+		// A repeating event's date past the occurrence index's horizon says it is due, and is not a way in to it.
+		// Worked out once here, for both this entry's wrapper and the blocks of its template.
+		$is_projected  = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
+		$inner_content = $this->render_entry_inner_content( $post, $block, $span_data, $is_projected );
 		$entry_styles  = $this->get_entry_styles_and_classes( $this->get_block_attributes( $block ) );
 		$row_span      = $this->get_int( $span_data, 'row_span', 1 );
 		$extra_classes = $this->build_span_classes( $span_data, $row_span );
@@ -293,8 +296,7 @@ final class Calendar_Entries {
 			$extra_classes[] = 'gatherpress--is-timed-event';
 		}
 
-		// A repeating event's date past the occurrence index's horizon says it is due, and is not a way in to it.
-		if ( Projection::is_projected( $post_id, $span_data['occurrence'] ?? null ) ) {
+		if ( $is_projected ) {
 			$extra_classes[] = 'gatherpress--is-projected';
 			$inner_content   = Projected_Entry::without_links( $inner_content );
 		}
@@ -346,15 +348,21 @@ final class Calendar_Entries {
 	 *
 	 * @since 0.37.0
 	 * @since TBD    Shows the entry's occurrence of a repeating event, or its saved dates, and restores the occurrence
-	 *               set before.
+	 *               set before. Takes whether the entry is projected.
 	 *
-	 * @param WP_Post              $post      Post object.
-	 * @param WP_Block             $block     Calendar Entries block instance.
-	 * @param array<string, mixed> $span_data Multi-day span descriptors.
+	 * @param WP_Post              $post         Post object.
+	 * @param WP_Block             $block        Calendar Entries block instance.
+	 * @param array<string, mixed> $span_data    Multi-day span descriptors.
+	 * @param bool                 $is_projected Whether the entry is an occurrence past the occurrence index's horizon.
 	 *
 	 * @return string Rendered inner content.
 	 */
-	private function render_entry_inner_content( WP_Post $post, WP_Block $block, array $span_data ): string {
+	private function render_entry_inner_content(
+		WP_Post $post,
+		WP_Block $block,
+		array $span_data,
+		bool $is_projected
+	): string {
 		$original_post = ( isset( $GLOBALS['post'] ) && $GLOBALS['post'] instanceof WP_Post ) ? $GLOBALS['post'] : null;
 
 		if ( isset( $GLOBALS['post'] ) ) {
@@ -381,7 +389,13 @@ final class Calendar_Entries {
 		// Finally: an entry rendered inside another entry of the same event, or one that throws,
 		// puts back the occurrence and post that were there before.
 		try {
-			$inner_content = $this->render_entry_template( $inner_blocks, $post->ID, $post->post_type, $span_data );
+			$inner_content = $this->render_entry_template(
+				$inner_blocks,
+				$post->ID,
+				$post->post_type,
+				$span_data,
+				$is_projected
+			);
 		} finally {
 			$occurrences->replace( $post->ID, $previous );
 
@@ -613,11 +627,14 @@ final class Calendar_Entries {
 	 * the outer entry still has its event, its filters and its modal depth.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Takes whether the entry is projected.
 	 *
 	 * @param array<int, array<string, mixed>> $inner_blocks Parsed blocks of the entry template.
 	 * @param int                              $post_id      Event post ID.
 	 * @param string                           $post_type    Event post type.
 	 * @param array<string, mixed>             $span_data    Multi-day span descriptors.
+	 * @param bool                             $is_projected Whether the entry is an occurrence past the occurrence
+	 *                                                       index's horizon.
 	 *
 	 * @return string Rendered HTML.
 	 */
@@ -625,7 +642,8 @@ final class Calendar_Entries {
 		array $inner_blocks,
 		int $post_id,
 		string $post_type,
-		array $span_data
+		array $span_data,
+		bool $is_projected
 	): string {
 		$previous_post_id          = $this->current_post_id;
 		$previous_post_type        = $this->current_post_type;
@@ -639,7 +657,7 @@ final class Calendar_Entries {
 		$this->current_span_data        = $span_data;
 		$this->current_shows_post_title = $this->template_shows_post_title( $inner_blocks );
 		$this->modal_depth              = 0;
-		$this->current_is_projected     = Projection::is_projected( $post_id, $span_data['occurrence'] ?? null );
+		$this->current_is_projected     = $is_projected;
 
 		if ( 0 === $this->render_depth ) {
 			$this->add_entry_filters();

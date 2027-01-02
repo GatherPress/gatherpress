@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Limits, query args and other values that GatherPress's editor and front-end scripts share with PHP are now sent from PHP instead of being copied.

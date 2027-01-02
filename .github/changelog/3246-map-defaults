@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Resetting a map's aspect ratio brings back the site's default from Settings, and the editor finds the static image of a map with a zoom out of range or without a map type.

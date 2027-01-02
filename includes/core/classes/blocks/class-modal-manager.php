@@ -15,6 +15,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
 use WP_HTML_Tag_Processor;
@@ -93,6 +94,22 @@ final class Modal_Manager {
 		add_filter( $render_block_hook, array( $this, 'attach_modal_close_behavior' ) );
 		// Priority 11 so the triggers already carry their interactivity attributes.
 		add_filter( $render_block_hook, array( $this, 'open_modal_without_javascript' ), 11, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the query arg that opens a modal to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['modalQueryArg'] = self::OPEN_QUERY_ARG;
+
+		return $data;
 	}
 
 	/**

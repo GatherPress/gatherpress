@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Venue;
@@ -402,9 +403,11 @@ final class Cache {
 	 *
 	 * Datetimes and venue details are read while building a VEVENT but are
 	 * written without touching the post row, so `save_post` alone would miss
-	 * them.
+	 * them. An occurrence's own dates are named, since their key is underscored.
+	 * Other underscored keys don't stamp, as events have several no feed shows.
 	 *
 	 * @since 0.36.0
+	 * @since TBD    Also for the dates of an occurrence that moved.
 	 *
 	 * @param int|string $meta_id  Meta row ID (unused; part of the hook signature).
 	 * @param int|string $post_id  The post the meta belongs to.
@@ -416,7 +419,7 @@ final class Cache {
 	 */
 	public function mark_changed_for_meta( $meta_id, $post_id, $meta_key = '' ): void {
 		if (
-			str_starts_with( (string) $meta_key, 'gatherpress_' )
+			( str_starts_with( (string) $meta_key, 'gatherpress_' ) || Move::META_KEY === $meta_key )
 			&& $this->is_calendar_post_type( (string) get_post_type( (int) $post_id ) )
 		) {
 			$this->mark_changed();

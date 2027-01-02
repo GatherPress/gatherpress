@@ -13,10 +13,11 @@ jest.mock( '@src/helpers/editor-settings', () => ( {
 } ) );
 
 import FormatControl, {
-	FORMAT_CUSTOM,
+	customFormat,
 	getFormatChoices,
 } from '@src/components/FormatControl';
 import { getFromConfig } from '@src/helpers/editor-settings';
+import { printConfig } from '../../print-config';
 
 const DATE_CHOICES = [
 	{ format: 'l, F j, Y', example: 'Wednesday, September 23, 2026' },
@@ -139,11 +140,27 @@ describe( 'FormatControl', () => {
 		expect( screen.queryByLabelText( 'Custom format' ) ).toBeNull();
 
 		fireEvent.change( screen.getByLabelText( 'Start date format' ), {
-			target: { value: FORMAT_CUSTOM },
+			target: { value: customFormat() },
 		} );
 
 		expect( screen.getByLabelText( 'Custom format' ) ).toBeInTheDocument();
 		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gives Custom the value the server sends', () => {
+		expect( customFormat() ).toBe( '__gatherpress_custom__' );
+
+		printConfig( { customFormat: 'my-own' } );
+		render(
+			<FormatControl
+				label="Start date format"
+				value={ UNLISTED_FORMAT }
+				inheritLabel="Site default"
+				onChange={ jest.fn() }
+			/>,
+		);
+
+		expect( screen.getByLabelText( 'Start date format' ) ).toHaveValue( 'my-own' );
 	} );
 
 	it( 'reports what is typed into the custom field', () => {
@@ -159,7 +176,7 @@ describe( 'FormatControl', () => {
 		);
 
 		fireEvent.change( screen.getByLabelText( 'Start date format' ), {
-			target: { value: FORMAT_CUSTOM },
+			target: { value: customFormat() },
 		} );
 		fireEvent.change( screen.getByLabelText( 'Custom format' ), {
 			target: { value: 'D' },
@@ -179,7 +196,7 @@ describe( 'FormatControl', () => {
 		);
 
 		expect( screen.getByLabelText( 'Start date format' ) ).toHaveValue(
-			FORMAT_CUSTOM,
+			customFormat(),
 		);
 		expect( screen.getByLabelText( 'Custom format' ) ).toHaveValue(
 			UNLISTED_FORMAT,
@@ -210,7 +227,7 @@ describe( 'FormatControl', () => {
 		);
 
 		expect( screen.getByLabelText( 'Start date format' ) ).toHaveValue(
-			FORMAT_CUSTOM,
+			customFormat(),
 		);
 		expect( screen.getByLabelText( 'Custom format' ) ).toHaveValue(
 			UNLISTED_FORMAT,
@@ -230,7 +247,7 @@ describe( 'FormatControl', () => {
 		);
 
 		fireEvent.change( screen.getByLabelText( 'Start date format' ), {
-			target: { value: FORMAT_CUSTOM },
+			target: { value: customFormat() },
 		} );
 		fireEvent.change( screen.getByLabelText( 'Custom format' ), {
 			target: { value: '' },

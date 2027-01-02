@@ -108,7 +108,10 @@ final class Move_Field {
 	 * @return array<string, string> The local `start` and `end`, both empty when the occurrence has the schedule's.
 	 */
 	public function get( array $data ): array {
-		return Move::own( get_post( (int) $data['id'] ) ) ?? array(
+		$override = get_post( (int) $data['id'] );
+		$dates    = $override ? ( new Move( $override ) )->own() : null;
+
+		return $dates ?? array(
 			'start' => '',
 			'end'   => '',
 		);
@@ -132,7 +135,7 @@ final class Move_Field {
 	public function update( array $value, WP_Post $override ): bool|WP_Error {
 		$dates = self::sent( $value );
 
-		if ( Move::set( $override, $dates ) ) {
+		if ( ( new Move( $override ) )->set( $dates ) ) {
 			return true;
 		}
 
@@ -174,7 +177,8 @@ final class Move_Field {
 		if ( $override && is_array( $value ) ) {
 			$error = self::problem( $override, self::sent( $value ) );
 		} elseif ( $override && Overrides::STATUS === ( $prepared_post->post_status ?? '' ) ) {
-			$error = self::taken( Move::taken_by( $override, Move::own( $override ) ) );
+			$move  = new Move( $override );
+			$error = self::taken( $move->taken_by( $move->own() ) );
 		}
 
 		return $error ?? $prepared_post;
@@ -212,8 +216,10 @@ final class Move_Field {
 	 * @return WP_Error|null The error, or null when it can.
 	 */
 	private static function problem( WP_Post $override, ?array $dates ): ?WP_Error {
-		return Move::to( $override, $dates )
-			? self::taken( Move::taken_by( $override, $dates ) )
+		$move = new Move( $override );
+
+		return $move->to( $dates )
+			? self::taken( $move->taken_by( $dates ) )
 			: new WP_Error(
 				'gatherpress_dates_not_saved',
 				__(

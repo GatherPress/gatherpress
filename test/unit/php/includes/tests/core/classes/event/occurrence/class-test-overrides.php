@@ -16,8 +16,10 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Meta;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Rest_Controller as Occurrence_Rest_Controller;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Rest_Api;
@@ -219,7 +221,7 @@ class Test_Overrides extends Base {
 			array( 'filter', 'the_posts', 10, 'prime' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'action', 'after_delete_post', 10, 'touch_series' ),
-			array( 'filter', 'gatherpress_event_occurrences_carried', 10, 'carry' ),
+			array( 'filter', 'gatherpress_event_occurrences_carry_result', 10, 'carry' ),
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
 			array( 'filter', 'content_pagination', 10, 'content' ),
@@ -230,18 +232,25 @@ class Test_Overrides extends Base {
 			array( 'filter', 'get_post_metadata', 10, 'meta' ),
 		);
 
-		$this->assert_hooks(
-			array_map(
-				static fn( array $hook ): array => array(
-					'type'     => $hook[0],
-					'name'     => $hook[1],
-					'priority' => $hook[2],
-					'callback' => array( $instance, $hook[3] ),
-				),
-				$hooks
+		$hooks = array_map(
+			static fn( array $hook ): array => array(
+				'type'     => $hook[0],
+				'name'     => $hook[1],
+				'priority' => $hook[2],
+				'callback' => array( $instance, $hook[3] ),
 			),
-			$instance
+			$hooks
 		);
+
+		// Answered by the REST controller, not by this class.
+		$hooks[] = array(
+			'type'     => 'filter',
+			'name'     => 'map_meta_cap',
+			'priority' => 10,
+			'callback' => array( Occurrence_Rest_Controller::class, 'map_type_caps' ),
+		);
+
+		$this->assert_hooks( $hooks, $instance );
 	}
 
 	/**
@@ -3034,7 +3043,7 @@ class Test_Overrides extends Base {
 		$fail     = static fn(): bool => false;
 
 		// A listener after the overrides' that can't follow, so the write is rolled back.
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$refused = ( new Event( $series ) )->rules()->change_from(
 			'2099-01-12',
 			array(
@@ -3047,7 +3056,7 @@ class Test_Overrides extends Base {
 				),
 			)
 		);
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 
 		$this->assertInstanceOf( WP_Error::class, $refused );
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
@@ -3279,6 +3288,223 @@ class Test_Overrides extends Base {
 
 		$this->assertSame( $before, $wpdb->num_queries, 'Not loaded twice.' );
 		$this->assertNull( $instance->prime( null ), "A plugin's filter can return anything." );
+	}
+
+	/**
+	 * Start a new request on a site whose object cache kept only the series' override IDs.
+	 *
+	 * @since TBD
+	 *
+	 * @param int ...$series The series post IDs.
+	 *
+	 * @return void
+	 */
+	private function keep_only_override_ids( int ...$series ): void {
+		$instance = Occurrence_Overrides::get_instance();
+
+		foreach ( $series as $series_id ) {
+			$instance->published( $series_id );
+		}
+
+		$lookups = wp_cache_get_multiple( $series, Occurrence_Overrides::CACHE_GROUP );
+
+		wp_cache_flush();
+
+		foreach ( $lookups as $series_id => $lookup ) {
+			$this->assertIsArray( $lookup, 'The override IDs were cached.' );
+			wp_cache_set( $series_id, $lookup, Occurrence_Overrides::CACHE_GROUP );
+		}
+
+		Utility::set_and_get_hidden_property( $instance, 'primed', array() );
+	}
+
+	/**
+	 * Assert that overrides' posts, meta and terms are all in the object cache.
+	 *
+	 * @since TBD
+	 *
+	 * @param int[] $override_ids The override post IDs.
+	 *
+	 * @return void
+	 */
+	private function assert_primed( array $override_ids ): void {
+		foreach ( $override_ids as $override_id ) {
+			$this->assertIsObject( wp_cache_get( $override_id, 'posts' ), 'The post is loaded.' );
+			$this->assertIsArray( wp_cache_get( $override_id, 'post_meta' ), 'The meta is loaded.' );
+			$this->assertIsArray(
+				wp_cache_get( $override_id, Event::TAXONOMY_STATUS . '_relationships' ),
+				'The terms are loaded.'
+			);
+		}
+	}
+
+	/**
+	 * A series' overrides are loaded together when only their IDs were cached, and once per request.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::published
+	 * @covers ::prime_posts
+	 *
+	 * @return void
+	 */
+	public function test_published_primes_override_caches_when_lookup_is_cached(): void {
+		$instance  = Occurrence_Overrides::get_instance();
+		$series    = $this->series();
+		$overrides = array(
+			$this->override( $series, self::FIRST ),
+			$this->override( $series, self::SECOND ),
+			$this->override( $series, self::THIRD ),
+		);
+
+		$this->keep_only_override_ids( $series );
+		$this->assertFalse( wp_cache_get( $overrides[0], 'posts' ), 'Nothing is loaded yet.' );
+
+		Utility::invoke_hidden_method(
+			$instance,
+			'prime_posts',
+			array( array( $series => wp_cache_get( $series, Occurrence_Overrides::CACHE_GROUP ) ) )
+		);
+		$this->assert_primed( $overrides );
+
+		$this->keep_only_override_ids( $series );
+		$this->assertCount( 3, $instance->published( $series ) );
+		$this->assert_primed( $overrides );
+
+		wp_cache_delete( $overrides[0], 'post_meta' );
+		$instance->published( $series );
+		$this->assertFalse( wp_cache_get( $overrides[0], 'post_meta' ), 'Loaded once per request.' );
+	}
+
+	/**
+	 * Reading a series' statuses and moves takes as many queries for ten overrides as for three.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::published
+	 * @covers ::prime_posts
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::of_occurrences
+	 * @covers \GatherPress\Core\Event\Occurrence\Move::of_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_published_runs_as_many_queries_for_any_number_of_overrides(): void {
+		$count = function ( int $overrides ): array {
+			$series = $this->series();
+
+			for ( $i = 0; $i < $overrides; $i++ ) {
+				$override_id = $this->raw_override( $series, 'occurrence-' . $i );
+
+				Occurrence_Status::set( get_post( $override_id ), 'canceled' );
+			}
+
+			$this->keep_only_override_ids( $series );
+
+			$start = get_num_queries();
+
+			$this->assertCount( $overrides, Occurrence_Overrides::get_instance()->published( $series ) );
+
+			$published = get_num_queries() - $start;
+
+			$this->assertCount( $overrides, Occurrence_Status::of_occurrences( $series ) );
+			$this->assertSame( array(), Occurrence_Move::of_occurrences( $series ) );
+
+			return array( $published, get_num_queries() - $start );
+		};
+
+		$few = $count( 3 );
+
+		// WordPress reads which terms the posts have, and then any terms it hasn't loaded.
+		$this->assertLessThanOrEqual( 4, $few[0], 'One for the posts, one for meta and two for terms.' );
+		$this->assertSame( $few, $count( 10 ), 'More overrides take no more queries.' );
+	}
+
+	/**
+	 * A list's events have their overrides loaded together when only the overrides' IDs were cached.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 * @covers ::prime_posts
+	 *
+	 * @return void
+	 */
+	public function test_prime_loads_overrides_whose_ids_are_cached(): void {
+		$instance  = Occurrence_Overrides::get_instance();
+		$first     = $this->series();
+		$second    = $this->series();
+		$overrides = array(
+			$this->override( $first, self::SECOND ),
+			$this->override( $second, self::SECOND ),
+			$this->override( $second, self::THIRD ),
+		);
+
+		$this->keep_only_override_ids( $first, $second );
+		$instance->prime( array( get_post( $first ) ) );
+		$this->assertFalse( wp_cache_get( $overrides[0], 'posts' ), 'One event is left until it is asked about.' );
+
+		$posts = array( get_post( $first ), get_post( $second ) );
+		$start = get_num_queries();
+
+		$this->assertSame( $posts, $instance->prime( $posts ) );
+		$this->assertLessThanOrEqual( 4, get_num_queries() - $start, 'Both events are loaded together.' );
+		$this->assert_primed( $overrides );
+	}
+
+	/**
+	 * A list of one series' occurrences, each a row of its own, has the series' overrides loaded together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::prime
+	 * @covers ::prime_posts
+	 *
+	 * @return void
+	 */
+	public function test_prime_loads_overrides_for_rows_of_one_series(): void {
+		$series    = $this->series();
+		$overrides = array(
+			$this->override( $series, self::SECOND ),
+			$this->override( $series, self::THIRD ),
+		);
+
+		// Made first, since finding an occurrence loads the overrides.
+		$rows = array( $this->row( $series, self::FIRST ), $this->row( $series, self::SECOND ) );
+
+		$this->keep_only_override_ids( $series );
+		$this->assertSame( $rows, Occurrence_Overrides::get_instance()->prime( $rows ) );
+		$this->assert_primed( $overrides );
+	}
+
+	/**
+	 * Finding when a series' occurrences last changed loads its overrides together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::latest_change
+	 * @covers ::all_of
+	 *
+	 * @return void
+	 */
+	public function test_latest_change_loads_overrides_together(): void {
+		$instance  = Occurrence_Overrides::get_instance();
+		$series    = $this->series();
+		$overrides = array(
+			$this->override( $series, self::SECOND ),
+			$this->override( $series, self::THIRD ),
+		);
+
+		$this->keep_only_override_ids( $series );
+
+		$this->assertNotSame( '', $instance->latest_change( $series ) );
+		$this->assert_primed( $overrides );
+
+		$this->assertSame(
+			$overrides,
+			array_values(
+				wp_list_pluck( Utility::invoke_hidden_method( $instance, 'all_of', array( $series ) ), 'ID' )
+			)
+		);
 	}
 
 	/**

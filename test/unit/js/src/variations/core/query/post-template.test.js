@@ -136,7 +136,7 @@ describe( 'Event Query Post Template', () => {
 		const { container } = renderEdit( { query: { postType: 'gatherpress_event', perPage: 5 } } );
 
 		expect( rowsOf( container ) ).toHaveLength( 3 );
-		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=1' );
+		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_event_per_occurrence=1' );
 	} );
 
 	it( 'leaves a venue loop under the Event Query namespace to core', () => {
@@ -200,14 +200,14 @@ describe( 'Event Query Post Template', () => {
 		const path = useRestRecords.mock.calls[ 0 ][ 0 ];
 
 		expect( path ).toContain( '/wp/v2/gatherpress_events?' );
-		expect( path ).toContain( 'gatherpress_occurrences=1' );
+		expect( path ).toContain( 'gatherpress_event_per_occurrence=1' );
 		expect( path ).toContain( 'per_page=5' );
 	} );
 
 	it( 'asks for each event once when the block shows repeating events once', () => {
-		renderEdit( { query: { ...QUERY, gatherpress_occurrences: 0 } } );
+		renderEdit( { query: { ...QUERY, gatherpress_event_per_occurrence: 0 } } );
 
-		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_occurrences=0' );
+		expect( useRestRecords.mock.calls[ 0 ][ 0 ] ).toContain( 'gatherpress_event_per_occurrence=0' );
 	} );
 
 	it( 'uses the preview post type, posts by default, and the query\'s terms', () => {

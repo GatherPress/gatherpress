@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Dropdown;
 use GatherPress\Core\Blocks\Rsvp;
 use GatherPress\Tests\Base;
@@ -61,9 +62,34 @@ class Test_Dropdown extends Base {
 				'priority' => 11,
 				'callback' => array( $instance, 'open_dropdown_without_javascript' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * JavaScript gets the query arg that opens a dropdown, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'            => 1,
+				'dropdownQueryArg' => Dropdown::OPEN_QUERY_ARG,
+			),
+			Dropdown::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

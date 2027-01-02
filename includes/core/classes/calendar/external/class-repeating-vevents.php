@@ -22,25 +22,27 @@ use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status;
 
 /**
- * Class Series.
+ * Class Repeating_Vevents.
  *
- * A series is one repeating `VEVENT` for each rule and time of day, so a
- * subscriber sees one series however far ahead it runs. An occurrence canceled
+ * A repeating event is written as one repeating `VEVENT` for each rule and
+ * time of day, so a subscriber sees one series however far ahead it runs. An occurrence canceled
  * on its own is left out of it with an `EXDATE`, and one with other changes is
- * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. The download of
- * one occurrence is that second `VEVENT` alone, so it doesn't replace the
- * series, or another of its occurrences, in a calendar that has them.
+ * a second `VEVENT` with the same `UID` and a `RECURRENCE-ID`. So is one that a
+ * clock change makes longer or shorter than the others, or that starts the
+ * second time the clocks show its time. The download of one occurrence is that
+ * second `VEVENT` alone, so it doesn't replace the series, or another of its
+ * occurrences, in a calendar that has them.
  *
  * @since TBD
  */
-final class Series {
+final class Repeating_Vevents {
 
 	/**
-	 * The series' entries.
+	 * The event's entries.
 	 *
 	 * @since TBD
 	 *
-	 * @var Series_Entry[]
+	 * @var Rule_Vevent[]
 	 */
 	private readonly array $entries;
 
@@ -52,7 +54,7 @@ final class Series {
 	 * @param External $calendar The event's calendar output.
 	 */
 	public function __construct( private readonly External $calendar ) {
-		$this->entries = Series_Entry::all( $calendar->event );
+		$this->entries = Rule_Vevent::all( $calendar->event );
 	}
 
 	/**
@@ -90,8 +92,8 @@ final class Series {
 		$vevents                  = array();
 		list( $excluded, $owned ) = $this->changes();
 
-		$single = array_filter( $this->entries, static fn( Series_Entry $entry ): bool => ! $entry->repeats );
-		$first  = array_map( static fn( Series_Entry $entry ): string => $entry->first_id(), $single );
+		$single = array_filter( $this->entries, static fn( Rule_Vevent $entry ): bool => ! $entry->repeats );
+		$first  = array_map( static fn( Rule_Vevent $entry ): string => $entry->first_id(), $single );
 		// All at once, since each look reads every occurrence's changes.
 		$found = $this->calendar->event->occurrences()->find_all( array_merge( $first, ...$owned ) );
 
@@ -133,7 +135,7 @@ final class Series {
 
 			// One date that doesn't repeat has no series to be told apart from.
 			if ( $entry->repeats ) {
-				$lines[] = Timezone::line( 'RECURRENCE-ID', $instance, $entry->rule->timezone );
+				$lines[] = ( new Timezone( $entry->rule->timezone ) )->line( 'RECURRENCE-ID', $instance );
 			}
 
 			return $this->calendar->get_vevent( $lines, $entry->uid );
@@ -144,6 +146,9 @@ final class Series {
 
 	/**
 	 * What the occurrences with changes of their own do to each entry.
+	 *
+	 * One that a clock change makes longer or shorter, or that starts in the second of a repeated hour, counts as
+	 * changed, since a repeating entry can't say so.
 	 *
 	 * When two rules make the same occurrence, it belongs to the first entry, and the others leave it out.
 	 *
@@ -158,8 +163,18 @@ final class Series {
 		$statuses = Occurrence_Status::of_occurrences( $post_id );
 		$excluded = array();
 		$owned    = array();
+		$shifted  = array_map(
+			static fn( Rule_Vevent $entry ): array => $entry->clock_change_ids(),
+			$this->entries
+		);
+		$slugs    = array_unique(
+			array_merge(
+				array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ),
+				array_map( 'strtolower', array_merge( ...$shifted ) )
+			)
+		);
 
-		foreach ( array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ) as $slug ) {
+		foreach ( $slugs as $slug ) {
 			// The slug is the recurrence ID in lowercase.
 			$recurrence_id = strtoupper( (string) $slug );
 			$is_left_out   = Status::STATUS_CANCELED === ( $statuses[ $slug ] ?? '' );
@@ -260,21 +275,22 @@ final class Series {
 	 * @return string[] The content lines.
 	 */
 	private static function shown_date_lines( array $shown, DateTimeZone $zone ): array {
-		$utc   = new DateTimeZone( 'UTC' );
-		$start = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
-		$end   = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
+		$timezone = new Timezone( $zone );
+		$utc      = new DateTimeZone( 'UTC' );
+		$start    = ( new DateTimeImmutable( $shown['datetime_start_gmt'], $utc ) )->setTimezone( $zone );
+		$end      = ( new DateTimeImmutable( $shown['datetime_end_gmt'], $utc ) )->setTimezone( $zone );
 
 		if ( Current_Occurrence::is_all_day_recurrence_id( $shown['recurrence_id'] ) ) {
 			return array(
-				Timezone::line( 'DTSTART', $start->format( 'Ymd' ), $zone ),
+				$timezone->line( 'DTSTART', $start->format( 'Ymd' ) ),
 				// It lasts until 23:59:59, and its end in iCal is the day after.
-				Timezone::line( 'DTEND', $end->modify( '+1 day' )->format( 'Ymd' ), $zone ),
+				$timezone->line( 'DTEND', $end->modify( '+1 day' )->format( 'Ymd' ) ),
 			);
 		}
 
 		return array(
-			Timezone::line( 'DTSTART', $start->format( 'Ymd\THis' ), $zone ),
-			Timezone::end_line( $start, $end ),
+			$timezone->start_line( $start ),
+			$timezone->end_line( $start, $end ),
 		);
 	}
 }

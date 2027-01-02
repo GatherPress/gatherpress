@@ -46,7 +46,7 @@ final class Waiting_List {
 	 * @since TBD
 	 * @var string
 	 */
-	public const RETRY_ACTION = 'gatherpress_process_waiting_list';
+	public const RETRY_ACTION = 'gatherpress_rsvp_waiting_list_process';
 
 	/**
 	 * How many times a busy waiting list is tried again, so a site whose database refuses locks doesn't retry forever.
@@ -95,7 +95,8 @@ final class Waiting_List {
 		add_action( 'wp_after_insert_post', array( $this, 'process_on_status_change' ), 10, 4 );
 		add_action( 'set_object_terms', array( $this, 'process_on_restore' ), 10, 6 );
 		add_action( 'transition_comment_status', array( $this, 'note_status_change' ), 10, 3 );
-		add_action( 'delete_comment', array( $this, 'note_deletion' ), 10, 2 );
+		// Before the RSVP's response and occurrence are removed at 10.
+		add_action( 'deleted_comment', array( $this, 'note_deletion' ), 9, 2 );
 		// Before core flushes the response, so the RSVPs screen shows who moved up when it loads again.
 		add_action( 'shutdown', array( $this, 'fill_freed_spots' ), 0 );
 		add_action( self::RETRY_ACTION, array( $this, 'process' ), 10, 3 );
@@ -292,15 +293,15 @@ final class Waiting_List {
 	/**
 	 * Note the spot an approved RSVP frees when it is deleted for good.
 	 *
-	 * Hooked to `delete_comment`, which fires while the RSVP's response and
-	 * occurrence can still be read.
+	 * Hooked to `deleted_comment`, once the RSVP is gone, so a promotion at the
+	 * same moment either finds it gone or has its spot noted here.
 	 *
 	 * @since TBD
 	 *
 	 * @param int|string $comment_id The comment ID.
 	 * @param WP_Comment $comment    The comment.
 	 *
-	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's delete_comment hook signature.
+	 * @SuppressWarnings(PHPMD.UnusedFormalParameter) Required by WP's deleted_comment hook signature.
 	 *
 	 * @return void
 	 */
@@ -352,12 +353,15 @@ final class Waiting_List {
 	 *
 	 * @since TBD
 	 *
-	 * @param WP_Comment $comment The approved RSVP that is about to go, or has just gone.
+	 * @param WP_Comment $comment The approved RSVP that has just gone.
 	 *
 	 * @return void
 	 */
 	private function note_freed_spot( WP_Comment $comment ): void {
 		$comment_id = (int) $comment->comment_ID;
+
+		// Another request may have moved it up from the waiting list since this one read its response.
+		clean_object_term_cache( $comment_id, 'comment' );
 
 		if (
 			! Rsvp::is_comment_type( $comment )

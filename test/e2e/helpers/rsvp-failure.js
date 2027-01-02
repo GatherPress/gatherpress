@@ -53,4 +53,16 @@ const setRsvpInterruption = async ( requestUtils, ends ) => setPlugin( requestUt
  */
 const setMailFailure = async ( requestUtils, fails ) => setPlugin( requestUtils, 'mail-failure', fails );
 
-module.exports = { setMailFailure, setRsvpFailure, setRsvpInterruption };
+/**
+ * Makes the database refuse new rows in the occurrence index, or lets it again.
+ *
+ * @since TBD
+ *
+ * @param {Object}  requestUtils The REST utilities, logged in as an administrator.
+ * @param {boolean} fails        Whether it refuses.
+ *
+ * @return {Promise<void>}
+ */
+const setIndexFailure = async ( requestUtils, fails ) => setPlugin( requestUtils, 'index-failure', fails );
+
+module.exports = { setIndexFailure, setMailFailure, setRsvpFailure, setRsvpInterruption };

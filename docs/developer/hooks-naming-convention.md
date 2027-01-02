@@ -41,6 +41,7 @@ The subsystem segment names a single area of the plugin. The current set:
 | `email_*` | Mailer: consent, queuing and batching email jobs, who each batch goes to, the event update email's subject, and what happened to each job and delivery. Covers notifications an RSVP provider delivers another way too, since they go through the same jobs. |
 | `site_message_*` | Messages sent from the Email page in the Events menu. |
 | `settings_*` | Admin settings UI surfaces. |
+| `network_*` | Multisite network concerns: which settings a site inherits from the network, and network activation. |
 | `shadow_*` | Shadow taxonomies (`_<post_type>`) auto-registered for `gatherpress-shadow-source` CPTs and the wiring that attaches them to event-bearing CPTs. |
 | `query_loop_*` | GatherPress's Query Loop handling: the `WP_Query` arguments built for event, shadow-source and calendar Query Loops. |
 | `template_*` | Theme-override-aware template path resolution shared across subsystems (see `Utility::locate_template()`). |
@@ -180,6 +181,8 @@ Current surfaces:
 | Surface | Contents |
 |---|---|
 | `query-controls` | The Event Query Loop control components |
+
+`@gatherpress/config` is not one of these surfaces. It's an internal script module that carries PHP values to GatherPress's own JavaScript, read with `getConfig()` from `src/helpers/config.js`. It has no global or script handle, and its values can change without notice.
 
 JavaScript filters follow a separate, older pattern, `gatherpress.<camelCaseName>` through `@wordpress/hooks`, for example `gatherpress.eventQueryControls`.
 

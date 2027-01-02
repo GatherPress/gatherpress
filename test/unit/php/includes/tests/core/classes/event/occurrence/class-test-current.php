@@ -134,11 +134,11 @@ class Test_Current extends Base {
 
 		$dates = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'posts_per_page'         => 2,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'posts_per_page'            => 2,
 			)
 		);
 
@@ -407,6 +407,7 @@ class Test_Current extends Base {
 	 *
 	 * @covers ::from_occurrence
 	 * @covers ::with
+	 * @covers ::with_fields
 	 *
 	 * @return void
 	 */
@@ -432,6 +433,11 @@ class Test_Current extends Base {
 		);
 		$this->assertSame( $set, $current->get( $post_id ), 'The occurrence set before is put back.' );
 		$this->assertSame( 'as is', $current->with( $post_id, null, static fn(): string => 'as is' ) );
+		$this->assertNull(
+			$current->with_fields( $post_id, array(), static fn() => $current->get( $post_id ) ),
+			'Empty fields show the event itself.'
+		);
+		$this->assertSame( $set, $current->with_fields( $post_id, null, static fn() => $current->get( $post_id ) ) );
 
 		$thrown = null;
 
@@ -571,13 +577,13 @@ class Test_Current extends Base {
 		$format = (string) get_option( 'date_format' );
 		$dates  = new WP_Query(
 			array(
-				'post_type'              => Event::POST_TYPE,
-				'post__in'               => array( $post_id ),
-				Query::EVENT_QUERY_PARAM => 'upcoming',
-				Query::OCCURRENCES_PARAM => true,
-				'orderby'                => 'datetime',
-				'order'                  => 'ASC',
-				'posts_per_page'         => 2,
+				'post_type'                 => Event::POST_TYPE,
+				'post__in'                  => array( $post_id ),
+				Query::EVENT_QUERY_PARAM    => 'upcoming',
+				Query::PER_OCCURRENCE_PARAM => true,
+				'orderby'                   => 'datetime',
+				'order'                     => 'ASC',
+				'posts_per_page'            => 2,
 			)
 		);
 

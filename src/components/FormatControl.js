@@ -8,21 +8,21 @@ import { useState } from '@wordpress/element';
 /**
  * Internal dependencies
  */
+import { getConfig } from '../helpers/config';
 import { getFromConfig } from '../helpers/editor-settings';
 
 /**
  * The value the "Custom" option carries.
  *
- * Mirrors `Settings\Format_Field::CUSTOM` on the PHP side, and for the same
- * reason: an empty format already means "inherit the site default" here, so
- * Custom needs a value of its own rather than borrowing one that means
- * something else.
+ * The server sends it from `Settings\Format_Field::CUSTOM`. An empty format
+ * already means "inherit the site default" here, so Custom needs a value of
+ * its own rather than borrowing one that means something else.
  *
- * @since 0.36.0
+ * @since TBD
  *
- * @type {string}
+ * @return {string} The value.
  */
-export const FORMAT_CUSTOM = '__gatherpress_custom__';
+export const customFormat = () => getConfig( 'customFormat', '__gatherpress_custom__' );
 
 /**
  * The formats offered in the editor, as examples.
@@ -77,11 +77,11 @@ const FormatControl = ( { label, value, inheritLabel, onChange } ) => {
 			label: choice.example,
 			value: choice.format,
 		} ) ),
-		{ label: __( 'Custom…', 'gatherpress' ), value: FORMAT_CUSTOM },
+		{ label: __( 'Custom…', 'gatherpress' ), value: customFormat() },
 	];
 
 	const onSelect = ( selected ) => {
-		if ( FORMAT_CUSTOM === selected ) {
+		if ( customFormat() === selected ) {
 			setCustomChosen( true );
 			return;
 		}
@@ -95,7 +95,7 @@ const FormatControl = ( { label, value, inheritLabel, onChange } ) => {
 			<SelectControl
 				__next40pxDefaultSize
 				label={ label }
-				value={ isCustom ? FORMAT_CUSTOM : value }
+				value={ isCustom ? customFormat() : value }
 				options={ options }
 				onChange={ onSelect }
 			/>

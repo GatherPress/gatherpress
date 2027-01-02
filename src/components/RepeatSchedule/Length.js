@@ -13,7 +13,7 @@ import moment from 'moment';
  * Internal dependencies
  */
 import { dateTimeDatabaseFormat } from '../../helpers/datetime';
-import { MAX_LENGTH, presetFor } from '../../helpers/repeat';
+import { maxLength, presetFor } from '../../helpers/repeat';
 import DateTimeField from '../DateTimeField';
 import DurationSelect from '../DurationSelect';
 
@@ -77,7 +77,7 @@ const Length = ( { start, length, timezone, onChange } ) => {
 				const minutes = moment.utc( end ).diff( starts, 'minutes' );
 
 				// An end that isn't after the start is the next time the clock shows it, such as 1:00 am.
-				onChange( Math.min( MAX_LENGTH, 0 < minutes ? minutes : DAY + ( minutes % DAY ) ) );
+				onChange( Math.min( maxLength(), 0 < minutes ? minutes : DAY + ( minutes % DAY ) ) );
 			} }
 		/>
 	);

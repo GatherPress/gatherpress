@@ -32,39 +32,43 @@ class Test_Pattern extends Base {
 	public function test_rrule(): void {
 		$this->assertSame(
 			'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;WKST=SU',
-			Repeat_Pattern::rrule(
+			( new Repeat_Pattern(
 				array(
 					'frequency'  => 'weekly',
 					'interval'   => 2,
 					'weekdays'   => array( 'TU', 'TH' ),
 					'week_start' => 'SU',
 				)
-			)
+			) )->rrule()
 		);
 		$this->assertSame(
 			'FREQ=MONTHLY;BYDAY=-1FR',
-			Repeat_Pattern::rrule(
+			( new Repeat_Pattern(
 				array(
 					'frequency'       => 'MONTHLY',
 					'ordinal_weekday' => array( -1, 'fr' ),
 				)
-			)
+			) )->rrule()
 		);
 		$this->assertSame(
 			'FREQ=MONTHLY;BYMONTHDAY=11',
-			Repeat_Pattern::rrule(
+			( new Repeat_Pattern(
 				array(
 					'frequency' => 'monthly',
 					'month_day' => 11,
 				)
-			)
+			) )->rrule()
 		);
 		$this->assertSame(
 			'FREQ=WEEKLY',
-			Repeat_Pattern::rrule( array( 'frequency' => 'WEEKLY' ) ),
+			( new Repeat_Pattern( array( 'frequency' => 'WEEKLY' ) ) )->rrule(),
 			'Weeks start Monday.'
 		);
-		$this->assertSame( 'FREQ=', Repeat_Pattern::rrule( array() ), 'Without a frequency, Rule refuses it.' );
+		$this->assertSame(
+			'FREQ=',
+			( new Repeat_Pattern( array() ) )->rrule(),
+			'Without a frequency, Rule refuses it.'
+		);
 	}
 
 	/**
@@ -77,33 +81,33 @@ class Test_Pattern extends Base {
 	 * @return void
 	 */
 	public function test_names_its_days(): void {
-		$this->assertTrue( Repeat_Pattern::names_its_days( array( 'frequency' => 'DAILY' ) ) );
-		$this->assertTrue( Repeat_Pattern::names_its_days( array( 'frequency' => 'yearly' ) ) );
-		$this->assertFalse( Repeat_Pattern::names_its_days( array( 'frequency' => 'WEEKLY' ) ) );
+		$this->assertTrue( ( new Repeat_Pattern( array( 'frequency' => 'DAILY' ) ) )->names_its_days() );
+		$this->assertTrue( ( new Repeat_Pattern( array( 'frequency' => 'yearly' ) ) )->names_its_days() );
+		$this->assertFalse( ( new Repeat_Pattern( array( 'frequency' => 'WEEKLY' ) ) )->names_its_days() );
 		$this->assertTrue(
-			Repeat_Pattern::names_its_days(
+			( new Repeat_Pattern(
 				array(
 					'frequency' => 'weekly',
 					'weekdays'  => array( 'MO' ),
 				)
-			)
+			) )->names_its_days()
 		);
-		$this->assertFalse( Repeat_Pattern::names_its_days( array( 'frequency' => 'MONTHLY' ) ) );
+		$this->assertFalse( ( new Repeat_Pattern( array( 'frequency' => 'MONTHLY' ) ) )->names_its_days() );
 		$this->assertTrue(
-			Repeat_Pattern::names_its_days(
+			( new Repeat_Pattern(
 				array(
 					'frequency' => 'MONTHLY',
 					'month_day' => 3,
 				)
-			)
+			) )->names_its_days()
 		);
 		$this->assertTrue(
-			Repeat_Pattern::names_its_days(
+			( new Repeat_Pattern(
 				array(
 					'frequency'       => 'MONTHLY',
 					'ordinal_weekday' => array( 2, 'TU' ),
 				)
-			)
+			) )->names_its_days()
 		);
 	}
 
@@ -125,32 +129,32 @@ class Test_Pattern extends Base {
 
 		$this->assertSame(
 			array( 'TU' ),
-			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'MO' ) ), $monday, $moved )['weekdays'],
+			( new Repeat_Pattern( array( 'weekdays' => array( 'MO' ) ) ) )->follow_start( $monday, $moved )['weekdays'],
 			'Mondays from a Monday follow it to Tuesdays.'
 		);
 		$this->assertSame(
 			array( 'TU' ),
-			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'mo' ) ), $monday, $moved )['weekdays'],
+			( new Repeat_Pattern( array( 'weekdays' => array( 'mo' ) ) ) )->follow_start( $monday, $moved )['weekdays'],
 			'Lowercase, as Rule accepts it.'
 		);
 		$this->assertSame(
 			array( 'WE' ),
-			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'WE' ) ), $monday, $moved )['weekdays'],
+			( new Repeat_Pattern( array( 'weekdays' => array( 'WE' ) ) ) )->follow_start( $monday, $moved )['weekdays'],
 			'A day picked apart from the first date stays.'
 		);
 		$this->assertSame(
 			array( 'MO', 'TH' ),
-			Repeat_Pattern::follow_start( array( 'weekdays' => array( 'MO', 'TH' ) ), $monday, $moved )['weekdays'],
+			( new Repeat_Pattern( array( 'weekdays' => array( 'MO', 'TH' ) ) ) )
+				->follow_start( $monday, $moved )['weekdays'],
 			'Several days were picked, so they stay.'
 		);
 		$this->assertSame(
 			9,
-			Repeat_Pattern::follow_start( array( 'month_day' => 1 ), $monday, $moved )['month_day']
+			( new Repeat_Pattern( array( 'month_day' => 1 ) ) )->follow_start( $monday, $moved )['month_day']
 		);
 		$this->assertSame(
 			array( 2, 'TU' ),
-			Repeat_Pattern::follow_start(
-				array( 'ordinal_weekday' => array( 1, 'MO' ) ),
+			( new Repeat_Pattern( array( 'ordinal_weekday' => array( 1, 'MO' ) ) ) )->follow_start(
 				$monday,
 				$moved
 			)['ordinal_weekday'],
@@ -162,8 +166,7 @@ class Test_Pattern extends Base {
 
 		$this->assertSame(
 			array( -1, 'TU' ),
-			Repeat_Pattern::follow_start(
-				array( 'ordinal_weekday' => array( -1, 'MO' ) ),
+			( new Repeat_Pattern( array( 'ordinal_weekday' => array( -1, 'MO' ) ) ) )->follow_start(
 				$last,
 				new DateTimeImmutable( '2027-03-30', $zone )
 			)['ordinal_weekday'],
@@ -171,8 +174,7 @@ class Test_Pattern extends Base {
 		);
 		$this->assertSame(
 			array( -1, 'TU' ),
-			Repeat_Pattern::follow_start(
-				array( 'ordinal_weekday' => array( -1, 'MO' ) ),
+			( new Repeat_Pattern( array( 'ordinal_weekday' => array( -1, 'MO' ) ) ) )->follow_start(
 				$last,
 				new DateTimeImmutable( '2027-02-23', $zone )
 			)['ordinal_weekday'],
@@ -180,8 +182,7 @@ class Test_Pattern extends Base {
 		);
 		$this->assertSame(
 			array( 2, 'MO' ),
-			Repeat_Pattern::follow_start(
-				array( 'ordinal_weekday' => array( -1, 'MO' ) ),
+			( new Repeat_Pattern( array( 'ordinal_weekday' => array( -1, 'MO' ) ) ) )->follow_start(
 				$last,
 				new DateTimeImmutable( '2027-03-08', $zone )
 			)['ordinal_weekday'],
@@ -189,7 +190,7 @@ class Test_Pattern extends Base {
 		);
 		$this->assertSame(
 			array( 'frequency' => 'DAILY' ),
-			Repeat_Pattern::follow_start( array( 'frequency' => 'DAILY' ), $monday, $moved ),
+			( new Repeat_Pattern( array( 'frequency' => 'DAILY' ) ) )->follow_start( $monday, $moved ),
 			'A pattern without a day is unchanged.'
 		);
 	}

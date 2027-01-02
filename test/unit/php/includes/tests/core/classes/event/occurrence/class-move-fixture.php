@@ -73,8 +73,7 @@ trait Move_Fixture {
 
 		$this->assertIsInt( $override_id );
 		$this->assertTrue(
-			Move::set(
-				get_post( $override_id ),
+			( new Move( get_post( $override_id ) ) )->set(
 				null === $start ? null : array(
 					'start' => $start,
 					'end'   => $end,

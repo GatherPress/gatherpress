@@ -4,6 +4,11 @@
 import { store, getContext, getElement } from '@wordpress/interactivity';
 
 /**
+ * GatherPress dependencies
+ */
+import '@gatherpress/config';
+
+/**
  * Internal dependencies
  */
 import { mountMap } from './mount';

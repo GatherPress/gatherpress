@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Network activation now sets up every site in the network, not only the first 100. A network of more than 300 sites is activated with WP-CLI instead of the browser.

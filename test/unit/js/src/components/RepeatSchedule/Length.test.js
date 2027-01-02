@@ -9,6 +9,7 @@ import '@testing-library/jest-dom';
  * Internal dependencies
  */
 import Length from '@src/components/RepeatSchedule/Length';
+import { printConfig } from '../../../print-config';
 
 // The field has tests of its own, through the event's start and end; here only what it's given matters.
 jest.mock( '@src/components/DateTimeField', () => ( { label, value, onChange, focusOnMount } ) => (
@@ -62,6 +63,14 @@ describe( 'Length', () => {
 		expect( onChange ).toHaveBeenLastCalledWith( 2880 );
 	} );
 
+	it( 'counts the length by the clock on the night the clocks change', () => {
+		render( <Length start="2027-03-13 22:00" length={ 345 } timezone="America/New_York" onChange={ onChange } /> );
+
+		expect( end() ).toHaveValue( '2027-03-14 03:45:00' );
+		pick( '2027-03-14T04:00:00' );
+		expect( onChange ).toHaveBeenLastCalledWith( 360 );
+	} );
+
 	it( 'reads an end that isn\'t after the start as the next time the clock shows it', () => {
 		show( 45 );
 
@@ -77,5 +86,10 @@ describe( 'Length', () => {
 
 		pick( '2030-01-01T19:00:00' );
 		expect( onChange ).toHaveBeenLastCalledWith( 527040 );
+
+		printConfig( { repeatMaxDuration: 2880 } );
+
+		pick( '2031-01-01T19:00:00' );
+		expect( onChange ).toHaveBeenLastCalledWith( 2880 );
 	} );
 } );

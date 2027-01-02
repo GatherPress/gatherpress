@@ -22,7 +22,7 @@ use GatherPress\Core\Rsvp\Flag\Base as Flag;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
 use GatherPress\Core\Rsvp\Response\Provider\Base as Provider;
-use GatherPress\Core\Rsvp\Response\Provider\Email;
+use GatherPress\Core\Rsvp\Response\Provider\Email as Email_Provider;
 use GatherPress\Core\Rsvp\Response\Provider\User;
 use GatherPress\Core\Rsvp\Response\Provider_Registry;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -255,7 +255,7 @@ final class Transfer {
 				? self::restore_account( $comment, $value )
 				: self::restore_term( $comment, $meta_key, $value ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		return $restored;
 	}
@@ -450,7 +450,7 @@ final class Transfer {
 
 		// The account isn't on this site, so the RSVP is one made by email here.
 		if ( Provider::TAXONOMY === $taxonomy && User::get_slug() === $slug && ! (int) $rsvp->user_id ) {
-			$slug = Email::get_slug();
+			$slug = Email_Provider::get_slug();
 		}
 
 		// A provider or flag of a plugin this site doesn't have yet is kept for when it does.

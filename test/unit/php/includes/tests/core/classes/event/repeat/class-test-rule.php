@@ -11,6 +11,7 @@ namespace GatherPress\Tests\Core\Event\Repeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Repeat\Clock;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
@@ -60,6 +61,26 @@ class Test_Rule extends Base {
 		$this->assertInstanceOf( Rule::class, $rule, 'The row should be a valid rule.' );
 
 		return $rule;
+	}
+
+	/**
+	 * A parsed pattern with only a frequency, for a rule built without `from_meta()`.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $frequency The frequency.
+	 *
+	 * @return array<string, mixed> The pattern.
+	 */
+	protected function pattern( string $frequency ): array {
+		return array(
+			'frequency'       => $frequency,
+			'interval'        => 1,
+			'weekdays'        => array(),
+			'ordinal_weekday' => null,
+			'month_day'       => null,
+			'week_start'      => 'MO',
+		);
 	}
 
 	/**
@@ -774,7 +795,7 @@ class Test_Rule extends Base {
 	}
 
 	/**
-	 * On a fall-back day, an ambiguous time uses its first instance and a duration counts elapsed time.
+	 * On a fall-back day, an ambiguous time uses its first instance and a duration counts time by the clock.
 	 *
 	 * @since TBD
 	 *
@@ -804,9 +825,99 @@ class Test_Rule extends Base {
 		$long  = $across->occurrences( $this->utc( '2026-10-31' ), $this->utc( '2026-11-02' ), 7, 'scheduled' )[0];
 
 		$this->assertSame( '01:30 EDT', $first->start->format( 'H:i T' ), 'The first of the repeated hour.' );
-		$this->assertSame( '01:00 EST', $first->end->format( 'H:i T' ), 'Thirty elapsed minutes later.' );
-		$this->assertSame( '01:30 EST', $long->end->format( 'H:i T' ), 'Two elapsed hours, not wall-clock hours.' );
-		$this->assertSame( 7200, $long->end->getTimestamp() - $long->start->getTimestamp() );
+		$this->assertSame( '02:00 EST', $first->end->format( 'H:i T' ), 'When the clock shows thirty minutes later.' );
+		$this->assertSame( '02:30 EST', $long->end->format( 'H:i T' ), 'Two hours by the clock, three elapsed.' );
+		$this->assertSame( 10800, $long->end->getTimestamp() - $long->start->getTimestamp() );
+	}
+
+	/**
+	 * Every occurrence ends at the same local time, also when the clocks change during the first.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::occurrences_on
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::add_minutes
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::minutes_between
+	 *
+	 * @dataProvider data_nights_the_clocks_change
+	 *
+	 * @param string   $starts_on The first date, a Saturday.
+	 * @param string[] $ends      The expected ends.
+	 *
+	 * @return void
+	 */
+	public function test_ends_at_the_same_time_after_a_clock_change( string $starts_on, array $ends ): void {
+		$sunday = $this->utc( $starts_on )->modify( '+1 day' )->format( 'Y-m-d' );
+		$rule   = $this->rule(
+			array(
+				'starts_on' => $starts_on,
+				'rrule'     => 'FREQ=WEEKLY;BYDAY=SA',
+				'times'     => array( '22:00' ),
+				'duration'  => Clock::minutes_between( $starts_on . ' 22:00:00', $sunday . ' 04:00:00' ),
+			)
+		);
+
+		$this->assertSame( 360, $rule->duration );
+		$this->assertSame(
+			$ends,
+			array_map(
+				static fn( Occurrence $o ): string => $o->end->format( 'Y-m-d H:i T' ),
+				$rule->occurrences( $this->utc( $starts_on ), $this->utc( $starts_on )->modify( '+16 days' ), 7, '' )
+			)
+		);
+	}
+
+	/**
+	 * Data provider for the nights the clocks change in New York.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{0: string, 1: string[]}> The first date and the ends.
+	 */
+	public static function data_nights_the_clocks_change(): array {
+		return array(
+			'spring forward' => array(
+				'2027-03-13',
+				array( '2027-03-14 04:00 EDT', '2027-03-21 04:00 EDT', '2027-03-28 04:00 EDT' ),
+			),
+			'fall back'      => array(
+				'2027-11-06',
+				array( '2027-11-07 04:00 EST', '2027-11-14 04:00 EST', '2027-11-21 04:00 EST' ),
+			),
+		);
+	}
+
+	/**
+	 * An end the clocks skip is after the gap, and a start they skip keeps its length.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Repeat\Clock::add_minutes
+	 *
+	 * @return void
+	 */
+	public function test_ends_around_a_gap(): void {
+		$ends = array();
+
+		foreach ( array(
+			'22:30' => 240,
+			'02:45' => 30,
+		) as $time => $duration ) {
+			$rule = $this->rule(
+				array(
+					'starts_on' => '22:30' === $time ? '2027-03-13' : '2027-03-14',
+					'rrule'     => null,
+					'times'     => array( $time ),
+					'duration'  => $duration,
+				)
+			);
+
+			foreach ( $rule->occurrences( $this->utc( '2027-03-13' ), $this->utc( '2027-03-15' ), 7, '' ) as $found ) {
+				$ends[] = $found->start->format( 'H:i T' ) . ' - ' . $found->end->format( 'H:i T' );
+			}
+		}
+
+		$this->assertSame( array( '22:30 EST - 03:30 EDT', '03:45 EDT - 04:15 EDT' ), $ends );
 	}
 
 	/**
@@ -923,7 +1034,7 @@ class Test_Rule extends Base {
 	}
 
 	/**
-	 * A key whose date overflows is not found, and the last day a date can name is.
+	 * A recurrence ID whose date overflows or is past the latest year is not found, and the last day a rule has is.
 	 *
 	 * @since TBD
 	 *
@@ -944,11 +1055,177 @@ class Test_Rule extends Base {
 
 		$this->assertNull( $daily->find( '99991299T200000', 7, 'scheduled' ), 'Day 99 of December.' );
 		$this->assertNull( $daily->find( '99991301T200000', 7, 'scheduled' ), 'Month 13.' );
-		$this->assertSame( '99991231T200000', $daily->find( '99991231T200000', 7, 'scheduled' )->recurrence_id );
+		$this->assertNull( $daily->find( '99991231T200000', 7, 'scheduled' ), 'A real date past the latest year.' );
+		$this->assertNull( $daily->find( '90010101T200000', 7, 'scheduled' ), 'The day after the latest one.' );
+		$this->assertSame( '90001231T200000', $daily->find( '90001231T200000', 7, 'scheduled' )->recurrence_id );
 		$this->assertSame(
-			'10000-01-01 23:59:59',
-			$all_day->find( '99991231', 7, 'scheduled' )->end->format( 'Y-m-d H:i:s' ),
-			'A two-day date that ends past year 9999.'
+			'9001-01-01 23:59:59',
+			$all_day->find( '90001231', 7, 'scheduled' )->end->format( 'Y-m-d H:i:s' ),
+			'A two-day date that ends past the latest year.'
+		);
+	}
+
+	/**
+	 * A rule can't start past the latest year, and a stored end past it reads as its last day.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_meta
+	 * @covers ::parse_row
+	 * @covers ::parse_date
+	 *
+	 * @return void
+	 */
+	public function test_dates_past_the_latest_year(): void {
+		$this->assertNull( Rule::from_meta( $this->row( array( 'starts_on' => '9001-01-01' ) ) ) );
+		$this->assertNull( Rule::from_meta( $this->row( array( 'starts_on' => '9999-06-15' ) ) ) );
+		$this->assertSame(
+			'9000-12-31',
+			$this->rule( array( 'ends_on' => '9001-01-01' ) )->ends_on->format( 'Y-m-d' ),
+			'A stored end past the latest year.'
+		);
+		$this->assertInstanceOf(
+			Rule::class,
+			Rule::from_meta(
+				$this->row(
+					array(
+						'starts_on' => '9000-12-31',
+						'ends_on'   => '9000-12-31',
+					)
+				)
+			),
+			'The last day of the latest year.'
+		);
+	}
+
+	/**
+	 * A stored rule that ends past the latest year, such as an imported one, keeps its dates before it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::from_meta
+	 * @covers ::parse_row
+	 * @covers ::next_date
+	 * @covers ::to_meta
+	 *
+	 * @return void
+	 */
+	public function test_stored_end_past_the_latest_year_keeps_earlier_dates(): void {
+		$utc   = new DateTimeZone( 'UTC' );
+		$daily = $this->rule(
+			array(
+				'starts_on' => '2020-01-01',
+				'ends_on'   => '9999-12-31',
+				'rrule'     => 'FREQ=DAILY',
+			)
+		);
+
+		$next = static fn( string $day ): ?string =>
+			$daily->next_date( new DateTimeImmutable( $day, $utc ) )?->format( 'Y-m-d' );
+
+		$this->assertSame( '2027-01-01', $next( '2027-01-01' ), 'A date before the latest year is kept.' );
+		$this->assertSame( '9000-12-31', $next( '9000-12-31' ) );
+		$this->assertNull( $next( '9001-01-01' ) );
+		$this->assertSame( '9000-12-31', $daily->to_meta()['ends_on'], 'Written again, it ends on the last day.' );
+	}
+
+	/**
+	 * A rule that starts near year 9999, stored before the limit or by an import, gives no dates and doesn't throw.
+	 *
+	 * PHP can't parse the date string of year 10000, which reading such a rule used to build.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_occurrence
+	 * @covers ::previous_occurrence
+	 * @covers ::starting
+	 * @covers ::occurrences
+	 * @covers ::find
+	 * @covers ::next_date
+	 * @covers ::previous_date
+	 *
+	 * @return void
+	 */
+	public function test_rule_near_year_9999_gives_no_dates(): void {
+		$utc    = new DateTimeZone( 'UTC' );
+		$yearly = new Rule(
+			new DateTimeImmutable( '9999-06-15', $utc ),
+			null,
+			$this->pattern( 'YEARLY' ),
+			false,
+			array( '19:00' ),
+			new DateTimeZone( 'America/New_York' ),
+			120
+		);
+		$now    = new DateTimeImmutable( '2026-12-28 12:00:00', $utc );
+		$from   = new DateTimeImmutable( '9999-06-01', $utc );
+		$far    = $from->modify( '+5 years' );
+
+		$this->assertSame( '10004', $far->format( 'Y' ) );
+		$this->assertNull( $yearly->next_occurrence( $now, 7, 'scheduled' ) );
+		$this->assertNull( $yearly->previous_occurrence( $far, 7, 'scheduled' ) );
+		$this->assertSame( array(), $yearly->starting( $from, $far, 7, 'scheduled' ) );
+		$this->assertSame( array(), $yearly->occurrences( $from, $far, 7, 'scheduled' ) );
+		$this->assertNull( $yearly->find( '99990615T190000', 7, 'scheduled' ) );
+		$this->assertNull( $yearly->next_date( $yearly->starts_on ) );
+		$this->assertNull( $yearly->previous_date( $far ) );
+	}
+
+	/**
+	 * A rule without an end date stops at the end of the latest year, however far a caller reads.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::next_date
+	 * @covers ::previous_date
+	 * @covers ::last_date
+	 * @covers ::local_date
+	 * @covers ::next_occurrence
+	 * @covers ::previous_occurrence
+	 * @covers ::starting
+	 *
+	 * @return void
+	 */
+	public function test_rule_stops_at_the_latest_year(): void {
+		$utc   = new DateTimeZone( 'UTC' );
+		$date  = static fn( string $day ): DateTimeImmutable => new DateTimeImmutable( $day, $utc );
+		$daily = $this->rule( array( 'rrule' => 'FREQ=DAILY' ) );
+		$ended = $this->rule(
+			array(
+				'rrule'   => 'FREQ=DAILY',
+				'ends_on' => '2027-01-31',
+			)
+		);
+		$far   = $date( '9999-06-01' )->modify( '+5 years' );
+		$late  = new Rule( $daily->starts_on, $far, $this->pattern( 'DAILY' ), false, array( '20:00' ), $utc, 120 );
+		$last  = static fn( Rule $rule ): string =>
+			Utility::invoke_hidden_method( $rule, 'last_date' )->format( 'Y-m-d' );
+
+		$this->assertSame( '9000-12-31', $last( $daily ), 'Without an end date.' );
+		$this->assertSame( '2027-01-31', $last( $ended ), 'With one.' );
+		$this->assertSame(
+			'9000-12-31',
+			$last( $late ),
+			'With one past the latest year.'
+		);
+		$this->assertSame( '9000-12-31', $daily->next_date( $date( '9000-12-31' ) )->format( 'Y-m-d' ) );
+		$this->assertNull( $daily->next_date( $date( '9001-01-01' ) ) );
+		$this->assertSame( '9000-12-31', $daily->previous_date( $far )->format( 'Y-m-d' ) );
+		$this->assertSame( '2027-01-31', $ended->previous_date( $far )->format( 'Y-m-d' ) );
+		$this->assertSame(
+			'10004-05-31',
+			Utility::invoke_hidden_method( $daily, 'local_date', array( $far ) )->format( 'Y-m-d' ),
+			'The local date of a moment past year 9999, a day earlier in New York.'
+		);
+		$this->assertSame(
+			'90001231T200000',
+			$daily->next_occurrence( $date( '9000-12-31 12:00:00' ), 7, 'scheduled' )->recurrence_id,
+			'The last occurrence, with no date after it to read.'
+		);
+		$this->assertSame( '90001231T200000', $daily->previous_occurrence( $far, 7, 'scheduled' )->recurrence_id );
+		$this->assertSame(
+			array( '90001230T200000', '90001231T200000' ),
+			array_column( $daily->starting( $date( '9000-12-30 12:00:00' ), $far, 7, 'scheduled' ), 'recurrence_id' )
 		);
 	}
 
@@ -1053,7 +1330,7 @@ class Test_Rule extends Base {
 	 * @return void
 	 */
 	public function test_running_occurrence_across_spring_forward(): void {
-		// 23:30 EST on Mar 7 plus 24 elapsed hours ends at 00:30 EDT on Mar 9.
+		// From 23:30 EST on Mar 7 to 23:30 EDT on Mar 8, 03:30 on Mar 9 in UTC.
 		$rule = $this->rule(
 			array(
 				'starts_on' => '2026-03-07',
@@ -1062,10 +1339,10 @@ class Test_Rule extends Base {
 				'duration'  => 1440,
 			)
 		);
-		$now  = $this->utc( '2026-03-09 04:15' );
+		$now  = $this->utc( '2026-03-09 03:15' );
 
 		$this->assertSame( '20260307T233000', $rule->next_occurrence( $now, 7, 'scheduled' )->recurrence_id );
-		$this->assertSame( '20260307T233000', $this->keys( $rule, '2026-03-09 04:15', '2026-03-09 04:20' )[0] );
+		$this->assertSame( '20260307T233000', $this->keys( $rule, '2026-03-09 03:15', '2026-03-09 03:20' )[0] );
 	}
 
 	/**
@@ -1222,6 +1499,7 @@ class Test_Rule extends Base {
 	 * @covers ::from_meta
 	 * @covers ::parse_row
 	 * @covers ::parse_times
+	 * @covers ::max_times
 	 *
 	 * @return void
 	 */

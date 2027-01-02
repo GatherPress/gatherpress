@@ -1038,7 +1038,7 @@ class Test_Reminder extends Base {
 
 		$orders = array();
 		$order  = static function ( string $orderby, \WP_Query $query ) use ( &$orders ): string {
-			if ( false === $query->get( \GatherPress\Core\Event\Query::OCCURRENCES_PARAM, null ) ) {
+			if ( false === $query->get( \GatherPress\Core\Event\Query::PER_OCCURRENCE_PARAM, null ) ) {
 				$orders[] = $orderby;
 			}
 

@@ -16,6 +16,7 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Form_Field;
 use GatherPress\Core\Blocks\General_Block;
 use GatherPress\Core\Blocks\Rsvp_Form\Schema_Source;
@@ -181,6 +182,22 @@ final class Rsvp_Form {
 		add_filter( $render_block_hook, array( $general_block, 'process_guests_field' ), 10, 2 );
 		add_filter( $render_block_hook, array( $general_block, 'process_anonymous_field' ), 10, 2 );
 		add_filter( $render_block_hook, array( $this, 'process_form_field_attributes' ), 10, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the rule for each state of an event that takes no RSVPs to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['noRsvpRules'] = Visibility::NO_RSVP_RULES;
+
+		return $data;
 	}
 
 	/**
@@ -291,7 +308,7 @@ final class Rsvp_Form {
 			return $block_instance->replace_content( $block_content, $block_instance->get_window_markup( $window ) );
 		}
 
-		$block_content  = Window_Date::fill_notices( $block_content, $window );
+		$block_content  = ( new Window_Date( $window ) )->fill_notices( $block_content );
 		$schema_form_id = $this->get_form_schema_id( $post_id, $block );
 		$unique_form_id = $this->generate_form_id( $post_id, $schema_form_id );
 

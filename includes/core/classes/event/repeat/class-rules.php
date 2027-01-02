@@ -77,12 +77,30 @@ final class Rules {
 	const PUBLISHED_STATUSES = array( 'publish', 'private' );
 
 	/**
+	 * Most rule rows kept parsed at once, across events, so a rebuild of every event doesn't fill the memory.
+	 *
+	 * The event read last is always kept, even with more rows than this.
+	 *
+	 * @since TBD
+	 * @var int
+	 */
+	const MAX_PARSED = 2000;
+
+	/**
 	 * Posts whose rules are being written, which lets their meta writes through.
 	 *
 	 * @since TBD
 	 * @var array<int, true>
 	 */
 	protected static array $writing = array();
+
+	/**
+	 * Each event's rules as last parsed, with the rows and the limit they were parsed from.
+	 *
+	 * @since TBD
+	 * @var array<int, array{rows: array<int, mixed>, max_times: int, rules: Rule[]}>
+	 */
+	protected static array $parsed = array();
 
 	/**
 	 * The valid rules, once read.
@@ -117,10 +135,61 @@ final class Rules {
 		}
 
 		// Not single: the key holds one row per rule.
-		$rows        = $this->event->post ? get_post_meta( $this->event->post->ID, self::META_KEY, false ) : array();
-		$this->rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), (array) $rows ) ) );
+		$post_id     = $this->event->post->ID ?? 0;
+		$rows        = $post_id ? (array) get_post_meta( $post_id, self::META_KEY, false ) : array();
+		$this->rules = $rows ? self::parse( $post_id, $rows ) : array();
 
 		return $this->rules;
+	}
+
+	/**
+	 * The valid rules among an event's rows, parsed again only when something they come from changed.
+	 *
+	 * The rows are compared rather than the parsed rules cleared on each write,
+	 * so rules can't be out of date after a direct meta write, a rolled-back
+	 * transaction or a switch to another site. Rules are immutable, so every
+	 * instance can share them.
+	 *
+	 * @since TBD
+	 *
+	 * @param int               $post_id The event post ID.
+	 * @param array<int, mixed> $rows    The event's meta rows.
+	 *
+	 * @return Rule[] The rules.
+	 */
+	protected static function parse( int $post_id, array $rows ): array {
+		$max_times = Rule::max_times();
+		$parsed    = self::$parsed[ $post_id ] ?? null;
+
+		if ( $parsed && $parsed['rows'] === $rows && $parsed['max_times'] === $max_times ) {
+			return $parsed['rules'];
+		}
+
+		$rules = array_values( array_filter( array_map( array( Rule::class, 'from_meta' ), $rows ) ) );
+
+		// The oldest goes first. Unsetting it keeps the post IDs, which array_shift() would renumber.
+		unset( self::$parsed[ $post_id ] );
+
+		$total = count( $rows );
+
+		foreach ( self::$parsed as $entry ) {
+			$total += count( $entry['rows'] );
+		}
+
+		while ( self::$parsed && self::MAX_PARSED < $total ) {
+			$oldest = array_key_first( self::$parsed );
+			$total -= count( self::$parsed[ $oldest ]['rows'] );
+
+			unset( self::$parsed[ $oldest ] );
+		}
+
+		self::$parsed[ $post_id ] = array(
+			'rows'      => $rows,
+			'max_times' => $max_times,
+			'rules'     => $rules,
+		);
+
+		return $rules;
 	}
 
 	/**
@@ -435,6 +504,22 @@ final class Rules {
 	}
 
 	/**
+	 * The day after a rule date.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $date The date, as `Y-m-d`.
+	 *
+	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
+	 */
+	public static function day_after( string $date ): ?string {
+		// Strictly parsed, so a date like February 30th isn't rolled into March.
+		$day = self::parse_date( $date );
+
+		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
+	}
+
+	/**
 	 * Replace all of the event's rules, holding the event's rules lock.
 	 *
 	 * @since TBD
@@ -560,7 +645,7 @@ final class Rules {
 		 * @return true|WP_Error|false True once everything followed, or false or a WP_Error to undo the write.
 		 */
 		$carried = apply_filters(
-			'gatherpress_event_rules_written',
+			'gatherpress_event_rules_write_result',
 			true,
 			(int) ( $this->event->post->ID ?? 0 ),
 			$previous,
@@ -693,7 +778,8 @@ final class Rules {
 		$prepared = array();
 
 		foreach ( array_values( $rows ) as $index => $row ) {
-			$rule = is_array( $row )
+			// Reading takes an end past the latest year as the last day of it; a new rule can't have one.
+			$rule = is_array( $row ) && ! Year_Limit::is_past( $row['ends_on'] ?? null )
 				? Rule::from_meta( array_merge( $row, array( 'change_id' => $change_id ) ) )
 				: null;
 
@@ -770,8 +856,11 @@ final class Rules {
 
 			$row = array_merge( (array) ( $stored[ $index ] ?? array() ), $rule->to_meta() );
 
-			// Only a rule with occurrences from the change on needs ending.
-			if ( null !== $rule->next_date( $from ) ) {
+			// Only a rule with occurrences from the change on needs ending. A repeating one without an end is
+			// ended too, since its dates stop at the latest year, so an end on the last day of it is kept.
+			$open = null === $rule->ends_on && null !== $rule->frequency;
+
+			if ( $open || null !== $rule->next_date( $from ) ) {
 				$row['ends_on']   = $from->modify( '-1 day' )->format( Rule::DATE_FORMAT );
 				$row['change_id'] = $change_id;
 			}
@@ -816,7 +905,7 @@ final class Rules {
 				'timezone'   => $timezone->getName(),
 				'duration'   => $is_all_day
 					? 1440 * ( (int) $start->diff( $end )->days + 1 )
-					: intdiv( $end->getTimestamp() - $start->getTimestamp(), 60 ),
+					: Clock::minutes_between( $data['datetime_start'], $data['datetime_end'] ),
 			)
 		);
 
@@ -832,7 +921,7 @@ final class Rules {
 	/**
 	 * Save rows as the event's rules, then move its saved dates to the series' first occurrence.
 	 *
-	 * Rows whose occurrences could share a recurrence ID, or more rows than `gatherpress_event_rule_max_count`
+	 * Rows whose occurrences could share a recurrence ID, or more rows than `gatherpress_event_rules_max_count`
 	 * allows, are refused.
 	 *
 	 * Rows that aren't valid rules, which a later version may have written,
@@ -921,7 +1010,7 @@ final class Rules {
 		 *
 		 * @return int The most rules.
 		 */
-		$max_rules = (int) apply_filters( 'gatherpress_event_rule_max_count', self::MAX_RULES );
+		$max_rules = (int) apply_filters( 'gatherpress_event_rules_max_count', self::MAX_RULES );
 
 		if ( count( $rows ) > $max_rules ) {
 			return new WP_Error(

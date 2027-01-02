@@ -269,38 +269,38 @@ class Test_Rsvp_Occurrences extends Base {
 	public function test_cache_per_occurrence(): void {
 		$post_id = 123457;
 
-		Cache::set( $post_id, array( 'all' => 1 ), '20990105T190000' );
-		Cache::set( $post_id, array( 'all' => 2 ), '20990112T190000' );
-		Cache::set( $post_id, array( 'all' => 3 ) );
+		( new Cache( $post_id ) )->set( array( 'all' => 1 ), '20990105T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 2 ), '20990112T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 3 ) );
 
-		$this->assertSame( array( 'all' => 1 ), Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertSame( array( 'all' => 2 ), Cache::get( $post_id, '20990112T190000' ) );
-		$this->assertSame( array( 'all' => 3 ), Cache::get( $post_id ) );
-		$this->assertNull( Cache::get( $post_id, '20990119T190000' ) );
+		$this->assertSame( array( 'all' => 1 ), ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertSame( array( 'all' => 2 ), ( new Cache( $post_id ) )->get( '20990112T190000' ) );
+		$this->assertSame( array( 'all' => 3 ), ( new Cache( $post_id ) )->get() );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990119T190000' ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
-		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertNull( Cache::get( $post_id ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get() );
 
 		// A value stored before entries were kept by occurrence isn't taken for a generation.
 		set_transient( sprintf( Cache::CACHE_KEY, $post_id ), array( 'all' => 4 ), MINUTE_IN_SECONDS );
-		$this->assertNull( Cache::get( $post_id ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get() );
 
 		// A value built before the RSVPs changed isn't kept, and doesn't touch another occurrence's.
-		Cache::set( $post_id, array( 'all' => 5 ), '20990105T190000' );
+		( new Cache( $post_id ) )->set( array( 'all' => 5 ), '20990105T190000' );
 
-		$generation = Cache::generation( $post_id );
+		$generation = ( new Cache( $post_id ) )->generation();
 
-		Cache::delete( $post_id );
-		Cache::set( $post_id, array( 'all' => 6 ), '20990112T190000', $generation );
-		Cache::set( $post_id, array( 'all' => 7 ), '20990119T190000' );
+		( new Cache( $post_id ) )->delete();
+		( new Cache( $post_id ) )->set( array( 'all' => 6 ), '20990112T190000', $generation );
+		( new Cache( $post_id ) )->set( array( 'all' => 7 ), '20990119T190000' );
 
-		$this->assertNull( Cache::get( $post_id, '20990105T190000' ) );
-		$this->assertNull( Cache::get( $post_id, '20990112T190000' ), 'Built before the change.' );
-		$this->assertSame( array( 'all' => 7 ), Cache::get( $post_id, '20990119T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990105T190000' ) );
+		$this->assertNull( ( new Cache( $post_id ) )->get( '20990112T190000' ), 'Built before the change.' );
+		$this->assertSame( array( 'all' => 7 ), ( new Cache( $post_id ) )->get( '20990119T190000' ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 	}
 
 	/**
@@ -672,12 +672,15 @@ class Test_Rsvp_Occurrences extends Base {
 	/**
 	 * Whoever may use a private event's RSVPs is still refused an occurrence it doesn't have.
 	 *
-	 * An editor can read them, and a magic link lets its holder RSVP without
-	 * reading them, so for both the occurrence is checked.
+	 * An editor can read them, so the occurrence is checked. A magic link
+	 * holder who cannot view the private event is refused.
 	 *
 	 * @since TBD
 	 *
 	 * @covers \GatherPress\Core\Rsvp\Rest_Api::recurrence_id_arg
+	 * @covers \GatherPress\Core\Rsvp\Rest_Api::rsvp_route
+	 * @covers \GatherPress\Core\Rsvp\Token::from_cookie
+	 * @covers \GatherPress\Core\Rsvp\Token::admits_session
 	 *
 	 * @return void
 	 */
@@ -711,9 +714,9 @@ class Test_Rsvp_Occurrences extends Base {
 		$this->set_rsvp_session_cookie( $series, sprintf( '%d_%s', $saved['comment_id'], $token->get_token() ) );
 
 		$this->assertSame(
-			array( 400, 'rest_invalid_param' ),
+			array( 401, 'rest_forbidden' ),
 			$this->dispatch( 'POST', 'rsvp', $params ),
-			'A magic link holder.'
+			'A magic link holder who cannot view the event.'
 		);
 	}
 
@@ -1717,9 +1720,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A listener that can't follow.
 		$fail = static fn(): bool => false;
 
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$refused = $change();
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
 		$undone();
@@ -1819,11 +1822,11 @@ class Test_Rsvp_Occurrences extends Base {
 			: $query;
 		$suppressed = $wpdb->suppress_errors( true );
 
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		add_filter( 'query', $no_undo );
 		$this->assertSame( 'gatherpress_rules_not_saved', $change()->get_error_code(), 'No undo.' );
 		remove_filter( 'query', $no_undo );
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$wpdb->suppress_errors( $suppressed );
 		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
 		// phpcs:enable
@@ -1831,9 +1834,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A listener that returns nothing doesn't undo the write.
 		$nothing = static function (): void {};
 
-		add_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		add_filter( 'gatherpress_event_rules_write_result', $nothing, 20 );
 		$this->assertTrue( $change(), 'Nothing returned.' );
-		remove_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		remove_filter( 'gatherpress_event_rules_write_result', $nothing, 20 );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
 		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
 		$undone();
@@ -1861,9 +1864,9 @@ class Test_Rsvp_Occurrences extends Base {
 			return $done;
 		};
 
-		add_filter( 'gatherpress_event_rules_written', $again, 20, 2 );
+		add_filter( 'gatherpress_event_rules_write_result', $again, 20, 2 );
 		$this->assertTrue( $change(), 'The outer write.' );
-		remove_filter( 'gatherpress_event_rules_written', $again, 20 );
+		remove_filter( 'gatherpress_event_rules_write_result', $again, 20 );
 
 		$this->assertTrue( $inner, 'The inner write.' );
 		$this->assertNotNull( ( new Event( $series ) )->occurrences()->find( '20990126T210000' ) );
@@ -1897,9 +1900,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A reason a listener gives is passed on, and a change that follows is kept.
 		$reason = static fn(): WP_Error => new WP_Error( 'busy', 'Busy.' );
 
-		add_filter( 'gatherpress_event_occurrences_carried', $reason, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $reason, 20 );
 		$this->assertSame( 'busy', $change()->get_error_code() );
-		remove_filter( 'gatherpress_event_occurrences_carried', $reason, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $reason, 20 );
 
 		$this->assertTrue( $change() );
 		$this->forget_shown_occurrences();

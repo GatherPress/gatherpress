@@ -215,7 +215,7 @@ final class Changes {
 		// Not one that is removed, since the event keeps another date than its first occurrence's.
 		$pairs = $next ? $pairs : $this->put_back( array_diff_key( $before, $removed ), $moves );
 		// One that moved on its own keeps its date when the change carries it along.
-		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! $pair[0]->is_same_time( $pair[1] ) );
 		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
 		$counts = Occurrence_Link::get_instance()
 			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
@@ -286,7 +286,7 @@ final class Changes {
 	protected static function at( Occurrence $occurrence, Occurrence $before, array $moves ): Occurrence {
 		$dates = $moves[ strtolower( $before->recurrence_id ) ] ?? null;
 
-		return $dates ? Move::apply( $occurrence, $dates ) : $occurrence;
+		return $dates ? $occurrence->moved_to( $dates ) : $occurrence;
 	}
 
 	/**

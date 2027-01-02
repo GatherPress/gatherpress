@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Move;
@@ -46,6 +47,24 @@ class Test_Index_Status extends Base {
 		delete_option( Occurrence_Index::STALE_OPTION );
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::LOCK_OPTION );
+	}
+
+	/**
+	 * Unregister a test's post type, which WordPress keeps between tests, even when an assertion failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		if ( post_type_exists( 'unit_test_event' ) ) {
+			unregister_post_type( 'unit_test_event' );
+		}
+
+		// A failed write leaves its event here, and the index outlives the test.
+		Utility::set_and_get_hidden_property( Occurrence_Index::get_instance(), 'pending', array() );
+
+		parent::tear_down();
 	}
 
 	/**
@@ -366,7 +385,7 @@ class Test_Index_Status extends Base {
 		$last   = end( $all );
 
 		// As if the daily run hadn't reached the last one yet.
-		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		( new Occurrence_Index_Rows( $series ) )->delete( new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
 		$this->assertNotContains( $last, array_keys( $this->statuses( $series ) ) );
 
 		foreach ( array_slice( $all, 0, -1 ) as $key ) {
@@ -416,7 +435,7 @@ class Test_Index_Status extends Base {
 		);
 
 		$spoil();
-		Occurrence_Index_Rows::delete( $series, new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
+		( new Occurrence_Index_Rows( $series ) )->delete( new DateTimeImmutable( $last, new DateTimeZone( 'UTC' ) ) );
 		add_filter( 'gatherpress_event_occurrences', $outdated );
 		$index->extend();
 		remove_filter( 'gatherpress_event_occurrences', $outdated );
@@ -520,7 +539,8 @@ class Test_Index_Status extends Base {
 		$this->assertTrue( $index->is_ready() );
 
 		$this->while_broken( 'SET status', static fn() => $index->refresh_statuses( $series ) );
-		$this->assertFalse( $index->is_ready() );
+		$this->assertTrue( $index->is_ready(), 'Other events are still listed from it.' );
+		$this->assertArrayHasKey( $series, Index_Retries::all(), 'This one is retried.' );
 	}
 
 	/**
@@ -568,7 +588,7 @@ class Test_Index_Status extends Base {
 
 		$this->override( $series, $keys[4], 'canceled' );
 		delete_option( Occurrence_Index::SCHEMA_OPTION );
-		$index->maybe_install();
+		$index->run_build();
 		$this->assertTrue( $index->is_ready() );
 
 		foreach ( $expected as $post_id => $shown ) {
@@ -593,6 +613,144 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * A build copies each event in with its post type's default status, and rewrites only those with their own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::default_sql
+	 * @covers ::write_all
+	 * @covers \GatherPress\Core\Event\Occurrence\Index::copy_events
+	 *
+	 * @return void
+	 */
+	public function test_build_copies_default_statuses(): void {
+		global $wpdb;
+
+		$index    = Occurrence_Index::get_instance();
+		$statuses = static function ( array $statuses, string $post_type ): array {
+			// The first status offered is the default.
+			return 'unit_test_event' === $post_type
+				? array_merge( array( 'tentative' => $statuses['tentative'] ), $statuses )
+				: $statuses;
+		};
+
+		register_post_type( 'unit_test_event', array( 'supports' => array( 'title', Event::SUPPORT ) ) );
+		add_filter( 'gatherpress_event_statuses', $statuses, 10, 2 );
+
+		$events = array();
+
+		foreach (
+			array(
+				'default'  => Event::POST_TYPE,
+				'canceled' => Event::POST_TYPE,
+				'other'    => 'unit_test_event',
+				'not_one'  => 'post',
+			) as $name => $post_type
+		) {
+			$events[ $name ] = $this->factory()->post->create( array( 'post_type' => $post_type ) );
+
+			// Written directly, as only an event's dates can be saved.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->replace(
+				Event::table(),
+				array(
+					'post_id'            => $events[ $name ],
+					'datetime_start'     => '2099-01-05 10:00:00',
+					'datetime_start_gmt' => '2099-01-05 10:00:00',
+					'datetime_end'       => '2099-01-05 11:00:00',
+					'datetime_end_gmt'   => '2099-01-05 11:00:00',
+					'timezone'           => 'UTC',
+				)
+			);
+		}
+
+		// Without a status of their own, as an event from before statuses has none.
+		wp_set_object_terms( $events['default'], array(), Event::TAXONOMY_STATUS );
+		wp_set_object_terms( $events['other'], array(), Event::TAXONOMY_STATUS );
+		( new Event_Status( $events['canceled'] ) )->set( 'canceled' );
+
+		$shown = fn(): array => array_map(
+			fn( int $post_id ): array => array_values( $this->statuses( $post_id ) ),
+			$events
+		);
+		$copy  = static fn() => Utility::invoke_hidden_method( $index, 'copy_events' );
+
+		// Setting the events up may have indexed them, and the copy leaves rows that exist alone.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertNotFalse( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', Occurrence_Index::table() ) ) );
+		$this->assertFalse( $this->while_broken( 'AND post_id IN', $copy ), 'The statuses after the copy failed.' );
+		$this->assertSame(
+			array(
+				'default'  => array( 'scheduled' ),
+				'canceled' => array( 'scheduled' ),
+				'other'    => array( 'tentative' ),
+				'not_one'  => array( '' ),
+			),
+			$shown(),
+			'The copy alone.'
+		);
+
+		$updates = array();
+		$watch   = static function ( string $query ) use ( &$updates ): string {
+			if ( str_starts_with( $query, 'UPDATE' ) && str_contains( $query, Occurrence_Index::table() ) ) {
+				$updates[] = $query;
+			}
+
+			return $query;
+		};
+
+		delete_option( Occurrence_Index::SCHEMA_OPTION );
+		add_filter( 'query', $watch );
+		$index->run_build();
+		remove_filter( 'query', $watch );
+
+		$this->assertTrue( $index->is_ready() );
+		$this->assertSame(
+			array(
+				'default'  => array( 'scheduled' ),
+				'canceled' => array( 'canceled' ),
+				'other'    => array( 'tentative' ),
+				'not_one'  => array( '' ),
+			),
+			$shown(),
+			'The whole build.'
+		);
+		$this->assertNotEmpty( $updates );
+
+		// On purpose for every update of the index, so a build never goes back to writing each row twice.
+		foreach ( $updates as $update ) {
+			$this->assertStringContainsString( $wpdb->term_relationships, $update, 'Only events with a status term.' );
+		}
+	}
+
+	/**
+	 * Without any event post type, every post has an empty status.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::default_sql
+	 *
+	 * @return void
+	 */
+	public function test_default_sql_without_event_post_types(): void {
+		$post_types = get_post_types_by_support( Event::SUPPORT );
+
+		$this->assertStringStartsWith( 'CASE p.post_type WHEN ', Occurrence_Index_Status::default_sql() );
+
+		foreach ( $post_types as $post_type ) {
+			remove_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$sql = Occurrence_Index_Status::default_sql();
+
+		foreach ( $post_types as $post_type ) {
+			add_post_type_support( $post_type, Event::SUPPORT );
+		}
+
+		$this->assertSame( "''", $sql );
+	}
+
+	/**
 	 * The next occurrence going ahead is stored past the horizon only while every one left within it is canceled.
 	 *
 	 * @since TBD
@@ -602,7 +760,7 @@ class Test_Index_Status extends Base {
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::insert
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::last_indexed
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::last_start
 	 * @covers \GatherPress\Core\Event\Occurrence\Occurrences::next_active_from
 	 *
 	 * @return void
@@ -700,19 +858,19 @@ class Test_Index_Status extends Base {
 		$series = $this->series();
 		$event  = new Event( $series );
 		$end    = new DateTimeImmutable( '+1 month', new DateTimeZone( 'UTC' ) );
-		$insert = static fn() => Occurrence_Index_Rows::insert_past_horizon( $event, $end );
+		$insert = static fn() => ( new Occurrence_Index_Rows( $event->post->ID ) )->insert_past_horizon( $end );
 		$single = new Event( $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) ) );
 
 		$this->assertFalse( $this->while_broken( 'AS canceled', $insert ), 'A failed read.' );
 		$this->assertFalse(
 			$this->while_broken(
 				'past_horizon = 1',
-				static fn() => Occurrence_Index_Rows::delete_past_horizon( $series )
+				static fn() => ( new Occurrence_Index_Rows( $series ) )->delete_past_horizon()
 			),
 			'A failed delete.'
 		);
-		$this->assertTrue( Occurrence_Index_Rows::delete_past_horizon( $series ) );
-		$this->assertTrue( Occurrence_Index_Rows::insert_past_horizon( $single, $end ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->delete_past_horizon() );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $single->post->ID ) )->insert_past_horizon( $end ) );
 		$this->assertNull( $single->occurrences()->next_active_from( $end ) );
 		$this->assertGreaterThanOrEqual( $end, $event->occurrences()->next_active_from( $end )->end );
 	}
@@ -753,7 +911,7 @@ class Test_Index_Status extends Base {
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::refresh_statuses
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::extend_rows
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rebuild_rows
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 * @covers \GatherPress\Core\Event\Occurrence\Index::rows_end
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
 	 *
@@ -769,7 +927,7 @@ class Test_Index_Status extends Base {
 				'end'   => gmdate( 'Y-m-d 11:00:00', strtotime( $when ) ),
 			);
 
-			$this->assertTrue( Move::set( get_post( $this->override( $series, $key ) ), $dates ) );
+			$this->assertTrue( ( new Move( get_post( $this->override( $series, $key ) ) ) )->set( $dates ) );
 		};
 
 		// Before the last week, after it, and among those to come.
@@ -812,7 +970,7 @@ class Test_Index_Status extends Base {
 		// A row the schedule no longer makes, as an occurrence moved to a past date leaves.
 		$gone = '20000101T000000';
 
-		Occurrence_Index_Rows::insert(
+		( new Occurrence_Index_Rows( $series ) )->insert(
 			array( ( new Event( $series ) )->occurrences()->find( $keys[0] ) )
 		);
 		$this->rename_row( $series, $keys[0], $gone );
@@ -855,24 +1013,23 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
-	 * A failed write of a moved occurrence's row leaves the index stale, and nothing moved needs no write.
+	 * A failed write of a moved occurrence's row is reported, and nothing moved needs no write.
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::delete_occurrences
 	 *
 	 * @return void
 	 */
 	public function test_failed_move(): void {
 		$series = $this->series();
-		$place  = static fn(): bool => Utility::invoke_hidden_method(
-			Occurrence_Index::get_instance(),
-			'place_moved',
-			array( new Event( $series ), new DateTimeImmutable( '+1 month' ), array( '20000101T000000' ) )
+		$place  = static fn(): bool => ( new Occurrence_Index_Rows( $series ) )->place_moved(
+			new DateTimeImmutable( '+1 month' ),
+			array( '20000101T000000' )
 		);
 
-		$this->assertTrue( Occurrence_Index_Rows::delete_occurrences( $series, array() ) );
+		$this->assertTrue( ( new Occurrence_Index_Rows( $series ) )->delete_occurrences( array() ) );
 		$this->assertTrue( $place() );
 		$this->assertFalse( $this->while_broken( 'AND recurrence_id IN', $place ) );
 	}

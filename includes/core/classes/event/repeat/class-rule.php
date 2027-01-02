@@ -11,7 +11,6 @@ namespace GatherPress\Core\Event\Repeat;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
-use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
@@ -161,7 +160,7 @@ final class Rule {
 	 * @param bool                   $is_all_day Whether each occurrence lasts all day.
 	 * @param string[]               $times      The local times of day, as `H:i`.
 	 * @param DateTimeZone           $timezone   The timezone the dates and times are in.
-	 * @param int                    $duration   Minutes, or whole days of 1440 minutes when all day.
+	 * @param int                    $duration   Minutes by the clock, or whole days of 1440 minutes when all day.
 	 * @param string                 $change_id  The schedule change that created the rule.
 	 * @param int                    $venue      The ID of the venue term its occurrences are at, or 0 for the event's
 	 *                                           venue.
@@ -536,7 +535,8 @@ final class Rule {
 	 * The first date the rule produces on or after a date.
 	 *
 	 * The start date always counts, as RFC 5545 counts `DTSTART`, and the end
-	 * date is the last that can.
+	 * date is the last that can. No date is past `Year_Limit::MAX_YEAR`, so a
+	 * rule without an end date stops there.
 	 *
 	 * @since TBD
 	 *
@@ -551,7 +551,7 @@ final class Rule {
 			$next = $this->next_pattern_date( $date );
 		}
 
-		return ( $next && ( ! $this->ends_on || $next <= $this->ends_on ) ) ? $next : null;
+		return ( $next && $next <= $this->last_date() ) ? $next : null;
 	}
 
 	/**
@@ -579,9 +579,7 @@ final class Rule {
 	 * @return DateTimeImmutable|null The date at midnight UTC, or null if there is none.
 	 */
 	public function previous_date( DateTimeImmutable $date ): ?DateTimeImmutable {
-		if ( $this->ends_on && $date > $this->ends_on ) {
-			$date = $this->ends_on;
-		}
+		$date = min( $date, $this->last_date() );
 
 		if ( $date < $this->starts_on ) {
 			return null;
@@ -590,6 +588,17 @@ final class Rule {
 		$previous = $this->previous_pattern_date( $date );
 
 		return ( $previous && $previous > $this->starts_on ) ? $previous : $this->starts_on;
+	}
+
+	/**
+	 * The last date the rule can produce: its end date, or the last day of `Year_Limit::MAX_YEAR` if that is earlier.
+	 *
+	 * @since TBD
+	 *
+	 * @return DateTimeImmutable The date at midnight UTC.
+	 */
+	protected function last_date(): DateTimeImmutable {
+		return Year_Limit::cap( $this->ends_on );
 	}
 
 	/**
@@ -738,12 +747,10 @@ final class Rule {
 
 		foreach ( $this->times as $time ) {
 			// Built from the local date and time, so PHP moves a time in a
-			// spring-forward gap to after it and picks the first of a repeated hour.
-			// Adding an interval counts elapsed time across a clock change, where
-			// modify() would count wall-clock minutes. A spring-forward gap can
-			// put two showtimes at one instant with one ID; it is kept once below.
+			// spring-forward gap to after it and picks one of a repeated hour's two, by the timezone.
+			// A gap can put two showtimes at one instant with one ID; it is kept once below.
 			$start         = new DateTimeImmutable( $day . ' ' . $time, $this->timezone );
-			$end           = $start->add( new DateInterval( sprintf( 'PT%dM', $this->duration ) ) );
+			$end           = Clock::add_minutes( $start, $this->duration );
 			$recurrence_id = Occurrences::recurrence_id( $start );
 			$occurrences[] = new Occurrence( $post_id, $recurrence_id, $start, $end, false, $status, $this->venue );
 		}
@@ -774,8 +781,8 @@ final class Rule {
 	/**
 	 * How many days back an occurrence still running can have started.
 	 *
-	 * A timed occurrence's end counts elapsed time, so a clock change can push
-	 * it a day past what its duration in days suggests.
+	 * A clock change can move a timed occurrence past midnight, a day further
+	 * than its duration in days suggests.
 	 *
 	 * @since TBD
 	 *
@@ -797,7 +804,12 @@ final class Rule {
 	protected function local_date( DateTimeInterface $moment ): DateTimeImmutable {
 		$local = DateTimeImmutable::createFromInterface( $moment )->setTimezone( $this->timezone );
 
-		return self::utc_date( $local->format( self::DATE_FORMAT ) );
+		// Set from numbers, because PHP can't parse the date string of a moment past year 9999.
+		return self::utc_date( '1970-01-01' )->setDate(
+			(int) $local->format( 'Y' ),
+			(int) $local->format( 'n' ),
+			(int) $local->format( 'j' )
+		);
 	}
 
 	/**
@@ -1028,7 +1040,8 @@ final class Rule {
 	protected static function parse_row( array $row ): ?array {
 		$starts_on = self::parse_date( $row['starts_on'] ?? null );
 
-		if ( ! $starts_on ) {
+		// A rule that starts past the latest year has no date to give.
+		if ( ! $starts_on || Year_Limit::is_past( $starts_on ) ) {
 			return null;
 		}
 
@@ -1041,6 +1054,10 @@ final class Rule {
 			if ( ! $ends_on || $ends_on < $starts_on ) {
 				return null;
 			}
+
+			// A stored end past the latest year, such as an imported one, reads as the last day of it, so the
+			// dates before are kept. `Rules` and the planner refuse such an end in a new rule.
+			$ends_on = Year_Limit::cap( $ends_on );
 		}
 
 		$timezone = is_string( $row['timezone'] ?? null ) ? $row['timezone'] : '';
@@ -1155,6 +1172,17 @@ final class Rule {
 		$times = array_values( array_unique( $times ) );
 		sort( $times );
 
+		return count( $times ) > self::max_times() ? null : $times;
+	}
+
+	/**
+	 * The most times of day a rule accepts.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The most times of day.
+	 */
+	public static function max_times(): int {
 		/**
 		 * Filters the most times of day a repeat rule accepts.
 		 *
@@ -1169,9 +1197,7 @@ final class Rule {
 		 *
 		 * @return int The most times of day.
 		 */
-		$max_times = (int) apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES );
-
-		return count( $times ) > $max_times ? null : $times;
+		return (int) apply_filters( 'gatherpress_event_rule_max_times', self::MAX_TIMES );
 	}
 
 	/**

@@ -57,23 +57,4 @@ final class Data {
 		$this->guests    = max( 0, $guests );
 		$this->timestamp = $timestamp ?? gmdate( 'Y-m-d H:i:s' );
 	}
-
-	/**
-	 * Create a copy of this data with a new status.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param Status $status The new status.
-	 *
-	 * @return self A new instance with the given status applied.
-	 */
-	public function with_status( Status $status ): self {
-		return new self(
-			$this->identity,
-			$status,
-			$this->guests,
-			$this->anonymous,
-			$this->timestamp
-		);
-	}
 }

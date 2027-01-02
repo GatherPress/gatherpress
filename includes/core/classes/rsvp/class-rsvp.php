@@ -197,7 +197,7 @@ final class Rsvp {
 	protected readonly ?string $recurrence_id;
 
 	/**
-	 * Whether an organizer makes these RSVPs, so the RSVP window doesn't hold them back.
+	 * Whether an organizer makes these RSVPs, so neither the RSVP window nor a moderator's removal holds them back.
 	 *
 	 * @since TBD
 	 *
@@ -213,6 +213,15 @@ final class Rsvp {
 	 * @var bool
 	 */
 	private bool $is_change_only = false;
+
+	/**
+	 * Whether a removal saved through these RSVPs keeps the person from RSVPing again.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @var bool
+	 */
+	private bool $blocks = false;
 
 	/**
 	 * The occurrence itself, looked up on first use. False until then.
@@ -382,7 +391,7 @@ final class Rsvp {
 			return;
 		}
 
-		$default_value = ( 'per_event_disabled' === $rsvp_mode ) ? 0 : 1;
+		$default_value = (int) ( 'per_event_disabled' !== $rsvp_mode );
 		update_post_meta( $post_id, 'gatherpress_enable_rsvp', $default_value );
 	}
 
@@ -444,7 +453,7 @@ final class Rsvp {
 			return self::DEFAULT_SAVE_RESPONSE;
 		}
 
-		Cache::delete( $post->ID );
+		( new Cache( $post->ID ) )->delete();
 
 		return Serializer::to_array( $state );
 	}
@@ -532,6 +541,7 @@ final class Rsvp {
 
 				$rsvp->is_organizer   = $this->is_organizer;
 				$rsvp->is_change_only = $this->is_change_only;
+				$rsvp->blocks         = $this->blocks;
 
 				return $rsvp->lock->run( fn(): mixed => $callback( $rsvp ) );
 			}
@@ -542,6 +552,8 @@ final class Rsvp {
 	 * Process an RSVP request while holding the event's lock.
 	 *
 	 * @since 0.37.0
+	 * @since 0.37.4 Refuses someone whose RSVP a moderator took off the list, unless an organizer makes the save.
+	 *               An organizer's save brings that RSVP back, and a blocking removal sends the RSVP to the trash.
 	 * @since TBD    Reads the capacity again once the lock is held.
 	 * @since TBD    Protected, so it can be called on the RSVPs `locked()` hands over.
 	 * @since TBD    Refuses a new response before RSVPs open and after they close.
@@ -561,8 +573,14 @@ final class Rsvp {
 		$this->capacity = $this->fresh_capacity();
 
 		// The current/prior response, also as saved now, so a name its owner hid meanwhile stays hidden.
-		$current_response = $this->storage->get_fresh( $intent->data->identity, $intent->provider );
-		$intent           = $intent->settle_anonymity( $current_response );
+		$current_response = $this->storage->get_for_save( $intent, $this->is_organizer );
+
+		// Only an organizer brings back someone a moderator took off the list.
+		if ( false === $current_response ) {
+			return null;
+		}
+
+		$intent = $intent->settle_anonymity( $current_response );
 
 		// Read once, so RSVPs that close meanwhile don't take the guests of a response let in.
 		$window_state = $this->holding_state();
@@ -586,7 +604,8 @@ final class Rsvp {
 		// Persist RSVP comment: Create new RSVP-comment, Update existing one, or delete on invalid status.
 		$state = $this->storage->save(
 			$intent,
-			$current_response ? (int) $current_response->comment->comment_ID : null
+			$current_response ? (int) $current_response->comment->comment_ID : null,
+			$this->blocks
 		);
 
 		// Here rather than in `Storage`, since a promotion off the waiting list isn't the attendee's own change.
@@ -595,7 +614,7 @@ final class Rsvp {
 		}
 
 		// The next request to take the lock counts from the saved responses.
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		// False when the save failed. A removal answers true, and frees its place like any other change.
 		// A draft or an ended event keeps its waiting list, so no one is told they are attending it.
@@ -638,7 +657,7 @@ final class Rsvp {
 		// Another request may have changed the capacity since this one read it.
 		$this->capacity = $this->fresh_capacity();
 
-		// Someone waiting may have left or hidden their name meanwhile. Moving them up saves their whole RSVP.
+		// Someone waiting may have left or changed their guests meanwhile.
 		$this->storage->forget_cached();
 
 		$states    = $this->storage->all();
@@ -680,7 +699,8 @@ final class Rsvp {
 				continue;
 			}
 
-			$state = $this->storage->save( Intent::attend( $state ), (int) $state->comment->comment_ID );
+			// Null when a moderator took the RSVP off the list meanwhile, so its spot goes to the next in line.
+			$state = $this->storage->promote( $state );
 
 			if ( $state instanceof State ) {
 				++$promoted_count;
@@ -701,7 +721,7 @@ final class Rsvp {
 			}
 		}
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 
 		return $promoted_count;
 	}
@@ -776,7 +796,7 @@ final class Rsvp {
 		}
 
 		wp_set_object_terms( $comment_id, Status::WAITING_LIST->value, Status::TAXONOMY );
-		Cache::delete( $this->post->ID ?? 0 );
+		( new Cache( $this->post->ID ?? 0 ) )->delete();
 
 		return true;
 	}
@@ -981,12 +1001,13 @@ final class Rsvp {
 		// only the public variant is cached; privileged viewers compute fresh.
 		// An unresolved event has no cache key of its own, so it computes fresh too.
 		$can_use_cache = 0 < $post_id && ! current_user_can( self::CAPABILITY ) && $this->has_occurrence();
+		$cache         = new Cache( $post_id );
 
 		// Read before the RSVPs, so a value built while they change isn't kept.
-		$generation = $can_use_cache ? Cache::generation( $post_id ) : '';
+		$generation = $can_use_cache ? $cache->generation() : '';
 
 		if ( $can_use_cache ) {
-			$cached = Cache::get( $post_id, (string) $this->recurrence_id );
+			$cached = $cache->get( (string) $this->recurrence_id );
 
 			if ( is_array( $cached ) ) {
 				return $cached;
@@ -1043,7 +1064,7 @@ final class Rsvp {
 		}
 
 		if ( $can_use_cache ) {
-			Cache::set( $post_id, $retval, (string) $this->recurrence_id, $generation );
+			$cache->set( $retval, (string) $this->recurrence_id, $generation );
 		}
 
 		return $retval;
@@ -1111,8 +1132,8 @@ final class Rsvp {
 	 * waiting list when the event is full, and keeps the anonymity someone
 	 * has when the event does not allow anonymous RSVPs.
 	 *
+	 * @since 0.37.4 Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 * @since TBD Checks the capacity with the guests the guest limit allows.
-	 * @since TBD Keeps an anonymous attendee anonymous once the event stops allowing it.
 	 *
 	 * @param Intent $intent            The new RSVP intent.
 	 * @param State  $current_response  The prior/current RSVP state.
@@ -1411,8 +1432,9 @@ final class Rsvp {
 	/**
 	 * Lets these RSVPs be saved outside the window, for someone who manages the event.
 	 *
-	 * An organizer can add someone before RSVPs open or after they close. The
-	 * caller checks that they may.
+	 * An organizer can add someone before RSVPs open or after they close, and
+	 * add back someone a moderator took off the list. The caller checks that
+	 * they may.
 	 *
 	 * @since TBD
 	 *
@@ -1436,6 +1458,24 @@ final class Rsvp {
 	 */
 	public function only_changing(): self {
 		$this->is_change_only = true;
+
+		return $this;
+	}
+
+	/**
+	 * Makes a removal keep the person from RSVPing again.
+	 *
+	 * The removed RSVP goes to the trash, as if a moderator trashed it, so the
+	 * person can't RSVP again until a moderator or an organizer lets them
+	 * back. Without this, a removal deletes the RSVP and the person can RSVP
+	 * again. The caller checks that the current user may moderate RSVPs.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @return self These RSVPs.
+	 */
+	public function set_blocking(): self {
+		$this->blocks = true;
 
 		return $this;
 	}

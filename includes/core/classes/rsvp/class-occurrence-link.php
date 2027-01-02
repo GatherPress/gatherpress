@@ -126,7 +126,7 @@ final class Occurrence_Link {
 		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'carry' ), 10, 4 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'carry' ), 10, 4 );
 		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_occurrences' ), 10, 3 );
 	}
 
@@ -424,7 +424,7 @@ final class Occurrence_Link {
 	/**
 	 * Move RSVPs and other comments with the occurrences a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`. A comment belongs to its
+	 * Hooked to `gatherpress_event_occurrences_carry_result`. A comment belongs to its
 	 * occurrence, whatever its date and time become. Those without a row are
 	 * the first occurrence's, so when the first occurrence changes they're bound to the
 	 * old one first, and move with it. An event that stopped repeating drops
@@ -459,7 +459,7 @@ final class Occurrence_Link {
 		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
@@ -1133,7 +1133,7 @@ final class Occurrence_Link {
 			$wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id )
 		);
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 

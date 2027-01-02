@@ -170,7 +170,7 @@ final class Schedule_Notifier {
 	 */
 	protected function setup_hooks(): void {
 		// Before `Occurrence\Aliases` moves RSVPs at 10, while each is still on the occurrence it was for.
-		add_filter( 'gatherpress_event_rules_written', array( $this, 'record' ), 9, 3 );
+		add_filter( 'gatherpress_event_rules_write_result', array( $this, 'record' ), 9, 3 );
 		add_action( 'transition_post_status', array( $this, 'resume' ), 10, 3 );
 		add_action( 'deleted_post', array( $this, 'resume_deleted' ), 10, 2 );
 		add_action( 'set_object_terms', array( $this, 'resume_reinstated' ), 10, 4 );
@@ -208,7 +208,7 @@ final class Schedule_Notifier {
 	/**
 	 * Record the occurrence of each RSVP that a schedule change moves, removes or brings back.
 	 *
-	 * Hooked to `gatherpress_event_rules_written`, so it's part of the write and
+	 * Hooked to `gatherpress_event_rules_write_result`, so it's part of the write and
 	 * undone with it. An RSVP that already has a record keeps it, since that's what
 	 * its attendee last heard. An event that didn't repeat before, or no longer does,
 	 * has the notice that offers to tell attendees, see `Change`, which leaves out
@@ -232,7 +232,7 @@ final class Schedule_Notifier {
 			|| ! $previous
 			|| ! $this->is_enabled()
 			|| ! Occurrence_Link::get_instance()->is_ready()
-			|| ! Move::has_moves_to_report( new Event( $post_id ) )
+			|| ! ( new Event( $post_id ) )->occurrences()->has_moves_to_report()
 		) {
 			return $carried;
 		}
@@ -289,7 +289,7 @@ final class Schedule_Notifier {
 	 * @return bool True unless it or its event is canceled, it has ended, or the emails are turned off.
 	 */
 	private function records_move( Occurrence $occurrence ): bool {
-		return $this->is_enabled() && Move::affects_attendees( $occurrence );
+		return $this->is_enabled() && $occurrence->is_still_attended();
 	}
 
 	/**

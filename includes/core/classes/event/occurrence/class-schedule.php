@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 use DateTimeImmutable;
 use DateTimeInterface;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Repeat\Year_Limit;
 
 /**
  * Class Schedule.
@@ -62,7 +63,7 @@ final class Schedule {
 			$occurrence = $this->scheduled( strtoupper( (string) $key ) );
 
 			if ( $occurrence ) {
-				$moved[ $key ] = Move::apply( $occurrence, $move );
+				$moved[ $key ] = $occurrence->moved_to( $move );
 			}
 		}
 
@@ -149,24 +150,54 @@ final class Schedule {
 	 * @return Occurrence|null The occurrence, or null if there is none.
 	 */
 	public function next( DateTimeImmutable $now, array $skip = array() ): ?Occurrence {
-		$skip  = array_fill_keys( $skip, true );
-		$found = array_filter(
-			array_diff_key( $this->moved, $skip ),
-			static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now
-		);
+		return $this->upcoming( $now, $skip )[0] ?? null;
+	}
+
+	/**
+	 * The first occurrence that starts after a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if there is none.
+	 */
+	public function next_start( DateTimeImmutable $now ): ?Occurrence {
+		$found = array_filter( $this->moved, static fn( Occurrence $occurrence ): bool => $occurrence->start > $now );
+		$to    = Year_Limit::last_day()->modify( '+2 days' );
 
 		foreach ( $this->rules as $rule ) {
-			$next = $rule->next_occurrence( $now, $this->post_id, $this->status );
+			$from = $now;
 
-			// Each step passes one occurrence, and few are moved or skipped.
-			while ( $next && $this->is_passed( $next, $skip ) ) {
-				$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id, $this->status );
-			}
+			// By start, since many long occurrences can be under way at once. Each step passes one that moved.
+			do {
+				$from = $from->modify( '+1 second' );
+				$next = $rule->starting( $from, $to, $this->post_id, $this->status, 1 )[0] ?? null;
+				$from = $next->start ?? $from;
+			} while ( $next && $this->is_passed( $next ) );
 
 			$found[] = $next;
 		}
 
 		return self::merge( array_filter( $found ) )[0] ?? null;
+	}
+
+	/**
+	 * The occurrence that ends first among those that haven't ended by a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one has ended.
+	 */
+	public function next_end( DateTimeImmutable $now ): ?Occurrence {
+		// A rule's occurrences last equally long, so the first to start is the first to end.
+		$found = $this->upcoming( $now );
+
+		usort( $found, static fn( Occurrence $a, Occurrence $b ): int => $a->end <=> $b->end );
+
+		return $found[0] ?? null;
 	}
 
 	/**
@@ -242,6 +273,37 @@ final class Schedule {
 		usort( $unique, array( Occurrences::class, 'compare_start' ) );
 
 		return $unique;
+	}
+
+	/**
+	 * The first occurrence of each rule that hasn't ended by a moment, and every moved one that hasn't, in start order.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $now  The moment.
+	 * @param string[]          $skip Optional. Recurrence IDs in lowercase of occurrences to pass over.
+	 *
+	 * @return Occurrence[] The occurrences.
+	 */
+	private function upcoming( DateTimeImmutable $now, array $skip = array() ): array {
+		$skip  = array_fill_keys( $skip, true );
+		$found = array_filter(
+			array_diff_key( $this->moved, $skip ),
+			static fn( Occurrence $occurrence ): bool => $occurrence->end >= $now
+		);
+
+		foreach ( $this->rules as $rule ) {
+			$next = $rule->next_occurrence( $now, $this->post_id, $this->status );
+
+			// Each step passes one occurrence, and few are moved or skipped.
+			while ( $next && $this->is_passed( $next, $skip ) ) {
+				$next = $rule->next_occurrence( $next->end->modify( '+1 second' ), $this->post_id, $this->status );
+			}
+
+			$found[] = $next;
+		}
+
+		return self::merge( array_filter( $found ) );
 	}
 
 	/**

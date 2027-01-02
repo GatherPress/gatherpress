@@ -60,14 +60,14 @@ describe( 'listsEachOccurrence', () => {
 	} );
 
 	it( 'lists each event once when the block shows repeating events once', () => {
-		expect( listsEachOccurrence( { gatherpress_event_query: 'upcoming', gatherpress_occurrences: 0 } ) ).toBe( false );
-		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_date_range: 'this_month', gatherpress_occurrences: false } ) ).toBe( false );
+		expect( listsEachOccurrence( { gatherpress_event_query: 'upcoming', gatherpress_event_per_occurrence: 0 } ) ).toBe( false );
+		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_date_range: 'this_month', gatherpress_event_per_occurrence: false } ) ).toBe( false );
 	} );
 
 	it( 'lists each occurrence whatever the filter when the block saves it as on, as the server does', () => {
-		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_occurrences: 1 } ) ).toBe( true );
-		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_occurrences: '1' } ) ).toBe( true );
-		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_occurrences: true } ) ).toBe( true );
+		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_event_per_occurrence: 1 } ) ).toBe( true );
+		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_event_per_occurrence: '1' } ) ).toBe( true );
+		expect( listsEachOccurrence( { gatherpress_event_query: 'all', gatherpress_event_per_occurrence: true } ) ).toBe( true );
 	} );
 } );
 
@@ -105,7 +105,7 @@ describe( 'buildEventOccurrencesArgs', () => {
 			exclude: [ 9, 12 ],
 			gatherpress_event_query: 'upcoming',
 			include_unfinished: 1,
-			gatherpress_occurrences: 1,
+			gatherpress_event_per_occurrence: 1,
 			_fields: 'id,type,class_list,gatherpress_occurrence',
 		} );
 	} );
@@ -126,9 +126,9 @@ describe( 'buildEventOccurrencesArgs', () => {
 	} );
 
 	it( 'asks for each event once where the site lists them once', () => {
-		expect( buildEventOccurrencesArgs( { gatherpress_event_query: 'all' }, null ) ).toHaveProperty( 'gatherpress_occurrences', 0 );
-		expect( buildEventOccurrencesArgs( { gatherpress_event_query: 'upcoming', gatherpress_occurrences: 0 }, null ) )
-			.toHaveProperty( 'gatherpress_occurrences', 0 );
+		expect( buildEventOccurrencesArgs( { gatherpress_event_query: 'all' }, null ) ).toHaveProperty( 'gatherpress_event_per_occurrence', 0 );
+		expect( buildEventOccurrencesArgs( { gatherpress_event_query: 'upcoming', gatherpress_event_per_occurrence: 0 }, null ) )
+			.toHaveProperty( 'gatherpress_event_per_occurrence', 0 );
 	} );
 
 	it( 'leaves out what the query does not set', () => {
@@ -137,7 +137,7 @@ describe( 'buildEventOccurrencesArgs', () => {
 			order: undefined,
 			orderby: undefined,
 			gatherpress_event_query: 'past',
-			gatherpress_occurrences: 1,
+			gatherpress_event_per_occurrence: 1,
 			_fields: 'id,type,class_list,gatherpress_occurrence',
 		} );
 	} );

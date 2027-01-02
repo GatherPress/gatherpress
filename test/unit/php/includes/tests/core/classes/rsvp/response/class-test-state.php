@@ -1,6 +1,6 @@
 <?php
 /**
- * Unit tests for GatherPress\Core\Rsvp\Response\State and Intent.
+ * Unit tests for GatherPress\Core\Rsvp\Response\State.
  *
  * @package GatherPress\Core\Rsvp\Response
  * @since 0.35.0
@@ -11,7 +11,6 @@ namespace GatherPress\Tests\Core\Rsvp\Response;
 use GatherPress\Core\Rsvp\Response\Data;
 use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Identity_Type;
-use GatherPress\Core\Rsvp\Response\Intent;
 use GatherPress\Core\Rsvp\Response\Provider\Email;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
@@ -72,24 +71,5 @@ class Test_State extends Base {
 	public function test_get_attendee_count_includes_guests(): void {
 		$this->assertSame( 1, $this->make_state( Status::ATTENDING )->get_attendee_count() );
 		$this->assertSame( 3, $this->make_state( Status::ATTENDING, 2 )->get_attendee_count() );
-	}
-
-	/**
-	 * Intent::attend produces an attending intent that keeps the state's
-	 * provider and remaining data fields.
-	 *
-	 * @covers \GatherPress\Core\Rsvp\Response\Intent::__construct
-	 * @covers \GatherPress\Core\Rsvp\Response\Intent::attend
-	 *
-	 * @return void
-	 */
-	public function test_intent_attend_promotes_state(): void {
-		$state  = $this->make_state( Status::WAITING_LIST, 2 );
-		$intent = Intent::attend( $state );
-
-		$this->assertSame( Status::ATTENDING, $intent->data->status );
-		$this->assertSame( 2, $intent->data->guests );
-		$this->assertSame( $state->provider, $intent->provider );
-		$this->assertSame( $state->data->identity, $intent->data->identity );
 	}
 }

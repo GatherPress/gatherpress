@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: Don't confirm an RSVP from the emailed link when its date is no longer on the schedule. The person sees a page that says so, with a link to the event.

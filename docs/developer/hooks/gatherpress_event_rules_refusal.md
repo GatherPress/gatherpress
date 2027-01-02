@@ -34,7 +34,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/repeat/class-rules.php:959](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L959)
+- [includes/core/classes/event/repeat/class-rules.php:1048](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/repeat/class-rules.php#L1048)
 ```php
 apply_filters( 'gatherpress_event_rules_refusal', $refusal, $post_id, $rows )
 ```

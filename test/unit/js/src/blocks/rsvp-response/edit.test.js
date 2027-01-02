@@ -61,7 +61,12 @@ jest.mock( '@wordpress/components', () => ( {
 	ToolbarButton: ( { text, onClick } ) => <button onClick={ onClick }>{ text }</button>,
 	ToolbarGroup: ( { children } ) => children,
 } ) );
-jest.mock( '@src/blocks/rsvp-response/rsvp-manager', () => ( { defaultStatus } ) => <p>Managing { defaultStatus }</p> );
+jest.mock( '@src/blocks/rsvp-response/rsvp-manager', () => ( { defaultStatus, onResponsesChange } ) => (
+	<>
+		<p>Managing { defaultStatus }</p>
+		<button onClick={ () => onResponsesChange( 'RSVPs after a change' ) }>Change</button>
+	</>
+) );
 jest.mock( '@src/components/PatternPicker', () => ( {
 	__esModule: true,
 	default: ( { patterns, onPick } ) => <button onClick={ () => onPick( patterns[ 0 ] ) }>Pick</button>,
@@ -253,6 +258,16 @@ describe( "The RSVP Response block's settings", () => {
 		mockState.editing = 'page';
 		await show( EVENT );
 		expect( screen.queryByRole( 'button', { name: 'Edit' } ) ).toBeNull();
+	} );
+
+	it( "show the attendee manager's changes in the preview", async () => {
+		await show( EVENT );
+
+		fireEvent.click( button( 'Edit' ) );
+		fireEvent.click( button( 'Change' ) );
+		fireEvent.click( button( 'Preview' ) );
+
+		expect( mockState.innerContext[ 'gatherpress/rsvpResponses' ] ).toBe( 'RSVPs after a change' );
 	} );
 } );
 

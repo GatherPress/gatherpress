@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+Recurring events: Pages that show an event with a long history of schedule changes load faster, because its repeat rules are read once instead of each time they're needed.

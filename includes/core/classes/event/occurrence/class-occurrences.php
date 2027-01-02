@@ -240,6 +240,41 @@ final class Occurrences {
 	}
 
 	/**
+	 * Whether the event repeats, or stopped, which put back its first occurrence after that had moved.
+	 *
+	 * @since TBD
+	 *
+	 * @return bool True when it does, or when the one occurrence it has left had dates of its own.
+	 */
+	public function has_moves_to_report(): bool {
+		$left = $this->rules() ? null : $this->primary();
+
+		return ! $left
+			|| isset( Move::of_occurrences( $left->series_post_id )[ strtolower( $left->recurrence_id ) ] );
+	}
+
+	/**
+	 * The occurrence a page shows, at the date the page shows it.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The occurrence's recurrence ID, from the URL.
+	 *
+	 * @return Occurrence|null The occurrence, or null if the event doesn't have it. A preview shows the date a draft
+	 *                         moves it to.
+	 */
+	public function shown( string $recurrence_id ): ?Occurrence {
+		$occurrence = $this->find( $recurrence_id );
+		$override   = $occurrence && is_preview()
+			? Overrides::get_instance()->find( $occurrence->series_post_id, $recurrence_id )
+			: null;
+		$draft      = $override ? Editor::get_instance()->shown( $override ) : null;
+		$dates      = $draft ? ( new Move( $draft ) )->own() : null;
+
+		return $occurrence && $dates ? $occurrence->moved_to( $dates ) : $occurrence;
+	}
+
+	/**
 	 * The occurrence that moved on its own from a local day.
 	 *
 	 * @since TBD
@@ -393,7 +428,7 @@ final class Occurrences {
 		 *
 		 * @return Occurrence|null The primary occurrence, or null if the event has none.
 		 */
-		$occurrence = apply_filters( 'gatherpress_event_primary_occurrence', $occurrence, $this->post_id() );
+		$occurrence = apply_filters( 'gatherpress_event_occurrence_primary', $occurrence, $this->post_id() );
 
 		return $occurrence instanceof Occurrence ? $occurrence : null;
 	}
@@ -411,6 +446,32 @@ final class Occurrences {
 		$active = $this->next_active( $from );
 
 		return $active ? $this->with_own_statuses( array( $active ) )[0] : null;
+	}
+
+	/**
+	 * The series' first occurrence, canceled or not, that starts after a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if none starts later, or the event doesn't repeat.
+	 */
+	public function next_start( DateTimeImmutable $moment ): ?Occurrence {
+		return $this->schedule()->next_start( $moment );
+	}
+
+	/**
+	 * The series' occurrence, canceled or not, that ends first among those that haven't ended by a moment.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $moment The moment.
+	 *
+	 * @return Occurrence|null The occurrence, or null if every one has ended, or the event doesn't repeat.
+	 */
+	public function next_end( DateTimeImmutable $moment ): ?Occurrence {
+		return $this->schedule()->next_end( $moment );
 	}
 
 	/**

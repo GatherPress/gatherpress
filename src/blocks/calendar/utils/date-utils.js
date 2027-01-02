@@ -6,7 +6,7 @@
 
 import { date as formatSiteDate, gmdateI18n } from '@wordpress/date';
 import { _x, sprintf } from '@wordpress/i18n';
-import { isWeekendDay } from './calendar-utils';
+import { isWeekendDay, maxViewUnits } from './calendar-utils';
 import { getDatetimeSeparator } from './source-utils';
 
 /**
@@ -115,6 +115,7 @@ export function calculatePostSpanUnits(
 		return 1;
 	}
 
+	const limits = maxViewUnits();
 	const [ sY, sM, sD ] = startDateStr.split( '-' ).map( Number );
 	const [ eY, eM, eD ] = endDateStr.split( '-' ).map( Number );
 	const startObj = new Date( sY, sM - 1, sD, 12, 0, 0 );
@@ -125,7 +126,7 @@ export function calculatePostSpanUnits(
 			1,
 			Math.round( ( endObj - startObj ) / ( 1000 * 60 * 60 * 24 ) ) + 1,
 		);
-		return Math.min( 7, daysDiff );
+		return Math.min( limits.day, daysDiff );
 	}
 
 	if ( 'week' === viewType ) {
@@ -145,7 +146,7 @@ export function calculatePostSpanUnits(
 				( rawWeekEnd - rawWeekStart ) / ( 1000 * 60 * 60 * 24 * 7 ),
 			) + 1,
 		);
-		return Math.min( 5, weeksDiff );
+		return Math.min( limits.week, weeksDiff );
 	}
 
 	const monthsDiff =
@@ -153,7 +154,7 @@ export function calculatePostSpanUnits(
 		( endObj.getMonth() - startObj.getMonth() ) +
 		1;
 
-	return Math.max( 1, Math.min( 12, monthsDiff ) );
+	return Math.max( 1, Math.min( limits.month, monthsDiff ) );
 }
 
 /**

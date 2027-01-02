@@ -348,7 +348,7 @@ final class Rsvp {
 			return Setup::get_instance()->get_window_markup( $window );
 		}
 
-		return $this->mark_disabled_buttons( Window_Date::fill( do_blocks( $blocks ), $window ) );
+		return $this->mark_disabled_buttons( ( new Window_Date( $window ) )->fill( do_blocks( $blocks ) ) );
 	}
 
 	/**
@@ -689,7 +689,7 @@ final class Rsvp {
 	 * Builds the hidden form the RSVP block posts to the RSVP REST endpoint.
 	 *
 	 * The endpoint redirects back to the block's id, with the modal and any
-	 * dropdown closed. A logged-in visitor sends the REST nonce; a magic-link
+	 * dropdown closed. A logged-in viewer sends the REST nonce; a magic-link
 	 * session is authorized by its cookie, as it is with JavaScript.
 	 *
 	 * @since 0.37.0

@@ -39,7 +39,7 @@ class Test_Occurrences extends Base {
 	public function tear_down(): void {
 		remove_all_filters( 'gatherpress_event_occurrences' );
 		remove_all_filters( 'gatherpress_event_occurrence_by_recurrence_id' );
-		remove_all_filters( 'gatherpress_event_primary_occurrence' );
+		remove_all_filters( 'gatherpress_event_occurrence_primary' );
 
 		parent::tear_down();
 	}
@@ -477,7 +477,7 @@ class Test_Occurrences extends Base {
 		$this->move( $post_id, '20990112T190000', '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
 		$this->assertSame(
 			'20990113T190000',
-			Permalink::key( $post_id, '20990112T190000' ),
+			( new Permalink( new Event( $post_id ) ) )->key( '20990112T190000' ),
 			'The URL key differs from the recurrence ID.'
 		);
 
@@ -561,7 +561,7 @@ class Test_Occurrences extends Base {
 		);
 
 		add_filter(
-			'gatherpress_event_primary_occurrence',
+			'gatherpress_event_occurrence_primary',
 			static function () use ( $next ): Occurrence {
 				return $next;
 			}
@@ -569,8 +569,8 @@ class Test_Occurrences extends Base {
 
 		$this->assertSame( $next, $this->occurrences( $post_id )->primary() );
 
-		remove_all_filters( 'gatherpress_event_primary_occurrence' );
-		add_filter( 'gatherpress_event_primary_occurrence', '__return_false' );
+		remove_all_filters( 'gatherpress_event_occurrence_primary' );
+		add_filter( 'gatherpress_event_occurrence_primary', '__return_false' );
 
 		$this->assertNull( $this->occurrences( $post_id )->primary() );
 	}

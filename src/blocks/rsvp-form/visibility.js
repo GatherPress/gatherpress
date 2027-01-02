@@ -1,17 +1,23 @@
 /**
+ * Internal dependencies
+ */
+import { getConfig } from '../../helpers/config';
+
+/**
  * The rule for each state of an event that takes no RSVPs, though it hasn't passed.
  *
- * Keep the same as Visibility::NO_RSVP_RULES in PHP.
+ * The server sends them from `Visibility::NO_RSVP_RULES`.
  *
  * @since TBD
  *
- * @type {Object<string, string>}
+ * @return {Object<string, string>} The rules, by state.
  */
-export const NO_RSVP_RULES = {
-	canceled: 'whenCanceled',
-	not_open_yet: 'whenNotOpenYet',
-	closed: 'whenClosed',
-};
+export const noRsvpRules = () =>
+	getConfig( 'noRsvpRules', {
+		canceled: 'whenCanceled',
+		not_open_yet: 'whenNotOpenYet',
+		closed: 'whenClosed',
+	} );
 
 /**
  * Whether a block is only for an event that takes no RSVPs.
@@ -23,7 +29,7 @@ export const NO_RSVP_RULES = {
  * @return {boolean} True if one of those states shows it.
  */
 export const isNotice = ( visibility ) =>
-	Object.values( NO_RSVP_RULES ).some( ( rule ) => 'show' === visibility[ rule ] );
+	Object.values( noRsvpRules() ).some( ( rule ) => 'show' === visibility[ rule ] );
 
 /**
  * Determines if a block should be hidden based on visibility rules and form state.
@@ -58,7 +64,7 @@ export const isNotice = ( visibility ) =>
  * @param {string} visibility.whenCanceled   Show/hide when event is canceled ('show'|'hide'|'').
  * @param {string} visibility.whenNotOpenYet Show/hide before the event opens for RSVPs ('show'|'hide'|'').
  * @param {string} visibility.whenClosed     Show/hide once the event closes for RSVPs ('show'|'hide'|'').
- * @param {string} formState                 Current form state ('default', 'success', 'past' or a key of NO_RSVP_RULES).
+ * @param {string} formState                 Current form state ('default', 'success', 'past' or a key of noRsvpRules()).
  *
  * @return {boolean} True if block should be hidden, false if it should be shown.
  */
@@ -68,8 +74,10 @@ export const shouldHideBlock = ( visibility, formState ) => {
 	const isPast = 'past' === formState;
 	const isSuccess = 'success' === formState;
 
-	if ( NO_RSVP_RULES[ formState ] ) {
-		const rule = visibility[ NO_RSVP_RULES[ formState ] ];
+	const noRsvpRule = noRsvpRules()[ formState ];
+
+	if ( noRsvpRule ) {
+		const rule = visibility[ noRsvpRule ];
 
 		if ( rule ) {
 			return 'show' !== rule;

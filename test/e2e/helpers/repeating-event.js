@@ -38,12 +38,13 @@ function scheduleDay( offset ) {
  * @param {number}   options.capacity The attendee limit, or 0 for none.
  * @param {string}   options.content  The event's block markup.
  * @param {number}   options.first    The first occurrence's day, as `scheduleDay()` takes it. With -42 it has passed.
+ * @param {Object}   options.dates    The first occurrence's local `start` and `end`, in place of its day.
  *
  * @return {Promise<number>} The event's post ID.
  */
 async function createRepeatingEvent(
 	requestUtils,
-	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT, first = 0 },
+	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT, first = 0, dates = null },
 ) {
 	const { iso } = scheduleDay( first );
 	const { id } = await requestUtils.rest( {
@@ -55,8 +56,8 @@ async function createRepeatingEvent(
 			content,
 			meta: {
 				gatherpress_datetime: JSON.stringify( {
-					dateTimeStart: `${ iso } 19:00:00`,
-					dateTimeEnd: `${ iso } 20:00:00`,
+					dateTimeStart: dates?.start ?? `${ iso } 19:00:00`,
+					dateTimeEnd: dates?.end ?? `${ iso } 20:00:00`,
 					timezone: 'America/New_York',
 				} ),
 				gatherpress_capacity: capacity,

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Checking whether the index of repeating events' dates is ready no longer adds a database query to every page view.

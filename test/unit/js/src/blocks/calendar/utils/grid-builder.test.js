@@ -9,7 +9,7 @@ import {
 	it,
 	jest,
 } from '@jest/globals';
-import { getSettings, setSettings } from '@wordpress/date';
+import { date as formatSiteDate, getSettings, setSettings } from '@wordpress/date';
 
 /**
  * Internal dependencies.
@@ -30,6 +30,7 @@ import {
 	resolvePostDateSpan,
 	toHour,
 } from '@src/blocks/calendar/utils/grid-builder';
+import { printConfig } from '../../../../print-config';
 
 // The post types that support gatherpress-event-date.
 const EVENT_TYPES = [ 'gatherpress_event' ];
@@ -427,6 +428,24 @@ describe( 'resolvePostDateSpan', () => {
 			isAllDay: false,
 		} );
 		expect( span.startObj ).toEqual( new Date( 2026, 9, 16, 12, 0, 0 ) );
+	} );
+
+	it( 'places no more days of an event than the server does', () => {
+		const long = event( 1, '2026-01-01 10:00:00', '2028-01-01 10:00:00' );
+
+		expect( resolvePostDateSpan( long, null, EVENT_TYPES ).shownDays ).toBe( 366 );
+
+		printConfig( { calendarMaxEventDays: 3 } );
+		expect( resolvePostDateSpan( long, null, EVENT_TYPES ).shownDays ).toBe( 3 );
+	} );
+
+	it( 'names a day as the server does', () => {
+		const sunday = new Date( 2026, 9, 18, 12, 0, 0 );
+
+		expect( createDayEntry( sunday, {}, '2026-10-18' ).weekday ).toBe( 'sunday' );
+
+		printConfig( { calendarWeekdays: [ 'first' ] } );
+		expect( createDayEntry( sunday, {}, '2026-10-18' ).weekday ).toBe( 'first' );
 	} );
 
 	it( 'ignores an end date before the start date', () => {
@@ -910,6 +929,29 @@ describe( 'buildConsecutiveDays', () => {
 			'2026-11-01',
 		] );
 		expect( monthEnd[ 1 ].posts ).toEqual( [ { id: 1 } ] );
+	} );
+} );
+
+describe( 'today, in a site a day away from the machine', () => {
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it.each( [
+		[ 'a month', () => buildWeeks( 2026, 10, 0, 31 ) ],
+		[ 'weeks', () => buildConsecutiveWeeks( new Date( 2026, 9, 11 ), 2 ) ],
+		[ 'days', () => buildConsecutiveDays( new Date( 2026, 9, 14 ), 3 ) ],
+	] )( "is the site's day in %s", ( name, build ) => {
+		setSiteFarFromMachine();
+		jest.useFakeTimers();
+		// Noon on the machine, which 13 hours either way puts on another day.
+		jest.setSystemTime( new Date( 2026, 9, 15, 12 ) );
+
+		const siteToday = formatSiteDate( 'Y-m-d', new Date() );
+		const marked = build().flat().filter( ( { isToday } ) => isToday );
+
+		expect( siteToday ).not.toBe( '2026-10-15' );
+		expect( marked.map( ( { date } ) => date ) ).toEqual( [ siteToday ] );
 	} );
 } );
 

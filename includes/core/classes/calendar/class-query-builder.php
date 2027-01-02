@@ -16,6 +16,7 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
 use WP_Block;
 use WP_Post;
 use WP_Query;
@@ -171,6 +172,7 @@ final class Query_Builder {
 	 * `query-date` when it has none.
 	 *
 	 * @since 0.37.3
+	 * @since TBD    Checks the date with `Validate::date()`.
 	 *
 	 * @param mixed $query_id The Query block's queryId, or null when it has none.
 	 *
@@ -179,11 +181,8 @@ final class Query_Builder {
 	public static function get_requested_date( $query_id ): string {
 		$date = Utility::get_http_input( INPUT_GET, self::get_url_key( $query_id, 'date' ) );
 
-		if ( ! preg_match( '/^(\d{4})-(\d{2})(?:-(\d{2}))?$/', $date, $parts ) ) {
-			return '';
-		}
-
-		return checkdate( (int) $parts[2], (int) ( $parts[3] ?? 1 ), (int) $parts[1] ) ? $date : '';
+		// A month is valid when its first day is.
+		return Validate::date( $date ) || Validate::date( $date . '-01' ) ? $date : '';
 	}
 
 	/**
@@ -297,8 +296,8 @@ final class Query_Builder {
 		$query_args = $this->get_args();
 
 		// The calendar pages by date range, so it needs no post count.
-		$query_args['no_found_rows']            = true;
-		$query_args[ Query::OCCURRENCES_PARAM ] = true;
+		$query_args['no_found_rows']               = true;
+		$query_args[ Query::PER_OCCURRENCE_PARAM ] = true;
 
 		// The query cache keeps only each row's ID, which would drop its date.
 		$query_args['cache_results'] = false;
