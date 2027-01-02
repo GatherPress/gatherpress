@@ -34,7 +34,7 @@ export const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ '
  *
  * @since TBD
  *
- * @param {Object} change The `gatherpress_logistics_change` REST field of the saved event.
+ * @param {Object} change The `gatherpress_event_change` REST field of the saved event.
  *
  * @return {string} What changed, and how many attendees the message reaches.
  */

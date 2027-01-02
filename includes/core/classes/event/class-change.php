@@ -76,7 +76,7 @@ final class Change {
 	 *
 	 * @var string
 	 */
-	const META_KEY = '_gatherpress_logistics_change';
+	const META_KEY = '_gatherpress_event_change';
 
 	/**
 	 * REST field that hands the change to the editor.
@@ -85,7 +85,7 @@ final class Change {
 	 *
 	 * @var string
 	 */
-	const REST_FIELD = 'gatherpress_logistics_change';
+	const REST_FIELD = 'gatherpress_event_change';
 
 	/**
 	 * The post meta keys `Event::save_datetimes()` writes the dates to.
@@ -327,7 +327,7 @@ final class Change {
 			 * @param string[] $keys    What changed since the last message: `datetime_start`,
 			 *                          `datetime_end`, `timezone`, `venue`, `status`.
 			 */
-			do_action( 'gatherpress_event_logistics_changed', $post_id, $keys );
+			do_action( 'gatherpress_event_changed', $post_id, $keys );
 
 			$this->maybe_send_automatically( $post_id, $keys );
 		}
@@ -509,7 +509,7 @@ final class Change {
 		// the message may describe the wrong change. Let them read the new one.
 		if ( null !== $change && null !== $token && ! hash_equals( self::token( $meta ), $token ) ) {
 			return new WP_Error(
-				'gatherpress_logistics_change_updated',
+				'gatherpress_event_change_outdated',
 				__( 'The event changed again since this message was written. Reload, then send again.', 'gatherpress' ),
 				array( 'status' => 409 )
 			);
@@ -519,7 +519,7 @@ final class Change {
 		// its attendees, nothing may skip the opt-in. Fail closed.
 		if ( null === $change || ! $this->is_eligible( $post_id ) ) {
 			return new WP_Error(
-				'gatherpress_no_logistics_change',
+				'gatherpress_event_change_missing',
 				__( 'There is no change to tell attendees about. Save a change to the event first.', 'gatherpress' ),
 				array( 'status' => 409 )
 			);
@@ -546,7 +546,7 @@ final class Change {
 		 *                                                                                  occurrence's override.
 		 */
 		$send = (array) apply_filters(
-			'gatherpress_event_logistics_change_recipients',
+			'gatherpress_event_change_recipients',
 			$send,
 			$change->keys,
 			$post_id
@@ -790,7 +790,7 @@ final class Change {
 		 *                          a status change that does not count by default.
 		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
-		$keys = (array) apply_filters( 'gatherpress_event_logistics_change_fields', $keys, $found, $post_id );
+		$keys = (array) apply_filters( 'gatherpress_event_change_fields', $keys, $found, $post_id );
 		$keys = array_values( array_intersect( $found, $keys ) );
 
 		// Every value that counts is back to what attendees were last told.
@@ -804,7 +804,7 @@ final class Change {
 		 * Filters whether the editor offers to tell attendees about a change.
 		 *
 		 * Return false to keep the notice off, for example on a site that sends
-		 * the message itself through `gatherpress_event_logistics_change_send`.
+		 * the message itself through `gatherpress_event_change_send`.
 		 *
 		 * @since TBD
 		 *
@@ -812,7 +812,7 @@ final class Change {
 		 * @param string[] $keys        What changed.
 		 * @param int      $post_id     The event post ID, or an occurrence's override, a child of the event.
 		 */
-		$show_notice = (bool) apply_filters( 'gatherpress_event_logistics_change_show_notice', true, $keys, $post_id );
+		$show_notice = (bool) apply_filters( 'gatherpress_event_change_show_notice', true, $keys, $post_id );
 
 		$change = new Stored_Change( $keys, $before, $after, $show_notice );
 
@@ -895,7 +895,7 @@ final class Change {
 		 * @param string[] $keys    What changed.
 		 * @param int      $post_id The event post ID, or an occurrence's override, a child of the event.
 		 */
-		return (bool) apply_filters( 'gatherpress_event_logistics_change_send', false, $keys, $post_id );
+		return (bool) apply_filters( 'gatherpress_event_change_send', false, $keys, $post_id );
 	}
 
 	/**
