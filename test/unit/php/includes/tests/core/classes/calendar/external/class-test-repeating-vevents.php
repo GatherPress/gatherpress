@@ -14,6 +14,7 @@ use GatherPress\Core\Calendar\External\Rule_Vevent;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
@@ -580,6 +581,85 @@ class Test_Repeating_Vevents extends Base {
 	}
 
 	/**
+	 * An imported rule in another timezone keeps its occurrences, and so do the rules that share theirs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::is_same_moment
+	 *
+	 * @return void
+	 */
+	public function test_shared_occurrence_beside_another_timezone(): void {
+		$ends   = array( 'ends_on' => '2030-01-14' );
+		$series = $this->series( $ends, $ends );
+		$berlin = array_merge(
+			get_post_meta( $series, 'gatherpress_rule', false )[0],
+			array( 'timezone' => 'Europe/Berlin' )
+		);
+
+		// Saving rules refuses this, and an import doesn't.
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		$this->assertIsInt( add_post_meta( $series, 'gatherpress_rule', $berlin ) );
+
+		// 7:00 pm in Berlin is first.
+		$this->assertSame(
+			array(
+				array( 'DTSTART;TZID=Europe/Berlin:20300107T190000' ),
+				array( 'DTSTART;TZID=America/New_York:20300107T190000' ),
+				array(
+					'DTSTART;TZID=America/New_York:20300107T190000',
+					'EXDATE;TZID=America/New_York:20300107T190000,20300114T190000',
+				),
+			),
+			$this->vevents( $series, array( 'DTSTART', 'EXDATE', 'RECURRENCE-ID' ) )
+		);
+
+		$rules = ( new Event( $series ) )->rules()->all();
+
+		foreach ( array(
+			1 => true,
+			2 => false,
+		) as $index => $expected ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method(
+					new Repeating_Vevents( new External( $series ) ),
+					'is_same_moment',
+					array( '20300107T190000', $rules[0], $rules[ $index ] )
+				)
+			);
+		}
+	}
+
+	/**
+	 * Two rules with different times share the occurrence that a clock change puts together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_a_clock_change_makes_shared(): void {
+		// Clocks in New York skip from 2:00 to 3:00 am on March 10, 2030.
+		$row    = array(
+			'starts_on' => '2030-03-03',
+			'ends_on'   => '2030-03-17',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+		);
+		$series = $this->series(
+			array( 'times' => array( '02:30' ) ) + $row,
+			array( 'times' => array( '03:30' ) ) + $row
+		);
+
+		$this->assertSame(
+			array( array(), array( 'EXDATE;TZID=America/New_York:20300310T033000' ) ),
+			$this->vevents( $series, array( 'EXDATE', 'RECURRENCE-ID' ) )
+		);
+	}
+
+	/**
 	 * Rules are compared for more dates than one read gives, and only where both run and name the same moment.
 	 *
 	 * @since TBD
@@ -618,6 +698,14 @@ class Test_Repeating_Vevents extends Base {
 		$this->assertCount( 1461, $four_years );
 		$this->assertCount( 1461, array_unique( $four_years ) );
 		$this->assertSame( '20231231t190000', end( $four_years ) );
+
+		// Without an end, as far ahead as the occurrence index goes.
+		$endless = $ids( array(), array() );
+
+		$this->assertGreaterThan(
+			Index::get_instance()->horizon()->modify( '-3 days' )->format( 'Ymd\THis' ),
+			strtoupper( end( $endless ) )
+		);
 
 		// As after a schedule change.
 		$this->assertSame(

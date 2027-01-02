@@ -190,7 +190,12 @@ final class Repeating_Vevents {
 			foreach ( $this->entries as $index => $entry ) {
 				$instance = $entry->instance( $recurrence_id );
 
-				if ( null === $instance ) {
+				// A rule in another timezone can give the recurrence ID to another moment, which isn't the shared one.
+				if (
+					null === $instance
+					|| ( ! isset( $changed[ $slug ] )
+						&& ! self::is_same_moment( $recurrence_id, $entry->rule, $shared[ $slug ] ) )
+				) {
 					continue;
 				}
 
@@ -278,6 +283,23 @@ final class Repeating_Vevents {
 		}
 
 		return $ids;
+	}
+
+	/**
+	 * Whether a recurrence ID names the same moment in two rules' timezones.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The recurrence ID.
+	 * @param Rule   $rule          A rule.
+	 * @param Rule   $other         Another rule.
+	 *
+	 * @return bool True when it does.
+	 */
+	private static function is_same_moment( string $recurrence_id, Rule $rule, Rule $other ): bool {
+		$start = new DateTimeImmutable( $recurrence_id, $rule->timezone );
+
+		return $start->getTimestamp() === ( new DateTimeImmutable( $recurrence_id, $other->timezone ) )->getTimestamp();
 	}
 
 	/**
