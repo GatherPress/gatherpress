@@ -20,6 +20,7 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
@@ -360,7 +361,10 @@ class Test_Pages extends Base {
 	}
 
 	/**
-	 * Saved rules without the occurrence rule, as after an update, are deleted so WordPress rebuilds them.
+	 * Each occurrence rule is tracked, so `Rewrite_Rules` rebuilds the saved rules when one changes.
+	 *
+	 * Saved rules that differ from them are left alone, as another plugin may have renamed the rules before
+	 * they were saved (#3216).
 	 *
 	 * @since TBD
 	 *
@@ -369,30 +373,32 @@ class Test_Pages extends Base {
 	 *
 	 * @return void
 	 */
-	public function test_stale_rules_are_rebuilt(): void {
-		global $wp_rewrite;
-
+	public function test_rules_are_tracked(): void {
 		$this->set_permalink_structure( '/%postname%/' );
 
-		$instance = Occurrence_Pages::get_instance();
-		$regex    = get_post_type_object( Event::POST_TYPE )->rewrite['slug']
+		$tracker = Rewrite_Rules::get_instance();
+		$regex   = get_post_type_object( Event::POST_TYPE )->rewrite['slug']
 			. '/([^/]+)/(\d{8}(?:T\d{6})?)(?:/([0-9]+))?/?$';
 
-		$instance->add_rewrite_rules();
-		$wp_rewrite->flush_rules( false );
-		$instance->add_rewrite_rules();
+		try {
+			Utility::set_and_get_hidden_property( $tracker, 'rules', array() );
+			update_option( 'rewrite_rules', array( 'saved' => 'rules' ) );
+			Occurrence_Pages::get_instance()->add_rewrite_rules();
 
-		$this->assertArrayHasKey( $regex, get_option( 'rewrite_rules' ), 'Saved rules with the occurrence rule stay.' );
-
-		$saved = get_option( 'rewrite_rules' );
-
-		unset( $saved[ $regex ] );
-		update_option( 'rewrite_rules', $saved );
-		$instance->add_rewrite_rules();
-
-		$this->assertFalse( get_option( 'rewrite_rules' ), 'Saved rules without it are deleted.' );
-
-		$this->set_permalink_structure( '' );
+			$this->assertSame(
+				'index.php?post_type=gatherpress_event&name=$matches[1]'
+					. '&gatherpress_occurrence=$matches[2]&page=$matches[3]',
+				Utility::get_hidden_property( $tracker, 'rules' )[ $regex ] ?? null,
+				'The occurrence rule is tracked.'
+			);
+			$this->assertSame(
+				array( 'saved' => 'rules' ),
+				get_option( 'rewrite_rules' ),
+				'Saved rules without it are left alone.'
+			);
+		} finally {
+			$this->set_permalink_structure( '' );
+		}
 	}
 
 	/**

@@ -9,9 +9,11 @@
 namespace GatherPress\Tests;
 
 use GatherPress\Core\Mailer;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Token;
 use PMC\Unit_Test\Base as PMC_Base;
+use PMC\Unit_Test\Utility;
 use ReflectionException;
 use ReflectionMethod;
 
@@ -19,6 +21,41 @@ use ReflectionMethod;
  * Define as abstract class to prevent test suite from scanning for test methods.
  */
 abstract class Base extends PMC_Base {
+
+	/**
+	 * The rules `Rewrite_Rules` had tracked before the test, put back afterwards.
+	 *
+	 * @since TBD
+	 *
+	 * @var array<string, string>
+	 */
+	private array $tracked_rewrite_rules = array();
+
+	/**
+	 * Saves the rewrite rules GatherPress has tracked, as WordPress doesn't reset the singleton between tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->tracked_rewrite_rules = Utility::get_hidden_property( Rewrite_Rules::get_instance(), 'rules' );
+	}
+
+	/**
+	 * Puts back the rewrite rules GatherPress had tracked, so rules a test adds don't reach later tests.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_property( Rewrite_Rules::get_instance(), 'rules', $this->tracked_rewrite_rules );
+
+		parent::tear_down();
+	}
 
 	/**
 	 * Asserts hooks are registered correctly and counts them.

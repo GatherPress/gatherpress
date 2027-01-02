@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Rewrite_Rules;
 use WP_Post_Type;
 
 /**
@@ -167,7 +168,7 @@ final class Post_Type_Single extends Endpoint {
 		);
 
 		add_rewrite_rule( $regex, $query, 'top' );
-		self::maybe_flush_rewrite_rules( $regex, $query );
+		Rewrite_Rules::get_instance()->track( $regex, $query );
 	}
 
 	/**

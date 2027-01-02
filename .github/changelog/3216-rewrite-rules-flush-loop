@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+GatherPress no longer deletes and rebuilds the saved rewrite rules on every page load when another plugin changes its rules before they are saved, such as by adding a language prefix. The rules are rebuilt only when GatherPress's own rules change.

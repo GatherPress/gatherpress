@@ -12,6 +12,7 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Scheduler;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Network;
 use GatherPress\Core\Uninstall\Options;
@@ -207,6 +208,25 @@ class Test_Options extends Base {
 			get_option( Scheduler::OPTION_NAME ),
 			'The tracked upcoming event IDs are removed.'
 		);
+	}
+
+	/**
+	 * The hash of the rules the saved rewrite rules were built with goes with the rest of the options.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::uninstall_site
+	 *
+	 * @return void
+	 */
+	public function test_removes_the_rewrite_rules_hash(): void {
+		$this->arm_uninstall( Preferences::TASK_OPTIONS );
+
+		update_option( Rewrite_Rules::HASH_OPTION, 'hash', true );
+
+		( new Options() )->run();
+
+		$this->assertFalse( get_option( Rewrite_Rules::HASH_OPTION ), 'The rewrite rules hash is removed.' );
 	}
 
 	/**

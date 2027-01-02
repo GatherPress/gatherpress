@@ -102,6 +102,7 @@ final class Setup {
 		Mailer::get_instance();
 		Notices_Setup::get_instance();
 		Plugin_Row::get_instance();
+		Rewrite_Rules::get_instance();
 		Rsvp\Setup::get_instance();
 		Settings::get_instance();
 		Site_Health::get_instance();

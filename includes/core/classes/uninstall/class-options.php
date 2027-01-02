@@ -15,6 +15,7 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Scheduler;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Settings\Network;
 
@@ -59,7 +60,7 @@ final class Options extends Base {
 	 * Remove the per-site options.
 	 *
 	 * @since 0.36.0
-	 * @since TBD    Removes the occurrence index's options.
+	 * @since TBD    Removes the occurrence index's options and the rewrite rules hash.
 	 *
 	 * @return void
 	 */
@@ -74,6 +75,7 @@ final class Options extends Base {
 		delete_option( Occurrence_Index::BUILD_OPTION );
 		delete_option( Occurrence_Index::EXTEND_OPTION );
 		Index_Retries::clear();
+		delete_option( Rewrite_Rules::HASH_OPTION );
 	}
 
 	/**
