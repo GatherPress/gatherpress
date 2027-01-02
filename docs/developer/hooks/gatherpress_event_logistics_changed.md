@@ -1,7 +1,7 @@
 # gatherpress_event_logistics_changed
 
 
-Fires after a save changes the date, venue, or status of a published event.
+Fires after a save changes the date, venue, or status of a published or private event.
 
 Fires once per request, for saves through the editor, the REST API,
 WP-CLI, or code. A site can use it for its own rules, for example to
