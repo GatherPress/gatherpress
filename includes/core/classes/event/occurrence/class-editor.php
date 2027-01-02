@@ -224,7 +224,8 @@ final class Editor {
 	 * Add **Edit Occurrence** to the admin bar on an occurrence's page.
 	 *
 	 * Hooked to `admin_bar_menu`. Only on the page of one occurrence, not on the
-	 * event's plain URL, which stands for the series.
+	 * event's plain URL, which stands for the series. Not once the event stops
+	 * repeating either, since a change to its one occurrence would show nowhere.
 	 *
 	 * @since TBD
 	 *
@@ -236,7 +237,11 @@ final class Editor {
 		$post       = is_singular() && '' !== (string) get_query_var( Pages::QUERY_VAR ) ? get_queried_object() : null;
 		$occurrence = $post instanceof WP_Post ? Current::from_post( $post ) : null;
 
-		if ( ! $post instanceof WP_Post || null === $occurrence || ! current_user_can( 'edit_post', $post->ID ) ) {
+		if ( ! $post instanceof WP_Post
+			|| null === $occurrence
+			|| ! Overrides::repeats( $post->ID )
+			|| ! current_user_can( 'edit_post', $post->ID )
+		) {
 			return;
 		}
 

@@ -1391,6 +1391,66 @@ test.describe( 'Recurring events', () => {
 		await expect( entries ).toContainText( label( 0 ) );
 	} );
 
+	test( 'an event that stops repeating shows its own title in a list, not one its first occurrence had (#3203)', async ( { page, browser } ) => {
+		await seed();
+
+		const kickoff = `Kickoff night ${ Date.now() }`;
+		const query = {
+			queryId: 1,
+			namespace: 'gatherpress-event-query',
+			query: {
+				perPage: 1,
+				postType: 'gatherpress_event',
+				gatherpress_event_query: 'upcoming',
+				include_unfinished: 1,
+				order: 'asc',
+				orderBy: 'datetime',
+				inherit: false,
+				search: event.title,
+			},
+		};
+
+		pageId = await createPage(
+			`<!-- wp:query ${ JSON.stringify( query ) } --><div class="wp-block-query"><!-- wp:post-template -->
+<!-- wp:post-title {"isLink":true} /-->
+<!-- /wp:post-template --></div><!-- /wp:query -->`,
+		);
+
+		await openOccurrence( page, event.eventId, label( 0 ) );
+		await page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.getByRole( 'textbox', { name: 'Add title' } )
+			.fill( kickoff );
+		await publish( page );
+
+		const visitor = await view( browser, `/?page_id=${ pageId }` );
+		const entry = visitor.locator( '.wp-block-post-template > li' );
+
+		await expect( entry ).toHaveText( kickoff );
+
+		const editOccurrence = page.locator( '#wpadminbar' ).getByRole( 'menuitem', { name: 'Edit Occurrence' } );
+
+		await page.goto( occurrenceUrl( 0 ) );
+		await expect( editOccurrence ).toBeVisible();
+
+		await requestUtils.rest( {
+			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
+			method: 'POST',
+			data: { gatherpress_repeat: { pattern: null } },
+		} );
+
+		// The organizer edits the event itself, since a change to its one occurrence would show nowhere.
+		await page.goto( occurrenceUrl( 0 ) );
+		await expect( page.locator( '#wp-admin-bar-edit' ) ).toBeVisible();
+		await expect( editOccurrence ).toHaveCount( 0 );
+
+		await visitor.reload();
+		await expect( entry ).toHaveText( event.title );
+
+		await entry.getByRole( 'link' ).click();
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( event.title );
+	} );
+
 	test( "a series under way stays in an upcoming list when another event's dates can't be stored (#3189)", async ( { browser } ) => {
 		await seed( [], { first: -42 } );
 		other = await seedEvent( requestUtils, 'Chess club', [], { content, first: -42 } );

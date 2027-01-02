@@ -80,6 +80,23 @@ final class Status {
 	}
 
 	/**
+	 * The statuses an event's occurrences show in place of its own.
+	 *
+	 * None for an event that stopped repeating, whose overrides are only kept.
+	 * `of_occurrences()` still has theirs, which tell what an occurrence was
+	 * before the schedule changed.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return array<string, string> Each occurrence's status slug, by its recurrence ID in lowercase.
+	 */
+	public static function shown_by_occurrences( int $post_id ): array {
+		return Overrides::repeats( $post_id ) ? self::of_occurrences( $post_id ) : array();
+	}
+
+	/**
 	 * The status of a series itself, whichever of its occurrences is being shown.
 	 *
 	 * @since TBD

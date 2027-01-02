@@ -213,7 +213,7 @@ final class Calendar_Query {
 		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
 		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
 		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
-		$statuses    = Occurrence_Status::of_occurrences( $post->ID );
+		$statuses    = Occurrence_Status::shown_by_occurrences( $post->ID );
 		$rows        = array();
 		$filter      = $this->venue_filters[ $request ] ?? null;
 

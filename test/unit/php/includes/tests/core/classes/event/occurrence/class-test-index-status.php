@@ -294,6 +294,49 @@ class Test_Index_Status extends Base {
 	}
 
 	/**
+	 * An event that stopped repeating has its own status in its row, not the one its first occurrence had.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::write
+	 * @covers \GatherPress\Core\Event\Occurrence\Status::shown_by_occurrences
+	 *
+	 * @return void
+	 */
+	public function test_row_of_an_event_that_stopped_repeating(): void {
+		add_filter( 'gatherpress_event_occurrence_index_horizon', array( $this, 'one_month' ) );
+
+		$series = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$rules  = array(
+			array(
+				'starts_on' => gmdate( 'Y-m-d', strtotime( '+2 days' ) ),
+				'rrule'     => 'FREQ=WEEKLY',
+				'times'     => array( '12:00' ),
+				'timezone'  => 'UTC',
+				'duration'  => 60,
+			),
+		);
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( $rules ) );
+
+		$first = (string) array_key_first( $this->statuses( $series ) );
+
+		$this->override( $series, $first, 'canceled' );
+		$this->assertSame( 'canceled', $this->statuses( $series )[ $first ] );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( array() ) );
+		Occurrence_Index::get_instance()->rebuild( $series );
+		$this->assertSame( array( $first => 'scheduled' ), $this->statuses( $series ), 'Its own status.' );
+
+		( new Event_Status( $series ) )->set( 'postponed' );
+		$this->assertSame( array( $first => 'postponed' ), $this->statuses( $series ), 'Its new status.' );
+
+		$this->assertTrue( ( new Event( $series ) )->rules()->replace( $rules ) );
+		Occurrence_Index::get_instance()->rebuild( $series );
+		$this->assertSame( 'canceled', $this->statuses( $series )[ $first ], 'Once it repeats again.' );
+	}
+
+	/**
 	 * Changes that can't affect a status leave the rows alone.
 	 *
 	 * @since TBD

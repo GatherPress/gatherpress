@@ -89,6 +89,8 @@ Only what you change is saved for the occurrence. Anything you leave as it is ke
 
 To go back to the event's details, open the occurrence and, in the **Occurrence** panel, click **Use the details of the event**. If you removed only the featured image, click **Use the featured image of the event** under it to bring the event's back, then save. To change every occurrence, click **Edit all occurrences**.
 
+If you stop an event from repeating, its page and lists show the event's own details, and **Edit Occurrence** is no longer offered. Changes you made to single occurrences are kept, and show again if the event repeats again.
+
 An occurrence with no venue of its own shows the venue of its schedule, or the event's when the schedule has none, so removing an occurrence's venue brings that one back. In the same way, removing all of its topics brings back the event's. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
 
 An occurrence's own venue and topics show on its page, in lists and in the calendar. The map of an event list has the occurrence at its own venue too. Venue and topic pages, and filtering events by venue or topic, still list the occurrence under the event's topics, and under the venue of its schedule or of the event.
