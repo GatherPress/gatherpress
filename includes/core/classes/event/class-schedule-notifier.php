@@ -1181,7 +1181,7 @@ final class Schedule_Notifier {
 				),
 				'rsvp_button_label'   => null === $single
 					? __( 'View the event', 'gatherpress' )
-					: __( 'View or change your RSVP', 'gatherpress' ),
+					: Email::strings( $post_id )['change_rsvp_button'],
 			)
 		);
 	}
