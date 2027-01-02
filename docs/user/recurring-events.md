@@ -51,7 +51,7 @@ RSVPs move or are canceled when you save. When there are a lot of them, or the s
 
 If some RSVPs can't be moved or canceled, such as when the database has a problem, the schedule is still saved, and a notice at the top of the editor says how many are left. They stay with the removed occurrence, and their attendees aren't told that they moved or were canceled. Click **Try again** to finish. The notice is there again whenever you open the event, until none are left or their dates have passed, and the next change to the schedule tries them again too. The notice also says when RSVPs were moved or canceled but the emails about them couldn't be sent, and **Try again** sends those.
 
-RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. Someone who then opens the link in their confirmation email is told that the date is no longer on the schedule, and their RSVP isn't confirmed. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
+RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. Someone who then opens the link in their confirmation email is told that the date is no longer on the schedule, and their RSVP isn't confirmed. You can still approve one on the **RSVPs** admin screen, where its occurrence is marked "(removed)". Approving it doesn't bring the occurrence back or email the person, but their RSVP counts if the occurrence returns to the schedule. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
 
 ## Rename a recurring event
 
@@ -121,7 +121,7 @@ An occurrence has the event's status until you give it its own, such as **Cancel
 
 Each status works as it does for an event that doesn't repeat. The occurrence keeps its page and stays in event lists, the Occurrence Selector and the calendar. The date of a canceled or postponed one is struck through.
 
-A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
+A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. Someone who hasn't confirmed their RSVP yet and opens the link in their confirmation email is told that it's canceled. The event's own link passes it and shows the next one that goes ahead.
 
 Use **Postponed** when you don't have a new date yet. Once you do, [move the occurrence](#move-one-occurrence) to it, and set its status to **Rescheduled** or back to **Same as the event**.
 

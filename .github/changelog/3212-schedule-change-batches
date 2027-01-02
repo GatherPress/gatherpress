@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A schedule change that affects many RSVPs now moves or cancels them in batches, and the event editor no longer loads them all to count what is left.

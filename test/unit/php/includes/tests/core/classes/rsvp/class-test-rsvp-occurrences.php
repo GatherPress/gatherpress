@@ -1720,9 +1720,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A listener that can't follow.
 		$fail = static fn(): bool => false;
 
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$refused = $change();
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
 		$undone();
@@ -1822,11 +1822,11 @@ class Test_Rsvp_Occurrences extends Base {
 			: $query;
 		$suppressed = $wpdb->suppress_errors( true );
 
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		add_filter( 'query', $no_undo );
 		$this->assertSame( 'gatherpress_rules_not_saved', $change()->get_error_code(), 'No undo.' );
 		remove_filter( 'query', $no_undo );
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$wpdb->suppress_errors( $suppressed );
 		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
 		// phpcs:enable
@@ -1834,9 +1834,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A listener that returns nothing doesn't undo the write.
 		$nothing = static function (): void {};
 
-		add_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		add_filter( 'gatherpress_event_rules_write_result', $nothing, 20 );
 		$this->assertTrue( $change(), 'Nothing returned.' );
-		remove_filter( 'gatherpress_event_rules_written', $nothing, 20 );
+		remove_filter( 'gatherpress_event_rules_write_result', $nothing, 20 );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- The caller's own transaction.
 		$wpdb->query( 'ROLLBACK TO SAVEPOINT gatherpress_caller' );
 		$undone();
@@ -1864,9 +1864,9 @@ class Test_Rsvp_Occurrences extends Base {
 			return $done;
 		};
 
-		add_filter( 'gatherpress_event_rules_written', $again, 20, 2 );
+		add_filter( 'gatherpress_event_rules_write_result', $again, 20, 2 );
 		$this->assertTrue( $change(), 'The outer write.' );
-		remove_filter( 'gatherpress_event_rules_written', $again, 20 );
+		remove_filter( 'gatherpress_event_rules_write_result', $again, 20 );
 
 		$this->assertTrue( $inner, 'The inner write.' );
 		$this->assertNotNull( ( new Event( $series ) )->occurrences()->find( '20990126T210000' ) );
@@ -1900,9 +1900,9 @@ class Test_Rsvp_Occurrences extends Base {
 		// A reason a listener gives is passed on, and a change that follows is kept.
 		$reason = static fn(): WP_Error => new WP_Error( 'busy', 'Busy.' );
 
-		add_filter( 'gatherpress_event_occurrences_carried', $reason, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $reason, 20 );
 		$this->assertSame( 'busy', $change()->get_error_code() );
-		remove_filter( 'gatherpress_event_occurrences_carried', $reason, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $reason, 20 );
 
 		$this->assertTrue( $change() );
 		$this->forget_shown_occurrences();

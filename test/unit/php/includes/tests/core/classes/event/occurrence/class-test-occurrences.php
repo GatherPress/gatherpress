@@ -39,7 +39,7 @@ class Test_Occurrences extends Base {
 	public function tear_down(): void {
 		remove_all_filters( 'gatherpress_event_occurrences' );
 		remove_all_filters( 'gatherpress_event_occurrence_by_recurrence_id' );
-		remove_all_filters( 'gatherpress_event_primary_occurrence' );
+		remove_all_filters( 'gatherpress_event_occurrence_primary' );
 
 		parent::tear_down();
 	}
@@ -561,7 +561,7 @@ class Test_Occurrences extends Base {
 		);
 
 		add_filter(
-			'gatherpress_event_primary_occurrence',
+			'gatherpress_event_occurrence_primary',
 			static function () use ( $next ): Occurrence {
 				return $next;
 			}
@@ -569,8 +569,8 @@ class Test_Occurrences extends Base {
 
 		$this->assertSame( $next, $this->occurrences( $post_id )->primary() );
 
-		remove_all_filters( 'gatherpress_event_primary_occurrence' );
-		add_filter( 'gatherpress_event_primary_occurrence', '__return_false' );
+		remove_all_filters( 'gatherpress_event_occurrence_primary' );
+		add_filter( 'gatherpress_event_occurrence_primary', '__return_false' );
 
 		$this->assertNull( $this->occurrences( $post_id )->primary() );
 	}

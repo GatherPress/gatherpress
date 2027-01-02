@@ -1491,6 +1491,27 @@ test.describe( 'Recurring events', () => {
 		await expect( entries ).toHaveText( [ event.title, other.title ] );
 	} );
 
+	test( 'the previous and next links of an occurrence lead to other events (#3192)', async ( { browser } ) => {
+		const links = [ 'previous', 'next' ]
+			.map( ( type ) => `<!-- wp:post-navigation-link ${ JSON.stringify( { type, showTitle: true } ) } /-->` )
+			.join( '' );
+
+		await seed( [], { content: links } );
+		// Starts after the event does, and before the occurrence the visitor opens.
+		other = await seedEvent( requestUtils, 'Chess club', [], { content: links, first: 2, weekdays: [ 'WE' ] } );
+
+		const visitor = await view( browser, occurrenceUrl( 7 ) );
+		const previous = visitor.locator( '.entry-content .post-navigation-link-previous' );
+		const next = visitor.locator( '.entry-content .post-navigation-link-next' );
+
+		await expect( next ).toContainText( other.title );
+		await expect( previous.filter( { hasText: event.title } ) ).toHaveCount( 0 );
+
+		await next.getByRole( 'link' ).click();
+		await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( other.title );
+		await expect( previous ).toContainText( event.title );
+	} );
+
 	test( 'a visitor pages through an event list, and each occurrence keeps its own RSVP count (#3239)', async ( { browser } ) => {
 		await seed( [
 			[ 'Ann', 0 ],

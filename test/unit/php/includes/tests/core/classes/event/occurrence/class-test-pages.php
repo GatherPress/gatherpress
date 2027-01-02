@@ -1500,7 +1500,7 @@ class Test_Pages extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::show_next
-	 * @covers \GatherPress\Core\Calendar\External\Series::is_download_request
+	 * @covers \GatherPress\Core\Calendar\External\Repeating_Vevents::is_download_request
 	 *
 	 * @return void
 	 */

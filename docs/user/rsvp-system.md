@@ -43,7 +43,7 @@ While it is enabled sitewide, it can also be switched off for an individual even
 
 When enabled, visitors can RSVP using only their name and email address. An email with a confirmation link is sent to the visitor, and the RSVP is only confirmed after the visitor opens the link and presses **Confirm RSVP** on the page it opens, or an administrator approves it manually. Opening the link alone confirms nothing, so a mail scanner that opens links in emails cannot confirm an RSVP. Once the RSVP is confirmed, the same link opens the event directly.
 
-The link works for 24 hours from when the email was sent. An RSVP that isn't confirmed by then is removed. Clicking the link also lets the visitor change their RSVP in that browser until the browser closes or those 24 hours are up, whichever comes first. Within the 24 hours, clicking the link in the email again starts a new session.
+The link works for 24 hours from when the email was sent. An RSVP that isn't confirmed by then is removed. If the event is canceled before that, the link says so and the RSVP isn't confirmed. Clicking the link also lets the visitor change their RSVP in that browser until the browser closes or those 24 hours are up, whichever comes first. Within the 24 hours, clicking the link in the email again starts a new session.
 
 When disabled:
 

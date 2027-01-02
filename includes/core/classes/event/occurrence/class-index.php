@@ -118,7 +118,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const BUILD_OPTION = 'gatherpress_occurrence_index_build';
+	const BUILD_OPTION = 'gatherpress_occurrence_index_build_cursor';
 
 	/**
 	 * Cron action that expands the next batch of repeating events during a build.
@@ -135,6 +135,16 @@ final class Index {
 	 * @var int
 	 */
 	const BATCH_SIZE = 50;
+
+	/**
+	 * Post statuses whose repeating events the daily run moves forward with the horizon.
+	 *
+	 * Scheduled events too, since a calendar can show them before they're published.
+	 *
+	 * @since TBD
+	 * @var string[]
+	 */
+	const EXTEND_STATUSES = array( ...Rules::PUBLISHED_STATUSES, 'future' );
 
 	/**
 	 * How long a cron run works through batches before it leaves the rest to the next, in seconds.
@@ -180,7 +190,7 @@ final class Index {
 	 * @since TBD
 	 * @var string
 	 */
-	const EXTEND_OPTION = 'gatherpress_occurrence_index_extend';
+	const EXTEND_OPTION = 'gatherpress_occurrence_index_extend_state';
 
 	/**
 	 * Seconds the daily run, or its next batch, can wait before page views take it on.
@@ -797,23 +807,23 @@ final class Index {
 	 * @since TBD
 	 *
 	 * @param int  $after          List events after this post ID.
-	 * @param bool $published_only Whether to list only published and private events.
+	 * @param bool $extended_only  Whether to list only events the daily run extends, see `EXTEND_STATUSES`.
 	 * @param int  $limit          How many to list.
 	 *
 	 * @return int[]|null Up to `$limit` post IDs, in order, or null if the query failed.
 	 */
-	protected function repeating( int $after, bool $published_only, int $limit = self::BATCH_SIZE ): ?array {
+	protected function repeating( int $after, bool $extended_only, int $limit = self::BATCH_SIZE ): ?array {
 		global $wpdb;
 
 		$statuses = '';
 
-		if ( $published_only ) {
-			$placeholders = implode( ', ', array_fill( 0, count( Rules::PUBLISHED_STATUSES ), '%s' ) );
+		if ( $extended_only ) {
+			$placeholders = implode( ', ', array_fill( 0, count( self::EXTEND_STATUSES ), '%s' ) );
 			// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One placeholder per status.
 			$statuses = $wpdb->prepare(
 				" INNER JOIN %i p ON p.ID = e.post_id AND p.post_status IN ( {$placeholders} )",
 				$wpdb->posts,
-				...Rules::PUBLISHED_STATUSES
+				...self::EXTEND_STATUSES
 			);
 			// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
@@ -1207,7 +1217,7 @@ final class Index {
 	}
 
 	/**
-	 * Move a batch of published repeating events' rows forward to the horizon.
+	 * Move a batch of published, private and scheduled repeating events' rows forward to the horizon.
 	 *
 	 * Each full batch schedules the next, which `EXTEND_OPTION` notes so
 	 * a page view can run one WP-Cron doesn't. Only occurrences after an event's

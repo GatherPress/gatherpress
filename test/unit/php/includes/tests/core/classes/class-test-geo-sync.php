@@ -779,7 +779,7 @@ class Test_Geo_Sync extends Base {
 		);
 		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
 
-		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+		add_filter( 'gatherpress_event_occurrence_primary', '__return_null' );
 
 		try {
 			Geo_Sync::get_instance()->maybe_refresh( $event->ID );
@@ -798,7 +798,7 @@ class Test_Geo_Sync extends Base {
 			);
 			$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
 		} finally {
-			remove_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+			remove_filter( 'gatherpress_event_occurrence_primary', '__return_null' );
 		}
 	}
 
