@@ -11,7 +11,7 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Change;
 use GatherPress\Core\Event\Meta;
-use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
+use GatherPress\Core\Event\Occurrence\Search as Occurrence_Search;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status as Event_Status;
@@ -222,7 +222,7 @@ class Test_Rest_Api extends Base {
 		$this->assertSame( WP_REST_Server::READABLE, $routes[2]['args']['methods'] );
 		$this->assertSame( 'occurrences', $routes[3]['route'], 'Failed to assert route is occurrences.' );
 		$this->assertSame( WP_REST_Server::READABLE, $routes[3]['args']['methods'] );
-		$this->assertSame( array( Occurrence_Editor::get_instance(), 'occurrences' ), $routes[3]['args']['callback'] );
+		$this->assertSame( array( Occurrence_Search::class, 'occurrences' ), $routes[3]['args']['callback'] );
 		$this->assertSame( 'row-occurrences', $routes[4]['route'], 'Failed to assert route is row-occurrences.' );
 		$this->assertSame( 'row', $routes[5]['route'], 'Failed to assert route is row.' );
 		$this->assertSame( 'nearby-occurrences', $routes[6]['route'], 'Failed to assert route is nearby-occurrences.' );

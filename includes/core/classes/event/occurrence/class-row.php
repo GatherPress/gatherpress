@@ -327,7 +327,7 @@ final class Row {
 	 */
 	public function occurrences( WP_REST_Request $request ): WP_REST_Response {
 		$post_id = (int) $request['post_id'];
-		$search  = Editor::normalize( (string) $request['search'] );
+		$search  = Search::normalize( (string) $request['search'] );
 		$shown   = self::shown_or_first( $post_id, (string) $request['recurrence_id'] );
 		$found   = array();
 
@@ -391,7 +391,7 @@ final class Row {
 				++$next[ $side ];
 				++$labeled;
 
-				if ( str_contains( Editor::normalize( $label ), $search ) ) {
+				if ( str_contains( Search::normalize( $label ), $search ) ) {
 					$found[ $side ][] = array(
 						'value' => $occurrence['recurrence_id'],
 						'label' => $label,
