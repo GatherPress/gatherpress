@@ -48,6 +48,7 @@
 
 ## class-email.php
 
+- [`gatherpress_email_strings`](gatherpress_email_strings.md) Filters the wording in event emails, for sites that use another word for "RSVP", such as "Attend".
 - [`gatherpress_email_subject`](gatherpress_email_subject.md) Filters the subject of an event email.
 - [`gatherpress_site_message_active_days`](gatherpress_site_message_active_days.md) Filters the choices for how far back an active user's last RSVP can be.
 - [`gatherpress_site_message_subject`](gatherpress_site_message_subject.md) Filters the subject line of a site-wide message.
