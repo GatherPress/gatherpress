@@ -21,7 +21,7 @@ import {
  * After a save of a published or private event with an occurrence still to come, offers to
  * tell the attendees when the save changed the date, the time, the time zone,
  * the venue, or the status. The server detects the change and sends it in
- * the save response as `gatherpress_logistics_change`. After any other save, no
+ * the save response as `gatherpress_event_change`. After any other save, no
  * notice shows; the event settings panel can still send a message. In one
  * occurrence's editor, it offers to tell that occurrence's attendees when
  * the save changed its status.
@@ -65,7 +65,7 @@ const EmailNotificationManager = () => {
 				// What the last save changed, from the saved record, not the edits.
 				change:
 					editorSelect.getCurrentPostAttribute(
-						'gatherpress_logistics_change',
+						'gatherpress_event_change',
 					) ?? null,
 			};
 		},

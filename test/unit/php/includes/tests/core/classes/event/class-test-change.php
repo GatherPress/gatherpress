@@ -283,6 +283,10 @@ class Test_Change extends Base {
 		$this->assertSame( array( 'datetime_start', 'datetime_end' ), $change->keys );
 		$this->assertTrue( $change->show_notice );
 		$this->assertNotSame( $change->before->datetime_start, $change->after->datetime_start );
+		$this->assertNotEmpty(
+			get_post_meta( $post_id, '_gatherpress_event_change', true ),
+			'Failed to assert the meta key the change is stored under.'
+		);
 	}
 
 	/**
@@ -337,7 +341,7 @@ class Test_Change extends Base {
 		$stored = Change::get_instance()->get( $post_id );
 		$this->assertNotNull( $stored );
 
-		add_action( 'gatherpress_event_logistics_changed', $count );
+		add_action( 'gatherpress_event_changed', $count );
 
 		// The meta box save, then a later title fix.
 		wp_update_post( array( 'ID' => $post_id ) );
@@ -350,7 +354,7 @@ class Test_Change extends Base {
 		);
 		Change::get_instance()->finish();
 
-		remove_action( 'gatherpress_event_logistics_changed', $count );
+		remove_action( 'gatherpress_event_changed', $count );
 
 		$this->assertEquals( $stored, Change::get_instance()->get( $post_id ) );
 		$this->assertSame( 0, $fired, 'Failed to assert a save without a change does not fire the action again.' );
@@ -597,7 +601,7 @@ class Test_Change extends Base {
 		$fired   = array();
 
 		add_action(
-			'gatherpress_event_logistics_changed',
+			'gatherpress_event_changed',
 			static function ( int $id, array $keys ) use ( &$fired ): void {
 				$fired[] = array( $id, $keys );
 			},
@@ -690,11 +694,11 @@ class Test_Change extends Base {
 
 		$count = static fn( array $keys, array $found ): array => $found;
 
-		add_filter( 'gatherpress_event_logistics_change_fields', $count, 10, 2 );
+		add_filter( 'gatherpress_event_change_fields', $count, 10, 2 );
 		$this->new_request();
 		( new Status( $post_id ) )->set( 'scheduled' );
 		Change::get_instance()->finish();
-		remove_filter( 'gatherpress_event_logistics_change_fields', $count );
+		remove_filter( 'gatherpress_event_change_fields', $count );
 
 		$this->assertSame( array( 'status' ), Change::get_instance()->get( $post_id )->keys );
 	}
@@ -710,9 +714,9 @@ class Test_Change extends Base {
 		$post_id = $this->create_event();
 		$filter  = static fn(): array => array( 'venue' );
 
-		add_filter( 'gatherpress_event_logistics_change_fields', $filter );
+		add_filter( 'gatherpress_event_change_fields', $filter );
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
-		remove_filter( 'gatherpress_event_logistics_change_fields', $filter );
+		remove_filter( 'gatherpress_event_change_fields', $filter );
 
 		$this->assertNull( Change::get_instance()->get( $post_id ) );
 	}
@@ -912,9 +916,9 @@ class Test_Change extends Base {
 
 		( new Rsvp( $post_id ) )->save( 'one@example.test', 'waiting_list' );
 		$this->new_request();
-		add_filter( 'gatherpress_event_logistics_change_show_notice', '__return_false' );
+		add_filter( 'gatherpress_event_change_show_notice', '__return_false' );
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
-		remove_filter( 'gatherpress_event_logistics_change_show_notice', '__return_false' );
+		remove_filter( 'gatherpress_event_change_show_notice', '__return_false' );
 
 		$this->assertSame( 1, Change::get_instance()->describe( $post_id )['attendees'] );
 		$this->assertFalse(
@@ -940,7 +944,8 @@ class Test_Change extends Base {
 		register_post_type( 'gp_rsvp_only', array( 'supports' => array( Rsvp::SUPPORT ) ) );
 		Change::get_instance()->register_rest_field();
 
-		$this->assertArrayHasKey( Change::REST_FIELD, $wp_rest_additional_fields[ Event::POST_TYPE ] );
+		// The name the editor reads the change by.
+		$this->assertArrayHasKey( 'gatherpress_event_change', $wp_rest_additional_fields[ Event::POST_TYPE ] );
 		$this->assertArrayNotHasKey(
 			Change::REST_FIELD,
 			$wp_rest_additional_fields['gp_no_rsvp'] ?? array()
@@ -1026,7 +1031,7 @@ class Test_Change extends Base {
 		$result  = Change::get_instance()->send( $post_id, false, 'Hello', 'Hi' );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
-		$this->assertSame( 'gatherpress_no_logistics_change', $result->get_error_code() );
+		$this->assertSame( 'gatherpress_event_change_missing', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertFalse( wp_next_scheduled( Mailer::JOB_HOOK, array( Email::CHANGE_TYPE ) ) );
 	}
@@ -1144,7 +1149,7 @@ class Test_Change extends Base {
 		( new Rsvp( $post_id ) )->save( 'in@example.test', 'not_attending' );
 
 		add_filter(
-			'gatherpress_event_logistics_change_recipients',
+			'gatherpress_event_change_recipients',
 			static function ( array $send ) use ( &$groups ): array {
 				$groups = $send;
 
@@ -1180,9 +1185,9 @@ class Test_Change extends Base {
 
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
 
-		add_filter( 'gatherpress_event_logistics_change_recipients', $none );
+		add_filter( 'gatherpress_event_change_recipients', $none );
 		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Nobody.', '' ) );
-		remove_filter( 'gatherpress_event_logistics_change_recipients', $none );
+		remove_filter( 'gatherpress_event_change_recipients', $none );
 
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
 		$this->new_request();
@@ -1218,9 +1223,9 @@ class Test_Change extends Base {
 			return $send;
 		};
 
-		add_filter( 'gatherpress_event_logistics_change_recipients', $newer );
+		add_filter( 'gatherpress_event_change_recipients', $newer );
 		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '' ) );
-		remove_filter( 'gatherpress_event_logistics_change_recipients', $newer );
+		remove_filter( 'gatherpress_event_change_recipients', $newer );
 
 		$this->assertSame(
 			array( 'datetime_start' ),
@@ -1311,9 +1316,9 @@ class Test_Change extends Base {
 			return $send;
 		};
 
-		add_filter( 'gatherpress_event_logistics_change_recipients', $store_newer );
+		add_filter( 'gatherpress_event_change_recipients', $store_newer );
 		$this->assertTrue( Change::get_instance()->send( $post_id, false, 'Hello', '' ) );
-		remove_filter( 'gatherpress_event_logistics_change_recipients', $store_newer );
+		remove_filter( 'gatherpress_event_change_recipients', $store_newer );
 
 		$this->assertSame(
 			$newer,
@@ -1342,10 +1347,10 @@ class Test_Change extends Base {
 			'Failed to assert automatic sending is off by default.'
 		);
 
-		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		add_filter( 'gatherpress_event_change_send', '__return_true' );
 		$this->editor_save( $post_id, HOUR_IN_SECONDS );
 		Change::get_instance()->finish();
-		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		remove_filter( 'gatherpress_event_change_send', '__return_true' );
 
 		$this->assertNull( Change::get_instance()->get( $post_id ) );
 
@@ -1365,13 +1370,13 @@ class Test_Change extends Base {
 	public function test_send_automatically_without_a_change(): void {
 		$post_id = $this->create_event();
 
-		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		add_filter( 'gatherpress_event_change_send', '__return_true' );
 		Utility::invoke_hidden_method(
 			Change::get_instance(),
 			'maybe_send_automatically',
 			array( $post_id, array( 'venue' ) )
 		);
-		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		remove_filter( 'gatherpress_event_change_send', '__return_true' );
 
 		$this->assertFalse( (bool) wp_next_scheduled( Mailer::JOB_HOOK ) );
 		$this->assertSame( array(), $this->sent );
@@ -1407,7 +1412,7 @@ class Test_Change extends Base {
 		$result = Change::get_instance()->send( $post_id, false, 'Hello', '', $token );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
-		$this->assertSame( 'gatherpress_logistics_change_updated', $result->get_error_code() );
+		$this->assertSame( 'gatherpress_event_change_outdated', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertNotNull( Change::get_instance()->get( $post_id ), 'Failed to assert the change is kept.' );
 
@@ -1431,7 +1436,7 @@ class Test_Change extends Base {
 		$post_id = $this->create_event();
 		$result  = Change::get_instance()->send( $post_id, false, 'Hello', '', 'stale' );
 
-		$this->assertSame( 'gatherpress_no_logistics_change', $result->get_error_code() );
+		$this->assertSame( 'gatherpress_event_change_missing', $result->get_error_code() );
 	}
 
 	/**
@@ -1452,7 +1457,7 @@ class Test_Change extends Base {
 
 		$this->assertTrue( Change::get_instance()->describe( $post_id )['show_notice'] );
 
-		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		add_filter( 'gatherpress_event_change_send', '__return_true' );
 		$this->assertFalse(
 			Change::get_instance()->describe( $post_id )['show_notice'],
 			'Failed to assert the save that sends at shutdown does not offer the notice.'
@@ -1468,7 +1473,7 @@ class Test_Change extends Base {
 			Change::get_instance()->describe( $post_id )['show_notice'],
 			'Failed to assert a save that changes nothing keeps the notice.'
 		);
-		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		remove_filter( 'gatherpress_event_change_send', '__return_true' );
 
 		Change::get_instance()->finish();
 		$this->assertSame(
@@ -1508,9 +1513,9 @@ class Test_Change extends Base {
 			'Failed to assert putting the values back forgets the save.'
 		);
 
-		add_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		add_filter( 'gatherpress_event_change_send', '__return_true' );
 		$show_notice = Change::get_instance()->describe( $post_id )['show_notice'];
-		remove_filter( 'gatherpress_event_logistics_change_send', '__return_true' );
+		remove_filter( 'gatherpress_event_change_send', '__return_true' );
 
 		$this->assertTrue( $show_notice );
 	}

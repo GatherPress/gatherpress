@@ -340,7 +340,7 @@ class Test_Rest_Api extends Base {
 		$response = $instance->email( $request );
 
 		$this->assertInstanceOf( WP_Error::class, $response );
-		$this->assertSame( 'gatherpress_logistics_change_updated', $response->get_error_code() );
+		$this->assertSame( 'gatherpress_event_change_outdated', $response->get_error_code() );
 		$this->assertNotEmpty( get_post_meta( $event_id, Change::META_KEY, true ) );
 	}
 

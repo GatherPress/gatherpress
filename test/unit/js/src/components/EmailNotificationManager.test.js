@@ -52,7 +52,7 @@ describe( 'EmailNotificationManager', () => {
 	/**
 	 * Render, then go through one save that ends with the given change.
 	 *
-	 * @param {Object|null} savedChange The `gatherpress_logistics_change` the save returns.
+	 * @param {Object|null} savedChange The `gatherpress_event_change` the save returns.
 	 *
 	 * @return {Function} The rerender function.
 	 */
@@ -90,7 +90,10 @@ describe( 'EmailNotificationManager', () => {
 				isSavingPost: () => editor.saving,
 				isAutosavingPost: () => editor.autosaving,
 				isEditedPostDirty: () => editor.dirty,
-				getCurrentPostAttribute: () => editor.change,
+				getCurrentPostAttribute: ( name ) =>
+					'gatherpress_event_change' === name
+						? editor.change
+						: undefined,
 			} ) ),
 		);
 	} );
