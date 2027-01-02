@@ -202,7 +202,7 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::follow
 	 * @covers ::finish
 	 * @covers ::removed
-	 * @covers ::affected
+	 * @covers ::batch
 	 * @covers ::query_args
 	 * @covers ::apply
 	 * @covers ::move
@@ -355,7 +355,7 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::affected
+	 * @covers ::batch
 	 * @covers ::move
 	 * @covers \GatherPress\Core\Rsvp\Response\Collection::waiting_list
 	 *
