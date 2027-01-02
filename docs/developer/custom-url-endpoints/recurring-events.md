@@ -1,136 +1,10 @@
 # Recurring events in iCal output
 
-This page describes how repeating events
-([#80](https://github.com/GatherPress/gatherpress/issues/80)) work, and the
-shape one takes in the iCal downloads and the subscribable feeds.
-
-## How recurring events work
-
-The model comes from the design discussion on
-[#2602](https://github.com/GatherPress/gatherpress/pull/2602#issuecomment-6731427102)
-and the
-[reply to it](https://github.com/GatherPress/gatherpress/pull/2602#issuecomment-6742119503).
-Code should read occurrences through the occurrence API below, not the tables, so
-table names stay internal.
-
-### Vocabulary
-
-- **Series**: the `gatherpress_event` post. Its ID, slug and URL never change,
-  whatever happens to its schedule. It holds the shared content: title,
-  description and venue.
-- **Occurrence**: one occurrence of a series, which is what people RSVP to. A one-off
-  event is a series of one.
-- **Occurrence key** (`recurrence_id`): the local start in the event's timezone,
-  as `Ymd\THis`, or the local date as `Ymd` for an all-day event
-  (`Occurrences::recurrence_id()`), as in an occurrence's URL such as
-  `/event/<slug>/20260904T150000/`. A key is stable while the schedule is.
-  When a schedule change moves an occurrence, the old key is kept as an alias that
-  redirects to the new one, and its RSVPs follow. An occurrence moved on its own
-  keeps its key, the start its schedule gives it, so read an occurrence's dates
-  from its start and end, not from its key. Its URL has its new start instead, and
-  its earlier URLs redirect there. `Event\Occurrence\Permalink` has the URL of an
-  occurrence, and the occurrence of a URL. A key is what `RECURRENCE-ID` holds
-  in iCalendar.
-
-### Rules
-
-A series has one or more rules. Each rule has:
-
-- a start date and an optional end date (local dates, the end inclusive)
-- a date pattern in `RRULE` form, or none for a single occurrence
-- one or more times of day, or all day (the editor sets one time)
-- a timezone
-- a duration
-
-Times of day are kept apart from the `RRULE`, because one `RRULE` cannot say
-"4:00 PM, 6:30 PM and 9:15 PM": `BYHOUR` and `BYMINUTE` produce every
-combination of the two. The timezone belongs to the rule, not the series, so a
-series can change timezone from a given date on.
-
-Rules are post meta on the series, `gatherpress_rule`, one meta row per rule,
-so they travel in WXR exports. The meta is read-only in the REST API. The
-editor reads and saves the schedule through the `gatherpress_repeat` REST
-field, and code writes rules only through `Rules::replace()`, `change_from()`
-and `stop()`. Other meta writes are refused, except from revisions and
-importers.
-
-**A schedule change never rewrites the past.** Once a published series is
-under way, its rules can't be replaced. A change starts tomorrow or later: it
-ends the rules running then on the day before, removes rules that hadn't
-started, and adds the new ones, so past occurrences keep the rules that produced
-them. Nor does a rename: `Event\Occurrence\Titles` keeps the title each past
-occurrence had, unless the organizer renames them too. Other content isn't
-versioned, so a change to the description shows on past occurrences.
-
-### Occurrences and the index
-
-Occurrences are worked out from the rules. For queries,
-`{prefix}gatherpress_occurrence_index` keeps one row per occurrence of every event:
-past occurrences as history, and future ones up to 12 months ahead, so an
-open-ended series never fills the table. The index is a cache. It can be
-rebuilt from the rules at any time, and nothing keys on its rows. Front-end
-event lists and the calendar join it, so a repeating event is listed once per
-occurrence. The admin, REST, feeds and ID-only queries list each event once, and use
-the index only to tell upcoming from past.
-
-The event's own saved dates, and its row in `gatherpress_events`, stay on the
-first occurrence the rules make, even if it moved.
-
-The rules are the whole schedule, and moving a single occurrence doesn't change
-them. What an occurrence changes, such as its title, venue, dates or status, is
-stored in a `gatherpress_override` post, a child of the event.
-
-An occurrence's own dates are the override's `_gatherpress_occurrence_dates`
-meta, a local `start` and `end` in the timezone the rules give the occurrence.
-`Event\Occurrence\Move::set()` moves an occurrence, or puts it back.
-`Event\Occurrence\Schedule` reads the rules with the moved occurrences at their
-new dates, and everything that picks occurrences by date goes through it: the
-index, lists, the calendar, reminders and `Occurrences`. The index has one row
-for a moved occurrence, under its key, at its new date. A schedule change that
-carries a moved occurrence along gives it a new key and leaves its dates alone.
-
-An occurrence's status is a term of
-the event status taxonomy on that post, and wins over the event's. Without one,
-it follows the event. WordPress gives every override the default term, so
-`Event\Occurrence\Status::own()` tells a chosen default from one that follows.
-Any status the event's post type has works, including ones added with
-the `gatherpress_event_statuses` filter. `Event\Status` reads the status of the
-occurrence being shown, so a status does what it does for a one-off event. The
-occurrence keeps its place in the schedule, its page, and its entries in lists
-and the calendar.
-
-`Occurrences::primary()`, and lists that show each event once, pass a canceled
-occurrence when a later one goes ahead. `Occurrence::is_canceled()` is true for
-one canceled on its own, or with its event.
-
-### Per-occurrence pages
-
-Each occurrence has its own URL, the event's link plus the key, such as
-`/event/weekly-meetup/20261218T190000/`. A date-only URL goes to that day's
-occurrence, and the plain event URL redirects to the series' next occurrence, or its last
-once all have ended. Lists and the calendar link each occurrence to its own page.
-
-### RSVPs
-
-RSVPs stay comments. For a repeating event,
-`{prefix}gatherpress_occurrence_comments` links an RSVP comment to its
-`recurrence_id`, so someone can attend one occurrence and not another. An RSVP
-without a row belongs to the series' first occurrence, so existing RSVPs need no
-migration, and someone can RSVP a year out with nothing stored but the RSVP
-and its link row.
-
-### The occurrence API
-
-`Event::occurrences()` returns an `Occurrences` object with `in_range()`,
-`starting_in()`, `find()`, `on_day()` and `primary()`, the occurrence the series
-shows by default: its next one, or its last once all have ended. Each
-`Occurrence` has its series ID, key, start and end, whether it is all day, and
-whether it is canceled. `Event::rules()` returns the series' `Rules`.
-
-`Occurrence\Current` holds the occurrence a loop row stands for, so the occurrence blocks
-show that occurrence, and `Occurrence\Current::with()` runs code as of a given occurrence.
-The `gatherpress_event_datetimes_saved` action fires when an event's occurrences are
-saved.
+This page describes the shape a repeating event
+([#80](https://github.com/GatherPress/gatherpress/issues/80)) takes in the iCal
+downloads and the subscribable feeds. For how repeating events work in core, and for
+terms such as series, occurrence and recurrence ID, see
+[Recurring events](../recurring-events/README.md).
 
 ## The iCal shape
 
@@ -138,8 +12,8 @@ Each rule becomes **one repeating `VEVENT` per time of day**, not one `VEVENT`
 per occurrence. A subscriber then sees "every Tuesday at 7pm" as a single series in
 their calendar app, and the feed stays the same size however far ahead the
 series runs. Most series have one rule with one time, so they are one `VEVENT`.
-`Calendar\External\Series_Entry` is one of these entries, and
-`Calendar\External\Series` writes them.
+`Calendar\External\Rule_Vevent` is one of these entries, and
+`Calendar\External\Repeating_Vevents` writes them.
 
 | Model | RFC 5545 | Notes |
 |---|---|---|
@@ -151,6 +25,8 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
 | An occurrence canceled on its own | `EXDATE` | In the `VEVENT` it is left out of. |
 | An occurrence with other changes | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | `RECURRENCE-ID` is the start the rules give it. `DTSTART` and `DTEND` are its own dates, which differ when it moved. |
+| An occurrence that a clock change makes longer or shorter | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | An event from 10pm to 4am lasts five hours, not six, on the night the clocks go forward, and calendars give every date of an `RRULE` the same length. Written as far ahead as the occurrence index goes, 12 months by default, and for at least the rule's first year. |
+| An occurrence that starts in the second of an hour a clock change repeats | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID`, and its `DTSTART` in UTC | Calendars read a repeated local time as the first of the two, and PHP picks the second in some timezones, such as Europe/Berlin. Written as far ahead as the row above. |
 
 An event that doesn't repeat is one `VEVENT` with its times in UTC, as before.
 
@@ -266,10 +142,10 @@ These come from RFC 5545. Each one is easy to break by accident.
   start, so in practice it has to match too). A timed series uses
   `EXDATE;TZID=...:20261105T190000`. An all-day series uses
   `DTSTART;VALUE=DATE`, `EXDATE;VALUE=DATE` and an `UNTIL` that is a date, with no
-  `TZID`. The occurrence key is already in these forms, but isn't always the
-  value to write: when a clock change skips an occurrence's time, its key has the
-  time after the gap, and the `RRULE` gives the one in it. `Series_Entry::instance()`
-  has the value for a key.
+  `TZID`. The recurrence ID is already in these forms, but isn't always the
+  value to write: when a clock change skips an occurrence's time, its recurrence ID
+  has the time after the gap, and the `RRULE` gives the one in it.
+  `Rule_Vevent::instance()` has the value for a recurrence ID.
 - **Give each repeating `VEVENT` its own stable `UID`.** Two `VEVENT`s with the
   same `UID` and no `RECURRENCE-ID` are not allowed, so a series with two rules,
   or one rule with two times, needs one `UID` for each.
@@ -278,7 +154,8 @@ These come from RFC 5545. Each one is easy to break by accident.
 
 - **Don't end an entry at a local time that a clock change repeats.** Calendars read
   it as the first of the two (§3.3.5), which can be before the start. Near a clock
-  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`.
+  change, `Timezone::end_line()` writes a `DURATION` in place of `DTEND`. A start at the
+  second of the two is written in UTC, by `Timezone::start_line()`.
 
 ## Extending the output
 
@@ -339,6 +216,7 @@ add_filter(
 
 ## Related
 
+- [Recurring events](../recurring-events/README.md)
 - [#80: Recurring events](https://github.com/GatherPress/gatherpress/issues/80)
 - [#2602: Datetimes-saved action and timezone normalization](https://github.com/GatherPress/gatherpress/pull/2602), with the design discussion
 - [#2612: Occurrence API](https://github.com/GatherPress/gatherpress/pull/2612)

@@ -677,21 +677,14 @@ final class Email {
 	private function compose_promotion_email( array $recipient, array $payload ): array {
 		$post_id = (int) ( $payload['post_id'] ?? 0 );
 		$title   = get_the_title( $post_id );
+		$strings = self::strings( $post_id );
 
 		// The attendee already holds a spot, so the RSVP button would read as
 		// asking them to respond again.
 		return $this->build_event_email(
 			$post_id,
-			sprintf(
-				/* translators: %s: Event title. */
-				__( 'A spot has opened up and your RSVP for %s is now confirmed.', 'gatherpress' ),
-				$title
-			),
-			sprintf(
-				/* translators: %s: Event title. */
-				_x( 'Your RSVP for %s is confirmed', 'Waiting list promotion email subject', 'gatherpress' ),
-				$title
-			),
+			sprintf( $strings['waiting_list_promotion_message'], $title ),
+			sprintf( $strings['waiting_list_promotion_subject'], $title ),
 			false,
 			array( 'recurrence_id' => self::promoted_occurrence( $payload ) )
 		);
@@ -736,10 +729,77 @@ final class Email {
 			array(
 				'show_online_link'    => true,
 				'show_calendar_links' => true,
-				'rsvp_button_label'   => __( 'View or change your RSVP', 'gatherpress' ),
+				'rsvp_button_label'   => self::strings( $post_id )['change_rsvp_button'],
 				'recurrence_id'       => self::reminder_occurrence( $payload ),
 			)
 		);
+	}
+
+	/**
+	 * Wording in event emails that a site can change, in the current language.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id Event post ID.
+	 *
+	 * @return array<string, string> Strings, keyed by name.
+	 */
+	public static function strings( int $post_id ): array {
+		$strings = array(
+			'rsvp_button'                    => __( 'RSVP Now', 'gatherpress' ),
+			'change_rsvp_button'             => __( 'View or change your RSVP', 'gatherpress' ),
+			/* translators: %s: Event title. */
+			'waiting_list_promotion_subject' => _x(
+				'Your RSVP for %s is confirmed',
+				'Waiting list promotion email subject',
+				'gatherpress'
+			),
+			/* translators: %s: Event title. */
+			'waiting_list_promotion_message' => __(
+				'A spot has opened up and your RSVP for %s is now confirmed.',
+				'gatherpress'
+			),
+		);
+
+		/**
+		 * Filters the wording in event emails, for sites that use another word for "RSVP", such as "Attend".
+		 *
+		 * Runs in the recipient's language, so strings can be translated. A
+		 * string left out keeps its default.
+		 *
+		 * Text in one email is named for its mail type and part, such as
+		 * `waiting_list_promotion_subject`. A button several emails share is
+		 * named for its action, such as `change_rsvp_button`.
+		 *
+		 * @since TBD
+		 *
+		 * @example
+		 * add_filter(
+		 *     'gatherpress_email_strings',
+		 *     function ( array $strings ): array {
+		 *         $strings['rsvp_button'] = __( 'Attend', 'my-plugin' );
+		 *
+		 *         return $strings;
+		 *     }
+		 * );
+		 *
+		 * @param array<string, string> $strings {
+		 *     Strings, keyed by name.
+		 *
+		 *     @type string $rsvp_button                    Button in an event update.
+		 *     @type string $change_rsvp_button             Button in a reminder or an email about a schedule
+		 *                                                  change, for someone who has already responded.
+		 *     @type string $waiting_list_promotion_subject Subject of the email sent when someone moves off the
+		 *                                                  waiting list. %s is the event title. Write any other
+		 *                                                  percent sign as %%.
+		 *     @type string $waiting_list_promotion_message Message of that email. %s is the event title. Write
+		 *                                                  any other percent sign as %%.
+		 * }
+		 * @param int                   $post_id Event post ID.
+		 *
+		 * @return array<string, string> Strings, keyed by name.
+		 */
+		return array_merge( $strings, (array) apply_filters( 'gatherpress_email_strings', $strings, $post_id ) );
 	}
 
 	/**

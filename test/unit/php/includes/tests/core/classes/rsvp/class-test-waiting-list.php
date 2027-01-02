@@ -171,7 +171,7 @@ class Test_Waiting_List extends Base {
 			array( 'wp_after_insert_post', 'process_on_status_change', 10 ),
 			array( 'set_object_terms', 'process_on_restore', 10 ),
 			array( 'transition_comment_status', 'note_status_change', 10 ),
-			array( 'delete_comment', 'note_deletion', 10 ),
+			array( 'deleted_comment', 'note_deletion', 9 ),
 			array( 'shutdown', 'fill_freed_spots', 0 ),
 			array( Waiting_List::RETRY_ACTION, 'process', 10 ),
 		);
@@ -319,6 +319,85 @@ class Test_Waiting_List extends Base {
 		Waiting_List::get_instance()->fill_freed_spots();
 
 		$this->assertSame( array( $fourth ), $promoted, 'Only the one who gets a spot is told, once.' );
+	}
+
+	/**
+	 * Moderating someone another request has just moved up frees the spot they got.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::note_status_change
+	 * @covers ::note_deletion
+	 * @covers ::note_freed_spot
+	 *
+	 * @dataProvider data_moderation
+	 *
+	 * @param callable $moderate Takes the RSVP off the list, given its comment ID.
+	 *
+	 * @return void
+	 */
+	public function test_moderating_someone_just_moved_up_frees_their_spot( callable $moderate ): void {
+		$post_id = $this->single( '+1 day' );
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 1 );
+
+		list( , $waiting ) = $this->attend( $post_id, 2 );
+
+		// Read, and cached, before another request moves them up.
+		$this->assertFalse( $this->is_attending( $waiting ) );
+		get_the_terms( $waiting, Status::TAXONOMY );
+
+		$from = get_term_by( 'slug', 'waiting_list', Status::TAXONOMY )->term_taxonomy_id;
+		$to   = get_term_by( 'slug', 'attending', Status::TAXONOMY )->term_taxonomy_id;
+
+		// As late as another request can: a deletion has started, but the RSVP is still there.
+		add_filter(
+			'query',
+			static function ( string $query ) use ( $from, &$to, $waiting ): string {
+				global $wpdb;
+
+				if ( $to && preg_match( "/^(UPDATE|DELETE FROM) `{$wpdb->comments}`/", $query ) ) {
+					$set = $to;
+					$to  = 0;
+
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$wpdb->update(
+						$wpdb->term_relationships,
+						array( 'term_taxonomy_id' => $set ),
+						array(
+							'object_id'        => $waiting,
+							'term_taxonomy_id' => $from,
+						)
+					);
+				}
+
+				return $query;
+			}
+		);
+
+		$moderate( $waiting );
+
+		$this->assertSame(
+			array( get_current_blog_id() => array( $post_id => array( '' => true ) ) ),
+			Utility::get_hidden_property( Waiting_List::get_instance(), 'freed' )
+		);
+
+		Waiting_List::get_instance()->fill_freed_spots();
+	}
+
+	/**
+	 * The ways to take an RSVP off the list.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{callable}>
+	 */
+	public function data_moderation(): array {
+		return array(
+			'unapproved' => array( static fn( int $id ) => wp_set_comment_status( $id, 'hold' ) ),
+			'spam'       => array( static fn( int $id ) => wp_set_comment_status( $id, 'spam' ) ),
+			'deleted'    => array( static fn( int $id ) => wp_delete_comment( $id, true ) ),
+		);
 	}
 
 	/**
@@ -592,16 +671,16 @@ class Test_Waiting_List extends Base {
 			array( $post_id, $date, 1 )
 		);
 		// One occurrence of the event that has already ended.
-		$past = static fn( ?Occurrence $occurrence, int $post_id, string $key ): ?Occurrence => $ended === $key
+		$past = static fn( ?Occurrence $occurrence, int $post_id, string $wanted ): ?Occurrence => $ended === $wanted
 			? new Occurrence(
 				$post_id,
-				$key,
+				$wanted,
 				new DateTimeImmutable( '-2 hours', new DateTimeZone( 'UTC' ) ),
 				new DateTimeImmutable( '-1 hour', new DateTimeZone( 'UTC' ) )
 			)
 			: $occurrence;
 
-		add_filter( 'gatherpress_event_occurrence_by_key', $past, 10, 3 );
+		add_filter( 'gatherpress_event_occurrence_by_recurrence_id', $past, 10, 3 );
 		add_filter( 'query', $deny );
 
 		foreach (
@@ -616,7 +695,7 @@ class Test_Waiting_List extends Base {
 		}
 
 		remove_filter( 'query', $deny );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $past, 10 );
+		remove_filter( 'gatherpress_event_occurrence_by_recurrence_id', $past, 10 );
 
 		$this->assertTrue( $queued( $series, $first ), 'Failed to assert a busy fill is tried again.' );
 		$this->assertFalse(
@@ -693,7 +772,7 @@ class Test_Waiting_List extends Base {
 			);
 
 			// As cron runs it.
-			do_action( 'gatherpress_process_waiting_list', $post_id, null, 1 );
+			do_action( 'gatherpress_rsvp_waiting_list_process', $post_id, null, 1 );
 		}
 
 		$this->assertSame( array( 0, 0, 0 ), $waiting(), 'Failed to assert the next try fills every occurrence.' );

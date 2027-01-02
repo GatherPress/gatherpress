@@ -16,7 +16,9 @@ namespace GatherPress\Core\Blocks;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
+use GatherPress\Core\Settings\Format_Field;
 use GatherPress\Core\Traits\Singleton;
 
 /**
@@ -64,6 +66,22 @@ final class Event_Date {
 		$render_block_hook = sprintf( 'render_block_%s', self::BLOCK_NAME );
 
 		add_filter( $render_block_hook, array( $this, 'validate_event' ), 10, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the value of the "Custom" choice of a format to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with this one.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['customFormat'] = Format_Field::CUSTOM;
+
+		return $data;
 	}
 
 	/**

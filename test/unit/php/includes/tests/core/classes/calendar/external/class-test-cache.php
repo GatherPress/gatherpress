@@ -12,8 +12,10 @@ use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Rsvp\Response\Status;
+use GatherPress\Core\Rsvp\Schedule_Change;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -689,6 +691,44 @@ class Test_Cache extends Base {
 			'2029-01-01 00:00:00',
 			$instance->get_last_modified(),
 			'Datetime meta should stamp the calendar.'
+		);
+	}
+
+	/**
+	 * An occurrence's own dates stamp the calendar too, although their key is underscored, and other such keys don't.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::mark_changed_for_meta
+	 *
+	 * @return void
+	 */
+	public function test_mark_changed_for_meta_fires_for_occurrence_dates(): void {
+		$instance = Cache::get_instance();
+		$event_id = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$override = $this->factory()->post->create( array( 'post_type' => Occurrence_Overrides::POST_TYPE ) );
+		$stamped  = static function ( callable $write ) use ( $instance ): bool {
+			update_option( Cache::LAST_MODIFIED_OPTION, '2029-01-01 00:00:00', false );
+			$write();
+
+			return '2029-01-01 00:00:00' !== $instance->get_last_modified();
+		};
+
+		$this->assertTrue(
+			$stamped( static fn() => add_post_meta( $override, Move::META_KEY, array( 'start' => 'a' ) ) ),
+			'Adding the dates of a moved occurrence.'
+		);
+		$this->assertTrue(
+			$stamped( static fn() => update_post_meta( $override, Move::META_KEY, array( 'start' => 'b' ) ) ),
+			'Changing them.'
+		);
+		$this->assertTrue(
+			$stamped( static fn() => delete_post_meta( $override, Move::META_KEY ) ),
+			'Removing them.'
+		);
+		$this->assertFalse(
+			$stamped( static fn() => update_post_meta( $event_id, Schedule_Change::PENDING_META, array( 'a' ) ) ),
+			'Underscored meta that no feed shows.'
 		);
 	}
 

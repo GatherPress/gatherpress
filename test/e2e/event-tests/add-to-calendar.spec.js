@@ -1,6 +1,7 @@
 const { readFile } = require( 'node:fs/promises' );
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { expectSentConfig } = require( '../helpers/config' );
 const { createPerson, deletePerson, openAs } = require( '../helpers/people' );
 const { createEvent } = require( '../helpers/rsvp-event' );
 const { createVenue } = require( '../helpers/venue' );
@@ -144,6 +145,9 @@ test.describe( 'Add to calendar menu', () => {
 		const url = await trigger( page, 'Add to calendar' ).getAttribute( 'href' );
 
 		await page.goto( url );
+
+		// The page has the values the menu's script reads, such as the name of that query arg (#3246).
+		await expectSentConfig( page, { dropdownQueryArg: 'gatherpress_dropdown' } );
 
 		// The script has taken the menu over once the query arg is gone.
 		await expect( page ).not.toHaveURL( /gatherpress_dropdown=/ );

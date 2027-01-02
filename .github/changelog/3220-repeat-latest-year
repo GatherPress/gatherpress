@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A repeating event dated after the year 9000 is refused with a message saying why, instead of failing to save with a server error.

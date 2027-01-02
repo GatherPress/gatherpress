@@ -12,11 +12,13 @@ namespace GatherPress\Core\Blocks\Calendar;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeZone;
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Calendar;
 use GatherPress\Core\Blocks\Calendar_Day;
 use GatherPress\Core\Blocks\Calendar_Entries;
 use GatherPress\Core\Blocks\Calendar_Week;
 use GatherPress\Core\Calendar\Date_Range;
+use GatherPress\Core\Calendar\Post_Organizer;
 use GatherPress\Core\Calendar\Query_Builder;
 use GatherPress\Core\Calendar\Time_Grid;
 use GatherPress\Core\Calendar\Week;
@@ -73,6 +75,24 @@ final class Registration {
 		add_action( 'init', array( $this, 'register_binding_sources' ), 11 );
 		add_filter( 'block_editor_settings_all', array( $this, 'block_editor_settings_all' ) );
 		add_filter( 'register_block_type_args', array( $this, 'skip_inner_blocks' ), 10, 2 );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
+	}
+
+	/**
+	 * Send the limits and the names of the days that the editor preview shares with the server to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with these.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['calendarMaxEventDays'] = Post_Organizer::MAX_EVENT_SPAN_DAYS;
+		$data['calendarMaxUnits']     = Date_Range::MAX_UNITS;
+		$data['calendarWeekdays']     = Week::DAY_SLUGS;
+
+		return $data;
 	}
 
 	/**

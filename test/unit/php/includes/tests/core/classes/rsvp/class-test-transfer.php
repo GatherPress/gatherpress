@@ -149,8 +149,8 @@ class Test_Transfer extends Base {
 		$one = $rows( 'one:' );
 
 		// The order among an RSVP's terms doesn't matter, but they come after the account.
-		$this->assertSame( array( $rsvp, Transfer::OCCURRENCE_KEY, '20270111T190000' ), $one[0] );
-		$this->assertSame( array( $rsvp, Transfer::ACCOUNT_KEY, 'ann@example.test' ), $one[1] );
+		$this->assertSame( array( $rsvp, Transfer::OCCURRENCE_META_KEY, '20270111T190000' ), $one[0] );
+		$this->assertSame( array( $rsvp, Transfer::ACCOUNT_META_KEY, 'ann@example.test' ), $one[1] );
 		$this->assertEqualsCanonicalizing(
 			array(
 				array( $rsvp, Status::TAXONOMY, 'attending' ),
@@ -160,7 +160,7 @@ class Test_Transfer extends Base {
 			array_slice( $one, 2, 3 )
 		);
 		$this->assertSame(
-			array( array( $plain, Transfer::OCCURRENCE_KEY, '20270118T190000' ) ),
+			array( array( $plain, Transfer::OCCURRENCE_META_KEY, '20270118T190000' ) ),
 			array_slice( $one, 5 )
 		);
 
@@ -202,7 +202,7 @@ class Test_Transfer extends Base {
 		$tries  = 0;
 		$refuse = 1;
 		$filter = static function ( string $query ) use ( &$tries, &$refuse ): string {
-			if ( str_starts_with( $query, 'INSERT INTO' ) && str_contains( $query, Transfer::OCCURRENCE_KEY ) ) {
+			if ( str_starts_with( $query, 'INSERT INTO' ) && str_contains( $query, Transfer::OCCURRENCE_META_KEY ) ) {
 				return ++$tries <= $refuse ? 'INSERT INTO gatherpress_no_such_table VALUES (1)' : $query;
 			}
 
@@ -219,7 +219,7 @@ class Test_Transfer extends Base {
 		$this->assertSame( 2, $tries );
 		$this->assertSame(
 			'20270111T190000',
-			get_comment_meta( $rsvp, 'again:' . Transfer::OCCURRENCE_KEY, true )
+			get_comment_meta( $rsvp, 'again:' . Transfer::OCCURRENCE_META_KEY, true )
 		);
 
 		$tries  = 0;
@@ -242,8 +242,8 @@ class Test_Transfer extends Base {
 	 * @return void
 	 */
 	public function test_is_key(): void {
-		$this->assertTrue( Transfer::is_key( Transfer::OCCURRENCE_KEY ) );
-		$this->assertTrue( Transfer::is_key( Transfer::ACCOUNT_KEY ) );
+		$this->assertTrue( Transfer::is_key( Transfer::OCCURRENCE_META_KEY ) );
+		$this->assertTrue( Transfer::is_key( Transfer::ACCOUNT_META_KEY ) );
 		$this->assertTrue( Transfer::is_key( Status::TAXONOMY ) );
 		$this->assertFalse( Transfer::is_key( 'gatherpress_rsvp_guests' ) );
 	}
@@ -267,7 +267,7 @@ class Test_Transfer extends Base {
 		// An anonymous RSVP keeps the name it was saved with.
 		add_comment_meta( $rsvp, Rsvp::ANONYMOUS_META_KEY, 1 );
 
-		$this->assertTrue( Transfer::restore( $rsvp, Transfer::ACCOUNT_KEY, 'ann@example.test' ) );
+		$this->assertTrue( Transfer::restore( $rsvp, Transfer::ACCOUNT_META_KEY, 'ann@example.test' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Status::TAXONOMY, 'waiting_list' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Provider::TAXONOMY, 'user' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Flag::TAXONOMY, Check_In::SLUG ) );
@@ -305,8 +305,8 @@ class Test_Transfer extends Base {
 		$ann      = $this->create_rsvp( $event, array( 'user_id' => $importer ) );
 		$unknown  = $this->create_rsvp( $event, array( 'user_id' => $importer ) );
 
-		Transfer::restore( $ann, Transfer::ACCOUNT_KEY, 'ann@example.test' );
-		Transfer::restore( $unknown, Transfer::ACCOUNT_KEY, 'bob@example.test' );
+		Transfer::restore( $ann, Transfer::ACCOUNT_META_KEY, 'ann@example.test' );
+		Transfer::restore( $unknown, Transfer::ACCOUNT_META_KEY, 'bob@example.test' );
 
 		$this->assertSame( $user, (int) Comment_Access::get_stored_comment( $ann )->user_id );
 		$this->assertSame( 0, (int) Comment_Access::get_stored_comment( $unknown )->user_id );
@@ -331,7 +331,7 @@ class Test_Transfer extends Base {
 		add_comment_meta( $asked, 'gatherpress_event_updates_opt_in', 1 );
 
 		foreach ( array( $rsvp, $asked ) as $comment_id ) {
-			Transfer::restore( $comment_id, Transfer::ACCOUNT_KEY, "person-{$comment_id}@example.test" );
+			Transfer::restore( $comment_id, Transfer::ACCOUNT_META_KEY, "person-{$comment_id}@example.test" );
 			Transfer::restore( $comment_id, Status::TAXONOMY, 'attending' );
 			Transfer::restore( $comment_id, Provider::TAXONOMY, 'user' );
 		}
@@ -372,7 +372,7 @@ class Test_Transfer extends Base {
 		$this->expectOutputRegex( '/the attendee already has one on this site/' );
 
 		foreach ( array( $same, $later ) as $comment_id ) {
-			$this->assertTrue( Transfer::restore( $comment_id, Transfer::ACCOUNT_KEY, 'ann@example.test' ) );
+			$this->assertTrue( Transfer::restore( $comment_id, Transfer::ACCOUNT_META_KEY, 'ann@example.test' ) );
 		}
 
 		$this->assertSame( 'trash', wp_get_comment_status( $same ) );
@@ -388,8 +388,8 @@ class Test_Transfer extends Base {
 		$first  = $this->create_rsvp( $once );
 		$second = $this->create_rsvp( $once );
 
-		Transfer::restore( $first, Transfer::ACCOUNT_KEY, 'bob@example.test' );
-		Transfer::restore( $second, Transfer::ACCOUNT_KEY, 'bob@example.test' );
+		Transfer::restore( $first, Transfer::ACCOUNT_META_KEY, 'bob@example.test' );
+		Transfer::restore( $second, Transfer::ACCOUNT_META_KEY, 'bob@example.test' );
 
 		$this->assertSame( 'approved', wp_get_comment_status( $first ) );
 		$this->assertSame( 'trash', wp_get_comment_status( $second ), 'Also for someone without an account.' );
@@ -494,7 +494,7 @@ class Test_Transfer extends Base {
 			Transfer::stage( $prefix, $event );
 			wp_cache_delete( $comment_id, 'comment_meta' );
 
-			return (string) get_comment_meta( $comment_id, $prefix . Transfer::ACCOUNT_KEY, true );
+			return (string) get_comment_meta( $comment_id, $prefix . Transfer::ACCOUNT_META_KEY, true );
 		};
 
 		$this->assertSame( '', $account( $bob, $first, 'a:' ) );
@@ -515,7 +515,7 @@ class Test_Transfer extends Base {
 	public function test_is_secret(): void {
 		$this->assertTrue( Transfer::is_secret( '_gatherpress_rsvp_token' ) );
 		$this->assertTrue( Transfer::is_secret( '_gatherpress_rsvp_token_issued' ) );
-		$this->assertFalse( Transfer::is_secret( Transfer::ACCOUNT_KEY ) );
+		$this->assertFalse( Transfer::is_secret( Transfer::ACCOUNT_META_KEY ) );
 	}
 
 	/**
@@ -617,13 +617,13 @@ class Test_Transfer extends Base {
 		$plain = $this->create_rsvp( $event, array( 'comment_type' => 'comment' ) );
 		$user  = $this->factory()->user->create( array( 'user_email' => 'ann@example.test' ) );
 
-		$this->assertTrue( Transfer::restore( $rsvp, Transfer::ACCOUNT_KEY, 'nobody' ) );
+		$this->assertTrue( Transfer::restore( $rsvp, Transfer::ACCOUNT_META_KEY, 'nobody' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Status::TAXONOMY, 'no_status' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Status::TAXONOMY, 'unknown' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Provider::TAXONOMY, '' ) );
 		$this->assertTrue( Transfer::restore( $rsvp, Flag::TAXONOMY, 'Not A Slug' ) );
 		$this->assertTrue( Transfer::restore( $plain, Status::TAXONOMY, 'attending' ) );
-		$this->assertTrue( Transfer::restore( $plain, Transfer::ACCOUNT_KEY, 'ann@example.test' ) );
+		$this->assertTrue( Transfer::restore( $plain, Transfer::ACCOUNT_META_KEY, 'ann@example.test' ) );
 
 		foreach ( array( $rsvp, $plain ) as $comment_id ) {
 			foreach ( Transfer::TAXONOMIES as $taxonomy ) {

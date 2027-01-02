@@ -95,7 +95,7 @@ final class Post_Type_Single extends Endpoint {
 			&& $this->has_rewrites()
 			&& post_type_supports( $type_object->name, Event::SUPPORT )
 		) {
-			// Before the event's own rule, which for a nested event would take the occurrence's key as a slug.
+			// Before the event's own rule, which for a nested event would take the URL key as a slug.
 			$this->add_occurrence_rule( $type_object );
 			add_filter( 'wp_unique_post_slug_is_bad_hierarchical_slug', array( $this, 'reserve_slugs' ), 10, 4 );
 		}
@@ -136,12 +136,12 @@ final class Post_Type_Single extends Endpoint {
 	}
 
 	/**
-	 * Route `<slug>/<post>/<key>/<endpoint>/` to the event, with the occurrence's key and the endpoint.
+	 * Route `<slug>/<post>/<key>/<endpoint>/` to the event, with the occurrence's URL key and the endpoint.
 	 *
 	 * An occurrence page's calendar links are its own URL plus the endpoint, so
 	 * without this rule they are a 404 with pretty permalinks. `Occurrence_Pages`
-	 * sets the page's occurrence from the key before the endpoint runs, so the
-	 * download or redirect carries that occurrence.
+	 * sets the page's occurrence from the URL key before the endpoint runs, so
+	 * the download or redirect carries that occurrence.
 	 *
 	 * @since TBD
 	 *

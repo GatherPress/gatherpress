@@ -110,6 +110,104 @@ class Test_Preview extends Base {
 	}
 
 	/**
+	 * A date past the latest year a rule can have is refused with a message, not a server error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preview
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::plan
+	 *
+	 * @return void
+	 */
+	public function test_dates_past_the_latest_year_are_refused(): void {
+		$post_id = $this->series();
+		$message = 'A repeating event\'s dates can\'t be after the year 9000. Choose an earlier date.';
+		$yearly  = array_merge(
+			$this->weekly(),
+			array(
+				'frequency' => 'YEARLY',
+				'weekdays'  => array(),
+			)
+		);
+		$far     = array(
+			'gatherpress_datetime' => (string) wp_json_encode(
+				array(
+					'dateTimeStart' => '9999-06-15 19:00:00',
+					'dateTimeEnd'   => '9999-06-15 20:00:00',
+					'timezone'      => 'America/New_York',
+				)
+			),
+		);
+		$starts  = $this->preview( $post_id, array( 'pattern' => $yearly ), $far );
+		$ends    = $this->preview(
+			$post_id,
+			array( 'pattern' => array_merge( $this->weekly(), array( 'ends_on' => '9001-01-01' ) ) ),
+			$this->meta()
+		);
+
+		// An end before that first date is named second, since a later end wouldn't fix it.
+		$early = array_merge( $yearly, array( 'ends_on' => '2100-01-01' ) );
+		$both  = $this->preview( $post_id, array( 'pattern' => $early ), $far );
+
+		$from = $this->preview(
+			$post_id,
+			array(
+				'pattern' => $this->weekly(),
+				'from'    => '9500-01-01',
+			),
+			$this->meta()
+		);
+
+		foreach ( array( $starts, $both, $ends, $from ) as $response ) {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
+			$this->assertSame( $message, $response->get_data()['message'] );
+		}
+
+		// Choosing not to repeat, as the editor sends it after the refusal, is still allowed.
+		$none = $this->preview( $post_id, array( 'pattern' => null ), $far );
+
+		$this->assertSame( 200, $none->get_status(), 'An event dated past the latest year can stop repeating.' );
+	}
+
+	/**
+	 * An impossible date, sent or already saved, is refused with a message, not a server error.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::preview
+	 * @covers \GatherPress\Core\Event\Repeat\Planner::request_dates
+	 *
+	 * @return void
+	 */
+	public function test_overflowing_date_is_refused(): void {
+		$post_id = $this->series();
+		$message = 'The event needs a valid date and timezone before it can repeat.';
+		$json    = static fn( string $date ): string => (string) wp_json_encode(
+			array(
+				'dateTimeStart' => "{$date} 10:00:00",
+				'dateTimeEnd'   => "{$date} 12:00:00",
+				'timezone'      => 'UTC',
+			)
+		);
+		$sent    = $this->preview(
+			$post_id,
+			array( 'pattern' => $this->weekly() ),
+			array( 'gatherpress_datetime' => $json( '2026-13-45' ) )
+		);
+
+		update_post_meta( $post_id, 'gatherpress_datetime', $json( '2027-02-31' ) );
+
+		$saved = $this->preview( $post_id, array( 'pattern' => $this->weekly() ) );
+
+		foreach ( array( $sent, $saved ) as $response ) {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'gatherpress_invalid_repeat', $response->get_data()['code'] );
+			$this->assertSame( $message, $response->get_data()['message'] );
+		}
+	}
+
+	/**
 	 * A value the field's schema refuses, as a save would, isn't previewed.
 	 *
 	 * @since TBD

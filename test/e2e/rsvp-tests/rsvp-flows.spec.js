@@ -4,9 +4,10 @@ const { expectEmails, setMailLog } = require( '../helpers/mail-log' );
 const { expectNoJoinLink, joinLink, makeOnline, newJoinLink } = require( '../helpers/online-event' );
 const { createPerson, deletePerson, openAs: openPageAs } = require( '../helpers/people' );
 const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '../helpers/rsvp-event' );
-const { draftDuring, hideNameDuring } = require( '../helpers/rsvp-lock' );
+const { draftDuring, hideNameDuring, moderateDuringPromotion } = require( '../helpers/rsvp-lock' );
+const { scheduleDay, seedEvent: seedRepeatingEvent } = require( '../helpers/repeating-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
-const { save } = require( '../helpers/schedule-editor' );
+const { openOccurrence, openSchedule, publish, repeatEveryFourWeeks, save } = require( '../helpers/schedule-editor' );
 
 /**
  * RSVPs to an event, as members, visitors and organizers make and see them.
@@ -117,6 +118,25 @@ test.describe( 'RSVP flows', () => {
 
 		// Hidden in the form until the RSVP is saved.
 		await expect( rsvpForm( page ).getByText( /check your email/ ) ).toBeVisible();
+	};
+
+	/**
+	 * Read the link in the only email about the event, which asks a visitor to confirm their RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @param {string} email The visitor's email address.
+	 *
+	 * @return {Promise<string>} The link.
+	 */
+	const readConfirmUrl = async ( email ) => {
+		const mails = await requestUtils.rest( { path: '/gatherpress-e2e/v1/mail', params: { search: title } } );
+
+		expect( mails.map( ( { to } ) => to ) ).toEqual( [ email ] );
+
+		const [ , href ] = /href="([^"]*gatherpress_rsvp_token=[^"]*)"/.exec( mails[ 0 ].message );
+
+		return href.replace( /&(?:amp|#038);/g, '&' );
 	};
 
 	/**
@@ -808,13 +828,7 @@ test.describe( 'RSVP flows', () => {
 		} );
 
 		await test.step( 'read the email', async () => {
-			const mails = await requestUtils.rest( { path: '/gatherpress-e2e/v1/mail', params: { search: title } } );
-
-			expect( mails.map( ( { to } ) => to ) ).toEqual( [ email ] );
-
-			const [ , href ] = /href="([^"]*gatherpress_rsvp_token=[^"]*)"/.exec( mails[ 0 ].message );
-
-			confirmUrl = href.replace( /&(?:amp|#038);/g, '&' );
+			confirmUrl = await readConfirmUrl( email );
 		} );
 
 		await test.step( 'open the link, which confirms nothing by itself', async () => {
@@ -845,6 +859,98 @@ test.describe( 'RSVP flows', () => {
 		} );
 	} );
 
+	test( 'a visitor can not confirm an RSVP for a date the organizer removed', async ( { browser, page } ) => {
+		const { eventId, title: seededTitle } = await seedRepeatingEvent( requestUtils, 'RSVP flows', [], { content } );
+
+		title = seededTitle;
+		eventIds.push( eventId );
+
+		const { link } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
+		const visitor = await openAs( browser, eventId );
+		const email = `sky-${ Date.now() }@example.test`;
+		const removed = `${ scheduleDay( 7 ).label } 7:00 pm is no longer on the schedule, so your RSVP wasn't confirmed.`;
+		let confirmUrl;
+
+		await test.step( 'RSVP to the second occurrence, and open the link in the email', async () => {
+			await visitor.goto( `${ link }${ scheduleDay( 7 ).iso.replaceAll( '-', '' ) }T190000/` );
+			await sendForm( visitor, 'Sky', email );
+			confirmUrl = await readConfirmUrl( email );
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toBeVisible();
+		} );
+
+		await test.step( 'remove that occurrence', async () => {
+			await openSchedule( page, eventId );
+			await repeatEveryFourWeeks( page );
+			await save( page );
+		} );
+
+		await test.step( 'press the button, and open the link again', async () => {
+			await visitor.getByRole( 'button', { name: 'Confirm RSVP' } ).click();
+			await expect( visitor.getByText( removed ) ).toBeVisible();
+
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByText( removed ) ).toBeVisible();
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toHaveCount( 0 );
+
+			await visitor.getByRole( 'link', { name: 'View event' } ).click();
+			await expect( attendees( visitor ) ).toContainText( 'Attending (0)' );
+		} );
+
+		await test.step( 'see the RSVP still waiting, as the organizer', async () => {
+			await openRsvpsScreen( page, eventId );
+
+			const row = page.locator( 'tr.gatherpress-rsvp' );
+
+			await expect( row ).toHaveCount( 1 );
+			await expect( row ).toContainText( scheduleDay( 7 ).label );
+			await expect( row ).toContainText( 'Pending' );
+		} );
+	} );
+
+	test( 'a visitor can not confirm an RSVP for a date the organizer canceled', async ( { browser, page } ) => {
+		const { eventId, title: seededTitle } = await seedRepeatingEvent( requestUtils, 'RSVP flows', [], { content } );
+
+		title = seededTitle;
+		eventIds.push( eventId );
+
+		const { link } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
+		const visitor = await openAs( browser, eventId );
+		const email = `kit-${ Date.now() }@example.test`;
+		const label = `${ scheduleDay( 7 ).label } 7:00 pm`;
+		const canceled = `${ label } has been canceled, so your RSVP wasn't confirmed.`;
+		let confirmUrl;
+
+		await test.step( 'RSVP to the second occurrence, and open the link in the email', async () => {
+			await visitor.goto( `${ link }${ scheduleDay( 7 ).iso.replaceAll( '-', '' ) }T190000/` );
+			await sendForm( visitor, 'Kit', email );
+			confirmUrl = await readConfirmUrl( email );
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toBeVisible();
+		} );
+
+		await test.step( 'cancel that occurrence', async () => {
+			await openOccurrence( page, eventId, label );
+			await page.getByRole( 'combobox', { name: 'Occurrence status' } ).selectOption( 'Canceled' );
+			await publish( page );
+		} );
+
+		await test.step( 'press the button, and open the link again', async () => {
+			await visitor.getByRole( 'button', { name: 'Confirm RSVP' } ).click();
+			await expect( visitor.getByText( canceled ) ).toBeVisible();
+
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByText( canceled ) ).toBeVisible();
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'see the canceled occurrence, without the RSVP', async () => {
+			await visitor.getByRole( 'link', { name: 'View event' } ).click();
+			await expect( rsvpBlock( visitor ).getByRole( 'button', { name: 'Canceled' } ) ).toBeVisible();
+			await expect( attendees( visitor ) ).toContainText( 'Attending (0)' );
+		} );
+	} );
+
 	test( 'an organizer approves a visitor who has not confirmed', async ( { browser, page } ) => {
 		const eventId = await seedEvent();
 		const visitor = await openAs( browser, eventId );
@@ -862,6 +968,73 @@ test.describe( 'RSVP flows', () => {
 		await visitor.reload();
 		await expect( attendees( visitor ) ).toContainText( 'Attending (1)' );
 		await expect( attendees( visitor ) ).toContainText( 'Sam' );
+	} );
+
+	test( 'an organizer removes one member, and removes and blocks another, in the attendee manager', async ( {
+		browser,
+		page,
+	} ) => {
+		const eventId = await seedEvent();
+		const people = {};
+
+		for ( const name of [ 'Ada', 'Ben' ] ) {
+			people[ name ] = await createPerson( requestUtils, name );
+			userIds.push( people[ name ].id );
+
+			await requestUtils.rest( {
+				path: '/gatherpress/v1/event/rsvp',
+				method: 'POST',
+				data: { post_id: eventId, user_id: people[ name ].id, status: 'attending' },
+			} );
+		}
+
+		await test.step( 'remove Ada, and remove and block Ben', async () => {
+			await page.goto( `/wp-admin/post.php?post=${ eventId }&action=edit` );
+
+			const editor = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const members = editor.locator( '.components-form-token-field' );
+			const token = ( name ) => members.locator( '.components-form-token-field__token' ).filter( { hasText: name } );
+
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Ada' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Attending (2)' );
+			await editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first().click( { position: { x: 5, y: 5 } } );
+			await page.locator( '.block-editor-block-toolbar' ).getByRole( 'button', { name: 'Edit', exact: true } ).click();
+
+			await token( 'Ada' ).getByRole( 'button' ).click();
+			await page.getByRole( 'dialog', { name: 'Remove Ada?' } ).getByRole( 'button', { name: 'Remove', exact: true } ).click();
+			await expect( token( 'Ada' ) ).toHaveCount( 0 );
+
+			await token( 'Ben' ).getByRole( 'button' ).click();
+			await page.getByRole( 'dialog', { name: 'Remove Ben?' } ).getByRole( 'button', { name: 'Remove and block' } ).click();
+			await expect( token( 'Ben' ) ).toHaveCount( 0 );
+
+			// The preview shows the change without reloading the editor. The toggle keeps its "Edit" label.
+			await page.locator( '.block-editor-block-toolbar' ).getByRole( 'button', { name: 'Edit', exact: true } ).click();
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).not.toContainText( 'Ada' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).not.toContainText( 'Ben' );
+			await expect( editor.locator( '[data-type="gatherpress/rsvp-response"]' ).first() ).toContainText( 'Attending (0)' );
+		} );
+
+		await test.step( 'Ada can RSVP again', async () => {
+			const ada = await openPageAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }`, people.Ada );
+
+			contexts.push( ada.context() );
+			await attend( ada );
+		} );
+
+		await test.step( 'Ben cannot', async () => {
+			const ben = await openPageAs( browser, test.info().project.use.baseURL, `/?p=${ eventId }`, people.Ben );
+			const refusal = ben.waitForEvent( 'dialog' );
+
+			contexts.push( ben.context() );
+			ben.on( 'dialog', ( dialog ) => dialog.dismiss() );
+			await rsvpBlock( ben ).getByRole( 'button', { name: 'RSVP', exact: true } ).click();
+			await ben.getByRole( 'dialog', { name: 'RSVP to this event' } ).getByRole( 'button', { name: 'Attend', exact: true } ).click();
+
+			expect( ( await refusal ).message() ).toContain( 'there was an issue processing your RSVP' );
+			await ben.reload();
+			await expect( attendees( ben ) ).not.toContainText( 'Ben' );
+		} );
 	} );
 
 	for ( const action of [ 'Unapprove', 'Spam', 'Delete' ] ) {
@@ -890,6 +1063,40 @@ test.describe( 'RSVP flows', () => {
 			await expect( attendees( visitor ) ).not.toContainText( 'Tess' );
 
 			await expectEmails( requestUtils, title, [ promotion( emails.Vic ) ] );
+		} );
+	}
+
+	for ( const action of [ 'Unapprove', 'Spam', 'Delete' ] ) {
+		test( `an organizer uses ${ action } on someone just as the waiting list moves up, and the next in line gets the spot`, async ( {
+			browser,
+			page,
+		} ) => {
+			const eventId = await seedEvent( { gatherpress_capacity: 1 } );
+			const emails = await seedRsvps( eventId, [ 'Tess', 'Uma', 'Vic', 'Wes' ] );
+
+			await openRsvpsScreen( page, eventId );
+			await rsvpRow( page, 'Vic' ).hover();
+
+			// Two more spots. Uma gets the first, and then Vic, who is next, is taken off the list.
+			await moderateDuringPromotion(
+				requestUtils,
+				eventId,
+				() =>
+					requestUtils.rest( {
+						path: `/wp/v2/gatherpress_events/${ eventId }`,
+						method: 'POST',
+						data: { meta: { gatherpress_capacity: 3 } },
+					} ),
+				() => rsvpRow( page, 'Vic' ).getByRole( 'link', { name: action, exact: true } ).click(),
+			);
+
+			const visitor = await openAs( browser, eventId );
+
+			await expect( attendees( visitor ) ).toContainText( 'Attending (3)' );
+			await expect( attendees( visitor ) ).toContainText( 'Uma' );
+			await expect( attendees( visitor ) ).toContainText( 'Wes' );
+			await expect( attendees( visitor ) ).not.toContainText( 'Vic' );
+			await expectEmails( requestUtils, title, [ promotion( emails.Uma ), promotion( emails.Wes ) ] );
 		} );
 	}
 

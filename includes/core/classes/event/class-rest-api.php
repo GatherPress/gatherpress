@@ -83,7 +83,7 @@ final class Rest_Api {
 	 *
 	 * No GatherPress script reads an answer as JSONP. JSONP lets a
 	 * `<script>` tag on another origin read an answer that was made with the
-	 * visitor's login cookie, so it is refused for the whole namespace,
+	 * viewer's login cookie, so it is refused for the whole namespace,
 	 * including routes added later.
 	 *
 	 * @since 0.37.3
@@ -328,7 +328,7 @@ final class Rest_Api {
 	 * only answers requests from the site's origin.
 	 *
 	 * @since 0.34.0
-	 * @since TBD    Answers POST only, so no cache stores a visitor's nonce, and never as JSONP.
+	 * @since TBD    Answers POST only, so no cache stores a viewer's nonce, and never as JSONP.
 	 *
 	 * @return RouteDefinition Route configuration array.
 	 */
@@ -341,7 +341,7 @@ final class Rest_Api {
 					// The site's own pages need no CORS headers to read the nonce.
 					remove_filter( 'rest_pre_serve_request', 'rest_send_cors_headers' );
 
-					// A nonce belongs to one visitor, so no cache may keep it. The
+					// A nonce belongs to one viewer, so no cache may keep it. The
 					// script asks once per page and keeps the answer in memory.
 					nocache_headers();
 

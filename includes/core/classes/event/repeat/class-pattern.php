@@ -24,30 +24,37 @@ use DateTimeImmutable;
 final class Pattern {
 
 	/**
-	 * The `RRULE` a pattern describes.
+	 * Class constructor.
 	 *
 	 * @since TBD
 	 *
 	 * @param array<string, mixed> $pattern The pattern.
+	 */
+	public function __construct( private readonly array $pattern ) {}
+
+	/**
+	 * The `RRULE` the pattern describes.
+	 *
+	 * @since TBD
 	 *
 	 * @return string The pattern as an `RRULE` string, which `Rule` validates.
 	 */
-	public static function rrule( array $pattern ): string {
-		$parts    = array( 'FREQ=' . strtoupper( (string) ( $pattern['frequency'] ?? '' ) ) );
-		$interval = (int) ( $pattern['interval'] ?? 1 );
-		$ordinal  = $pattern['ordinal_weekday'] ?? null;
-		$week     = (string) ( $pattern['week_start'] ?? 'MO' );
+	public function rrule(): string {
+		$parts    = array( 'FREQ=' . strtoupper( (string) ( $this->pattern['frequency'] ?? '' ) ) );
+		$interval = (int) ( $this->pattern['interval'] ?? 1 );
+		$ordinal  = $this->pattern['ordinal_weekday'] ?? null;
+		$week     = (string) ( $this->pattern['week_start'] ?? 'MO' );
 
 		if ( 1 < $interval ) {
 			$parts[] = 'INTERVAL=' . $interval;
 		}
 
-		if ( ! empty( $pattern['weekdays'] ) && is_array( $pattern['weekdays'] ) ) {
-			$parts[] = 'BYDAY=' . implode( ',', array_map( 'strval', $pattern['weekdays'] ) );
+		if ( ! empty( $this->pattern['weekdays'] ) && is_array( $this->pattern['weekdays'] ) ) {
+			$parts[] = 'BYDAY=' . implode( ',', array_map( 'strval', $this->pattern['weekdays'] ) );
 		} elseif ( is_array( $ordinal ) && 2 === count( $ordinal ) ) {
 			$parts[] = 'BYDAY=' . (int) $ordinal[0] . strtoupper( (string) $ordinal[1] );
-		} elseif ( ! empty( $pattern['month_day'] ) ) {
-			$parts[] = 'BYMONTHDAY=' . (int) $pattern['month_day'];
+		} elseif ( ! empty( $this->pattern['month_day'] ) ) {
+			$parts[] = 'BYMONTHDAY=' . (int) $this->pattern['month_day'];
 		}
 
 		// Written the way `Rule::rrule()` writes it, so an unchanged pattern compares equal.
@@ -59,24 +66,22 @@ final class Pattern {
 	}
 
 	/**
-	 * Whether a pattern names the days it repeats on, where its frequency needs them.
+	 * Whether the pattern names the days it repeats on, where its frequency needs them.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $pattern The pattern.
-	 *
 	 * @return bool True for a daily or yearly pattern, or a weekly or monthly one with its days.
 	 */
-	public static function names_its_days( array $pattern ): bool {
-		return match ( strtoupper( (string) ( $pattern['frequency'] ?? '' ) ) ) {
-			'WEEKLY'  => ! empty( $pattern['weekdays'] ),
-			'MONTHLY' => ! empty( $pattern['month_day'] ) || ! empty( $pattern['ordinal_weekday'] ),
+	public function names_its_days(): bool {
+		return match ( strtoupper( (string) ( $this->pattern['frequency'] ?? '' ) ) ) {
+			'WEEKLY'  => ! empty( $this->pattern['weekdays'] ),
+			'MONTHLY' => ! empty( $this->pattern['month_day'] ) || ! empty( $this->pattern['ordinal_weekday'] ),
 			default   => true,
 		};
 	}
 
 	/**
-	 * A pattern whose day is still the one its first date gives, moved to a new first date.
+	 * The pattern moved to a new first date, when its day is still the one its first date gives.
 	 *
 	 * A weekly pattern on its first date's weekday, or a monthly one on its
 	 * first date's day or nth weekday, follows a moved first date. A day the
@@ -84,29 +89,29 @@ final class Pattern {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $pattern The pattern.
-	 * @param DateTimeImmutable    $before  The first date it was given for.
-	 * @param DateTimeImmutable    $after   The new first date.
+	 * @param DateTimeImmutable $before The first date it was given for.
+	 * @param DateTimeImmutable $after  The new first date.
 	 *
 	 * @return array<string, mixed> The pattern, its day moved where it was the first date's.
 	 */
-	public static function follow_start( array $pattern, DateTimeImmutable $before, DateTimeImmutable $after ): array {
+	public function follow_start( DateTimeImmutable $before, DateTimeImmutable $after ): array {
+		$pattern = $this->pattern;
 		$ordinal = $pattern['ordinal_weekday'] ?? null;
 
 		// Days may come in lowercase, which `Rule` accepts.
 		$weekdays = array_map( 'strtoupper', array_map( 'strval', (array) ( $pattern['weekdays'] ?? array() ) ) );
 
-		if ( array( self::weekday( $before ) ) === $weekdays ) {
-			$pattern['weekdays'] = array( self::weekday( $after ) );
+		if ( array( $this->weekday( $before ) ) === $weekdays ) {
+			$pattern['weekdays'] = array( $this->weekday( $after ) );
 		}
 
 		if ( (int) $before->format( 'j' ) === (int) ( $pattern['month_day'] ?? 0 ) ) {
 			$pattern['month_day'] = (int) $after->format( 'j' );
 		}
 
-		if ( is_array( $ordinal ) && in_array( $ordinal, self::ordinals( $before ), true ) ) {
+		if ( is_array( $ordinal ) && in_array( $ordinal, $this->ordinals( $before ), true ) ) {
 			// The same way of counting: the last weekday stays the last where the new date is the last.
-			$counts                     = self::ordinals( $after );
+			$counts                     = $this->ordinals( $after );
 			$pattern['ordinal_weekday'] = -1 === $ordinal[0] && isset( $counts[1] ) ? $counts[1] : $counts[0];
 		}
 
@@ -122,7 +127,7 @@ final class Pattern {
 	 *
 	 * @return string `MO` to `SU`.
 	 */
-	protected static function weekday( DateTimeImmutable $date ): string {
+	private function weekday( DateTimeImmutable $date ): string {
 		return strtoupper( substr( $date->format( 'D' ), 0, 2 ) );
 	}
 
@@ -137,8 +142,8 @@ final class Pattern {
 	 *
 	 * @return array<int, array{0: int, 1: string}> The values.
 	 */
-	protected static function ordinals( DateTimeImmutable $date ): array {
-		$weekday = self::weekday( $date );
+	private function ordinals( DateTimeImmutable $date ): array {
+		$weekday = $this->weekday( $date );
 		$nth     = intdiv( (int) $date->format( 'j' ) - 1, 7 ) + 1;
 		$values  = 5 === $nth ? array() : array( array( $nth, $weekday ) );
 

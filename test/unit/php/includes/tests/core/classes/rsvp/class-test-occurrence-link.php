@@ -161,7 +161,7 @@ class Test_Occurrence_Link extends Base {
 				),
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_occurrences_carried',
+					'name'     => 'gatherpress_event_occurrences_carry_result',
 					'priority' => 10,
 					'callback' => array( $instance, 'carry' ),
 				),

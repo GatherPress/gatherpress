@@ -289,13 +289,13 @@ final class Summary {
 
 		usort( $rules, static fn( Rule $a, Rule $b ): int => $a->starts_on <=> $b->starts_on );
 
-		$post_id = $event->post->ID ?? 0;
-		$key     = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
+		$post_id       = $event->post->ID ?? 0;
+		$recurrence_id = Current_Occurrence::get_instance()->get( $post_id )['recurrence_id'] ?? null;
 
-		if ( null !== $key ) {
+		if ( null !== $recurrence_id ) {
 			foreach ( $rules as $rule ) {
-				// By the whole key, since two rules can make dates on one day.
-				if ( $rule->find( $key, $post_id, Status::STATUS_SCHEDULED ) ) {
+				// By the whole recurrence ID, since two rules can make dates on one day.
+				if ( $rule->find( $recurrence_id, $post_id, Status::STATUS_SCHEDULED ) ) {
 					return $rule;
 				}
 			}

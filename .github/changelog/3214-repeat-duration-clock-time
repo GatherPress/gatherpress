@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Every occurrence of a repeating event ends at the same local time, also when the clocks change during the first one, and in calendar feeds and downloads.

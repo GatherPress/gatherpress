@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event\Occurrence;
 
+use GatherPress\Core\Calendar\External\Cache;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Current;
 use GatherPress\Core\Event\Occurrence\Index;
@@ -45,11 +46,11 @@ class Test_Move extends Base {
 	 *
 	 * @covers ::own
 	 * @covers ::of_occurrences
-	 * @covers ::apply
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::moved_to
 	 * @covers ::set
 	 * @covers ::store
 	 * @covers ::scheduled
-	 * @covers ::is_same
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::is_same_time
 	 * @covers ::validate
 	 * @covers ::is_datetime
 	 * @covers \GatherPress\Core\Event\Occurrence::with_dates
@@ -97,7 +98,7 @@ class Test_Move extends Base {
 	public function test_set_refuses(): void {
 		$series   = $this->mondays();
 		$override = $this->move( $series, self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
-		$stored   = Move::own( $override );
+		$stored   = ( new Move( $override ) )->own();
 		$refused  = array(
 			'Ends as it starts'  => array( '2099-01-13 18:00:00', '2099-01-13 18:00:00' ),
 			'Ends before'        => array( '2099-01-13 18:00:00', '2099-01-12 19:00:00' ),
@@ -109,14 +110,14 @@ class Test_Move extends Base {
 
 		foreach ( $refused as $reason => $dates ) {
 			$this->assertFalse(
-				Move::set( $override, array_combine( array( 'start', 'end' ), $dates ) ),
+				( new Move( $override ) )->set( array_combine( array( 'start', 'end' ), $dates ) ),
 				$reason
 			);
 		}
 
-		$this->assertFalse( Move::set( $override, array( 'start' => '2099-01-13 18:00:00' ) ), 'No end.' );
-		$this->assertFalse( Move::set( get_post( $series ), null ), 'Not an override.' );
-		$this->assertSame( $stored, Move::own( $override ) );
+		$this->assertFalse( ( new Move( $override ) )->set( array( 'start' => '2099-01-13 18:00:00' ) ), 'No end.' );
+		$this->assertFalse( ( new Move( get_post( $series ) ) )->set( null ), 'Not an override.' );
+		$this->assertSame( $stored, ( new Move( $override ) )->own() );
 	}
 
 	/**
@@ -133,14 +134,45 @@ class Test_Move extends Base {
 		$override = $this->move( $this->mondays(), self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
 		$writes   = did_action( 'post_updated' );
 
-		$this->assertTrue( Move::set( $override, Move::own( $override ) ) );
+		$this->assertTrue( ( new Move( $override ) )->set( ( new Move( $override ) )->own() ) );
 		$this->assertSame( $writes, did_action( 'post_updated' ) );
 
 		add_filter( 'delete_post_metadata', '__return_false' );
-		$this->assertFalse( Move::set( $override, null ) );
+		$this->assertFalse( ( new Move( $override ) )->set( null ) );
 
 		// The write never came, so nothing compared what was noted for it.
 		Utility::set_and_get_hidden_property( Move_Observer::get_instance(), 'before', array() );
+	}
+
+	/**
+	 * A feed read between an occurrence's save and its move is built again once the occurrence has moved.
+	 *
+	 * The editor saves the occurrence first and its dates after, and a feed
+	 * asked for in between would otherwise stay cached with the old date. A move
+	 * back to the schedule's date writes no other meta that would refresh it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::set
+	 * @covers ::store
+	 * @covers \GatherPress\Core\Calendar\External\Cache::mark_changed_for_meta
+	 *
+	 * @return void
+	 */
+	public function test_moving_back_refreshes_the_calendar(): void {
+		$series   = $this->mondays();
+		$override = $this->move( $series, self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
+		$feed     = static fn(): string => Cache::get_instance()->remember(
+			'test-moving-back',
+			static fn(): string => ( new Event( $series ) )->occurrences()
+				->find( self::SECOND )->start->format( 'Y-m-d' )
+		);
+
+		wp_update_post( array( 'ID' => $override->ID ) );
+		$this->assertSame( '2099-01-13', $feed(), 'Read before the dates are saved.' );
+
+		$this->assertTrue( ( new Move( get_post( $override->ID ) ) )->set( null ) );
+		$this->assertSame( '2099-01-12', $feed(), 'Read after.' );
 	}
 
 	/**
@@ -155,8 +187,6 @@ class Test_Move extends Base {
 	public function test_own_ignores_invalid_meta(): void {
 		$override = $this->move( $this->mondays(), self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
 
-		$this->assertNull( Move::own( null ) );
-
 		foreach (
 			array(
 				'text',
@@ -169,8 +199,31 @@ class Test_Move extends Base {
 			) as $meta
 		) {
 			update_post_meta( $override->ID, Move::META_KEY, $meta );
-			$this->assertNull( Move::own( $override ) );
+			$this->assertNull( ( new Move( $override ) )->own() );
 		}
+	}
+
+	/**
+	 * The editor gets empty dates for an override that is gone.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Occurrence\Move_Field::get
+	 *
+	 * @return void
+	 */
+	public function test_field_of_a_deleted_override(): void {
+		$override = $this->move( $this->mondays(), self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
+
+		wp_delete_post( $override->ID, true );
+
+		$this->assertSame(
+			array(
+				'start' => '',
+				'end'   => '',
+			),
+			Move_Field::get_instance()->get( array( 'id' => $override->ID ) )
+		);
 	}
 
 	/**
@@ -178,7 +231,7 @@ class Test_Move extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::apply
+	 * @covers \GatherPress\Core\Event\Occurrence\Occurrence::moved_to
 	 * @covers ::set
 	 * @covers ::store
 	 *
@@ -396,7 +449,7 @@ class Test_Move extends Base {
 
 		$this->assertSame( 400, $save( $backwards )->get_status() );
 		$this->assertSame( 400, $save( array( 'start' => 'soon' ) )->get_status() );
-		$this->assertSame( $dates, Move::own( get_post( $override ) ), 'A refused save changes nothing.' );
+		$this->assertSame( $dates, ( new Move( get_post( $override ) ) )->own(), 'A refused save changes nothing.' );
 
 		$this->assertSame(
 			400,
@@ -415,7 +468,7 @@ class Test_Move extends Base {
 		);
 
 		$this->assertSame( $scheduled, $save( $scheduled )->get_data()['gatherpress_dates'] );
-		$this->assertNull( Move::own( get_post( $override ) ) );
+		$this->assertNull( ( new Move( get_post( $override ) ) )->own() );
 	}
 
 	/**
@@ -431,7 +484,7 @@ class Test_Move extends Base {
 		$override = $this->move( $this->mondays(), self::SECOND, '2099-01-13 18:00:00', '2099-01-13 19:00:00' );
 
 		$this->assertTrue( Move_Field::get_instance()->update( array(), $override ) );
-		$this->assertNull( Move::own( $override ) );
+		$this->assertNull( ( new Move( $override ) )->own() );
 	}
 
 	/**
@@ -439,7 +492,7 @@ class Test_Move extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @covers \GatherPress\Core\Event\Occurrence\Index::place_moved
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::place_moved
 	 *
 	 * @return void
 	 */
@@ -509,8 +562,7 @@ class Test_Move extends Base {
 		};
 
 		add_filter( 'query', $drop );
-		$stored = Move::set(
-			$override,
+		$stored = ( new Move( $override ) )->set(
 			array(
 				'start' => '2099-01-20 19:00:00',
 				'end'   => '2099-01-20 20:00:00',
@@ -520,7 +572,7 @@ class Test_Move extends Base {
 
 		$this->assertTrue( $dropped );
 		$this->assertFalse( $stored );
-		$this->assertNull( Move::own( get_post( $override->ID ) ) );
+		$this->assertNull( ( new Move( get_post( $override->ID ) ) )->own() );
 	}
 
 	/**
@@ -537,8 +589,8 @@ class Test_Move extends Base {
 		$post_id  = $this->mondays();
 		$third    = '20990119T190000';
 		$override = $this->move( $post_id, self::SECOND, '2099-01-13 19:00:00', '2099-01-13 20:00:00' );
-		$taken_by = static fn( ?string $day, string $time = '19:00:00' ): ?string => Move::taken_by(
-			$override,
+		$move     = new Move( $override );
+		$taken_by = static fn( ?string $day, string $time = '19:00:00' ): ?string => $move->taken_by(
 			null === $day ? null : array(
 				'start' => "{$day} {$time}",
 				'end'   => "{$day} 22:00:00",
@@ -550,8 +602,7 @@ class Test_Move extends Base {
 		$this->assertNull( $taken_by( '2099-01-13' ), 'Its own start, with another end.' );
 		$this->assertNull( $taken_by( 'soon' ) );
 		$this->assertFalse(
-			Move::set(
-				$override,
+			( new Move( $override ) )->set(
 				array(
 					'start' => '2099-01-19 19:00:00',
 					'end'   => '2099-01-19 20:00:00',
@@ -565,7 +616,7 @@ class Test_Move extends Base {
 		$this->assertSame( $third, $taken_by( '2099-01-12' ) );
 		$this->assertSame( $third, $taken_by( null ), 'It cannot go back there either.' );
 		$this->assertNull( $taken_by( '2099-01-19' ) );
-		$this->assertFalse( Move::set( $override, null ) );
+		$this->assertFalse( ( new Move( $override ) )->set( null ) );
 
 		// Two an import put at one time can still be saved where they are.
 		$override = $this->import_dates( $post_id, self::SECOND, '2099-01-26 19:00:00', '2099-01-26 20:00:00' );
@@ -680,8 +731,7 @@ class Test_Move extends Base {
 
 		wp_set_object_terms( $canceled, Status::STATUS_CANCELED, Event::TAXONOMY_STATUS );
 
-		$other = Move::taken_by(
-			$override,
+		$other = ( new Move( $override ) )->taken_by(
 			array(
 				'start' => '2099-01-19 19:00:00',
 				'end'   => '2099-01-19 20:00:00',
@@ -698,8 +748,7 @@ class Test_Move extends Base {
 			)
 		);
 		$override = get_post( Overrides::get_instance()->save( $all_day, '20990112' ) );
-		$taken_by = static fn( string $day ): ?string => Move::taken_by(
-			$override,
+		$taken_by = static fn( string $day ): ?string => ( new Move( $override ) )->taken_by(
 			array(
 				'start' => "{$day} 09:00:00",
 				'end'   => "{$day} 10:00:00",

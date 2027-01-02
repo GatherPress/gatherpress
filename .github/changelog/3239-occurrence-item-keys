@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+RSVP Count shows each occurrence's own count when a list of repeating events changes pages without reloading. Before, it could keep showing another occurrence's count.

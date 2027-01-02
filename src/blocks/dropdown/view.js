@@ -4,21 +4,18 @@
 import { store, getElement, withSyncEvent } from '@wordpress/interactivity';
 
 /**
+ * GatherPress dependencies
+ */
+import '@gatherpress/config';
+
+/**
  * Internal dependencies
  */
+import { getConfig } from '../../helpers/config';
 import {
 	activateOnSpace as activateOnSpaceHelper,
 	setupCloseHandlers,
 } from '../../helpers/interactivity';
-
-/**
- * Query arg that opens a dropdown on page load, as `Dropdown::OPEN_QUERY_ARG`.
- *
- * @since TBD
- *
- * @type {string}
- */
-const OPEN_QUERY_ARG = 'gatherpress_dropdown';
 
 /**
  * Hides a panel shown by hover until the pointer leaves the dropdown.
@@ -319,7 +316,7 @@ const { actions } = store( 'gatherpress', {
 			const element = getElement();
 			const url = new URL( window.location.href );
 
-			url.searchParams.delete( OPEN_QUERY_ARG );
+			url.searchParams.delete( getConfig( 'dropdownQueryArg', 'gatherpress_dropdown' ) );
 			window.history.replaceState( window.history.state, '', url );
 
 			// toggleDropdown() only adds the handlers to a panel it opens itself.

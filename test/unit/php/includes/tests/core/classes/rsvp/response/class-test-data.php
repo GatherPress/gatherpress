@@ -65,30 +65,4 @@ class Test_Data extends Base {
 		$this->assertTrue( $explicit->anonymous );
 		$this->assertSame( '2026-01-02 03:04:05', $explicit->timestamp );
 	}
-
-	/**
-	 * The with_status factory swaps only the status and keeps every other
-	 * field, including the original timestamp.
-	 *
-	 * @covers ::with_status
-	 *
-	 * @return void
-	 */
-	public function test_with_status_preserves_other_fields(): void {
-		$original = new Data(
-			$this->email_identity(),
-			Status::WAITING_LIST,
-			2,
-			true,
-			'2026-01-02 03:04:05'
-		);
-
-		$attending = $original->with_status( Status::ATTENDING );
-
-		$this->assertSame( Status::ATTENDING, $attending->status );
-		$this->assertSame( $original->identity, $attending->identity );
-		$this->assertSame( 2, $attending->guests );
-		$this->assertTrue( $attending->anonymous );
-		$this->assertSame( '2026-01-02 03:04:05', $attending->timestamp );
-	}
 }

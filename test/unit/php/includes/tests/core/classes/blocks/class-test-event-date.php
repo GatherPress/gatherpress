@@ -8,12 +8,14 @@
 
 namespace GatherPress\Tests\Core\Blocks;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Blocks\Event_Date;
 use GatherPress\Core\Blocks\Event_Date\Html_Renderer;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Setup as Event_Setup;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Settings;
+use GatherPress\Core\Settings\Format_Field;
 use GatherPress\Tests\Base;
 use PasswordHash;
 use PMC\Unit_Test\Utility;
@@ -48,9 +50,34 @@ class Test_Event_Date extends Base {
 				'priority' => 10,
 				'callback' => array( $instance, 'validate_event' ),
 			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
+			),
 		);
 
 		$this->assert_hooks( $hooks, $instance );
+	}
+
+	/**
+	 * The editor gets the value of the "Custom" choice, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'        => 1,
+				'customFormat' => Format_Field::CUSTOM,
+			),
+			Event_Date::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
 	}
 
 	/**

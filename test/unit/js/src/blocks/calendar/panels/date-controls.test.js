@@ -20,6 +20,7 @@ jest.mock( '@src/blocks/calendar/hooks/use-date-offset-help', () => ( {
  * Internal dependencies.
  */
 import { DateControls } from '@src/blocks/calendar/panels/date-controls';
+import { printConfig } from '../../../../print-config';
 
 describe( 'DateControls', () => {
 	it( 'shows the offset of a saved date with an offset', () => {
@@ -126,6 +127,17 @@ describe( 'DateControls', () => {
 		expect( on.onUnitCountChange ).toHaveBeenLastCalledWith( '4' );
 		fireEvent.change( count, { target: { value: '30' } } );
 		expect( on.onUnitCountChange ).toHaveBeenLastCalledWith( 7 );
+	} );
+
+	it( 'uses the limits the server sends', () => {
+		printConfig( { calendarMaxUnits: { month: 6, week: 2, day: 3 } } );
+
+		const on = renderControls( { unitCount: 5 } );
+
+		fireEvent.change( screen.getByLabelText( 'Number of months to show' ), { target: { value: '30' } } );
+		expect( on.onUnitCountChange ).toHaveBeenLastCalledWith( 6 );
+		fireEvent.change( screen.getByLabelText( 'Calendar View' ), { target: { value: 'week' } } );
+		expect( on.onUnitCountChange ).toHaveBeenLastCalledWith( 2 );
 	} );
 
 	it( 'treats an unknown view as months', () => {

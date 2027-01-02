@@ -138,18 +138,35 @@ A pre-release zip also carries `@since TBD` in the docblocks of anything new, an
 ### 2. Release merge (develop → main)
 
 `main` lags develop by a whole cycle and carries release-line commits of its
-own, so this is a real merge, not a fast-forward:
+own, so this is a real merge, not a fast-forward. The release ships exactly
+what develop has, so **first check that develop has every fix on `main`**.
+The merge drops anything that exists only on `main`, without a warning. List
+what reached `main` since the last minor or major release:
+
+```bash
+git fetch origin --tags
+git log --no-merges --oneline X.Y.0..origin/main    # X.Y.0: the last minor or major
+```
+
+Skip the version bumps, changelogs and credits. For each of the rest, find the
+change on develop. A cherry-pick names its develop commit in its message. A
+security fix names a private commit instead, so look for the public PR that
+brought it to develop. Bring anything missing to develop first, in its own PR.
+
+Then merge:
 
 ```bash
 git checkout develop && git pull origin develop
 git checkout -b version-X.Y.Z          # reuse the name after its develop PR merged
-git merge origin/main                  # expect conflicts; resolve ALL in develop's favor
+git merge -s ours origin/main          # records main as merged, keeps develop's files
 git diff origin/develop                # MUST be empty, tree identical to develop
 git push -u origin version-X.Y.Z
 gh pr create --base main --title "Release X.Y.Z"
 ```
 
-Expected conflicts are version strings (`gatherpress.php`, `package.json`, `package-lock.json`, `includes/data/credits.php`) and generated files. Always take develop's side. The empty-diff check is the safety net: the release ships exactly what develop has.
+`-s ours` keeps every file as it is on the branch, so there are no conflicts to resolve. Don't use `-X ours`, which still takes `main`'s changes wherever they don't conflict. A plain `git merge origin/main` conflicts in dozens of files, because Git can't tell that the patch commits on `main` are copies of develop's.
+
+If `main` moves before the PR merges, check the new commits the same way and run the merge again.
 
 **Merge the PR with a merge commit** (toggle "Require linear history" off on
 main first if enabled). Never squash it.
@@ -316,9 +333,10 @@ on to the next minor.
    `release/X.Y.1` → develop.
 5. **Close the loop** exactly as in the stable flow: merge the rollup PR into develop promptly, because the fixes originated on develop, the rollup deletes those same entry files there, so the next minor's changelog won't re-list them: then parity-sync main, release alpha at `X.Y.1`, delete spent branches. Skip the "open the next cycle" step: develop is already on `X.Y+1.0-alpha.N` and a patch doesn't start a new line.
 
-Because every patch commit on main is a content-identical cherry-pick of a
-develop commit, the next minor's develop→main release merge auto-resolves
-everything except the usual version-string conflicts.
+The next minor's [release merge](#2-release-merge-develop--main) keeps only
+develop's files, so every fix in the patch has to be on develop too. When a
+patch ships a smaller version of a fix, check that develop's version covers
+everything the smaller one does.
 
 ## Security release flow
 

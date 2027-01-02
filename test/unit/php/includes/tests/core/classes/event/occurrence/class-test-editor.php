@@ -22,6 +22,7 @@ use GatherPress\Core\Rsvp\Rsvp;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Topic;
 use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Setup as Venue_Setup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use ReflectionProperty;
@@ -534,14 +535,23 @@ class Test_Editor extends Base {
 	public function test_map_meta_cap(): void {
 		$author      = $this->factory()->user->create( array( 'role' => 'author' ) );
 		$other       = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$editor      = $this->factory()->user->create( array( 'role' => 'editor' ) );
+		$subscriber  = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
 		$series      = $this->series( $author );
 		$override_id = $this->override( $series );
 
 		$this->assertTrue( user_can( $author, 'edit_post', $override_id ) );
 		$this->assertTrue( user_can( $author, 'delete_post', $override_id ) );
 		$this->assertTrue( user_can( $author, 'read_post', $override_id ) );
+		$this->assertTrue( user_can( $editor, 'read_post', $override_id ) );
 		$this->assertFalse( user_can( $other, 'edit_post', $override_id ), 'Another author cannot edit the event.' );
 		$this->assertFalse( user_can( $other, 'delete_post', $override_id ) );
+		$this->assertTrue( user_can( $subscriber, 'read_post', $series ), 'Anyone logged in reads a published event.' );
+		$this->assertFalse(
+			user_can( $subscriber, 'read_post', $override_id ),
+			'Reading the event is not enough to read its override.'
+		);
+		$this->assertFalse( user_can( $other, 'read_post', $override_id ) );
 
 		$instance = Occurrence_Editor::get_instance();
 
@@ -562,6 +572,101 @@ class Test_Editor extends Base {
 			array( 'custom' ),
 			$instance->map_meta_cap( array( 'custom' ), 'edit_post', $author, array( $orphan ) ),
 			'An override without an event is left alone.'
+		);
+	}
+
+	/**
+	 * Core's terms endpoints list an override's venue and topics only for whoever can edit its event.
+	 *
+	 * A draft override's terms aren't public yet, and neither are those of an
+	 * occurrence of a password-protected event, whose override has no password.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::map_meta_cap
+	 *
+	 * @dataProvider data_override_terms_endpoints
+	 *
+	 * @param string $status   The override's status.
+	 * @param string $password The event's password, if any.
+	 *
+	 * @return void
+	 */
+	public function test_terms_endpoints_need_the_right_to_edit_the_event( string $status, string $password ): void {
+		$author      = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$series      = $this->series( $author );
+		$override_id = $this->override( $series, self::FIRST, $status );
+		$hall        = wp_insert_term( 'Secret Hall', Venue::TAXONOMY, array( 'slug' => '_secret-hall' ) );
+		$topic       = wp_insert_term( 'Secret Topic', Topic::TAXONOMY );
+		$terms       = array(
+			Venue::TAXONOMY => $hall['term_id'],
+			Topic::TAXONOMY => $topic['term_id'],
+		);
+
+		Occurrence_Overrides::get_instance()->register_taxonomies();
+		rest_get_server();
+		// rest_api_init only fires for the first server a run creates.
+		Venue_Setup::get_instance()->register_password_protected_venue_rest_hooks();
+		wp_update_post(
+			array(
+				'ID'            => $series,
+				'post_password' => $password,
+			)
+		);
+
+		foreach ( $terms as $taxonomy => $term_id ) {
+			wp_set_object_terms( $override_id, array( $term_id ), $taxonomy );
+		}
+
+		$get = static function ( string $taxonomy ) use ( $override_id ): WP_REST_Response {
+			$rest_base = get_taxonomy( $taxonomy )->rest_base;
+			$request   = new WP_REST_Request(
+				'GET',
+				'/wp/v2/' . ( is_string( $rest_base ) && '' !== $rest_base ? $rest_base : $taxonomy )
+			);
+
+			$request->set_query_params( array( 'post' => $override_id ) );
+
+			return rest_do_request( $request );
+		};
+
+		foreach ( $terms as $taxonomy => $term_id ) {
+			wp_set_current_user( $this->factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+			$response = $get( $taxonomy );
+
+			$this->assertSame( 403, $response->get_status(), $taxonomy . ' is refused to a Subscriber.' );
+			$this->assertStringNotContainsString(
+				'Secret',
+				(string) wp_json_encode( $response->get_data() ),
+				$taxonomy . ' names no term to a Subscriber.'
+			);
+
+			wp_set_current_user( 0 );
+
+			$this->assertSame( 401, $get( $taxonomy )->get_status(), $taxonomy . ' is refused when logged out.' );
+
+			wp_set_current_user( $author );
+
+			$this->assertSame(
+				array( $term_id ),
+				wp_list_pluck( (array) $get( $taxonomy )->get_data(), 'id' ),
+				$taxonomy . ' is listed for the event\'s author.'
+			);
+		}
+	}
+
+	/**
+	 * Overrides whose terms the public shouldn't read.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{string, string}> The override's status and the event's password.
+	 */
+	public function data_override_terms_endpoints(): array {
+		return array(
+			'a draft override'                 => array( Occurrence_Overrides::DRAFT, '' ),
+			'an override of a protected event' => array( Occurrence_Overrides::STATUS, 'secret' ),
 		);
 	}
 
@@ -2400,7 +2505,9 @@ class Test_Editor extends Base {
 				'preview_nonce' => wp_create_nonce( 'post_preview_' . $preview_id ),
 			);
 
+			// Core's _show_post_preview() reads $_GET, GatherPress reads the request input.
 			$_GET = $args;
+			$this->set_url_params( $args );
 			remove_filter( 'the_preview', '_set_preview' );
 			_show_post_preview();
 			$this->go_to( add_query_arg( $args, $url ) );
@@ -2432,6 +2539,46 @@ class Test_Editor extends Base {
 		);
 
 		$_GET = array();
+	}
+
+	/**
+	 * A preview request that names no occurrence's override leaves core's preview filter in place.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::keep_series_saved
+	 *
+	 * @return void
+	 */
+	public function test_keep_series_saved_without_override(): void {
+		$editor   = $this->factory()->user->create( array( 'role' => 'administrator' ) );
+		$series   = $this->series( $editor );
+		$instance = Occurrence_Editor::get_instance();
+
+		wp_set_current_user( $editor );
+		$this->go_to( add_query_arg( 'preview', 'true', get_permalink( $series ) ) );
+
+		$query = $GLOBALS['wp_query'];
+
+		$this->assertTrue( $query->is_main_query() && $query->is_preview(), 'Failed to set up a preview.' );
+
+		add_filter( 'the_preview', '_set_preview' );
+		$instance->keep_series_saved( $query );
+
+		$this->assertSame(
+			10,
+			has_filter( 'the_preview', '_set_preview' ),
+			'Failed to assert the filter stays without a preview_id.'
+		);
+
+		$this->set_url_params( array( 'preview_id' => (string) $series ) );
+		$instance->keep_series_saved( $query );
+
+		$this->assertSame(
+			10,
+			has_filter( 'the_preview', '_set_preview' ),
+			'Failed to assert the filter stays when the preview_id is not an override.'
+		);
 	}
 
 	/**

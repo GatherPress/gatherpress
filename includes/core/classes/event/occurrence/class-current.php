@@ -44,7 +44,7 @@ final class Current {
 	use Singleton;
 
 	/**
-	 * The date fields each row carries, named as `Event::get_datetime()` names them, plus the key.
+	 * The date fields each row carries, named as `Event::get_datetime()` names them, plus the recurrence ID.
 	 *
 	 * @since TBD
 	 * @var string[]
@@ -199,11 +199,35 @@ final class Current {
 	 * @return mixed What the callback returns.
 	 */
 	public function with( int $post_id, ?Occurrence $occurrence, callable $callback ): mixed {
+		return $this->with_fields(
+			$post_id,
+			$occurrence ? self::from_occurrence( $occurrence ) : null,
+			$callback
+		);
+	}
+
+	/**
+	 * Run a callback while an event's current occurrence is the given fields, then put back what was set before.
+	 *
+	 * Like `with()`, for something that has a loop's row, whose fields
+	 * `from_post()` gives, or that reads the event itself whichever
+	 * occurrence is being shown.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                        $post_id    The event's post ID.
+	 * @param array<string, string>|null $occurrence The occurrence, keyed by `FIELDS`, an empty array for the event
+	 *                                               itself, or null to run the callback as it is.
+	 * @param callable                   $callback   The callback.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function with_fields( int $post_id, ?array $occurrence, callable $callback ): mixed {
 		if ( null === $occurrence ) {
 			return $callback();
 		}
 
-		$previous = $this->replace( $post_id, self::from_occurrence( $occurrence ) );
+		$previous = $this->replace( $post_id, $occurrence );
 
 		try {
 			return $callback();
@@ -305,16 +329,16 @@ final class Current {
 	}
 
 	/**
-	 * Whether an occurrence key is all day, which it is when it has no time.
+	 * Whether a recurrence ID is an all-day occurrence's, which it is when it has no time.
 	 *
 	 * @since TBD
 	 *
-	 * @param string $key The occurrence key, `Ymd` or `Ymd\THis`.
+	 * @param string $recurrence_id The occurrence's recurrence ID, `Ymd` or `Ymd\THis`.
 	 *
 	 * @return bool True for `Ymd`.
 	 */
-	public static function is_all_day_key( string $key ): bool {
-		return 8 === strlen( $key );
+	public static function is_all_day_recurrence_id( string $recurrence_id ): bool {
+		return 8 === strlen( $recurrence_id );
 	}
 
 	/**
@@ -345,18 +369,18 @@ final class Current {
 	}
 
 	/**
-	 * Whether an event's current occurrence is all day, which its key shows.
+	 * Whether an event's current occurrence is all day, which its recurrence ID shows.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post|null $post The event's post.
 	 *
-	 * @return bool|null True for an occurrence key, `Ymd`, without a time, or null when there is no current occurrence.
+	 * @return bool|null True for a recurrence ID without a time, `Ymd`, or null when there is no current occurrence.
 	 */
 	public function is_all_day( ?WP_Post $post ): ?bool {
 		$occurrence = $post ? $this->get( $post->ID ) : null;
 
-		return null === $occurrence ? null : self::is_all_day_key( $occurrence['recurrence_id'] );
+		return null === $occurrence ? null : self::is_all_day_recurrence_id( $occurrence['recurrence_id'] );
 	}
 
 	/**

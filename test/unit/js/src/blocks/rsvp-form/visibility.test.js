@@ -7,8 +7,18 @@ import { describe, expect, it } from '@jest/globals';
  * Internal dependencies
  */
 import { isNotice, shouldHideBlock } from '@src/blocks/rsvp-form/visibility';
+import { printConfig } from '../../../print-config';
 
 describe( 'RSVP Form Visibility', () => {
+	it( 'follows the rules the server sends', () => {
+		printConfig( { noRsvpRules: { postponed: 'whenPostponed' } } );
+
+		expect( isNotice( { whenPostponed: 'show' } ) ).toBe( true );
+		expect( isNotice( { whenCanceled: 'show' } ) ).toBe( false );
+		expect( shouldHideBlock( { whenPostponed: 'show' }, 'postponed' ) ).toBe( false );
+		expect( shouldHideBlock( { whenPostponed: 'hide' }, 'postponed' ) ).toBe( true );
+	} );
+
 	describe( 'shouldHideBlock', () => {
 		describe( 'onSuccess: "show" behavior', () => {
 			it( 'hides block in default state', () => {

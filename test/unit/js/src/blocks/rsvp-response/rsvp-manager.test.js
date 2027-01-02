@@ -21,6 +21,7 @@ const mockCreateErrorNotice = jest.fn();
 let mockPostId;
 let mockUserList;
 let mockCanAddMembers;
+let mockCanModerateRsvps;
 
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
@@ -28,6 +29,8 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
+	// The event helpers read stores when they load.
+	select: () => ( {} ),
 	useDispatch: ( store ) => {
 		if ( 'core/notices' === store ) {
 			return { createErrorNotice: mockCreateErrorNotice };
@@ -47,7 +50,8 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 jest.mock( '@src/helpers/editor-settings', () => ( {
-	getFromConfig: () => mockCanAddMembers,
+	getFromConfig: ( key ) =>
+		'canModerateRsvps' === key ? mockCanModerateRsvps : mockCanAddMembers,
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
@@ -58,6 +62,20 @@ jest.mock( '@wordpress/core-data', () => ( {
 // runtime. FormTokenField exposes buttons that drive its onChange the way a
 // user adding/removing a token would.
 jest.mock( '@wordpress/components', () => ( {
+	Button: ( { children, onClick } ) => (
+		<button type="button" onClick={ onClick }>
+			{ children }
+		</button>
+	),
+	Flex: ( { children } ) => <div>{ children }</div>,
+	Modal: ( { title, children, onRequestClose } ) => (
+		<div role="dialog" aria-label={ title }>
+			<button type="button" onClick={ onRequestClose }>
+				close
+			</button>
+			{ children }
+		</div>
+	),
 	SelectControl: ( { onChange } ) => (
 		<button
 			type="button"
@@ -130,6 +148,7 @@ describe( 'RsvpManager', () => {
 		mockPostId = 123;
 		mockUserList = [ { id: 5, username: 'alice' } ];
 		mockCanAddMembers = true;
+		mockCanModerateRsvps = false;
 	} );
 
 	afterEach( () => {
@@ -188,6 +207,67 @@ describe( 'RsvpManager', () => {
 		expect( mockApiFetch ).toHaveBeenLastCalledWith(
 			expect.objectContaining( {
 				data: { post_id: 123, status: 'no_status', user_id: 6 },
+			} ),
+		);
+	} );
+
+	it( 'hands the responses after a change to the block', async () => {
+		const onResponsesChange = jest.fn();
+		const updated = responsesWith( [] );
+
+		mockApiFetch
+			.mockResolvedValueOnce( {
+				success: true,
+				data: responsesWith( [ ATTENDEE ] ),
+			} )
+			.mockResolvedValueOnce( { success: true, responses: updated } );
+
+		render(
+			<RsvpManager
+				{ ...defaultProps }
+				onResponsesChange={ onResponsesChange }
+			/>,
+		);
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent( '1' ),
+		);
+
+		fireEvent.click( screen.getByTestId( 'remove-token' ) );
+
+		await waitFor( () =>
+			expect( onResponsesChange ).toHaveBeenCalledWith( updated ),
+		);
+	} );
+
+	it( 'reads and changes the occurrence the block shows', async () => {
+		mockApiFetch.mockResolvedValue( {
+			success: true,
+			data: responsesWith( [ ATTENDEE ] ),
+		} );
+
+		render(
+			<RsvpManager { ...defaultProps } recurrenceId="20990105T190000" />,
+		);
+
+		await waitFor( () =>
+			expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent( '1' ),
+		);
+
+		expect( mockApiFetch ).toHaveBeenCalledWith( {
+			path: '/gatherpress/v1/event/rsvp-responses?post_id=123&recurrence_id=20990105T190000',
+		} );
+
+		fireEvent.click( screen.getByTestId( 'remove-token' ) );
+
+		expect( mockApiFetch ).toHaveBeenLastCalledWith(
+			expect.objectContaining( {
+				data: {
+					post_id: 123,
+					status: 'no_status',
+					user_id: 5,
+					recurrence_id: '20990105T190000',
+				},
 			} ),
 		);
 	} );
@@ -405,6 +485,75 @@ describe( 'RsvpManager', () => {
 			expect.objectContaining( {
 				data: { post_id: 123, status: 'no_status', user_id: 5 },
 			} ),
+		);
+	} );
+
+	describe( 'for someone who moderates RSVPs', () => {
+		beforeEach( async () => {
+			mockCanModerateRsvps = true;
+			mockApiFetch.mockResolvedValue( {
+				success: true,
+				data: responsesWith( [ ATTENDEE ] ),
+			} );
+
+			render( <RsvpManager { ...defaultProps } /> );
+
+			await waitFor( () =>
+				expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent(
+					'1',
+				),
+			);
+
+			fireEvent.click( screen.getByTestId( 'remove-token' ) );
+		} );
+
+		it( 'asks before removing a member', () => {
+			expect(
+				screen.getByRole( 'dialog', { name: 'Remove Alice?' } ),
+			).toBeInTheDocument();
+			expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'removes without blocking', () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Remove' } ) );
+
+			expect( mockApiFetch ).toHaveBeenLastCalledWith(
+				expect.objectContaining( {
+					data: { post_id: 123, status: 'no_status', user_id: 5 },
+				} ),
+			);
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'removes and blocks', () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Remove and block' } ),
+			);
+
+			expect( mockApiFetch ).toHaveBeenLastCalledWith(
+				expect.objectContaining( {
+					data: {
+						post_id: 123,
+						status: 'no_status',
+						user_id: 5,
+						block: true,
+					},
+				} ),
+			);
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} );
+
+		it.each( [ 'Cancel', 'close' ] )(
+			'keeps the member with %s',
+			( name ) => {
+				fireEvent.click( screen.getByRole( 'button', { name } ) );
+
+				expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+				expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+				expect( screen.getByTestId( 'token-count' ) ).toHaveTextContent(
+					'1',
+				);
+			},
 		);
 	} );
 } );

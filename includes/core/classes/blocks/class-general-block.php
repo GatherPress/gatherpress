@@ -106,6 +106,11 @@ final class General_Block {
 			return '';
 		}
 
+		// Runs on every block, so skip the HTML parsing when the placeholder isn't there.
+		if ( ! str_contains( $block_content, 'gatherpress-login-url' ) ) {
+			return $block_content;
+		}
+
 		$tag = new WP_HTML_Tag_Processor( $block_content );
 
 		while ( $tag->next_tag( array( 'tag_name' => 'a' ) ) ) {
@@ -138,6 +143,11 @@ final class General_Block {
 			! get_option( 'users_can_register' )
 		) {
 			return '';
+		}
+
+		// Runs on every block, so skip the HTML parsing when the placeholder isn't there.
+		if ( ! str_contains( $block_content, 'gatherpress-registration-url' ) ) {
+			return $block_content;
 		}
 
 		$tag = new WP_HTML_Tag_Processor( $block_content );
@@ -309,6 +319,7 @@ final class General_Block {
 	 * form filled in, would otherwise be sent and the RSVP refused.
 	 *
 	 * @since 0.33.0
+	 * @since 0.37.4 Disables the hidden field.
 	 *
 	 * @param string               $block_content The block content.
 	 * @param array<string, mixed> $block         The block data.

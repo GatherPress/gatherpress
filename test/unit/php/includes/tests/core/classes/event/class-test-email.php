@@ -546,6 +546,94 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * A site can use its own word for RSVP in event emails, and strings it leaves out keep their default.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::strings
+	 * @covers ::compose_event_email
+	 * @covers ::compose_promotion_email
+	 * @covers ::compose_reminder_email
+	 *
+	 * @return void
+	 */
+	public function test_emails_use_filtered_strings(): void {
+		$post_id = $this->create_online_event( 'Standup' );
+		$compose = static fn( string $type ): array => Utility::invoke_hidden_method(
+			Email::get_instance(),
+			"compose_{$type}_email",
+			array( array(), array( 'post_id' => $post_id ) )
+		);
+
+		add_filter(
+			'gatherpress_email_strings',
+			// Reads a default, as the documented example does, and leaves `waiting_list_promotion_message` out.
+			static fn( array $strings ): array => array(
+				'rsvp_button'                    => 'Attend',
+				'change_rsvp_button'             => 'Change attendance',
+				'waiting_list_promotion_subject' => str_replace(
+					'RSVP',
+					'place',
+					$strings['waiting_list_promotion_subject']
+				),
+			)
+		);
+
+		$promotion = $compose( 'promotion' );
+
+		$this->assertMatchesRegularExpression( '#>\s*Attend\s*</a>#', $compose( 'event' )['body'] );
+		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $compose( 'reminder' )['body'] );
+		$this->assertSame( 'Your place for Standup is confirmed', $promotion['subject'] );
+		$this->assertStringContainsString(
+			'your RSVP for Standup is now confirmed',
+			$promotion['body'],
+			'A string left out keeps its default.'
+		);
+
+		add_filter(
+			'gatherpress_email_strings',
+			static fn(): array => array( 'waiting_list_promotion_message' => 'A place opened up at %s.' )
+		);
+
+		$this->assertStringContainsString( 'A place opened up at Standup.', $compose( 'promotion' )['body'] );
+	}
+
+	/**
+	 * The filter gets the event's ID, so a site can word one event type's emails differently.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::strings
+	 * @covers ::compose_event_email
+	 * @covers ::compose_promotion_email
+	 * @covers ::compose_reminder_email
+	 *
+	 * @return void
+	 */
+	public function test_email_strings_filter_gets_event_id(): void {
+		$post_id = $this->create_online_event( 'Standup' );
+
+		foreach ( array( 'event', 'promotion', 'reminder' ) as $type ) {
+			$received = array();
+			$callback = static function ( array $strings, int $event_id ) use ( &$received ): array {
+				$received[] = $event_id;
+
+				return $strings;
+			};
+
+			add_filter( 'gatherpress_email_strings', $callback, 10, 2 );
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				"compose_{$type}_email",
+				array( array(), array( 'post_id' => $post_id ) )
+			);
+			remove_filter( 'gatherpress_email_strings', $callback );
+
+			$this->assertSame( array( $post_id ), array_unique( $received ), "The {$type} email passes its event." );
+		}
+	}
+
+	/**
 	 * Check that an event update leaves out the reminder's online and calendar links.
 	 *
 	 * @since 0.37.0
@@ -2984,10 +3072,10 @@ class Test_Email extends Base {
 		);
 
 		// An occurrence canceled after its reminder was queued.
-		$canceled = static fn( mixed $occurrence, int $id, string $key ): mixed => '20990112T190000' === $key
+		$canceled = static fn( mixed $occurrence, int $id, string $wanted ): mixed => '20990112T190000' === $wanted
 			? new Occurrence(
 				$id,
-				$key,
+				$wanted,
 				$occurrence->start,
 				$occurrence->end,
 				false,
@@ -2995,9 +3083,9 @@ class Test_Email extends Base {
 			)
 			: $occurrence;
 
-		add_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20, 3 );
+		add_filter( 'gatherpress_event_occurrence_by_recurrence_id', $canceled, 20, 3 );
 		$this->assertSame( array(), $attendees( '2099-01-12 19:00:00', '20990112T190000' ), 'Canceled: nobody.' );
-		remove_filter( 'gatherpress_event_occurrence_by_key', $canceled, 20 );
+		remove_filter( 'gatherpress_event_occurrence_by_recurrence_id', $canceled, 20 );
 		$this->assertSame( (int) $saved['comment_id'], (int) $state->comment->comment_ID );
 	}
 

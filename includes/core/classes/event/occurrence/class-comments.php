@@ -135,7 +135,7 @@ final class Comments {
 		add_filter( 'rest_comment_query', array( $this, 'scope_rest_query' ), 10, 2 );
 		add_action( 'clean_comment_cache', array( $this, 'forget_occurrence' ) );
 		// Priority 11: after Occurrence_Link::carry() at 10 moves the comments.
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'forget_occurrences' ), 11 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'forget_occurrences' ), 11 );
 	}
 
 	/**
@@ -183,7 +183,7 @@ final class Comments {
 			return array();
 		}
 
-		// The table's index finds this event's rows, so the type is only checked on those, each read by its key.
+		// The table's index finds this event's rows, so the type is only checked on those, each read by primary key.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned table.
 		$linked = $wpdb->get_col(
 			$wpdb->prepare(
@@ -436,7 +436,7 @@ final class Comments {
 	/**
 	 * Forget the occurrences read so far, after a schedule change moved them.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`.
+	 * Hooked to `gatherpress_event_occurrences_carry_result`.
 	 *
 	 * @since TBD
 	 *
@@ -707,7 +707,7 @@ final class Comments {
 
 		foreach ( array_reverse( $this->urls ) as $url ) {
 			if ( $post && url_to_postid( $url ) === $post_id ) {
-				return Permalink::id( $post_id, Pages::key_in( $url, $post ) );
+				return ( new Permalink( new Event( $post_id ) ) )->id( Pages::key_in( $url, $post ) );
 			}
 		}
 
@@ -744,7 +744,7 @@ final class Comments {
 	protected function feed_scope( WP_Query $query ): array {
 		$link          = Occurrence_Link::get_instance();
 		$post_id       = $query->is_singular() ? (int) ( $query->posts[0]->ID ?? 0 ) : 0;
-		$recurrence_id = Permalink::id( $post_id, (string) $query->get( Pages::QUERY_VAR ) );
+		$recurrence_id = ( new Permalink( new Event( $post_id ) ) )->id( (string) $query->get( Pages::QUERY_VAR ) );
 
 		return '' !== $recurrence_id && $link->has_occurrences( $post_id )
 			? $link->scope_sql( $post_id, $link->current_id( $post_id, $recurrence_id ) )

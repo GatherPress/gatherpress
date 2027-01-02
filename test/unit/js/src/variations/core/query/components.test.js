@@ -1257,7 +1257,7 @@ describe( 'EventShowOnceControls', () => {
 		fireEvent.click( toggle() );
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 },
+			query: { postType: 'gatherpress_event', gatherpress_event_per_occurrence: 0 },
 		} );
 	} );
 
@@ -1266,7 +1266,7 @@ describe( 'EventShowOnceControls', () => {
 
 		render(
 			<EventShowOnceControls
-				attributes={ { query: { postType: 'gatherpress_event', gatherpress_occurrences: 0 } } }
+				attributes={ { query: { postType: 'gatherpress_event', gatherpress_event_per_occurrence: 0 } } }
 				setAttributes={ setAttributes }
 			/>,
 		);
@@ -1286,7 +1286,7 @@ describe( 'EventShowOnceControls', () => {
 	it( 'shows on for a block saved with false, as the server reads it', () => {
 		render(
 			<EventShowOnceControls
-				attributes={ { query: { gatherpress_occurrences: false } } }
+				attributes={ { query: { gatherpress_event_per_occurrence: false } } }
 				setAttributes={ jest.fn() }
 			/>,
 		);
@@ -1306,7 +1306,7 @@ describe( 'EventShowOnceControls', () => {
 		fireEvent.click( toggle() );
 
 		expect( setAttributes ).toHaveBeenCalledWith( {
-			query: { gatherpress_occurrences: 0 },
+			query: { gatherpress_event_per_occurrence: 0 },
 		} );
 	} );
 } );

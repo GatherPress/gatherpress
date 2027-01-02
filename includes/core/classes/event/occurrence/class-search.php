@@ -74,7 +74,8 @@ final class Search {
 		$search      = self::normalize( (string) $request['search'] );
 		$event       = new Event( $series_id );
 		$matches     = self::upcoming_matches( $event, $search, self::searched_day( (string) $request['search'] ) );
-		$permalink   = (string) get_permalink( $series_id );
+		$link        = (string) get_permalink( $series_id );
+		$permalink   = new Permalink( $event );
 		$overrides   = Overrides::get_instance();
 		$statuses    = Status::of_occurrences( $series_id );
 		$occurrences = array();
@@ -85,7 +86,7 @@ final class Search {
 			$occurrences[] = array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'date'          => Editor::label( $occurrence ),
-				'url'           => Permalink::url( $permalink, $occurrence ),
+				'url'           => $permalink->url( $link, $occurrence ),
 				'edit_link'     => Editor::link( $series_id, $occurrence->recurrence_id ),
 				'override'      => Editor::status_of( $overrides->find( $series_id, $occurrence->recurrence_id ) ),
 				'status_label'  => null === $own ? null : Event_Status::label( $own ),

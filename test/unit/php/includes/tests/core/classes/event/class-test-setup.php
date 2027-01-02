@@ -8,6 +8,7 @@
 
 namespace GatherPress\Tests\Core\Event;
 
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Admin_List;
 use GatherPress\Core\Event\Meta;
@@ -18,12 +19,16 @@ use GatherPress\Core\Event\Occurrence\Custom_Fields as Occurrence_Custom_Fields;
 use GatherPress\Core\Event\Occurrence\Import as Occurrence_Import;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
+use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Rules as Repeat_Rules;
+use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Rest_Api;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Setup;
@@ -231,6 +236,12 @@ class Test_Setup extends Base {
 				'name'     => 'block_editor_settings_all',
 				'priority' => 10,
 				'callback' => array( $instance, 'add_editor_settings' ),
+			),
+			array(
+				'type'     => 'filter',
+				'name'     => Assets::CONFIG_FILTER,
+				'priority' => 10,
+				'callback' => array( $instance, 'add_script_config' ),
 			),
 			array(
 				'type'     => 'filter',
@@ -526,6 +537,31 @@ class Test_Setup extends Base {
 	}
 
 	/**
+	 * The editor gets what the Repeat schedule panel shares with the server, so it isn't stated twice.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::add_script_config
+	 *
+	 * @return void
+	 */
+	public function test_add_script_config(): void {
+		$this->assertSame(
+			array(
+				'other'                   => 1,
+				'occurrenceMaxCount'      => Nearby_Occurrences::MAX_COUNT,
+				'repeatField'             => Repeat_Field::FIELD,
+				'repeatMaxDuration'       => Repeat_Rule::MAX_DURATION,
+				'repeatMaxInterval'       => Repeat_Rule::MAX_INTERVAL,
+				'repeatMaxYear'           => Repeat_Year_Limit::MAX_YEAR,
+				'repeatPublishedStatuses' => Repeat_Rules::PUBLISHED_STATUSES,
+				'repeatWeekdays'          => Repeat_Rules::WEEKDAYS,
+			),
+			Setup::get_instance()->add_script_config( array( 'other' => 1 ) )
+		);
+	}
+
+	/**
 	 * Tests the editor learns whether the current user can email every user.
 	 *
 	 * @since 0.36.1
@@ -552,6 +588,31 @@ class Test_Setup extends Base {
 		$this->assertTrue(
 			$settings['gatherpress']['config']['canEmailAllUsers'],
 			'Failed to assert an editor can email every user.'
+		);
+	}
+
+	/**
+	 * Tests the editor learns whether the current user can moderate RSVPs.
+	 *
+	 * @since 0.37.4
+	 *
+	 * @covers ::add_editor_settings
+	 *
+	 * @return void
+	 */
+	public function test_add_editor_settings_exposes_can_moderate_rsvps(): void {
+		$instance = Setup::get_instance();
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'author' ) ) );
+		$this->assertFalse(
+			$instance->add_editor_settings( array() )['gatherpress']['config']['canModerateRsvps'],
+			'Failed to assert an author cannot moderate RSVPs.'
+		);
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertTrue(
+			$instance->add_editor_settings( array() )['gatherpress']['config']['canModerateRsvps'],
+			'Failed to assert an editor can moderate RSVPs.'
 		);
 	}
 

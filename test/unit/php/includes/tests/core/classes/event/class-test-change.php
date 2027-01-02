@@ -1538,7 +1538,7 @@ class Test_Change extends Base {
 			return $primary;
 		};
 
-		add_filter( 'gatherpress_event_primary_occurrence', $filter );
+		add_filter( 'gatherpress_event_occurrence_primary', $filter );
 
 		$primary     = new Occurrence(
 			$ongoing,
@@ -1551,7 +1551,7 @@ class Test_Change extends Base {
 		$primary = null;
 		$none    = Utility::invoke_hidden_method( $instance, 'has_occurrence_to_come', array( $ongoing ) );
 
-		remove_filter( 'gatherpress_event_primary_occurrence', $filter );
+		remove_filter( 'gatherpress_event_occurrence_primary', $filter );
 
 		$this->assertTrue( $in_progress, 'Failed to assert an occurrence in progress counts.' );
 		$this->assertFalse( $none, 'Failed to assert a series without occurrences has none.' );
@@ -1854,8 +1854,7 @@ class Test_Change extends Base {
 			$was
 		): string {
 			$this->new_request();
-			$moved = Occurrence_Move::set(
-				$override,
+			$moved = ( new Occurrence_Move( $override ) )->set(
 				array(
 					'start' => $was->start->modify( $start )->format( Event::DATETIME_FORMAT ),
 					'end'   => $was->end->modify( $end )->format( Event::DATETIME_FORMAT ),

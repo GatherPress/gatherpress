@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+A repeating event that first starts in the hour the clocks skip keeps its time on later dates, and calendars show the right start for one in the hour the clocks repeat.

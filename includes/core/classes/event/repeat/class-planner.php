@@ -60,6 +60,15 @@ final class Planner {
 			);
 		}
 
+		// A first date, end or change date past the latest year a rule can have is refused before anything
+		// is worked out, so every kind of change gets the same message. The event's own date only counts
+		// when it is to repeat: a one-off event can be dated past it.
+		$start = null === $pattern ? null : ( $dates['start'] ?? null );
+
+		if ( Year_Limit::is_past( $start, $pattern['ends_on'] ?? null, $value['from'] ?? null ) ) {
+			return $this->error( Year_Limit::message() );
+		}
+
 		// A save could only drop the rules a schedule the editor can't show has beyond its pattern.
 		if ( $post_id && ! $this->is_showable( new Event( $post_id ) ) ) {
 			return $this->error(
@@ -323,15 +332,14 @@ final class Planner {
 		if ( null !== $pattern ) {
 			// The event's own dates give the time and length; those in the pattern are only for a change.
 			$pattern = array_diff_key( $pattern, array_flip( array( 'times', 'duration' ) ) );
-			$saved   = $post_id ? ( new Event( $post_id ) )->get_saved_datetime()['datetime_start'] : '';
+			$before  = ( new Timing( $post_id ? new Event( $post_id ) : null ) )->saved_first();
 
 			// A day the pattern took from the first date moves with it.
-			if ( '' !== $saved ) {
-				$before  = new DateTimeImmutable( $saved, $dates['start']->getTimezone() );
-				$pattern = Pattern::follow_start( $pattern, $before, $dates['start'] );
+			if ( $before ) {
+				$pattern = ( new Pattern( $pattern ) )->follow_start( $before, $dates['first'] );
 			}
 
-			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['start']->format( Rule::DATE_FORMAT ) ) );
+			$row = $this->valid_row( $this->row( $pattern, $dates, $dates['first']->format( Rule::DATE_FORMAT ) ) );
 
 			if ( is_wp_error( $row ) ) {
 				return $row;
@@ -429,11 +437,8 @@ final class Planner {
 		array $dates,
 		DateTimeImmutable $from
 	): array|WP_Error {
-		$saved = $event->get_saved_datetime()['datetime_start'];
-
 		// A yearly change keeps the series' anniversary, its saved first date, whatever start the request sends.
-		$zone            = $this->event_timezone( $event );
-		$dates['anchor'] = '' === $saved ? $dates['start'] : new DateTimeImmutable( $saved, $zone );
+		$dates['anchor'] = ( new Timing( $event ) )->saved_first() ?? $dates['first'];
 
 		$groups    = $this->grouped( $event );
 		$current   = $groups['live'][0] ?? null;
@@ -494,7 +499,7 @@ final class Planner {
 			return null;
 		}
 
-		$stop = $this->day_after( (string) $draft['ends_on'] );
+		$stop = Rules::day_after( (string) $draft['ends_on'] );
 
 		if ( null === $stop ) {
 			return $this->error( __( 'The end date is not a valid date.', 'gatherpress' ) );
@@ -657,7 +662,7 @@ final class Planner {
 			return $candidate;
 		}
 
-		if ( ! Pattern::names_its_days( $pattern ) ) {
+		if ( ! ( new Pattern( $pattern ) )->names_its_days() ) {
 			return $this->error( __( 'Choose which days the new schedule repeats on.', 'gatherpress' ) );
 		}
 
@@ -755,12 +760,12 @@ final class Planner {
 	 * @return array<string, mixed> The row.
 	 */
 	protected function row( array $pattern, array $dates, string $starts_on ): array {
-		$times = $dates['is_all_day'] ? array() : array( $dates['start']->format( 'H:i' ) );
+		$times = $dates['is_all_day'] ? array() : array( $dates['first']->format( 'H:i' ) );
 
 		return array(
 			'starts_on'  => $starts_on,
 			'ends_on'    => $pattern['ends_on'] ?? null,
-			'rrule'      => Pattern::rrule( $pattern ),
+			'rrule'      => ( new Pattern( $pattern ) )->rrule(),
 			'is_all_day' => $dates['is_all_day'],
 			'times'      => $dates['is_all_day'] ? array() : ( $pattern['times'] ?? $times ),
 			'timezone'   => $dates['timezone'],
@@ -862,7 +867,8 @@ final class Planner {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return array{start: DateTimeImmutable, end: DateTimeImmutable, timezone: string, is_all_day: bool,
-	 *     duration: int}|null The dates, or null without a valid date and timezone.
+	 *     first: DateTimeImmutable, duration: int}|null The dates, or null without a valid date and timezone. The
+	 *     `first` is the start as entered, in UTC. The `start` is later than that when the clocks skip it.
 	 */
 	public function request_dates( int $post_id, WP_REST_Request $request ): ?array {
 		$meta     = $request->get_param( 'meta' );
@@ -883,15 +889,19 @@ final class Planner {
 		$end        = new DateTimeImmutable( $payload['end'], $zone );
 		$is_all_day = (bool) ( $meta['gatherpress_is_all_day']
 			?? get_post_meta( $post_id, 'gatherpress_is_all_day', true ) );
+		// Without a post, `Event` would read the global one.
+		$timing = ( new Timing( $post_id ? new Event( $post_id ) : null ) )
+			->of_dates( $payload['start'], $payload['end'], $timezone, $is_all_day );
 
 		return array(
 			'start'      => $start,
 			'end'        => $end,
 			'timezone'   => $timezone,
 			'is_all_day' => $is_all_day,
+			'first'      => $timing['first'],
 			'duration'   => $is_all_day
 				? 1440 * ( (int) $start->diff( $end )->days + 1 )
-				: max( 0, intdiv( $end->getTimestamp() - $start->getTimestamp(), 60 ) ),
+				: $timing['duration'],
 		);
 	}
 
@@ -941,22 +951,6 @@ final class Planner {
 		$local = ( new DateTimeImmutable( 'now', $timezone ) )->format( Rule::DATE_FORMAT );
 
 		return new DateTimeImmutable( $local, new DateTimeZone( 'UTC' ) );
-	}
-
-	/**
-	 * The day after a rule date.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $date The date, as `Y-m-d`.
-	 *
-	 * @return string|null The next day, as `Y-m-d`, or null for a date that isn't on the calendar.
-	 */
-	protected function day_after( string $date ): ?string {
-		// Strictly parsed, so a date like February 30th isn't rolled into March.
-		$day = Rules::parse_date( $date );
-
-		return $day ? $day->modify( '+1 day' )->format( Rule::DATE_FORMAT ) : null;
 	}
 
 	/**

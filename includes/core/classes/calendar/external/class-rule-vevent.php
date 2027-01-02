@@ -15,11 +15,12 @@ use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Occurrences;
 use GatherPress\Core\Event\Repeat\Rule;
 
 /**
- * Class Series_Entry.
+ * Class Rule_Vevent.
  *
  * An `RRULE` can't say "4:00 PM and 6:30 PM", so a rule with several times of
  * day is an entry for each. A rule also counts its start date when its pattern
@@ -29,7 +30,7 @@ use GatherPress\Core\Event\Repeat\Rule;
  *
  * @since TBD
  */
-final class Series_Entry {
+final class Rule_Vevent {
 
 	/**
 	 * Class constructor.
@@ -145,6 +146,57 @@ final class Series_Entry {
 	}
 
 	/**
+	 * The recurrence IDs of the rule's occurrences that a clock change makes calendars show wrong.
+	 *
+	 * Calendars give each date of a repeating entry the same length, so an event from 10:00 pm to 4:00 am
+	 * would end an hour off on the night the clocks change. They also read a start the clocks show twice
+	 * as the first of the two, and PHP picks the second in some timezones, such as Berlin's. Looks as far
+	 * ahead as the occurrence index, and at least a year from the rule's start.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] The recurrence IDs, none for an all-day rule, which has no times.
+	 */
+	public function clock_change_ids(): array {
+		$rule = $this->rule;
+
+		if ( $rule->is_all_day ) {
+			return array();
+		}
+
+		$until   = max( Occurrence_Index::get_instance()->horizon(), $rule->starts_on->modify( '+1 year' ) );
+		$changes = $rule->timezone->getTransitions(
+			$rule->starts_on->modify( '-1 day' )->getTimestamp(),
+			// An occurrence that starts before the end of the span can cross a change after it. The day
+			// covers an hour the clocks repeat, which makes one longer than its rule's length.
+			$until->modify( sprintf( '+1 day +%d minutes', $rule->duration ) )->getTimestamp()
+		);
+		$timezone = new Timezone( $rule->timezone );
+		$ids      = array();
+
+		// False for a fixed offset. The first entry is the offset at the start of the span, not a change.
+		foreach ( array_slice( $changes ? $changes : array(), 1 ) as $index => $change ) {
+			$moment = new DateTimeImmutable( '@' . $change['ts'] );
+			// When the clocks go back, also those that start while they show the same times again.
+			$again = max( 1, $changes[ $index ]['offset'] - $change['offset'] );
+			$until = $moment->modify( sprintf( '+%d seconds', $again ) );
+
+			foreach ( $rule->occurrences( $moment, $until, 0, '' ) as $occurrence ) {
+				$seconds = $occurrence->end->getTimestamp() - $occurrence->start->getTimestamp();
+
+				if (
+					$rule->duration * MINUTE_IN_SECONDS !== $seconds
+					|| $timezone->is_second_of_two( $occurrence->start )
+				) {
+					$ids[] = $occurrence->recurrence_id;
+				}
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
 	 * The date lines of a repeating entry: its first start and end, its rule, and the dates left out of it.
 	 *
 	 * @since TBD
@@ -154,18 +206,18 @@ final class Series_Entry {
 	 * @return string[] The content lines.
 	 */
 	public function date_lines( array $excluded ): array {
-		$zone  = $this->rule->timezone;
-		$start = self::local( $this->rule, $this->starts_on, $this->time );
-		$lines = array(
-			Timezone::line( 'DTSTART', self::value( $this->starts_on, $this->time ), $zone ),
+		$timezone = new Timezone( $this->rule->timezone );
+		$start    = self::local( $this->rule, $this->starts_on, $this->time );
+		$lines    = array(
+			$timezone->line( 'DTSTART', self::value( $this->starts_on, $this->time ) ),
 			$this->rule->is_all_day
 				// The end is the day after the last.
-				? Timezone::line(
+				? $timezone->line(
 					'DTEND',
-					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' ),
-					$zone
+					$this->starts_on->modify( sprintf( '+%d minutes', $this->rule->duration ) )->format( 'Ymd' )
 				)
-				: Timezone::end_line(
+				// The length by the clock, which differs from the first occurrence's when a clock change is in it.
+				: $timezone->end_line(
 					$start,
 					$start->add( new DateInterval( sprintf( 'PT%dM', $this->rule->duration ) ) )
 				),
@@ -175,7 +227,7 @@ final class Series_Entry {
 		if ( $excluded ) {
 			sort( $excluded );
 
-			$lines[] = Timezone::line( 'EXDATE', implode( ',', $excluded ), $zone );
+			$lines[] = $timezone->line( 'EXDATE', implode( ',', $excluded ) );
 		}
 
 		return $lines;

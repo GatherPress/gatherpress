@@ -4,12 +4,14 @@
 import { getElement, store, withSyncEvent } from '@wordpress/interactivity';
 
 /**
- * Query arg that opens a modal on page load, as `Modal_Manager::OPEN_QUERY_ARG`.
- *
- * @since 0.37.0
- * @type {string}
+ * GatherPress dependencies
  */
-const OPEN_QUERY_ARG = 'gatherpress_modal';
+import '@gatherpress/config';
+
+/**
+ * Internal dependencies
+ */
+import { getConfig } from '../../helpers/config';
 
 /**
  * Checks whether an element is shown, walking up to (but not including) a root.
@@ -303,7 +305,7 @@ const { actions } = store( 'gatherpress', {
 
 			const url = new URL( window.location.href );
 
-			url.searchParams.delete( OPEN_QUERY_ARG );
+			url.searchParams.delete( getConfig( 'modalQueryArg', 'gatherpress_modal' ) );
 			window.history.replaceState( window.history.state, '', url );
 
 			// As a modal dialog in a hidden RSVP status, it would make the page

@@ -25,7 +25,7 @@ add_filter(
 ## Parameters
 
 - *`array<string,`* `mixed>` $query_args  Arguments to be passed to WP_Query.
-- `$get_params` Other variable names: `array<string, mixed> $block_query The block's query attribute, or the`, `$attrs`, `$block_query`, `$request_params`
+- `$get_params` Other variable names: `$block_query`, `array<string, mixed> $block_query The block's query attribute, or the`, `$attrs`, `$request_params`
 - *`bool`* `$inherited` Whether the Query Loop inherits the main query.
 - ``
 
@@ -39,6 +39,11 @@ apply_filters(
 			$request->get_params(),
 			false
 		)
+```
+
+- [includes/core/classes/blocks/class-calendar-query.php:745](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L745)
+```php
+apply_filters( 'gatherpress_query_loop_vars', $query_args, $block_query, false )
 ```
 
 - [includes/core/classes/blocks/class-event-query.php:294](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-event-query.php#L294)
@@ -69,11 +74,6 @@ apply_filters(
 			$request_params,
 			false,
 		)
-```
-
-- [includes/core/classes/blocks/class-calendar-query.php:740](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/blocks/class-calendar-query.php#L740)
-```php
-apply_filters( 'gatherpress_query_loop_vars', $query_args, $block_query, false )
 ```
 
 

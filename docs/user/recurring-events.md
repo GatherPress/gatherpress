@@ -9,7 +9,7 @@ A recurring event is one event with many occurrences, such as a user group that 
 3. Under **Repeats**, choose **Daily**, **Weekly**, **Monthly** or **Yearly**. **Does not repeat** turns it off.
 4. Set how often it repeats, such as every 2 weeks.
 5. For a weekly event, choose the days under **Repeats on**. For a monthly event, choose a day of the month, such as day 15, or a weekday, such as the second Friday.
-6. Under **Ends**, choose **Never**, or **On a date** and set the last date: type its day, month and year, or pick it from the calendar.
+6. Under **Ends**, choose **Never**, or **On a date** and set the last date: type its day, month and year, or pick it from the calendar. A repeating event's dates can't be after the year 9000.
 7. Save the event.
 
 The panel sums the schedule up in a sentence, such as "Every 2 weeks on Monday and Friday, until March 1, 2027."
@@ -51,7 +51,7 @@ RSVPs move or are canceled when you save. When there are a lot of them, or the s
 
 If some RSVPs can't be moved or canceled, such as when the database has a problem, the schedule is still saved, and a notice at the top of the editor says how many are left. They stay with the removed occurrence, and their attendees aren't told that they moved or were canceled. Click **Try again** to finish. The notice is there again whenever you open the event, until none are left or their dates have passed, and the next change to the schedule tries them again too. The notice also says when RSVPs were moved or canceled but the emails about them couldn't be sent, and **Try again** sends those.
 
-RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
+RSVPs from people who aren't attending, and those waiting for approval, stay with the removed occurrence. Someone who then opens the link in their confirmation email is told that the date is no longer on the schedule, and their RSVP isn't confirmed. You can still approve one on the **RSVPs** admin screen, where its occurrence is marked "(removed)". Approving it doesn't bring the occurrence back or email the person, but their RSVP counts if the occurrence returns to the schedule. On the **RSVPs** admin screen, an RSVP that moved shows "Moved to another occurrence", and one that was canceled shows "Canceled with its occurrence".
 
 ## Rename a recurring event
 
@@ -71,7 +71,7 @@ A rename in Quick Edit or another tool works the same way, without the notice. O
 * **The Occurrence Selector block** lists the event's occurrences, each linking to its page, so viewers can move between them. See [Occurrence Selector block](./blocks/occurrence-selector.md).
 * **The Event Date block** shows the repeat schedule under the occurrence. Turn off **Show repeat schedule** in the block's settings to hide it.
 * **Embeds** show the occurrence whose link you paste into a post, here or on another site. On the same site, the event's own link always embeds its next occurrence. On another site, it embeds the occurrence that is next when you paste it, and stays on that occurrence. The title of an embedded occurrence's frame, which screen readers read out, names its date.
-* **The events admin list** marks a recurring event "Repeating", shows its schedule under the occurrence, and has a **Repeating** view. Its row describes one occurrence, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. The title, RSVPs, venue and topics shown are that occurrence's. **Edit** opens the whole event, and **Edit Occurrence** opens only the occurrence shown.
+* **The events admin list** marks a recurring event "Repeating", shows its schedule under the occurrence, and has a **Repeating** view. Its row describes one occurrence, the next one unless you select it in the **Event date & time** column and search for another, past or upcoming. In a very long series, the search looks through the 2,500 occurrences nearest the one shown. The title, RSVPs, venue and topics shown are that occurrence's. **Edit** opens the whole event, and **Edit Occurrence** opens only the occurrence shown.
 
 ## Edit one occurrence
 
@@ -91,7 +91,7 @@ To go back to the event's details, open the occurrence and, in the **Occurrence*
 
 An occurrence with no venue of its own shows the venue of its schedule, or the event's when the schedule has none, so removing an occurrence's venue brings that one back. In the same way, removing all of its topics brings back the event's. To make one occurrence online, turn on **This is an online event** in its **Venue settings** and add its link.
 
-An occurrence's own venue and topics show on its page, in lists and in the calendar. Venue and topic pages, and filtering events by venue or topic, still list the occurrence under the event's topics, and under the venue of its schedule or of the event.
+An occurrence's own venue and topics show on its page, in lists and in the calendar. The map of an event list has the occurrence at its own venue too. Venue and topic pages, and filtering events by venue or topic, still list the occurrence under the event's topics, and under the venue of its schedule or of the event.
 
 ## Move one occurrence
 
@@ -121,7 +121,7 @@ An occurrence has the event's status until you give it its own, such as **Cancel
 
 Each status works as it does for an event that doesn't repeat. The occurrence keeps its page and stays in event lists, the Occurrence Selector and the calendar. The date of a canceled or postponed one is struck through.
 
-A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
+A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. Someone who hasn't confirmed their RSVP yet and opens the link in their confirmation email is told that it's canceled. The event's own link passes it and shows the next one that goes ahead.
 
 Use **Postponed** when you don't have a new date yet. Once you do, [move the occurrence](#move-one-occurrence) to it, and set its status to **Rescheduled** or back to **Same as the event**.
 

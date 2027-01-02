@@ -29,8 +29,7 @@ final class Visibility {
 	/**
 	 * The rule for each state of an event that takes no RSVPs, though it hasn't passed.
 	 *
-	 * The editor and the form's view script read these from NO_RSVP_RULES in
-	 * src/blocks/rsvp-form/visibility.js, so keep the two the same.
+	 * `Rsvp_Form::add_script_config()` sends these to the editor and the form's view script.
 	 *
 	 * @since TBD
 	 * @var array<string, string>

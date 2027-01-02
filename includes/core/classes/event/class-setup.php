@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use Exception;
+use GatherPress\Core\Assets;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence\Comments as Occurrence_Comments;
@@ -29,6 +30,7 @@ use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Index_Status as Occurrence_Index_Status;
 use GatherPress\Core\Event\Occurrence\Move_Observer as Occurrence_Move_Observer;
 use GatherPress\Core\Event\Occurrence\Move_Field as Occurrence_Move_Field;
+use GatherPress\Core\Event\Occurrence\Nearby as Nearby_Occurrences;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
@@ -37,6 +39,9 @@ use GatherPress\Core\Event\Occurrence\Titles as Occurrence_Titles;
 use GatherPress\Core\Event\Repeat\Admin as Repeat_Admin;
 use GatherPress\Core\Event\Repeat\Field as Repeat_Field;
 use GatherPress\Core\Event\Repeat\Preview as Repeat_Preview;
+use GatherPress\Core\Event\Repeat\Rule as Repeat_Rule;
+use GatherPress\Core\Event\Repeat\Rules as Repeat_Rules;
+use GatherPress\Core\Event\Repeat\Year_Limit as Repeat_Year_Limit;
 use GatherPress\Core\Event\Repeat\Venues as Repeat_Venues;
 use GatherPress\Core\Feed;
 use GatherPress\Core\Rsvp;
@@ -171,6 +176,7 @@ final class Setup {
 		add_filter( 'block_bindings_source_value', array( $this, 'get_event_modified_date' ), 10, 4 );
 		add_filter( 'display_post_states', array( $this, 'set_event_archive_labels' ), 10, 2 );
 		add_filter( 'block_editor_settings_all', array( $this, 'add_editor_settings' ) );
+		add_filter( Assets::CONFIG_FILTER, array( $this, 'add_script_config' ) );
 		add_filter( 'post_class', array( $this, 'add_status_post_class' ), 10, 3 );
 		add_filter( 'get_term', array( $this, 'filter_event_status_term' ), 10, 2 );
 	}
@@ -261,6 +267,7 @@ final class Setup {
 	 * hardcoding a post type slug.
 	 *
 	 * @since 0.36.0
+	 * @since 0.37.4 Tells the editor whether the user moderates RSVPs.
 	 *
 	 * @param array<string, mixed> $settings The block editor settings array.
 	 *
@@ -293,7 +300,32 @@ final class Setup {
 			(string) get_post_type()
 		);
 
+		// Lets the RSVP manager offer to keep a removed member from RSVPing again, which the RSVP route allows
+		// only to someone who moderates RSVPs.
+		$settings['gatherpress']['config']['canModerateRsvps'] = current_user_can( Rsvp::CAPABILITY );
+
 		return $settings;
+	}
+
+	/**
+	 * Send what the Repeat schedule panel and the Occurrence Selector block share with the server to JavaScript.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, mixed> $data The values sent so far.
+	 *
+	 * @return array<string, mixed> The values, with these.
+	 */
+	public function add_script_config( array $data ): array {
+		$data['occurrenceMaxCount']      = Nearby_Occurrences::MAX_COUNT;
+		$data['repeatField']             = Repeat_Field::FIELD;
+		$data['repeatMaxDuration']       = Repeat_Rule::MAX_DURATION;
+		$data['repeatMaxInterval']       = Repeat_Rule::MAX_INTERVAL;
+		$data['repeatMaxYear']           = Repeat_Year_Limit::MAX_YEAR;
+		$data['repeatPublishedStatuses'] = Repeat_Rules::PUBLISHED_STATUSES;
+		$data['repeatWeekdays']          = Repeat_Rules::WEEKDAYS;
+
+		return $data;
 	}
 
 	/**

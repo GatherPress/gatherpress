@@ -1,0 +1,4 @@
+Significance: patch
+Type: changed
+
+The Calendar, Occurrence Selector and Event Date blocks get their limits and other shared values from PHP in the editor, instead of a copy.

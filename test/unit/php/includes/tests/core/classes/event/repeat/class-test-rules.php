@@ -13,6 +13,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Repeat\Rules;
+use GatherPress\Core\Event\Schedule_Transaction;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Error;
@@ -23,6 +24,19 @@ use WP_Error;
  * @coversDefaultClass \GatherPress\Core\Event\Repeat\Rules
  */
 class Test_Rules extends Base {
+
+	/**
+	 * Forget the parsed rules, which outlive a test, even one that failed.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', array() );
+
+		parent::tear_down();
+	}
 
 	/**
 	 * An event has its valid rules, in saved order, and leaves invalid rows out.
@@ -241,6 +255,58 @@ class Test_Rules extends Base {
 		$this->assertTrue( $rules->replace( array() ) );
 		$this->assertSame( array(), $rules->all(), 'An empty list removes every rule.' );
 		$this->assertSame( '2026-12-12 00:00:00', $this->saved( $post_id )[0], 'Without rules, the saved dates stay.' );
+	}
+
+	/**
+	 * A rule that starts near year 9999 is refused, and nothing is stored.
+	 *
+	 * It used to pass, and then the save threw while its dates were compared.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::replace
+	 * @covers ::prepare
+	 *
+	 * @return void
+	 */
+	public function test_replace_refuses_a_rule_near_year_9999(): void {
+		$post_id = $this->event();
+		$result  = ( new Event( $post_id ) )->rules()->replace(
+			array(
+				$this->row(
+					array(
+						'starts_on' => '9999-06-15',
+						'rrule'     => 'FREQ=YEARLY',
+					)
+				),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'gatherpress_invalid_rule', $result->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
+
+		// Reading takes an end past the latest year as its last day, but a new rule can't have one.
+		$rules = ( new Event( $post_id ) )->rules();
+		$late  = $rules->replace( array( $this->row( array( 'ends_on' => '9001-01-01' ) ) ) );
+
+		$this->assertSame( 'gatherpress_invalid_rule', $late->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written for a late end either.' );
+	}
+
+	/**
+	 * The day after a rule date, or null for one that isn't on the calendar.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::day_after
+	 *
+	 * @return void
+	 */
+	public function test_day_after(): void {
+		$this->assertSame( '2027-03-01', Rules::day_after( '2027-02-28' ) );
+		$this->assertSame( '2029-01-01', Rules::day_after( '2028-12-31' ) );
+		$this->assertNull( Rules::day_after( '2027-02-30' ), 'Not rolled into March.' );
 	}
 
 	/**
@@ -705,14 +771,45 @@ class Test_Rules extends Base {
 		$rows    = array( $this->row(), $this->row( array( 'times' => array( '09:00' ) ) ) );
 		$one     = static fn(): int => 1;
 
-		add_filter( 'gatherpress_event_rule_max_count', $one );
+		add_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertSame( 'gatherpress_rules_too_many', $rules->replace( $rows )->get_error_code() );
 		$this->assertSame( array(), $this->stored( $post_id ), 'Nothing is written.' );
 
-		remove_filter( 'gatherpress_event_rule_max_count', $one );
+		remove_filter( 'gatherpress_event_rules_max_count', $one );
 
 		$this->assertTrue( $rules->replace( $rows ), 'The default allows more.' );
+	}
+
+	/**
+	 * A listener on the write result undoes the write by returning false, and keeps it by returning nothing.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::written
+	 * @covers ::in_transaction
+	 * @covers ::not_carried
+	 *
+	 * @return void
+	 */
+	public function test_write_result_filter(): void {
+		$post_id = $this->event();
+		$rules   = ( new Event( $post_id ) )->rules();
+
+		add_filter( 'gatherpress_event_rules_write_result', '__return_false', 99 );
+
+		$refused = $rules->replace( array( $this->row() ) );
+
+		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );
+		$this->assertSame( array(), $this->stored( $post_id ), 'The write is undone.' );
+
+		remove_filter( 'gatherpress_event_rules_write_result', '__return_false', 99 );
+		add_filter( 'gatherpress_event_rules_write_result', '__return_null', 99 );
+
+		$this->assertTrue( $rules->replace( array( $this->row() ) ), 'Returning nothing does not refuse.' );
+		$this->assertCount( 1, $this->stored( $post_id ), 'The write is kept.' );
+
+		remove_filter( 'gatherpress_event_rules_write_result', '__return_null', 99 );
 	}
 
 	/**
@@ -993,6 +1090,38 @@ class Test_Rules extends Base {
 			array_slice( $this->saved( $post_id ), 0, 2 ),
 			'The saved date is unchanged.'
 		);
+	}
+
+	/**
+	 * A saved date that a clock change makes longer or shorter keeps its end time as a rule.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::seed
+	 *
+	 * @return void
+	 */
+	public function test_seed_counts_by_the_clock(): void {
+		// Clocks in New York go forward on March 10, 2030, and back on November 3.
+		$nights = array(
+			'2030-03-09' => '2030-03-10',
+			'2030-11-02' => '2030-11-03',
+		);
+
+		foreach ( $nights as $evening => $morning ) {
+			$post_id = $this->event( 'publish' );
+
+			$this->save_dates( $post_id, $evening . ' 22:00:00', $morning . ' 04:00:00' );
+
+			$rule = Utility::invoke_hidden_method( ( new Event( $post_id ) )->rules(), 'seed', array( 'change' ) )[0];
+
+			$this->assertSame( 'America/New_York', $rule->timezone->getName() );
+			$this->assertSame( 360, $rule->duration, $evening );
+			$this->assertSame(
+				$morning . ' 04:00:00',
+				$rule->first_occurrence( $post_id, 'publish' )->end->format( Event::DATETIME_FORMAT )
+			);
+		}
 	}
 
 	/**
@@ -1305,5 +1434,188 @@ class Test_Rules extends Base {
 			$rules->replace( array( $this->row(), $this->row( array( 'starts_on' => '2027-01-08' ) ) ) ),
 			'One timezone.'
 		);
+	}
+
+	/**
+	 * An event's rules are parsed once per request, however many event objects read them.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_is_parsed_once_per_request(): void {
+		$post_id = $this->event();
+
+		$this->assertTrue( ( new Event( $post_id ) )->rules()->replace( array( $this->row() ) ) );
+
+		$first  = ( new Event( $post_id ) )->rules()->all();
+		$second = ( new Event( $post_id ) )->rules()->all();
+
+		$this->assertCount( 1, $first );
+		$this->assertSame( $first[0], $second[0], 'The same rule object is shared.' );
+	}
+
+	/**
+	 * A new read has the current rules after each way their rows can change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_reflects_every_write(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): array => array_map(
+			static fn( Rule $rule ): string => $rule->starts_on->format( 'Y-m-d' ),
+			( new Event( $post_id ) )->rules()->all()
+		);
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		$this->assertSame( array( '2026-12-11' ), $starts() );
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row( array( 'starts_on' => '2027-01-08' ) ) ) );
+		$this->assertSame( array( '2027-01-08' ), $starts(), 'After replace().' );
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+
+		$added = $this->row( array( 'starts_on' => '2027-06-11' ) );
+
+		add_post_meta( $post_id, Rules::META_KEY, $added );
+		$this->assertSame( array( '2027-01-08', '2027-06-11' ), $starts(), 'After a direct add.' );
+
+		$updated = $this->row( array( 'starts_on' => '2027-07-09' ) );
+
+		update_post_meta( $post_id, Rules::META_KEY, $updated, $added );
+		$this->assertSame( array( '2027-01-08', '2027-07-09' ), $starts(), 'After a direct update.' );
+
+		delete_post_meta( $post_id, Rules::META_KEY, $updated );
+		$this->assertSame( array( '2027-01-08' ), $starts(), 'After a direct delete.' );
+
+		delete_post_meta_by_key( Rules::META_KEY );
+		$this->assertSame( array(), $starts(), 'After a delete for every post.' );
+	}
+
+	/**
+	 * Rules read inside a write that is undone don't outlive it.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_reflects_rollback(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): string => ( new Event( $post_id ) )->rules()->all()[0]->starts_on->format( 'Y-m-d' );
+		$inside  = '';
+
+		( new Event( $post_id ) )->rules()->replace( array( $this->row() ) );
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+
+		$result = ( new Schedule_Transaction( $post_id ) )->run(
+			function () use ( $post_id, $starts, &$inside ): bool {
+				update_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => '2027-01-08' ) ) );
+
+				$inside = $starts();
+
+				return false;
+			}
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( '2027-01-08', $inside, 'The write is read while it runs.' );
+		$this->assertSame( '2026-12-11', $starts(), 'The old rules are back once it is undone.' );
+	}
+
+	/**
+	 * Parsed rules follow the limit on times of day, and only so many rows are kept.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_parse(): void {
+		$row   = $this->row( array( 'times' => array( '18:00', '20:00' ) ) );
+		$parse = static fn( int $post_id, int $count = 1 ): array => Utility::invoke_hidden_static_method(
+			Rules::class,
+			'parse',
+			array( $post_id, array_fill( 0, $count, $row ) )
+		);
+		$kept  = static fn(): array => array_keys( Utility::get_hidden_static_property( Rules::class, 'parsed' ) );
+
+		Utility::set_and_get_hidden_static_property( Rules::class, 'parsed', array() );
+
+		$first = $parse( 1 );
+
+		$this->assertCount( 1, $first );
+		$this->assertSame( $first, $parse( 1 ) );
+
+		$one = static fn(): int => 1;
+
+		add_filter( 'gatherpress_event_rule_max_times', $one );
+		$this->assertSame( array(), $parse( 1 ), 'A lower limit makes the rule invalid.' );
+		remove_filter( 'gatherpress_event_rule_max_times', $one );
+		$this->assertCount( 1, $parse( 1 ) );
+
+		$parse( 2, 2 );
+		$parse( 3, Rules::MAX_PARSED - 3 );
+		$this->assertSame( array( 1, 2, 3 ), $kept(), 'All are kept up to the limit.' );
+
+		$parse( 4, 2 );
+		$this->assertSame( array( 3, 4 ), $kept(), 'The oldest are dropped until the rest fit.' );
+
+		$this->assertCount( Rules::MAX_PARSED + 1, $parse( 5, Rules::MAX_PARSED + 1 ) );
+		$this->assertSame( array( 5 ), $kept(), 'An event over the limit on its own is kept alone.' );
+	}
+
+	/**
+	 * Two sites' events with the same post ID each have their own rules.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 *
+	 * @covers ::all
+	 * @covers ::parse
+	 *
+	 * @return void
+	 */
+	public function test_all_after_switching_sites(): void {
+		$post_id = $this->event();
+		$starts  = static fn(): string => ( new Event( $post_id ) )->rules()->all()[0]->starts_on->format( 'Y-m-d' );
+		$site_id = $this->factory()->blog->create();
+
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		add_post_meta( $post_id, Rules::META_KEY, $this->row() );
+
+		$this->assertSame( '2026-12-11', $starts() );
+
+		switch_to_blog( $site_id );
+
+		$other_id = wp_insert_post(
+			array(
+				'import_id'  => $post_id,
+				'post_title' => 'Other site',
+				'post_type'  => Event::POST_TYPE,
+			)
+		);
+
+		add_post_meta( $post_id, Rules::META_KEY, $this->row( array( 'starts_on' => '2027-01-08' ) ) );
+
+		$other = $starts();
+
+		restore_current_blog();
+
+		$this->assertSame( $post_id, $other_id, 'Both events have the same post ID.' );
+		$this->assertSame( '2027-01-08', $other, "The other site's rule." );
+		$this->assertSame( '2026-12-11', $starts(), "This site's rule again." );
 	}
 }

@@ -252,6 +252,179 @@ class Test_Calendar_Entries extends Base {
 	}
 
 	/**
+	 * An entry works out once whether it is projected, for its wrapper and the blocks of its template alike.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::render_entry
+	 * @covers ::render_entry_inner_content
+	 * @covers ::render_entry_template
+	 *
+	 * @return void
+	 */
+	public function test_projected_entry_is_worked_out_once(): void {
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Repeating Calendar Event',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-7 days' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$horizon    = Occurrence_Index::get_instance()->horizon();
+		$occurrence = Current_Occurrence::from_occurrence(
+			( new Event( $event_id ) )->occurrences()->starting_in(
+				$horizon->modify( '+2 months' ),
+				$horizon->modify( '+2 months +7 days' )
+			)[0]
+		);
+		$calls      = 0;
+		$count      = static function ( int $months ) use ( &$calls ): int {
+			++$calls;
+
+			return $months;
+		};
+
+		// Reading the horizon stands in for asking whether the entry is projected: past the horizon, each ask reads
+		// it once. A bare paragraph keeps the template's blocks from reading it too.
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $count );
+
+		$output = $this->render_entries(
+			'<!-- wp:paragraph --><p>Entry</p><!-- /wp:paragraph -->',
+			array(
+				array(
+					'id'         => $event_id,
+					'occurrence' => $occurrence,
+				),
+			)
+		);
+
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $count );
+
+		$this->assertStringContainsString( 'gatherpress--is-projected', $output );
+		$this->assertSame( 1, $calls, 'The entry asks the occurrence index for its horizon only once.' );
+	}
+
+	/**
+	 * An entry of a calendar inside an entry has its own projected state, and the outer entry gets its own back.
+	 *
+	 * @since TBD
+	 *
+	 * @dataProvider data_nested_entry_projected_states
+	 *
+	 * @covers ::render_entry
+	 * @covers ::render_entry_template
+	 * @covers ::filter_projected_block
+	 *
+	 * @param bool $outer_is_projected Whether the outer entry is past the horizon.
+	 *
+	 * @return void
+	 */
+	public function test_nested_entry_keeps_its_own_projected_state( bool $outer_is_projected ): void {
+		$instance = Calendar_Entries::get_instance();
+		$event_id = $this->mock->post(
+			array(
+				'post_type'   => Event::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Repeating Calendar Event',
+			)
+		)->get()->ID;
+
+		( new Event( $event_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => gmdate( 'Y-m-d', strtotime( '-7 days' ) ),
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 90,
+				),
+			)
+		);
+
+		$horizon   = Occurrence_Index::get_instance()->horizon();
+		$projected = array(
+			array(
+				'id'         => $event_id,
+				'occurrence' => Current_Occurrence::from_occurrence(
+					( new Event( $event_id ) )->occurrences()->starting_in(
+						$horizon->modify( '+2 months' ),
+						$horizon->modify( '+2 months +7 days' )
+					)[0]
+				),
+			),
+		);
+		$plain     = array( array( 'id' => $this->create_event( 'Single Event' ) ) );
+		$outer     = $outer_is_projected ? $projected : $plain;
+		$inner     = $outer_is_projected ? $plain : $projected;
+		$seen      = array();
+		$record    = static function ( string $content ) use ( &$seen, $instance ): string {
+			$seen[] = Utility::get_hidden_property( $instance, 'current_is_projected' );
+
+			return $content;
+		};
+		$nest      = function ( string $content, array $block ) use ( $inner ): string {
+			if ( 'nested-here' !== ( $block['attrs']['className'] ?? '' ) ) {
+				return $content;
+			}
+
+			return $content . $this->render_entries( '<!-- wp:post-title /-->', $inner );
+		};
+
+		add_filter( 'render_block_core/post-title', $record );
+		add_filter( 'render_block_core/paragraph', $nest, 10, 2 );
+
+		$output = $this->render_entries(
+			'<!-- wp:post-title /-->'
+				. '<!-- wp:paragraph {"className":"nested-here"} --><p class="nested-here">Nested</p>'
+				. '<!-- /wp:paragraph -->'
+				. '<!-- wp:post-title /-->',
+			$outer
+		);
+
+		remove_filter( 'render_block_core/post-title', $record );
+		remove_filter( 'render_block_core/paragraph', $nest );
+
+		$this->assertSame(
+			array( $outer_is_projected, ! $outer_is_projected, $outer_is_projected ),
+			$seen,
+			'The nested entry has its own state, and the outer entry has its own before and after it.'
+		);
+		$this->assertSame(
+			1,
+			substr_count( $output, 'gatherpress--is-projected' ),
+			'Only the projected entry says so.'
+		);
+		$this->assertFalse( Utility::get_hidden_property( $instance, 'current_is_projected' ) );
+	}
+
+	/**
+	 * Whether the outer entry is projected, with the nested entry the other way.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array<int, bool>>
+	 */
+	public function data_nested_entry_projected_states(): array {
+		return array(
+			'projected outer entry, indexed nested entry' => array( true ),
+			'indexed outer entry, projected nested entry' => array( false ),
+		);
+	}
+
+	/**
 	 * Only an entry that is a note has its blocks changed.
 	 *
 	 * @since TBD

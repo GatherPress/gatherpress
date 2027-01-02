@@ -15,14 +15,15 @@ const VENUE_BLOCK = `<!-- wp:gatherpress/venue {"patternPicked":true} -->
  *
  * @since TBD
  *
- * @param {Object} requestUtils    The REST utilities, logged in as an administrator.
- * @param {Object} options         Options.
- * @param {string} options.title   The venue's name.
- * @param {string} options.address The venue's address.
+ * @param {Object} requestUtils     The REST utilities, logged in as an administrator.
+ * @param {Object} options          Options.
+ * @param {string} options.title    The venue's name.
+ * @param {string} options.address  The venue's address.
+ * @param {string} options.latitude The venue's latitude, for a place apart from the other venues on a map.
  *
  * @return {Promise<Object>} The venue's post `id`, and the `termId` its events have.
  */
-async function createVenue( requestUtils, { title, address } ) {
+async function createVenue( requestUtils, { title, address, latitude = '40.7' } ) {
 	const { id, slug } = await requestUtils.rest( {
 		path: '/wp/v2/gatherpress_venues',
 		method: 'POST',
@@ -32,7 +33,7 @@ async function createVenue( requestUtils, { title, address } ) {
 			// Set by hand, so nothing looks the address up.
 			meta: {
 				gatherpress_address: address,
-				gatherpress_latitude: '40.7',
+				gatherpress_latitude: latitude,
 				gatherpress_longitude: '-74',
 				gatherpress_manual_coordinates: true,
 			},

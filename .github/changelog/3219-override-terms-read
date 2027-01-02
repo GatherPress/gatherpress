@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+The venue and topics set for one occurrence of a repeating event can now be read through the REST API only by people who can edit the event. Before, any logged-in user could list them, including those of a draft occurrence or of a password-protected event.

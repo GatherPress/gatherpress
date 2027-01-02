@@ -309,17 +309,17 @@ final class External {
 			return '';
 		}
 
-		$series = new Series( $this );
-		$shown  = Current_Occurrence::get_instance()->get( $post->ID );
-		$uid    = 'gatherpress_' . $post->ID;
-		$vevent = '';
+		$repeating = new Repeating_Vevents( $this );
+		$shown     = Current_Occurrence::get_instance()->get( $post->ID );
+		$uid       = 'gatherpress_' . $post->ID;
+		$vevent    = '';
 
 		// Read once for all of the entries, since it looks at every occurrence's changes.
 		$this->modified_gmt = null;
 		$this->modified_gmt = $this->get_modified_gmt();
 
-		if ( $series->exists() ) {
-			$vevent = $shown ? $series->get_occurrence_vevent( $shown ) : $series->get_vevents();
+		if ( $repeating->exists() ) {
+			$vevent = $shown ? $repeating->get_occurrence_vevent( $shown ) : $repeating->get_vevents();
 			// Only for an occurrence no rule makes, as another plugin can supply. It must not replace the series.
 			$uid .= $shown ? '_' . $shown['recurrence_id'] : '';
 		}

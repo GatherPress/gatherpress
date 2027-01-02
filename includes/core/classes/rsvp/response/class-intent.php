@@ -63,20 +63,4 @@ final class Intent {
 			$this->provider
 		);
 	}
-
-	/**
-	 * Generate an intent to change the state of a saved RSVP.
-	 *
-	 * @since 0.35.0
-	 *
-	 * @param State $state The desired state.
-	 *
-	 * @return Intent An intent with the attending status applied.
-	 */
-	public static function attend( State $state ): self {
-		return new self(
-			$state->data->with_status( Status::ATTENDING ),
-			$state->provider,
-		);
-	}
 }

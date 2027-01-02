@@ -126,7 +126,7 @@ final class Occurrence_Link {
 		add_filter( 'comments_clauses', array( $this, 'scope_clauses' ), 10, 2 );
 		add_action( 'pre_get_comments', array( $this, 'vary_cache_key' ) );
 		add_action( 'deleted_comment', array( $this, 'unlink' ) );
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'carry' ), 10, 4 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'carry' ), 10, 4 );
 		add_filter( 'gatherpress_event_rules_refusal', array( $this, 'refuse_merging_occurrences' ), 10, 3 );
 	}
 
@@ -349,7 +349,7 @@ final class Occurrence_Link {
 	 *
 	 * An occurrence a shortened series dropped still has RSVPs, and what describes
 	 * them, such as an email, shows that occurrence rather than another. It is
-	 * read from its ID, which holds its local start, and lasts as long as
+	 * read from its recurrence ID, which holds its local start, and lasts as long as
 	 * the event's occurrences do.
 	 *
 	 * @since TBD
@@ -402,16 +402,16 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * An occurrence ID as the event has it now: the ID a schedule change carried it to, or itself.
+	 * A recurrence ID as the event has it now: the one a schedule change carried it to, or itself.
 	 *
-	 * A page or form left open across a change still names the occurrence's old ID.
+	 * A page or form left open across a change still names the occurrence's old recurrence ID.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The occurrence ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
-	 * @return string The current ID.
+	 * @return string The current recurrence ID.
 	 */
 	public function current_id( int $post_id, string $recurrence_id ): string {
 		if ( $this->has_occurrence( $post_id, $recurrence_id ) ) {
@@ -424,7 +424,7 @@ final class Occurrence_Link {
 	/**
 	 * Move RSVPs and other comments with the occurrences a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`. A comment belongs to its
+	 * Hooked to `gatherpress_event_occurrences_carry_result`. A comment belongs to its
 	 * occurrence, whatever its date and time become. Those without a row are
 	 * the first occurrence's, so when the first occurrence changes they're bound to the
 	 * old one first, and move with it. An event that stopped repeating drops
@@ -435,8 +435,8 @@ final class Occurrence_Link {
 	 *
 	 * @param mixed                 $carried  True so far, or why something couldn't follow.
 	 * @param int                   $post_id  The event post ID.
-	 * @param array<string, string> $map      Each carried occurrence's old ID to its new one.
-	 * @param string|null           $previous The first occurrence's ID before the change.
+	 * @param array<string, string> $map      Each carried occurrence's old recurrence ID to its new one.
+	 * @param string|null           $previous The first occurrence's recurrence ID before the change.
 	 *
 	 * @return mixed True once the comments followed their occurrences, false if a write failed, or the earlier failure.
 	 */
@@ -459,7 +459,7 @@ final class Occurrence_Link {
 		$pinned      = ! $moved_first || $this->pin_unlinked( $post_id, $previous );
 		$relinked    = $pinned && ( ! $map || $this->relink( $post_id, $map ) );
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
@@ -683,7 +683,7 @@ final class Occurrence_Link {
 			array_unique( array_filter( array( $this->first_occurrence( $post_id ), ...$linked ) ) )
 		);
 
-		// In occurrence order, since an ID starts with its day.
+		// In occurrence order, since a recurrence ID starts with its day.
 		sort( $occurrences, SORT_STRING );
 
 		return $occurrences;
@@ -802,8 +802,8 @@ final class Occurrence_Link {
 	 *
 	 * As the event's date blocks show it, without a time for an all-day occurrence.
 	 * An occurrence the event no longer has, such as one a shortened series dropped,
-	 * still has RSVPs, so it reads from its ID, which holds its local start,
-	 * and says it was removed.
+	 * still has RSVPs, so it reads from its recurrence ID, which holds its local
+	 * start, and says it was removed.
 	 *
 	 * @since TBD
 	 *
@@ -1133,7 +1133,7 @@ final class Occurrence_Link {
 			$wpdb->prepare( 'DELETE FROM %i WHERE series_post_id = %d', self::table(), $post_id )
 		);
 
-		Cache::delete( $post_id );
+		( new Cache( $post_id ) )->delete();
 		Counts::get_instance()->mark( $post_id );
 		wp_cache_set_last_changed( 'comment' );
 
@@ -1141,7 +1141,7 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Move an event's rows from old occurrence IDs to new ones, all at once.
+	 * Move an event's rows from old recurrence IDs to new ones, all at once.
 	 *
 	 * One statement, so an occurrence that is both moved from and moved to, as when
 	 * every occurrence shifts along, moves each row once.
@@ -1149,7 +1149,7 @@ final class Occurrence_Link {
 	 * @since TBD
 	 *
 	 * @param int                   $post_id The event post ID.
-	 * @param array<string, string> $map     Old IDs to new ones.
+	 * @param array<string, string> $map     Old recurrence IDs to new ones.
 	 *
 	 * @return bool True once moved.
 	 */
@@ -1181,15 +1181,15 @@ final class Occurrence_Link {
 	}
 
 	/**
-	 * Whether an occurrence ID names more than one moment, so RSVPs to it can't be told apart.
+	 * Whether a recurrence ID names more than one moment, so RSVPs to it can't be told apart.
 	 *
 	 * Rules in different timezones in effect together can give two occurrences one
-	 * ID. Saving refuses such rules, but imported meta can still hold them.
+	 * recurrence ID. Saving refuses such rules, but imported meta can still hold them.
 	 *
 	 * @since TBD
 	 *
 	 * @param int    $post_id       The event post ID.
-	 * @param string $recurrence_id The occurrence's ID.
+	 * @param string $recurrence_id The occurrence's recurrence ID.
 	 *
 	 * @return bool True if two of the event's rules have an occurrence with that ID at different times.
 	 */

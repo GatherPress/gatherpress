@@ -215,7 +215,7 @@ final class Changes {
 		// Not one that is removed, since the event keeps another date than its first occurrence's.
 		$pairs = $next ? $pairs : $this->put_back( array_diff_key( $before, $removed ), $moves );
 		// One that moved on its own keeps its date when the change carries it along.
-		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! Move::is_same( ...$pair ) );
+		$pairs  = array_filter( $pairs, static fn( array $pair ): bool => ! $pair[0]->is_same_time( $pair[1] ) );
 		$told   = array_map( static fn( array $pair ): string => $pair[0]->recurrence_id, $pairs );
 		$counts = Occurrence_Link::get_instance()
 			->count_rsvps( $this->post_id, Schedule_Change::AFFECTED_STATUSES ) ?? array();
@@ -256,7 +256,7 @@ final class Changes {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence>                $before The schedule's occurrences, by ID.
+	 * @param array<string, Occurrence>                $before The schedule's occurrences, by recurrence ID.
 	 * @param array<int|string, array<string, string>> $moves  The dates of each occurrence that moved on its own.
 	 * @phpstan-param array<int|string, array{start: string, end: string}> $moves
 	 *
@@ -286,7 +286,7 @@ final class Changes {
 	protected static function at( Occurrence $occurrence, Occurrence $before, array $moves ): Occurrence {
 		$dates = $moves[ strtolower( $before->recurrence_id ) ] ?? null;
 
-		return $dates ? Move::apply( $occurrence, $dates ) : $occurrence;
+		return $dates ? $occurrence->moved_to( $dates ) : $occurrence;
 	}
 
 	/**
@@ -300,15 +300,15 @@ final class Changes {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by ID.
-	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by ID.
-	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by recurrence ID.
+	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by recurrence ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old recurrence ID to its new one.
 	 * @param Occurrence|null           $through The last occurrence compared in full, or null when every occurrence
 	 *                                           was.
 	 * @param callable                  $gone    Whether an occurrence of the old schedule would be gone, given the
 	 *                                           occurrence.
 	 *
-	 * @return array<string, Occurrence> The removed occurrences, by ID.
+	 * @return array<string, Occurrence> The removed occurrences, by recurrence ID.
 	 */
 	protected function removed( array $before, array $after, array $map, ?Occurrence $through, callable $gone ): array {
 		$missing  = array_filter( array_diff_key( $before, $after, $map ), $gone );
@@ -325,15 +325,15 @@ final class Changes {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by ID.
-	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by ID.
-	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
-	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by recurrence ID.
+	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by recurrence ID.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by recurrence ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old recurrence ID to its new one.
 	 *
 	 * @return string[] Their recurrence IDs, without those canceled on their own.
 	 */
 	protected function to_tell( array $before, array $after, array $removed, array $map ): array {
-		// A change of timezone keeps an occurrence's ID, but not its moment.
+		// A change of timezone keeps an occurrence's recurrence ID, but not its moment.
 		$retimed = array_filter(
 			array_intersect_key( $before, $after ),
 			static fn( Occurrence $was ): bool => $was->start->getTimestamp()
@@ -367,13 +367,13 @@ final class Changes {
 	}
 
 	/**
-	 * The IDs of occurrences that aren't canceled on their own.
+	 * The recurrence IDs of occurrences that aren't canceled on their own.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, mixed> $occurrences Anything, by the occurrences' IDs.
+	 * @param array<string, mixed> $occurrences Anything, by the occurrences' recurrence IDs.
 	 *
-	 * @return string[] The IDs.
+	 * @return string[] The recurrence IDs.
 	 */
 	protected function not_canceled( array $occurrences ): array {
 		$statuses = Occurrence_Status::of_occurrences( $this->post_id );
@@ -394,13 +394,13 @@ final class Changes {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by ID.
-	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by ID.
-	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 * @param array<string, Occurrence> $before  The old schedule's occurrences, by recurrence ID.
+	 * @param array<string, Occurrence> $after   The new schedule's occurrences, by recurrence ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old recurrence ID to its new one.
 	 * @param Occurrence|null           $through The last occurrence compared in full, or null when every occurrence
 	 *                                           was.
 	 *
-	 * @return array<string, Occurrence> The added occurrences, by ID.
+	 * @return array<string, Occurrence> The added occurrences, by recurrence ID.
 	 */
 	protected function added( array $before, array $after, array $map, ?Occurrence $through ): array {
 		$current = $this->event->occurrences();
@@ -420,9 +420,9 @@ final class Changes {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, Occurrence> $before The old schedule's occurrences, by ID.
-	 * @param array<string, Occurrence> $after  The new schedule's occurrences, by ID.
-	 * @param array<string, string>     $map    Each moved occurrence's old ID to its new one.
+	 * @param array<string, Occurrence> $before The old schedule's occurrences, by recurrence ID.
+	 * @param array<string, Occurrence> $after  The new schedule's occurrences, by recurrence ID.
+	 * @param array<string, string>     $map    Each moved occurrence's old recurrence ID to its new one.
 	 *
 	 * @return array<int, Occurrence[]> Each moved occurrence's old and new occurrence, in start order.
 	 */
@@ -506,9 +506,9 @@ final class Changes {
 	 * @param Occurrence|null       $through The last occurrence compared in full, or null when every occurrence was.
 	 * @param callable              $gone    Whether an occurrence of the current schedule would be gone, given the
 	 *                                       occurrence.
-	 * @param array<string, string> $map     Each moved occurrence's old ID to its new one.
+	 * @param array<string, string> $map     Each moved occurrence's old recurrence ID to its new one.
 	 *
-	 * @return array<string, Occurrence> The occurrences by ID, in start order.
+	 * @return array<string, Occurrence> The occurrences by recurrence ID, in start order.
 	 */
 	protected function removed_beyond( ?Occurrence $through, callable $gone, array $map ): array {
 		$removed = array();
@@ -600,10 +600,10 @@ final class Changes {
 	 * @since TBD
 	 *
 	 * @param array<string, mixed>      $group   The group.
-	 * @param array<string, Occurrence> $removed The removed occurrences, by ID.
+	 * @param array<string, Occurrence> $removed The removed occurrences, by recurrence ID.
 	 * @param Rule[]                    $next    The rules the plan would leave.
-	 * @param array<string, int>        $holding How many RSVPs of each occurrence are attending or waiting, by ID.
-	 * @param array<string, string>     $map     Each moved occurrence's old ID to its new one.
+	 * @param array<string, int>        $holding How many of each occurrence's RSVPs attend or wait, by recurrence ID.
+	 * @param array<string, string>     $map     Each moved occurrence's old recurrence ID to its new one.
 	 * @phpstan-param PreviewGroup $group
 	 *
 	 * @return array<string, mixed> The group. Each occurrence whose RSVPs need a choice has `targets`, and in `kept`
@@ -692,13 +692,13 @@ final class Changes {
 	}
 
 	/**
-	 * Occurrences by ID, each ID once at its first occurrence, in start order.
+	 * Occurrences by recurrence ID, each once at its first occurrence, in start order.
 	 *
 	 * @since TBD
 	 *
 	 * @param Occurrence[] $occurrences The occurrences, in start order.
 	 *
-	 * @return array<string, Occurrence> The occurrences by ID.
+	 * @return array<string, Occurrence> The occurrences by recurrence ID.
 	 */
 	protected static function by_id( array $occurrences ): array {
 		$ids = array();

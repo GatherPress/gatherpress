@@ -1213,8 +1213,7 @@ class Test_Changes extends Base {
 
 		$this->rsvp( $post_id, '20990119T190000' );
 		$this->assertTrue(
-			Move::set(
-				get_post( $override ),
+			( new Move( get_post( $override ) ) )->set(
 				array(
 					'start' => '2099-01-20 18:00:00',
 					'end'   => '2099-01-20 19:00:00',
@@ -1258,8 +1257,7 @@ class Test_Changes extends Base {
 		$this->assertFalse( $this->preview_data( $post_id, $stop, $this->meta() )['notifies'] );
 
 		$this->assertTrue(
-			Move::set(
-				get_post( Overrides::get_instance()->save( $post_id, $first ) ),
+			( new Move( get_post( Overrides::get_instance()->save( $post_id, $first ) ) ) )->set(
 				array(
 					'start' => '2099-01-07 18:00:00',
 					'end'   => '2099-01-07 19:00:00',

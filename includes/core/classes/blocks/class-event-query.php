@@ -192,7 +192,7 @@ final class Event_Query {
 			'recurrence_id' => $occurrence['recurrence_id'],
 			'start'         => $occurrence['datetime_start'],
 			'end'           => $occurrence['datetime_end'],
-			'is_all_day'    => Current_Occurrence::is_all_day_key( $occurrence['recurrence_id'] ),
+			'is_all_day'    => Current_Occurrence::is_all_day_recurrence_id( $occurrence['recurrence_id'] ),
 			'timezone'      => $occurrence['timezone'],
 		);
 
@@ -579,8 +579,8 @@ final class Event_Query {
 		}
 
 		// Each occurrence where the list shows them, unless the block shows each repeating event once.
-		if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
-			$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+		if ( isset( $block_query[ Query::PER_OCCURRENCE_PARAM ] ) ) {
+			$query_args[ Query::PER_OCCURRENCE_PARAM ] = ! empty( $block_query[ Query::PER_OCCURRENCE_PARAM ] );
 		}
 
 		// The date range filters on the event date, which this method only
@@ -669,7 +669,7 @@ final class Event_Query {
 	 * Filters WP_Query arguments when querying posts via the REST API.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Passes `gatherpress_occurrences` through.
+	 * @since TBD    Passes `gatherpress_event_per_occurrence` through.
 	 *
 	 * @param array<string, mixed> $args    Array of arguments for WP_Query.
 	 * @param WP_REST_Request      $request The REST API request object.
@@ -709,9 +709,9 @@ final class Event_Query {
 		}
 
 		// The editor preview lists each occurrence only when the block asks, as the front end does.
-		$occurrences = $request->get_param( Query::OCCURRENCES_PARAM );
+		$occurrences = $request->get_param( Query::PER_OCCURRENCE_PARAM );
 		if ( null !== $occurrences ) {
-			$custom_args[ Query::OCCURRENCES_PARAM ] = (bool) $occurrences;
+			$custom_args[ Query::PER_OCCURRENCE_PARAM ] = (bool) $occurrences;
 		}
 
 		$custom_args['orderby'] = $request->get_param( 'orderby' );
@@ -766,7 +766,7 @@ final class Event_Query {
 	 * Override the allowed items.
 	 *
 	 * @since 0.33.0
-	 * @since TBD    Adds `gatherpress_occurrences`.
+	 * @since TBD    Adds `gatherpress_event_per_occurrence`.
 	 *
 	 * @see https://developer.wordpress.org/reference/classes/wp_rest_posts_controller/get_collection_params/
 	 *
@@ -793,7 +793,7 @@ final class Event_Query {
 			'enum'        => array( 0, 1 ),
 		);
 
-		$query_params[ Query::OCCURRENCES_PARAM ] = array(
+		$query_params[ Query::PER_OCCURRENCE_PARAM ] = array(
 			'description' => __( 'Whether to list a repeating event once per occurrence', 'gatherpress' ),
 			'type'        => 'integer',
 			'enum'        => array( 0, 1 ),
@@ -892,8 +892,8 @@ final class Event_Query {
 			}
 
 			// Each occurrence where the list shows them, unless the block shows each repeating event once.
-			if ( isset( $block_query[ Query::OCCURRENCES_PARAM ] ) ) {
-				$query_args[ Query::OCCURRENCES_PARAM ] = ! empty( $block_query[ Query::OCCURRENCES_PARAM ] );
+			if ( isset( $block_query[ Query::PER_OCCURRENCE_PARAM ] ) ) {
+				$query_args[ Query::PER_OCCURRENCE_PARAM ] = ! empty( $block_query[ Query::PER_OCCURRENCE_PARAM ] );
 			}
 
 			// Pass through GatherPress-specific ordering.

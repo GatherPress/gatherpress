@@ -133,6 +133,14 @@ final class Overrides {
 	const SERIES_META_PREFIXES = array( '_edit_', '_wp_' );
 
 	/**
+	 * The series whose overrides' posts, meta and terms this request has loaded, by blog ID and then post ID.
+	 *
+	 * @since TBD
+	 * @var array<int, array<int, true>>
+	 */
+	private array $primed = array();
+
+	/**
 	 * Whether an occurrence's title is being run through the title filters, so `title()` leaves it alone.
 	 *
 	 * @since TBD
@@ -190,7 +198,7 @@ final class Overrides {
 		add_filter( 'the_posts', array( $this, 'prime' ) );
 		add_action( 'before_delete_post', array( $this, 'delete_for_series' ), 10, 2 );
 		add_action( 'after_delete_post', array( $this, 'touch_series' ), 10, 2 );
-		add_filter( 'gatherpress_event_occurrences_carried', array( $this, 'carry' ), 10, 3 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', array( $this, 'carry' ), 10, 3 );
 		// Last, since it runs the occurrence's title through every title filter itself.
 		add_filter( 'the_title', array( $this, 'title' ), PHP_INT_MAX, 2 );
 		// Before wptexturize() and strip_tags() at 10, so they format the occurrence's title too.
@@ -202,6 +210,7 @@ final class Overrides {
 		add_filter( 'get_the_excerpt', array( $this, 'excerpt' ), 9, 2 );
 		add_filter( 'get_the_terms', array( $this, 'terms' ), 10, 3 );
 		add_filter( 'get_post_metadata', array( $this, 'meta' ), 10, 3 );
+		add_filter( 'map_meta_cap', array( Rest_Controller::class, 'map_type_caps' ), 10, 3 );
 	}
 
 	/**
@@ -228,6 +237,8 @@ final class Overrides {
 				// Only the occurrence's editor reads overrides over REST.
 				'rest_controller_class' => Rest_Controller::class,
 				'map_meta_cap'          => true,
+				// Its own names, which no role has. `Rest_Controller::map_type_caps()` answers them.
+				'capability_type'       => array( 'gatherpress_override', 'gatherpress_overrides' ),
 				// Only created for an occurrence its event has, by Editor::open().
 				'capabilities'          => array( 'create_posts' => 'do_not_allow' ),
 				// Hierarchical so a slug only has to be unique among its series' overrides.
@@ -324,16 +335,19 @@ final class Overrides {
 	 * @return mixed The posts.
 	 */
 	public function prime( mixed $posts ): mixed {
-		$events  = array_filter(
+		$events = array_filter(
 			is_array( $posts ) ? $posts : array(),
 			static fn( mixed $post ): bool => $post instanceof WP_Post
 				&& post_type_supports( $post->post_type, Event::SUPPORT )
 		);
+
+		if ( ! $events ) {
+			return $posts;
+		}
+
 		$ids     = array_unique( array_map( 'intval', array_column( $events, 'ID' ) ) );
-		$missing = array_filter(
-			$ids,
-			static fn( int $id ): bool => ! is_array( wp_cache_get( $id, self::CACHE_GROUP ) )
-		);
+		$cached  = array_filter( wp_cache_get_multiple( $ids, self::CACHE_GROUP ), 'is_array' );
+		$missing = array_diff( $ids, array_keys( $cached ) );
 
 		// One event is looked up when it's asked about.
 		if ( count( $missing ) > 1 ) {
@@ -342,7 +356,40 @@ final class Overrides {
 			}
 		}
 
+		// A lookup loads the overrides it finds, but a cached one has only their IDs. Counts rows rather than events,
+		// since a list of each occurrence can have many rows of one event.
+		if ( count( $events ) > 1 ) {
+			$this->prime_posts( $cached );
+		}
+
 		return $posts;
+	}
+
+	/**
+	 * Load the posts, meta and terms of series' overrides together, once per request.
+	 *
+	 * With a persistent object cache, a series' override IDs can be cached while
+	 * nothing has loaded the overrides, and each would then be read by itself.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<int, array<string, int>> $lookups For each event, its overrides' post IDs by slug.
+	 *
+	 * @return void
+	 */
+	private function prime_posts( array $lookups ): void {
+		$blog_id = get_current_blog_id();
+		$primed  = $this->primed[ $blog_id ] ?? array();
+		$lookups = array_diff_key( $lookups, $primed );
+
+		if ( ! $lookups ) {
+			return;
+		}
+
+		// Without their slugs, which series share, so merging keeps every ID.
+		_prime_post_caches( array_merge( ...array_map( 'array_values', array_values( $lookups ) ) ) );
+
+		$this->primed[ $blog_id ] = $primed + array_fill_keys( array_keys( $lookups ), true );
 	}
 
 	/**
@@ -378,9 +425,26 @@ final class Overrides {
 	 */
 	public function published( int $series_id ): array {
 		return array_filter(
-			array_map( 'get_post', $this->overrides_of( $series_id ) ),
+			$this->all_of( $series_id ),
 			static fn( ?WP_Post $override ): bool => self::STATUS === $override?->post_status
 		);
+	}
+
+	/**
+	 * A series' overrides, drafts included, by slug, loaded together.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $series_id The event post ID.
+	 *
+	 * @return array<string, WP_Post|null> The overrides, with null for one that no longer exists.
+	 */
+	private function all_of( int $series_id ): array {
+		$overrides = $this->overrides_of( $series_id );
+
+		$this->prime_posts( array( $series_id => $overrides ) );
+
+		return array_map( 'get_post', $overrides );
 	}
 
 	/**
@@ -460,8 +524,8 @@ final class Overrides {
 	 */
 	public function latest_change( int $post_id ): string {
 		$changes = array_map(
-			static fn( int $override_id ): string => (string) ( get_post( $override_id )->post_modified_gmt ?? '' ),
-			$this->overrides_of( $post_id )
+			static fn( ?WP_Post $override ): string => (string) ( $override->post_modified_gmt ?? '' ),
+			$this->all_of( $post_id )
 		);
 
 		return $changes ? max( $changes ) : '';
@@ -891,7 +955,7 @@ final class Overrides {
 	/**
 	 * Move overrides with the occurrences a schedule change carried over.
 	 *
-	 * Hooked to `gatherpress_event_occurrences_carried`. An override belongs to its
+	 * Hooked to `gatherpress_event_occurrences_carry_result`. An override belongs to its
 	 * occurrence, whatever its date and time become, as its RSVPs do. None is
 	 * carried onto another, since `Aliases` carries no occurrence to one with an
 	 * override of its own. Part of the schedule's write, so a failed rename
@@ -947,7 +1011,7 @@ final class Overrides {
 			$this->carrying = $was_carrying;
 		}
 
-		Permalink::carry( $post_id, $map );
+		( new Permalink( new Event( $post_id ) ) )->carry( $map );
 
 		return true;
 	}
@@ -1062,7 +1126,7 @@ final class Overrides {
 		$key        = (string) $query->get( Pages::QUERY_VAR );
 		$event      = new Event( $post->ID );
 		$occurrence = '' !== $key
-			? Permalink::find( $event, $key )
+			? ( new Permalink( $event ) )->find( $key )
 			: ( get_post_meta( $post->ID, Rules::META_KEY, false ) ? $event->occurrences()->primary() : null );
 		$override   = $occurrence
 			? Current::get_instance()->with( $post->ID, $occurrence, fn(): ?WP_Post => $this->current( $post ) )

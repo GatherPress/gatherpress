@@ -12,19 +12,25 @@
  */
 
 /**
- * Canonical Google map type slugs for the Map block.
+ * Internal dependencies
+ */
+import { getConfig } from './config';
+import { defaultMapType } from './map-options';
+
+/**
+ * Canonical Google map type slugs for the Map block, as the server sends them from `Options::MAP_TYPES`.
  *
  * The slugs double as Maps JavaScript API `mapTypeId` values, so the keyed
  * interactive path passes them through untouched.
  *
  * @see https://developers.google.com/maps/documentation/javascript/maptypes
+ *
+ * @since TBD
+ *
+ * @return {string[]} The slugs.
  */
-export const GOOGLE_MAP_TYPE_SLUGS = [
-	'roadmap',
-	'satellite',
-	'hybrid',
-	'terrain',
-];
+export const googleMapTypes = () =>
+	getConfig( 'mapTypes', [ 'roadmap', 'satellite', 'hybrid', 'terrain' ] );
 
 /**
  * Legacy keyless embed `t=` parameter letter per map type slug.
@@ -43,10 +49,10 @@ export const LEGACY_EMBED_LETTER_BY_SLUG = {
  *
  * @param {string} type Map type slug from the block.
  *
- * @return {string} A slug from `GOOGLE_MAP_TYPE_SLUGS`; unknown values fall back to roadmap.
+ * @return {string} A slug from `googleMapTypes()`; unknown values fall back to `defaultMapType()`.
  */
 export function toGoogleMapType( type ) {
-	return type && GOOGLE_MAP_TYPE_SLUGS.includes( type ) ? type : 'roadmap';
+	return type && googleMapTypes().includes( type ) ? type : defaultMapType();
 }
 
 /**

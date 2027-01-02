@@ -424,21 +424,8 @@ final class Geo_Sync {
 			return null;
 		}
 
-		// The event's own venue, not the one of an occurrence being shown.
-		$current  = Current::get_instance();
-		$previous = $current->replace( $event_id, array() );
-
-		try {
-			$venue_post = Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event_id );
-		} finally {
-			$current->replace( $event_id, $previous );
-		}
-
-		// Only a published venue without a password shares its location, so a
-		// draft, private or protected venue's address never leaks through an event.
-		$information = self::is_public( $venue_post )
-			? ( new Venue( $venue_post->ID ) )->get_information()
-			: array();
+		$venue_post  = $this->get_own_venue( $event_id );
+		$information = self::get_public_information( $venue_post );
 
 		// A past event is filled only once, so wait for coordinates, which
 		// geocoding adds after the venue is saved.
@@ -452,5 +439,77 @@ final class Geo_Sync {
 		$desired = self::build_values( $information, self::is_event_public( get_post( $event_id ), $venue_post ) );
 
 		return self::write( $event_id, $desired ) ? $desired : null;
+	}
+
+	/**
+	 * Gets the location a post shows now: its own, or that of its current occurrence's venue.
+	 *
+	 * A post's own location is the one stored on it, which for a past event
+	 * records where it happened. An occurrence held at another venue than its
+	 * event's isn't stored anywhere, so it is read from that venue.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The post ID.
+	 *
+	 * @return array<string, string|int> The values keyed by meta key, as `build_values()` gives them.
+	 */
+	public function get_shown_location( int $post_id ): array {
+		// Another post, geotagged by its author, has no venue to look up, which would take a query for each.
+		$has_venue = post_type_supports( (string) get_post_type( $post_id ), Venue::ASSIGNMENT_SUPPORT );
+		$shown     = $has_venue ? Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $post_id ) : null;
+
+		if ( $has_venue && $this->get_own_venue( $post_id )?->ID !== $shown?->ID ) {
+			return self::build_values(
+				self::get_public_information( $shown ),
+				self::is_event_public( get_post( $post_id ), $shown )
+			);
+		}
+
+		return Current::get_instance()->with_fields(
+			$post_id,
+			array(),
+			static fn(): array => self::build_values(
+				array(
+					'latitude'  => get_post_meta( $post_id, 'geo_latitude', true ),
+					'longitude' => get_post_meta( $post_id, 'geo_longitude', true ),
+					'address'   => get_post_meta( $post_id, 'geo_address', true ),
+				),
+				1 === (int) get_post_meta( $post_id, 'geo_public', true )
+			)
+		);
+	}
+
+	/**
+	 * Gets the event's own venue, not the one of an occurrence being shown.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $event_id The event post ID.
+	 *
+	 * @return WP_Post|null The venue post, or null when the event has none.
+	 */
+	private function get_own_venue( int $event_id ): ?WP_Post {
+		return Current::get_instance()->with_fields(
+			$event_id,
+			array(),
+			static fn(): ?WP_Post => Venue_Setup::get_instance()->get_venue_post_from_event_post_id( $event_id )
+		);
+	}
+
+	/**
+	 * Gets a venue's information, if anyone may see it.
+	 *
+	 * Only a published venue without a password shares its location, so a
+	 * draft, private or protected venue's address never leaks through an event.
+	 *
+	 * @since TBD
+	 *
+	 * @param WP_Post|null $venue_post The venue post, or null when there is none.
+	 *
+	 * @return array<string, mixed> The information, or an empty array.
+	 */
+	private static function get_public_information( ?WP_Post $venue_post ): array {
+		return self::is_public( $venue_post ) ? ( new Venue( $venue_post->ID ) )->get_information() : array();
 	}
 }

@@ -384,12 +384,12 @@ class Test_Import extends Base {
 		$link->maybe_install();
 		Import::get_instance()->extend();
 
-		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' );
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_META_KEY, '20270111T190000' );
 		add_comment_meta( $comment_id, 'other', 'value' );
 
 		$this->assertSame(
 			array(),
-			get_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, false ),
+			get_comment_meta( $comment_id, Transfer::OCCURRENCE_META_KEY, false ),
 			'The occurrence should not be saved as comment meta.'
 		);
 		$this->assertSame( 'value', get_comment_meta( $comment_id, 'other', true ), 'Other meta should be saved.' );
@@ -447,7 +447,7 @@ class Test_Import extends Base {
 		$link->maybe_install();
 
 		$this->assertFalse(
-			Import::get_instance()->restore_comment( null, $comment_id, Transfer::OCCURRENCE_KEY, $value ),
+			Import::get_instance()->restore_comment( null, $comment_id, Transfer::OCCURRENCE_META_KEY, $value ),
 			'The value should not be saved as comment meta.'
 		);
 		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ), 'There should be no link.' );
@@ -472,7 +472,12 @@ class Test_Import extends Base {
 		$link->maybe_install();
 
 		$this->assertFalse(
-			Import::get_instance()->restore_comment( null, $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' )
+			Import::get_instance()->restore_comment(
+				null,
+				$comment_id,
+				Transfer::OCCURRENCE_META_KEY,
+				'20270111T190000'
+			)
 		);
 		$this->assertSame( array(), $link->linked_occurrences( array( $comment_id ) ) );
 	}
@@ -512,13 +517,13 @@ class Test_Import extends Base {
 
 		$suppressed = $wpdb->suppress_errors();
 
-		add_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, '20270111T190000' );
+		add_comment_meta( $comment_id, Transfer::OCCURRENCE_META_KEY, '20270111T190000' );
 		$wpdb->suppress_errors( $suppressed );
 		remove_filter( 'query', $refuse );
 
 		$this->assertSame(
 			'20270111T190000',
-			get_comment_meta( $comment_id, Transfer::OCCURRENCE_KEY, true )
+			get_comment_meta( $comment_id, Transfer::OCCURRENCE_META_KEY, true )
 		);
 	}
 

@@ -13,7 +13,6 @@ defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Exception;
 use GatherPress\Core\Calendar\Date_Range;
 use GatherPress\Core\Calendar\Projection;
 use GatherPress\Core\Calendar\Query_Builder;
@@ -28,6 +27,7 @@ use GatherPress\Core\Event\Query;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Traits\Singleton;
 use GatherPress\Core\Utility;
+use GatherPress\Core\Validate;
 use WeakMap;
 use WP_Block;
 use WP_Block_Supports;
@@ -207,15 +207,9 @@ final class Calendar_Query {
 			return $response;
 		}
 
-		$offset = Occurrences::MAX_UTC_OFFSET_HOURS * HOUR_IN_SECONDS;
-
-		try {
-			$first = new DateTimeImmutable( $clause['after'], new DateTimeZone( 'UTC' ) );
-			$last  = new DateTimeImmutable( $clause['before'], new DateTimeZone( 'UTC' ) );
-		} catch ( Exception $e ) {
-			return $response;
-		}
-
+		$offset      = Occurrences::MAX_UTC_OFFSET_HOURS * HOUR_IN_SECONDS;
+		$first       = new DateTimeImmutable( $clause['after'], new DateTimeZone( 'UTC' ) );
+		$last        = new DateTimeImmutable( $clause['before'], new DateTimeZone( 'UTC' ) );
 		$from        = $first->modify( sprintf( '-%d seconds', $offset ) );
 		$to          = $last->modify( sprintf( '+%d seconds', $offset + 1 ) );
 		$occurrences = ( new Event( $post->ID ) )->occurrences()->in_range( $from, $to );
@@ -306,40 +300,51 @@ final class Calendar_Query {
 	 * Resolves a date string parameter from REST query parameters with a fallback key.
 	 *
 	 * @since 0.37.0
+	 * @since TBD    Accepts only valid Y-m-d dates.
 	 *
 	 * @param array<string, mixed> $parameters REST parameters.
 	 * @param string               $primary    Primary parameter key (e.g. 'start_date').
 	 * @param string               $fallback   Fallback parameter key (e.g. 'after').
 	 *
-	 * @return string Sanitized date string or empty string.
+	 * @return string The date (Y-m-d), or an empty string when there is no valid one.
 	 */
 	private function resolve_rest_date_param( array $parameters, string $primary, string $fallback ): string {
 		$value = $parameters[ $primary ] ?? $parameters[ $fallback ] ?? '';
 
-		return is_string( $value ) ? sanitize_text_field( $value ) : '';
+		return Validate::date( $value ) ? $value : '';
 	}
 
 	/**
 	 * Builds the date query clause for calendar REST requests.
 	 *
+	 * A range longer than the longest view of a calendar ends where that view would, so one
+	 * request cannot list the occurrences of centuries.
+	 *
 	 * @since 0.37.0
+	 * @since TBD    Ignores invalid dates and reversed ranges, and covers at most 12 months.
 	 *
 	 * @param array<string, mixed> $parameters REST parameters.
 	 * @param bool                 $is_event   Whether the queried post type supports events.
 	 *
-	 * @return array<string, mixed>|null Date query clause array or null if dates are missing.
+	 * @return array<string, mixed>|null Date query clause array, or null if a date is missing or invalid, or the
+	 *                                   range ends before it starts.
 	 */
 	private function build_rest_date_clause( array $parameters, bool $is_event ): ?array {
 		$start_date = $this->resolve_rest_date_param( $parameters, 'start_date', 'after' );
 		$end_date   = $this->resolve_rest_date_param( $parameters, 'end_date', 'before' );
 
-		if ( '' === $start_date || '' === $end_date ) {
+		// Dates in the Y-m-d format sort as strings.
+		if ( '' === $start_date || '' === $end_date || $end_date < $start_date ) {
 			return null;
 		}
 
-		$clause = array(
+		$utc     = new DateTimeZone( 'UTC' );
+		$longest = ( new DateTimeImmutable( $start_date, $utc ) )
+			->modify( sprintf( '+%d months -1 day', Date_Range::MAX_UNITS['month'] ) );
+		$end     = min( new DateTimeImmutable( $end_date, $utc ), $longest );
+		$clause  = array(
 			'after'     => $start_date . ' 00:00:00',
-			'before'    => $end_date . ' 23:59:59',
+			'before'    => $end->format( Date_Range::DATE_FORMAT ) . ' 23:59:59',
 			'inclusive' => true,
 		);
 

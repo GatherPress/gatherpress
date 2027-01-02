@@ -9,6 +9,8 @@
 namespace GatherPress\Tests\Core;
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Occurrence\Current;
+use GatherPress\Core\Event\Occurrence\Overrides;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Geo_Sync;
 use GatherPress\Core\Venue;
@@ -449,6 +451,200 @@ class Test_Geo_Sync extends Base {
 	}
 
 	/**
+	 * An occurrence held at another venue shows that venue's location, and the event keeps its own.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_shown_location
+	 * @covers ::get_own_venue
+	 * @covers ::get_public_information
+	 *
+	 * @return void
+	 */
+	public function test_get_shown_location_of_an_occurrence(): void {
+		$hall     = $this->create_linked_venue(
+			'test-shown-hall',
+			array(
+				'latitude'  => '10',
+				'longitude' => '20',
+				'address'   => '1 Main Street',
+			)
+		);
+		$theater  = $this->create_linked_venue(
+			'test-shown-theater',
+			array(
+				'latitude'  => '30',
+				'longitude' => '40',
+				'address'   => '2 Stage Lane',
+			)
+		);
+		$post_id  = $this->create_event( '2099-01-05 19:00:00', '2099-01-05 20:00:00', $hall['term_slug'] )->ID;
+		$geo_sync = Geo_Sync::get_instance();
+
+		( new Event( $post_id ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2099-01-05',
+					'rrule'     => 'FREQ=WEEKLY',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'America/New_York',
+					'duration'  => 60,
+				),
+			)
+		);
+		$geo_sync->maybe_refresh( $post_id );
+
+		$override = Overrides::get_instance()->save( $post_id, '20990112T190000' );
+
+		wp_set_object_terms( $override, $theater['term_slug'], Venue::TAXONOMY );
+
+		$shown = static fn( string $recurrence_id ): array => Current::get_instance()->with(
+			$post_id,
+			( new Event( $post_id ) )->occurrences()->find( $recurrence_id ),
+			static fn(): array => $geo_sync->get_shown_location( $post_id )
+		);
+
+		$this->assertSame(
+			Geo_Sync::build_values(
+				array(
+					'latitude'  => '30',
+					'longitude' => '40',
+					'address'   => '2 Stage Lane',
+				),
+				true
+			),
+			$shown( '20990112T190000' )
+		);
+
+		$own = Geo_Sync::build_values(
+			array(
+				'latitude'  => '10',
+				'longitude' => '20',
+				'address'   => '1 Main Street',
+			),
+			true
+		);
+
+		$this->assertSame( $own, $shown( '20990105T190000' ) );
+		$this->assertSame( $own, $geo_sync->get_shown_location( $post_id ) );
+
+		// The event's own password counts too, though the occurrence's venue is public.
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( 0, $shown( '20990112T190000' )['geo_public'] );
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_password' => '',
+			)
+		);
+		$this->assertSame( 1, $shown( '20990112T190000' )['geo_public'] );
+
+		wp_update_post(
+			array(
+				'ID'          => $theater['post']->ID,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->assertSame( Geo_Sync::build_values( array(), false ), $shown( '20990112T190000' ) );
+	}
+
+	/**
+	 * A post of another type shows the location its author gave it, without a query to look for a venue.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_shown_location
+	 *
+	 * @return void
+	 */
+	public function test_get_shown_location_of_another_post(): void {
+		global $wpdb;
+
+		$post_id = $this->factory()->post->create();
+
+		update_post_meta( $post_id, 'geo_latitude', '10' );
+		update_post_meta( $post_id, 'geo_longitude', '20' );
+		update_post_meta( $post_id, 'geo_public', 1 );
+		get_post( $post_id );
+		get_post_meta( $post_id );
+
+		$queries  = $wpdb->num_queries;
+		$location = Geo_Sync::get_instance()->get_shown_location( $post_id );
+
+		$this->assertSame( $queries, $wpdb->num_queries );
+		$this->assertSame(
+			Geo_Sync::build_values(
+				array(
+					'latitude'  => '10',
+					'longitude' => '20',
+				),
+				true
+			),
+			$location
+		);
+	}
+
+	/**
+	 * An event without a venue has none of its own, and only a public venue gives its information.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_own_venue
+	 * @covers ::get_public_information
+	 *
+	 * @return void
+	 */
+	public function test_own_venue_and_its_public_information(): void {
+		$venue    = $this->create_linked_venue( 'test-own-venue', array( 'address' => '1 Main Street' ) );
+		$draft    = $this->create_linked_venue( 'test-own-draft', array( 'address' => '2 Side Alley' ), 'draft' );
+		$at_venue = $this->create_event( '2099-01-01 10:00:00', '2099-01-01 12:00:00', $venue['term_slug'] );
+		$nowhere  = $this->create_event( '2099-01-01 10:00:00', '2099-01-01 12:00:00' );
+		$invoke   = static fn( string $method, $argument ) => Utility::invoke_hidden_method(
+			Geo_Sync::get_instance(),
+			$method,
+			array( $argument )
+		);
+
+		$this->assertSame( $venue['post']->ID, $invoke( 'get_own_venue', $at_venue->ID )->ID );
+		$this->assertNull( $invoke( 'get_own_venue', $nowhere->ID ) );
+		$this->assertSame( '1 Main Street', $invoke( 'get_public_information', $venue['post'] )['address'] );
+		$this->assertSame( array(), $invoke( 'get_public_information', $draft['post'] ) );
+		$this->assertSame( array(), $invoke( 'get_public_information', null ) );
+	}
+
+	/**
+	 * A past event shows the location stored on it, where it happened, not where its venue is now.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_shown_location
+	 *
+	 * @return void
+	 */
+	public function test_get_shown_location_of_a_past_event(): void {
+		$venue   = $this->create_linked_venue(
+			'test-shown-moved',
+			array(
+				'latitude'  => '10',
+				'longitude' => '20',
+				'address'   => '1 Main Street',
+			)
+		);
+		$post_id = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] )->ID;
+
+		Geo_Sync::get_instance()->maybe_refresh( $post_id );
+		update_post_meta( $venue['post']->ID, 'gatherpress_latitude', '50' );
+
+		$this->assertSame( '10', Geo_Sync::get_instance()->get_shown_location( $post_id )['geo_latitude'] );
+	}
+
+	/**
 	 * `maybe_refresh()` gives a past event without a location its venue's
 	 * once, and never updates it after that.
 	 *
@@ -583,7 +779,7 @@ class Test_Geo_Sync extends Base {
 		);
 		$event = $this->create_event( '2020-01-01 10:00:00', '2020-01-01 12:00:00', $venue['term_slug'] );
 
-		add_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+		add_filter( 'gatherpress_event_occurrence_primary', '__return_null' );
 
 		try {
 			Geo_Sync::get_instance()->maybe_refresh( $event->ID );
@@ -602,7 +798,7 @@ class Test_Geo_Sync extends Base {
 			);
 			$this->assertSame( '40.7128', get_post_meta( $event->ID, 'geo_latitude', true ) );
 		} finally {
-			remove_filter( 'gatherpress_event_primary_occurrence', '__return_null' );
+			remove_filter( 'gatherpress_event_occurrence_primary', '__return_null' );
 		}
 	}
 

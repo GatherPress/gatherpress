@@ -69,8 +69,8 @@ final class Schedule_Change_Targets {
 	 *
 	 * @param int                   $post_id The event post ID.
 	 * @param Rule[]                $rules   The schedule after the change.
-	 * @param array<string, string> $moved   For a change that isn't saved, each moved occurrence's ID now to its ID
-	 *                                       after the change, since its override moves with it.
+	 * @param array<string, string> $moved   For a change that isn't saved, each moved occurrence's recurrence ID now to
+	 *                                       its one after the change, since its override moves with it.
 	 */
 	public function __construct(
 		protected readonly int $post_id,
@@ -83,7 +83,12 @@ final class Schedule_Change_Targets {
 			$post_id,
 			$rules,
 			$this->status,
-			array_filter( array_map( array( Move::class, 'own' ), $this->overrides ) )
+			array_filter(
+				array_map(
+					static fn( WP_Post $override ): ?array => ( new Move( $override ) )->own(),
+					$this->overrides
+				)
+			)
 		);
 	}
 
@@ -92,9 +97,9 @@ final class Schedule_Change_Targets {
 	 *
 	 * @since TBD
 	 *
-	 * @param array<string, string> $moved Each moved occurrence's old ID to its new one.
+	 * @param array<string, string> $moved Each moved occurrence's old recurrence ID to its new one.
 	 *
-	 * @return array<string, WP_Post> The overrides, by the new IDs in lowercase.
+	 * @return array<string, WP_Post> The overrides, by the new recurrence IDs in lowercase.
 	 */
 	protected function carried( array $moved ): array {
 		$overrides = Overrides::get_instance();

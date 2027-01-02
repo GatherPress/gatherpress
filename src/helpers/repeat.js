@@ -13,16 +13,17 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
+import { getConfig } from './config';
 import { createMomentWithTimezone, durationOptions, isManualOffset } from './datetime';
 
 /**
- * The REST field the schedule is read and saved through.
+ * The REST field the schedule is read and saved through, as the server sends it from `Field::FIELD`.
  *
  * @since TBD
  *
- * @type {string}
+ * @return {string} The field's name.
  */
-export const REPEAT_FIELD = 'gatherpress_repeat';
+export const repeatField = () => getConfig( 'repeatField', 'gatherpress_repeat' );
 
 /**
  * The id of the note that says a started series' first date can't change.
@@ -34,22 +35,35 @@ export const REPEAT_FIELD = 'gatherpress_repeat';
 export const FROZEN_NOTE_ID = 'gatherpress-repeat-schedule-frozen';
 
 /**
- * Weekday codes, in week order from Monday, as rules store them.
+ * Weekday codes, in week order from Monday, as the server sends them from `Rules::WEEKDAYS`.
  *
  * @since TBD
  *
- * @type {string[]}
+ * @return {string[]} The codes.
  */
-export const WEEKDAYS = [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ];
+export const weekdayCodes = () =>
+	getConfig( 'repeatWeekdays', [ 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU' ] );
 
 /**
- * The statuses whose dates people may already have seen.
+ * The statuses whose dates people may already have seen, as the server sends them from `Rules::PUBLISHED_STATUSES`.
  *
  * @since TBD
  *
- * @type {string[]}
+ * @return {string[]} The statuses.
  */
-const PUBLISHED_STATUSES = [ 'publish', 'private' ];
+const publishedStatuses = () => getConfig( 'repeatPublishedStatuses', [ 'publish', 'private' ] );
+
+/**
+ * The latest year a repeating event's dates can be in, as the server sends it from `Year_Limit::MAX_YEAR`.
+ *
+ * Without the server's value it's 9000, the same limit, so the field never takes a
+ * year a save would refuse.
+ *
+ * @since TBD
+ *
+ * @return {number} The year.
+ */
+export const maxYear = () => getConfig( 'repeatMaxYear', 9000 );
 
 /**
  * A weekday's full name.
@@ -61,7 +75,7 @@ const PUBLISHED_STATUSES = [ 'publish', 'private' ];
  * @return {string} The translated name.
  */
 export function weekdayName( code ) {
-	const index = WEEKDAYS.indexOf( code );
+	const index = weekdayCodes().indexOf( code );
 
 	// WordPress lists the translated names from Sunday; the codes run from Monday.
 	return -1 === index ? code : getSettings().l10n.weekdays[ ( index + 1 ) % 7 ];
@@ -78,7 +92,7 @@ export function weekdayName( code ) {
  */
 export function weekdayOf( date ) {
 	// moment's isoWeekday() runs 1 (Monday) to 7 (Sunday).
-	return WEEKDAYS[ moment( date.slice( 0, 10 ) ).isoWeekday() - 1 ];
+	return weekdayCodes()[ moment( date.slice( 0, 10 ) ).isoWeekday() - 1 ];
 }
 
 /**
@@ -331,7 +345,7 @@ export function dateFieldOrder( format ) {
  * @param {Object} parts       The typed parts.
  * @param {number} parts.day   The day of the month, from 1.
  * @param {number} parts.month The month, from 1 to 12.
- * @param {number} parts.year  The year, from 1 to 9999.
+ * @param {number} parts.year  The year, from 1 to `maxYear()`.
  *
  * @return {string|null} The date, as `YYYY-MM-DD`, or null when the parts don't make one.
  */
@@ -342,7 +356,7 @@ export function typedDate( { day, month, year } ) {
 		1 > month ||
 		12 < month ||
 		1 > year ||
-		9999 < year
+		maxYear() < year
 	) {
 		return null;
 	}
@@ -569,13 +583,22 @@ export function summarize( pattern ) {
 }
 
 /**
- * The longest an occurrence can last, in minutes, as the server allows.
+ * The longest an occurrence can last, in minutes, as the server sends it from `Rule::MAX_DURATION`.
  *
  * @since TBD
  *
- * @type {number}
+ * @return {number} The length.
  */
-export const MAX_LENGTH = 527040;
+export const maxLength = () => getConfig( 'repeatMaxDuration', 527040 );
+
+/**
+ * The most days, weeks, months or years between occurrences, as the server sends it from `Rule::MAX_INTERVAL`.
+ *
+ * @since TBD
+ *
+ * @return {number} The interval.
+ */
+export const maxInterval = () => getConfig( 'repeatMaxInterval', 1000 );
 
 /**
  * The Duration dropdown's preset for a length.
@@ -830,7 +853,7 @@ export function hasStarted( status, savedJson ) {
 		return false;
 	}
 
-	if ( ! PUBLISHED_STATUSES.includes( status ) || ! saved?.dateTimeStart ) {
+	if ( ! publishedStatuses().includes( status ) || ! saved?.dateTimeStart ) {
 		return false;
 	}
 
@@ -884,8 +907,8 @@ export function useIsStartedSeries() {
 	return useSelect( ( select ) => {
 		const editor = select( 'core/editor' );
 		const repeats =
-			editor.getCurrentPostAttribute?.( REPEAT_FIELD )?.pattern ||
-			editor.getEditedPostAttribute?.( REPEAT_FIELD )?.pattern;
+			editor.getCurrentPostAttribute?.( repeatField() )?.pattern ||
+			editor.getEditedPostAttribute?.( repeatField() )?.pattern;
 
 		return (
 			Boolean( repeats ) &&

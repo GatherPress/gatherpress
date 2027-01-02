@@ -252,9 +252,15 @@ final class Editor {
 	/**
 	 * Let whoever can edit an event edit, view and remove its occurrences' overrides.
 	 *
-	 * Hooked to `map_meta_cap`. Removing an override only puts the occurrence back
-	 * to following the event, so it takes the right to edit the event, not to
-	 * delete it.
+	 * Hooked to `map_meta_cap`. An override is part of editing its event, not a
+	 * post of its own: viewers see an occurrence through the event's page, so
+	 * every check on an override is a check on editing the event. Removing one
+	 * only puts the occurrence back to following the event. Viewing one can't
+	 * take only the right to read the event, which every logged-in user has for
+	 * a published one: core's terms endpoints list a post's terms,
+	 * `/wp/v2/<taxonomy>?post=<id>`, for whoever can read it, which would name
+	 * the venue and topics of a draft override, or of an occurrence of a
+	 * password-protected event.
 	 *
 	 * @since TBD
 	 *
@@ -263,17 +269,13 @@ final class Editor {
 	 * @param int      $user_id The user ID.
 	 * @param mixed[]  $args    The arguments, the post ID first.
 	 *
-	 * @return string[] The event's capabilities for an override, or the capabilities.
+	 * @return string[] What editing the event takes, for an override, or the capabilities.
 	 */
 	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
-		$mapped = array(
-			'edit_post'   => 'edit_post',
-			'delete_post' => 'edit_post',
-			'read_post'   => 'read_post',
-		);
-		$series = isset( $mapped[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
+		$post_caps = array_flip( array( 'edit_post', 'delete_post', 'read_post' ) );
+		$series    = isset( $post_caps[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
-		return $series ? map_meta_cap( $mapped[ $cap ], $user_id, $series->ID ) : $caps;
+		return $series ? map_meta_cap( 'edit_post', $user_id, $series->ID ) : $caps;
 	}
 
 	/**
@@ -322,7 +324,7 @@ final class Editor {
 		$key       = (string) get_query_var( Pages::QUERY_VAR );
 
 		return get_queried_object_id() === $series_id
-			&& strtolower( Permalink::id( $series_id, $key ) ) === $override->post_name;
+			&& strtolower( ( new Permalink( new Event( $series_id ) ) )->id( $key ) ) === $override->post_name;
 	}
 
 	/**
@@ -341,8 +343,7 @@ final class Editor {
 	 */
 	public function keep_series_saved( WP_Query $query ): void {
 		// Core checked the preview nonce in _show_post_preview().
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$preview_id = isset( $_GET['preview_id'] ) ? absint( $_GET['preview_id'] ) : 0;
+		$preview_id = absint( Utility::get_http_input( INPUT_GET, 'preview_id' ) );
 
 		if ( $query->is_main_query() && $query->is_preview() && self::series_of( get_post( $preview_id ) ) ) {
 			remove_filter( 'the_preview', '_set_preview' );
@@ -386,7 +387,7 @@ final class Editor {
 		}
 
 		// The slug is the recurrence ID in lowercase.
-		$key = Permalink::key( $series->ID, strtoupper( $post->post_name ) );
+		$key = ( new Permalink( new Event( $series->ID ) ) )->key( strtoupper( $post->post_name ) );
 
 		return Pages::url( (string) get_permalink( $series ), $key );
 	}
@@ -535,7 +536,8 @@ final class Editor {
 		}
 
 		$fields    = Current::from_occurrence( $occurrence );
-		$scheduled = Move::scheduled( $override ) ?? $occurrence;
+		$permalink = new Permalink( new Event( $series->ID ) );
+		$scheduled = ( new Move( $override ) )->scheduled() ?? $occurrence;
 
 		return array(
 			'id'             => $series->ID,
@@ -548,13 +550,13 @@ final class Editor {
 			'edit_link'      => (string) get_edit_post_link( $series->ID, 'raw' ),
 			'recurrence_id'  => $occurrence->recurrence_id,
 			'date'           => self::label( $occurrence ),
-			'url'            => Permalink::url( (string) get_permalink( $series ), $occurrence ),
+			'url'            => $permalink->url( (string) get_permalink( $series ), $occurrence ),
 			// The occurrence as event blocks read it from a list row, so they show this occurrence.
 			'occurrence'     => array(
 				'recurrence_id' => $occurrence->recurrence_id,
 				'start'         => $fields['datetime_start'],
 				'end'           => $fields['datetime_end'],
-				'is_all_day'    => Current::is_all_day_key( $occurrence->recurrence_id ),
+				'is_all_day'    => Current::is_all_day_recurrence_id( $occurrence->recurrence_id ),
 				'timezone'      => $fields['timezone'],
 			),
 			// Where the event's schedule has it, which it goes back to without dates of its own.
@@ -562,7 +564,7 @@ final class Editor {
 				'start'   => $scheduled->start->format( Event::DATETIME_FORMAT ),
 				'end'     => $scheduled->end->format( Event::DATETIME_FORMAT ),
 				'date'    => self::label( $scheduled ),
-				// Its local end can be before its local start when the clocks go back in between.
+				// How long it lasts, for dates whose local end isn't after their local start.
 				'seconds' => $scheduled->end->getTimestamp() - $scheduled->start->getTimestamp(),
 			),
 			'notifies'       => Schedule_Notifier::get_instance()->notifies_of_move( $occurrence ),

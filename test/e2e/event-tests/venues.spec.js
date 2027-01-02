@@ -1,5 +1,6 @@
 const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
+const { expectSentConfig } = require( '../helpers/config' );
 const { openAs } = require( '../helpers/people' );
 const { deleteEvent, seedEvent } = require( '../helpers/repeating-event' );
 const { createEvent } = require( '../helpers/rsvp-event' );
@@ -188,6 +189,19 @@ test.describe( 'Venues', () => {
 
 		await setVenue( termId );
 		await openVenueSettings( page, id );
+
+		// The editor has the values a map shares with the server (#3246).
+		await expectSentConfig( page, {
+			mapDefaultAspectRatio: '2/1',
+			mapDefaultHeight: 300,
+			mapDefaultScale: 'cover',
+			mapDefaultType: 'roadmap',
+			mapHeightRange: { min: 100, max: 4000 },
+			mapScaleOptions: [ 'cover', 'contain', 'fill' ],
+			mapTypes: [ 'roadmap', 'satellite', 'hybrid', 'terrain' ],
+			mapWidthRange: { min: 100, max: 4000 },
+			mapZoomRange: { min: 1, max: 20 },
+		} );
 
 		const settings = page.locator( '.gatherpress-venue-settings' );
 
