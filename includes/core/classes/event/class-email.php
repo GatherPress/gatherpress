@@ -683,8 +683,8 @@ final class Email {
 		// asking them to respond again.
 		return $this->build_event_email(
 			$post_id,
-			sprintf( $strings['promotion_message'], $title ),
-			sprintf( $strings['promotion_subject'], $title ),
+			sprintf( $strings['waiting_list_promotion_message'], $title ),
+			sprintf( $strings['waiting_list_promotion_subject'], $title ),
 			false,
 			array( 'recurrence_id' => self::promoted_occurrence( $payload ) )
 		);
@@ -746,16 +746,19 @@ final class Email {
 	 */
 	public static function strings( int $post_id ): array {
 		$strings = array(
-			'rsvp_button'        => __( 'RSVP Now', 'gatherpress' ),
-			'change_rsvp_button' => __( 'View or change your RSVP', 'gatherpress' ),
+			'rsvp_button'                    => __( 'RSVP Now', 'gatherpress' ),
+			'change_rsvp_button'             => __( 'View or change your RSVP', 'gatherpress' ),
 			/* translators: %s: Event title. */
-			'promotion_subject'  => _x(
+			'waiting_list_promotion_subject' => _x(
 				'Your RSVP for %s is confirmed',
 				'Waiting list promotion email subject',
 				'gatherpress'
 			),
 			/* translators: %s: Event title. */
-			'promotion_message'  => __( 'A spot has opened up and your RSVP for %s is now confirmed.', 'gatherpress' ),
+			'waiting_list_promotion_message' => __(
+				'A spot has opened up and your RSVP for %s is now confirmed.',
+				'gatherpress'
+			),
 		);
 
 		/**
@@ -763,6 +766,10 @@ final class Email {
 		 *
 		 * Runs in the recipient's language, so strings can be translated. A
 		 * string left out keeps its default.
+		 *
+		 * Text in one email is named for its mail type and part, such as
+		 * `waiting_list_promotion_subject`. A button several emails share is
+		 * named for its action, such as `change_rsvp_button`.
 		 *
 		 * @since TBD
 		 *
@@ -779,13 +786,14 @@ final class Email {
 		 * @param array<string, string> $strings {
 		 *     Strings, keyed by name.
 		 *
-		 *     @type string $rsvp_button        Button in an event update.
-		 *     @type string $change_rsvp_button Button in a reminder or an email about a schedule change, for
-		 *                                      someone who has already responded.
-		 *     @type string $promotion_subject  Subject of the email sent when someone moves off the waiting list.
-		 *                                      %s is the event title. Write any other percent sign as %%.
-		 *     @type string $promotion_message  Message of that email. %s is the event title. Write any other
-		 *                                      percent sign as %%.
+		 *     @type string $rsvp_button                    Button in an event update.
+		 *     @type string $change_rsvp_button             Button in a reminder or an email about a schedule
+		 *                                                  change, for someone who has already responded.
+		 *     @type string $waiting_list_promotion_subject Subject of the email sent when someone moves off the
+		 *                                                  waiting list. %s is the event title. Write any other
+		 *                                                  percent sign as %%.
+		 *     @type string $waiting_list_promotion_message Message of that email. %s is the event title. Write
+		 *                                                  any other percent sign as %%.
 		 * }
 		 * @param int                   $post_id Event post ID.
 		 *

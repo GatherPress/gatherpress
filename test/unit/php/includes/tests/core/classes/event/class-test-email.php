@@ -567,11 +567,15 @@ class Test_Email extends Base {
 
 		add_filter(
 			'gatherpress_email_strings',
-			// Reads a default, as the documented example does, and leaves `promotion_message` out.
+			// Reads a default, as the documented example does, and leaves `waiting_list_promotion_message` out.
 			static fn( array $strings ): array => array(
-				'rsvp_button'        => 'Attend',
-				'change_rsvp_button' => 'Change attendance',
-				'promotion_subject'  => str_replace( 'RSVP', 'place', $strings['promotion_subject'] ),
+				'rsvp_button'                    => 'Attend',
+				'change_rsvp_button'             => 'Change attendance',
+				'waiting_list_promotion_subject' => str_replace(
+					'RSVP',
+					'place',
+					$strings['waiting_list_promotion_subject']
+				),
 			)
 		);
 
@@ -588,7 +592,7 @@ class Test_Email extends Base {
 
 		add_filter(
 			'gatherpress_email_strings',
-			static fn(): array => array( 'promotion_message' => 'A place opened up at %s.' )
+			static fn(): array => array( 'waiting_list_promotion_message' => 'A place opened up at %s.' )
 		);
 
 		$this->assertStringContainsString( 'A place opened up at Standup.', $compose( 'promotion' )['body'] );
