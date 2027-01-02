@@ -13,7 +13,9 @@ use GatherPress\Core\Calendar\External\Feed_Token;
 use GatherPress\Core\Calendar\External\Private_Feed;
 use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Event;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP;
 
 /**
@@ -195,7 +197,7 @@ class Test_Private_Feed extends Base {
 	}
 
 	/**
-	 * The rule for the private feed is registered.
+	 * The rule for the private feed is registered, and tracked so a change to it rebuilds the saved rules.
 	 *
 	 * @since TBD
 	 *
@@ -207,6 +209,9 @@ class Test_Private_Feed extends Base {
 	public function test_register_rules(): void {
 		global $wp_rewrite;
 
+		$tracker = Rewrite_Rules::get_instance();
+
+		Utility::set_and_get_hidden_property( $tracker, 'rules', array() );
 		$this->use_pretty_permalinks();
 
 		$rules = $wp_rewrite->wp_rewrite_rules();
@@ -220,6 +225,11 @@ class Test_Private_Feed extends Base {
 			'index.php?feed=$matches[2]&' . Setup::QUERY_VAR . '=$matches[2]&gatherpress_calendar_token=$matches[1]',
 			$rules[ Private_Feed::get_instance()->get_rule() ] ?? '',
 			'Failed to assert that the private feed rule is registered.'
+		);
+		$this->assertArrayHasKey(
+			Private_Feed::get_instance()->get_rule(),
+			Utility::get_hidden_property( $tracker, 'rules' ),
+			'Failed to assert that the private feed rule is tracked.'
 		);
 	}
 

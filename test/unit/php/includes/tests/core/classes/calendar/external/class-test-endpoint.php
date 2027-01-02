@@ -257,11 +257,11 @@ class Test_Endpoint extends Base {
 	/**
 	 * The endpoint's rule is tracked, and the saved rules are left for `Rewrite_Rules` to check.
 	 *
-	 * @covers ::maybe_flush_rewrite_rules
+	 * @covers ::add_rule
 	 *
 	 * @return void
 	 */
-	public function test_maybe_flush_rewrite_rules(): void {
+	public function test_add_rule_tracks_the_rule(): void {
 		$query_var = 'query_var';
 		$post_type = 'gatherpress_event';
 		$callback  = function () {};
@@ -290,7 +290,7 @@ class Test_Endpoint extends Base {
 
 		Utility::set_and_get_hidden_property( $tracker, 'rules', array() );
 		update_option( 'rewrite_rules', array( $reg_ex_pattern => 'stale-target' ) );
-		Endpoint::maybe_flush_rewrite_rules( $reg_ex_pattern, $rewrite_url );
+		Utility::invoke_hidden_method( $instance, 'add_rule' );
 
 		$this->assertSame(
 			array( $reg_ex_pattern => $rewrite_url ),

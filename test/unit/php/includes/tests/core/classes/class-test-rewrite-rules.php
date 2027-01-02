@@ -310,7 +310,11 @@ class Test_Rewrite_Rules extends Base {
 			return $renamed;
 		};
 
+		// The renamed rules are saved before the first request, as on a site that already has the other plugin.
 		add_filter( 'rewrite_rules_array', $prefix );
+		delete_option( 'rewrite_rules' );
+		$wp_rewrite->wp_rewrite_rules();
+
 		add_action( 'delete_option_rewrite_rules', $count );
 		delete_option( Rewrite_Rules::HASH_OPTION );
 

@@ -15,6 +15,7 @@ use GatherPress\Core\Calendar\External\Setup;
 use GatherPress\Core\Calendar\External\Template;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP;
@@ -509,10 +510,12 @@ class Test_Post_Type_Single extends Base {
 	public function test_add_occurrence_rule(): void {
 		global $wp_rewrite;
 
-		$rules = $wp_rewrite->extra_rules_top;
-		$slug  = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$rules   = $wp_rewrite->extra_rules_top;
+		$slug    = get_post_type_object( Event::POST_TYPE )->rewrite['slug'];
+		$tracker = Rewrite_Rules::get_instance();
 
 		$wp_rewrite->extra_rules_top = array();
+		Utility::set_and_get_hidden_property( $tracker, 'rules', array() );
 
 		$type = get_post_type_object( Event::POST_TYPE );
 
@@ -532,6 +535,11 @@ class Test_Post_Type_Single extends Base {
 				),
 			),
 			$added
+		);
+		$this->assertSame(
+			$added,
+			Utility::get_hidden_property( $tracker, 'rules' ),
+			'The rule is tracked, so a change to it rebuilds the saved rules.'
 		);
 	}
 

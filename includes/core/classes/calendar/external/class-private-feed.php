@@ -17,6 +17,7 @@ namespace GatherPress\Core\Calendar\External;
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Rewrite_Rules;
 use GatherPress\Core\Traits\Singleton;
 use WP;
 
@@ -145,7 +146,7 @@ final class Private_Feed {
 		);
 
 		add_rewrite_rule( $regex, $query, 'top' );
-		Endpoint::maybe_flush_rewrite_rules( $regex, $query );
+		Rewrite_Rules::get_instance()->track( $regex, $query );
 	}
 
 	/**

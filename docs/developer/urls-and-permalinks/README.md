@@ -83,6 +83,12 @@ If you add a setting of your own that affects URL structure, declare the same fl
 > [!IMPORTANT]
 > `flush_rewrite_rules()` is expensive and must never run on a normal page load. Flushing on a settings change is correct because it happens once, on an admin action, when something actually changed. Flushing on `init` is the classic version of this mistake and it costs every visitor on every request.
 
+### When GatherPress's own rules change
+
+Slugs aren't the only thing that changes GatherPress's rules. An update can add one, and so can a new event post type. `Rewrite_Rules` covers those: each rule is passed to `Rewrite_Rules::track()` as it's added, and on `wp_loaded` the class compares a hash of them all with the one in the `gatherpress_rewrite_rules_hash` option. Only when they differ does it delete the saved rules, which WordPress then rebuilds.
+
+It never reads the saved rules, because another plugin may have changed them, such as by adding a language prefix. So it can't tell when GatherPress's rules have gone missing from them, as after `wp rewrite flush --skip-plugins` or a database restore. Saving the Permalinks screen puts them back.
+
 ## Adding your own endpoint
 
 The calendar routes are not special-cased anywhere. They are built from a small set of endpoint types, and a companion plugin can register its own the same way: attach an endpoint to a post type's single view, its archive feed, or a taxonomy feed, and either render a template or redirect.
@@ -93,7 +99,7 @@ The calendar routes are not special-cased anywhere. They are built from a small 
 
 Almost always one of three things:
 
-1. **Rules were not flushed.** Visiting Settings, Permalinks and saving forces a rebuild. If this fixes it permanently, something registered a rewrite without flushing.
+1. **Rules were not flushed.** Visiting Settings, Permalinks and saving forces a rebuild. If this fixes it permanently, something registered a rewrite without flushing, or the saved rules were rebuilt while GatherPress wasn't loaded.
 2. **Registration order.** Feed endpoints have to be registered before single endpoints, or the rules are saved in an order where the single rule matches first and swallows the feed. `Calendar\External\Setup` registers them in that order deliberately, and the code says so.
 3. **Plain permalinks.** With `permalink_structure` empty, WordPress has no pretty URLs to attach to and none of these routes exist.
 
