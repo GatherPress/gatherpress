@@ -595,6 +595,41 @@ class Test_Email extends Base {
 	}
 
 	/**
+	 * The filter gets the event's ID, so a site can word one event type's emails differently.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::strings
+	 * @covers ::compose_event_email
+	 * @covers ::compose_promotion_email
+	 * @covers ::compose_reminder_email
+	 *
+	 * @return void
+	 */
+	public function test_email_strings_filter_gets_event_id(): void {
+		$post_id = $this->create_online_event( 'Standup' );
+
+		foreach ( array( 'event', 'promotion', 'reminder' ) as $type ) {
+			$received = array();
+			$callback = static function ( array $strings, int $event_id ) use ( &$received ): array {
+				$received[] = $event_id;
+
+				return $strings;
+			};
+
+			add_filter( 'gatherpress_email_strings', $callback, 10, 2 );
+			Utility::invoke_hidden_method(
+				Email::get_instance(),
+				"compose_{$type}_email",
+				array( array(), array( 'post_id' => $post_id ) )
+			);
+			remove_filter( 'gatherpress_email_strings', $callback );
+
+			$this->assertSame( array( $post_id ), array_unique( $received ), "The {$type} email passes its event." );
+		}
+	}
+
+	/**
 	 * Check that an event update leaves out the reminder's online and calendar links.
 	 *
 	 * @since 0.37.0

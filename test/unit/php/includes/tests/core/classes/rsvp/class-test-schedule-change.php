@@ -974,7 +974,11 @@ class Test_Schedule_Change extends Base {
 		// Added after the change is queued: the wording is read when the email is composed, for its recipient.
 		add_filter(
 			'gatherpress_email_strings',
-			static fn(): array => array( 'change_rsvp_button' => 'Change attendance' )
+			static fn( array $strings, int $event_id ): array => $post_id === $event_id
+				? array( 'change_rsvp_button' => 'Change attendance' )
+				: $strings,
+			10,
+			2
 		);
 		$this->run_mail_jobs();
 

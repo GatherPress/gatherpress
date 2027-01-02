@@ -677,7 +677,7 @@ final class Email {
 	private function compose_promotion_email( array $recipient, array $payload ): array {
 		$post_id = (int) ( $payload['post_id'] ?? 0 );
 		$title   = get_the_title( $post_id );
-		$strings = self::strings();
+		$strings = self::strings( $post_id );
 
 		// The attendee already holds a spot, so the RSVP button would read as
 		// asking them to respond again.
@@ -729,7 +729,7 @@ final class Email {
 			array(
 				'show_online_link'    => true,
 				'show_calendar_links' => true,
-				'rsvp_button_label'   => self::strings()['change_rsvp_button'],
+				'rsvp_button_label'   => self::strings( $post_id )['change_rsvp_button'],
 				'recurrence_id'       => self::reminder_occurrence( $payload ),
 			)
 		);
@@ -740,9 +740,11 @@ final class Email {
 	 *
 	 * @since TBD
 	 *
+	 * @param int $post_id Event post ID.
+	 *
 	 * @return array<string, string> Strings, keyed by name.
 	 */
-	public static function strings(): array {
+	public static function strings( int $post_id ): array {
 		$strings = array(
 			'rsvp_button'        => __( 'RSVP Now', 'gatherpress' ),
 			'change_rsvp_button' => __( 'View or change your RSVP', 'gatherpress' ),
@@ -785,10 +787,11 @@ final class Email {
 		 *     @type string $promotion_message  Message of that email. %s is the event title. Write any other
 		 *                                      percent sign as %%.
 		 * }
+		 * @param int                   $post_id Event post ID.
 		 *
 		 * @return array<string, string> Strings, keyed by name.
 		 */
-		return array_merge( $strings, (array) apply_filters( 'gatherpress_email_strings', $strings ) );
+		return array_merge( $strings, (array) apply_filters( 'gatherpress_email_strings', $strings, $post_id ) );
 	}
 
 	/**

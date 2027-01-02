@@ -43,7 +43,7 @@ $gatherpress_show_rsvp_button = $show_rsvp_button ?? true;
 
 // Outside the RSVP window, the email says when RSVPs open or closed. One with its own label goes to attendees, who can manage theirs.
 $gatherpress_window_message   = isset( $rsvp_button_label ) ? '' : ( new Rsvp( $event_id ) )->window()->message();
-$gatherpress_rsvp_button_text = $rsvp_button_label ?? Email::strings()['rsvp_button'];
+$gatherpress_rsvp_button_text = $rsvp_button_label ?? Email::strings( $event_id )['rsvp_button'];
 
 // Only emails to attendees, such as the reminder, show the online link.
 $gatherpress_online_link = ! empty( $show_online_link ) && $gatherpress_event->is_online()
