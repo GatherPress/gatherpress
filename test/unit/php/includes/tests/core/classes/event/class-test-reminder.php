@@ -11,8 +11,14 @@ namespace GatherPress\Tests\Core\Event;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Aliases as Occurrence_Aliases;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
+use GatherPress\Core\Event\Occurrence\Index_Rows as Occurrence_Index_Rows;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Query;
 use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Mailer;
@@ -20,6 +26,7 @@ use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
 use GatherPress\Core\Settings;
 use GatherPress\Tests\Base;
+use GatherPress\Tests\Core\Event\Occurrence\Move_Fixture;
 use PMC\Unit_Test\Utility;
 
 /**
@@ -28,6 +35,11 @@ use PMC\Unit_Test\Utility;
  * @coversDefaultClass \GatherPress\Core\Event\Reminder
  */
 class Test_Reminder extends Base {
+
+	/**
+	 * Moves occurrences on their own.
+	 */
+	use Move_Fixture;
 
 	/**
 	 * Emails sent during a test, as recipient, subject and body.
@@ -654,11 +666,12 @@ class Test_Reminder extends Base {
 	 *
 	 * @since TBD
 	 *
-	 * @param int $hours_ahead Hours from now to the time of day it repeats at.
+	 * @param int                  $hours_ahead Hours from now to the time of day it repeats at.
+	 * @param array<string, mixed> $rule        Optional. Changes to its rule.
 	 *
 	 * @return int The event post ID.
 	 */
-	private function create_daily_event( int $hours_ahead ): int {
+	private function create_daily_event( int $hours_ahead, array $rule = array() ): int {
 		Occurrence_Link::get_instance()->maybe_install();
 
 		$post_id = $this->factory->post->create(
@@ -671,12 +684,15 @@ class Test_Reminder extends Base {
 
 		( new Event( $post_id ) )->rules()->replace(
 			array(
-				array(
-					'starts_on' => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ),
-					'rrule'     => 'FREQ=DAILY',
-					'times'     => array( gmdate( 'H:i', time() + $hours_ahead * HOUR_IN_SECONDS ) ),
-					'timezone'  => 'UTC',
-					'duration'  => 30,
+				array_merge(
+					array(
+						'starts_on' => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ),
+						'rrule'     => 'FREQ=DAILY',
+						'times'     => array( gmdate( 'H:i', time() + $hours_ahead * HOUR_IN_SECONDS ) ),
+						'timezone'  => 'UTC',
+						'duration'  => 30,
+					),
+					$rule
 				),
 			)
 		);
@@ -1092,6 +1108,351 @@ class Test_Reminder extends Base {
 			$record,
 			get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true ),
 			'Not again.'
+		);
+	}
+
+	/**
+	 * Make the occurrence index ready, with no event waiting for a retry.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function ready_index(): void {
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
+		Index_Retries::clear();
+
+		$this->assertTrue( Occurrence_Index::get_instance()->is_ready(), 'The index is ready.' );
+	}
+
+	/**
+	 * A repeating event whose last occurrence was about a year ago.
+	 *
+	 * @since TBD
+	 *
+	 * @return int The event post ID.
+	 */
+	private function create_ended_event(): int {
+		$post_id = $this->create_daily_event(
+			5,
+			array(
+				'starts_on' => gmdate( 'Y-m-d', time() - YEAR_IN_SECONDS ),
+				'ends_on'   => gmdate( 'Y-m-d', time() - YEAR_IN_SECONDS + 2 * DAY_IN_SECONDS ),
+			)
+		);
+
+		$this->assertCount( 1, ( new Event( $post_id ) )->rules()->all(), 'It repeats.' );
+
+		return $post_id;
+	}
+
+	/**
+	 * Run the sweep, and list the events whose rules it read.
+	 *
+	 * @since TBD
+	 *
+	 * @return int[] The event post IDs, in order.
+	 */
+	private function sweep_and_list_read(): array {
+		$read = array();
+		$note = static function ( mixed $value, int $post_id, string $key ) use ( &$read ): mixed {
+			if ( Rules::META_KEY === $key ) {
+				$read[] = $post_id;
+			}
+
+			return $value;
+		};
+
+		add_filter( 'get_post_metadata', $note, 10, 3 );
+		Reminder::get_instance()->sweep();
+		remove_filter( 'get_post_metadata', $note );
+
+		$read = array_values( array_unique( $read ) );
+		sort( $read );
+
+		return $read;
+	}
+
+	/**
+	 * The recurrence IDs of an event's occurrences that were reminded.
+	 *
+	 * @since TBD
+	 *
+	 * @param int $post_id The event post ID.
+	 *
+	 * @return string[] The recurrence IDs.
+	 */
+	private function reminded( int $post_id ): array {
+		$records = get_post_meta( $post_id, Reminder::SENT_OCCURRENCES_META_KEY, true );
+
+		return array_map( 'strval', array_keys( is_array( $records ) ? $records : array() ) );
+	}
+
+	/**
+	 * With the index ready, the sweep doesn't read a repeating event without an occurrence in the window.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reads_only_events_due_from_the_index(): void {
+		$this->enable_reminders();
+		$this->ready_index();
+
+		$running = $this->create_daily_event( 3 );
+
+		$this->create_ended_event();
+		$this->create_daily_event( 3, array( 'starts_on' => gmdate( 'Y-m-d', time() + WEEK_IN_SECONDS ) ) );
+
+		$this->assertSame( array( $running ), $this->sweep_and_list_read(), 'Only the one with an occurrence due.' );
+		$this->assertCount( 1, $this->reminded( $running ) );
+	}
+
+	/**
+	 * With nothing due in the index, the sweep doesn't query the repeating events at all.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reads_no_repeating_event_when_none_is_due(): void {
+		$this->enable_reminders();
+		$this->ready_index();
+		$this->create_ended_event();
+
+		$queries = 0;
+		$count   = static function ( \WP_Query $query ) use ( &$queries ): void {
+			$queries += (int) ( false === $query->get( Query::PER_OCCURRENCE_PARAM, null ) );
+		};
+
+		add_action( 'pre_get_posts', $count );
+		$read = $this->sweep_and_list_read();
+		remove_action( 'pre_get_posts', $count );
+
+		$this->assertSame( array(), $read );
+		$this->assertSame( 0, $queries );
+	}
+
+	/**
+	 * Without a ready index, the sweep reads every repeating event and reminds the same occurrences.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reads_every_repeating_event_without_a_ready_index(): void {
+		$this->enable_reminders();
+		$this->ready_index();
+
+		$running = $this->create_daily_event( 3 );
+		$ended   = $this->create_ended_event();
+
+		Occurrence_Index::get_instance()->invalidate();
+
+		$read = $this->sweep_and_list_read();
+
+		$this->ready_index();
+
+		$this->assertSame( array( $running, $ended ), $read );
+		$this->assertCount( 1, $this->reminded( $running ) );
+		$this->assertSame( array(), $this->reminded( $ended ) );
+	}
+
+	/**
+	 * When the index can't be read, the sweep reads every repeating event instead of reminding no one.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reads_every_repeating_event_when_the_index_query_fails(): void {
+		global $wpdb;
+
+		$this->enable_reminders();
+		$this->ready_index();
+
+		$running = $this->create_daily_event( 3 );
+		$ended   = $this->create_ended_event();
+		$refuse  = static fn( string $query ): string => str_starts_with( $query, 'SELECT DISTINCT post_id FROM' )
+			? 'SELECT post_id FROM gatherpress_no_such_table'
+			: $query;
+
+		$suppressed = $wpdb->suppress_errors();
+
+		add_filter( 'query', $refuse );
+		$read = $this->sweep_and_list_read();
+		remove_filter( 'query', $refuse );
+		$wpdb->suppress_errors( $suppressed );
+
+		$this->assertSame( array( $running, $ended ), $read );
+		$this->assertCount( 1, $this->reminded( $running ) );
+	}
+
+	/**
+	 * A timing that looks further ahead than the index surely reaches reads every repeating event.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reads_every_repeating_event_past_the_horizon(): void {
+		$timings = static fn( array $timings ): array => array_merge(
+			$timings,
+			array(
+				'weeks_before' => array(
+					'label'   => 'Four weeks before',
+					'seconds' => 4 * WEEK_IN_SECONDS,
+					'default' => false,
+				),
+			)
+		);
+		$horizon = static fn(): int => 1;
+
+		add_filter( 'gatherpress_event_reminder_timings', $timings );
+		add_filter( 'gatherpress_event_occurrence_index_horizon', $horizon );
+
+		$this->enable_reminders( array( 'weeks_before' ) );
+		$this->ready_index();
+
+		$running = $this->create_daily_event(
+			3,
+			array(
+				'starts_on' => gmdate( 'Y-m-d', time() + 3 * WEEK_IN_SECONDS + 5 * DAY_IN_SECONDS ),
+				'rrule'     => 'FREQ=WEEKLY',
+			)
+		);
+		$ended   = $this->create_ended_event();
+
+		// As if the index was last extended days ago, before its horizon reached the occurrence.
+		( new Occurrence_Index_Rows( $running ) )->delete();
+
+		$read = $this->sweep_and_list_read();
+
+		remove_filter( 'gatherpress_event_reminder_timings', $timings );
+		remove_filter( 'gatherpress_event_occurrence_index_horizon', $horizon );
+
+		$this->assertSame( array( $running, $ended ), $read );
+		$this->assertCount( 1, $this->reminded( $running ) );
+	}
+
+	/**
+	 * An event whose rows couldn't be written to the index is still reminded.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @return void
+	 */
+	public function test_sweep_reminds_an_event_the_index_failed_to_store(): void {
+		$this->enable_reminders();
+		$this->ready_index();
+
+		$post_id = $this->create_daily_event( 3 );
+
+		( new Occurrence_Index_Rows( $post_id ) )->delete();
+		Index_Retries::add( $post_id, false );
+		Reminder::get_instance()->sweep();
+		Index_Retries::clear();
+		wp_clear_scheduled_hook( Index_Retries::ACTION );
+
+		$this->assertCount( 1, $this->reminded( $post_id ) );
+	}
+
+	/**
+	 * Moved and canceled occurrences are reminded the same with and without a ready index.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::sweep_repeating
+	 * @covers ::indexed_in
+	 *
+	 * @dataProvider data_index_states
+	 *
+	 * @param bool $is_ready Whether the index is ready.
+	 *
+	 * @return void
+	 */
+	public function test_sweep_follows_moved_and_canceled_occurrences( bool $is_ready ): void {
+		$this->enable_reminders();
+		$this->ready_index();
+
+		$weekly    = array(
+			'starts_on' => gmdate( 'Y-m-d', time() + 3 * DAY_IN_SECONDS ),
+			'rrule'     => 'FREQ=WEEKLY',
+		);
+		$moved_in  = $this->create_daily_event( 0, $weekly );
+		$moved_out = $this->create_daily_event(
+			3,
+			array(
+				'starts_on' => gmdate( 'Y-m-d', time() + 3 * HOUR_IN_SECONDS ),
+				'rrule'     => 'FREQ=DAILY;INTERVAL=3',
+			)
+		);
+		$canceled  = $this->create_daily_event( 3 );
+		$first     = static fn( int $post_id ): string => ( new Event( $post_id ) )->occurrences()->starting_in(
+			new \DateTimeImmutable( '@' . time() ),
+			new \DateTimeImmutable( '@' . ( time() + WEEK_IN_SECONDS ) )
+		)[0]->recurrence_id;
+		$moved_id  = $first( $moved_in );
+
+		$this->move(
+			$moved_in,
+			$moved_id,
+			gmdate( 'Y-m-d H:i:s', time() + 4 * HOUR_IN_SECONDS ),
+			gmdate( 'Y-m-d H:i:s', time() + 5 * HOUR_IN_SECONDS )
+		);
+		$this->move(
+			$moved_out,
+			$first( $moved_out ),
+			gmdate( 'Y-m-d H:i:s', time() + 2 * DAY_IN_SECONDS ),
+			gmdate( 'Y-m-d H:i:s', time() + 2 * DAY_IN_SECONDS + HOUR_IN_SECONDS )
+		);
+
+		$override = get_post( Occurrence_Overrides::get_instance()->save( $canceled, $first( $canceled ) ) );
+
+		$this->assertTrue( Occurrence_Status::set( $override, Status::STATUS_CANCELED ) );
+
+		if ( ! $is_ready ) {
+			Occurrence_Index::get_instance()->invalidate();
+		}
+
+		Reminder::get_instance()->sweep();
+		$this->ready_index();
+
+		$this->assertSame( array( $moved_id ), $this->reminded( $moved_in ), 'Moved into the window.' );
+		$this->assertSame( array(), $this->reminded( $moved_out ), 'Moved out of the window.' );
+		$this->assertSame( array(), $this->reminded( $canceled ), 'Canceled in the window.' );
+	}
+
+	/**
+	 * Whether the index is ready.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<string, array{bool}> The cases.
+	 */
+	public static function data_index_states(): array {
+		return array(
+			'from the index'        => array( true ),
+			'without a ready index' => array( false ),
 		);
 	}
 }
