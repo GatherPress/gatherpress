@@ -12,14 +12,20 @@ use GatherPress\Core\Assets;
 use GatherPress\Core\Calendar\External\Cache as Calendar_Cache;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Reminder;
+use GatherPress\Core\Event\Schedule_Notifier;
+use GatherPress\Core\Event\Scheduler;
 use GatherPress\Core\Rsvp\Counts as Rsvp_Counts;
 use GatherPress\Core\Rsvp\External_Id;
 use GatherPress\Core\Rsvp\Occurrence_Link;
+use GatherPress\Core\Rsvp\Schedule_Change;
+use GatherPress\Core\Rsvp\Schedule_Change_Job;
 use GatherPress\Core\Settings;
 use GatherPress\Core\Setup;
 use GatherPress\Core\Shadow_Source;
 use GatherPress\Core\Utility as GatherPress_Utility;
 use GatherPress\Core\Venue;
+use GatherPress\Core\Venue\Map\Cleanup as Map_Cleanup;
 use GatherPress\Tests\Base;
 use PMC\Unit_Test\Utility;
 use WP_Site_Query;
@@ -344,6 +350,205 @@ class Test_Setup extends Base {
 			true,
 			'The deactivate_gatherpress_plugin method should execute without error.'
 		);
+	}
+
+	/**
+	 * The plugin's recurring cron events on the current site.
+	 *
+	 * @since TBD
+	 *
+	 * @return string[] The hooks, in alphabetical order.
+	 */
+	private function recurring_hooks(): array {
+		$hooks = array();
+
+		foreach ( _get_cron_array() as $events ) {
+			foreach ( $events as $hook => $scheduled ) {
+				$recurs = array_filter( array_column( $scheduled, 'schedule' ) );
+
+				if ( $recurs && str_starts_with( $hook, 'gatherpress_' ) ) {
+					$hooks[] = $hook;
+				}
+			}
+		}
+
+		sort( $hooks );
+
+		return $hooks;
+	}
+
+	/**
+	 * Schedule the plugin's recurring cron events, as a page load does.
+	 *
+	 * @since TBD
+	 *
+	 * @return void
+	 */
+	private function load_page(): void {
+		Scheduler::get_instance()->schedule_sweep();
+		Reminder::get_instance()->schedule_sweep();
+		Map_Cleanup::get_instance()->schedule();
+		Occurrence_Index::get_instance()->schedule_extend();
+	}
+
+	/**
+	 * Deactivating the plugin removes every recurring cron event it has, and the next page load brings them back.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::deactivate_gatherpress_plugin
+	 * @covers ::unschedule_recurring_events
+	 *
+	 * @return void
+	 */
+	public function test_deactivation_removes_recurring_cron_events(): void {
+		$settings = Settings::get_instance();
+		$reminder = $settings->get( 'enable_event_reminders' );
+		$expected = array(
+			Reminder::SWEEP_ACTION,
+			Occurrence_Index::CRON_ACTION,
+			Scheduler::SWEEP_ACTION,
+			Map_Cleanup::CRON_ACTION,
+		);
+
+		sort( $expected );
+		// What each of them needs to be scheduled.
+		$settings->set( 'enable_event_reminders', true );
+		add_filter( 'gatherpress_event_upcoming_tracking_enabled', '__return_true' );
+		update_option( Occurrence_Index::SCHEMA_OPTION, Occurrence_Index::SCHEMA_VERSION );
+		delete_option( Occurrence_Index::STALE_OPTION );
+
+		try {
+			$this->load_page();
+			$this->assertSame( $expected, $this->recurring_hooks(), 'A page load schedules the recurring events.' );
+
+			wp_schedule_single_event( time() + HOUR_IN_SECONDS, Schedule_Notifier::JOB_HOOK, array( 1 ) );
+			wp_schedule_event( time(), 'daily', 'another_plugin_sweep' );
+
+			Setup::get_instance()->deactivate_gatherpress_plugin();
+
+			$this->assertSame( array(), $this->recurring_hooks(), 'Deactivation removes all of them.' );
+			$this->assertNotFalse(
+				wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( 1 ) ),
+				'A single event stays, so it can still run once the plugin is back.'
+			);
+			$this->assertNotFalse( wp_next_scheduled( 'another_plugin_sweep' ), 'Another plugin keeps its events.' );
+
+			$this->load_page();
+			$this->assertSame( $expected, $this->recurring_hooks(), 'They come back after reactivation.' );
+
+			Utility::invoke_hidden_method( Setup::get_instance(), 'unschedule_recurring_events' );
+			$this->assertSame( array(), $this->recurring_hooks() );
+		} finally {
+			$settings->set( 'enable_event_reminders', $reminder );
+		}
+	}
+
+	/**
+	 * Deactivating the plugin network-wide removes every site's recurring cron events, and otherwise only its own.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::deactivate_gatherpress_plugin
+	 * @covers ::for_each_site
+	 * @covers ::unschedule_recurring_events
+	 *
+	 * @return void
+	 */
+	public function test_network_deactivation_removes_recurring_cron_events_of_every_site(): void {
+		$site_id = $this->factory()->blog->create();
+
+		foreach ( array( get_current_blog_id(), $site_id ) as $id ) {
+			switch_to_blog( $id );
+			wp_unschedule_hook( Scheduler::SWEEP_ACTION );
+			wp_schedule_event( time(), 'daily', Scheduler::SWEEP_ACTION );
+			restore_current_blog();
+		}
+
+		$is_scheduled = static function ( int $id ): bool {
+			switch_to_blog( $id );
+			$next = wp_next_scheduled( Scheduler::SWEEP_ACTION );
+			restore_current_blog();
+
+			return false !== $next;
+		};
+
+		Setup::get_instance()->deactivate_gatherpress_plugin( false );
+
+		$this->assertFalse( $is_scheduled( get_current_blog_id() ), 'The current site loses its events.' );
+		$this->assertTrue( $is_scheduled( $site_id ), 'Another site, where the plugin is still on, keeps its own.' );
+
+		Setup::get_instance()->deactivate_gatherpress_plugin( true );
+
+		$this->assertFalse( $is_scheduled( $site_id ), 'Network deactivation covers the other site too.' );
+	}
+
+	/**
+	 * Activating the plugin brings back the schedule change jobs that WP-Cron dropped while it was off.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::activate_gatherpress_plugin
+	 * @covers ::activate_site
+	 *
+	 * @return void
+	 */
+	public function test_activation_schedules_dropped_jobs_again(): void {
+		$post_id    = $this->factory()->post->create( array( 'post_type' => Event::POST_TYPE ) );
+		$comment_id = $this->factory()->comment->create( array( 'comment_post_ID' => $post_id ) );
+
+		add_post_meta( $post_id, Schedule_Change::PENDING_META, array( '20990119T190000' => array() ) );
+		add_comment_meta( $comment_id, Schedule_Notifier::HEARD_META_KEY, array( 'id' => '20990119T190000' ) );
+
+		$this->assertFalse( Schedule_Change_Job::get_instance()->is_scheduled( $post_id ) );
+		$this->assertFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		Setup::get_instance()->activate_gatherpress_plugin( false );
+
+		$this->assertTrue(
+			Schedule_Change_Job::get_instance()->is_scheduled( $post_id ),
+			'The RSVPs left to change have a job again.'
+		);
+		$this->assertNotFalse(
+			wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ),
+			'The attendees still to be told have a job again.'
+		);
+
+		wp_clear_scheduled_hook( Schedule_Notifier::JOB_HOOK, array( $post_id ) );
+		Utility::invoke_hidden_method( Setup::get_instance(), 'activate_site' );
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+	}
+
+	/**
+	 * A callback for the whole network runs once on each site, and leaves the current site as it was.
+	 *
+	 * @since TBD
+	 *
+	 * @group multisite
+	 * @covers ::for_each_site
+	 *
+	 * @return void
+	 */
+	public function test_for_each_site(): void {
+		$current = get_current_blog_id();
+		$site_id = $this->factory()->blog->create();
+		$visited = array();
+
+		Utility::invoke_hidden_method(
+			Setup::get_instance(),
+			'for_each_site',
+			array(
+				static function () use ( &$visited ): void {
+					$visited[] = get_current_blog_id();
+				},
+			)
+		);
+
+		$this->assertContains( $current, $visited );
+		$this->assertContains( $site_id, $visited );
+		$this->assertSame( array_unique( $visited ), $visited );
+		$this->assertSame( $current, get_current_blog_id() );
 	}
 
 	/**
@@ -721,6 +926,7 @@ class Test_Setup extends Base {
 	 *
 	 * @group multisite
 	 * @covers ::activate_gatherpress_plugin
+	 * @covers ::for_each_site
 	 *
 	 * @return void
 	 */
@@ -787,6 +993,7 @@ class Test_Setup extends Base {
 	 *
 	 * @group multisite
 	 * @covers ::activate_gatherpress_plugin
+	 * @covers ::for_each_site
 	 *
 	 * @return void
 	 */
