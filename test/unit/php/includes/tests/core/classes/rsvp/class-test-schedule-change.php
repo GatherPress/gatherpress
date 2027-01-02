@@ -1680,7 +1680,7 @@ class Test_Schedule_Change extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::left
-	 * @covers ::comments
+	 * @covers ::batch
 	 *
 	 * @return void
 	 */
@@ -2194,8 +2194,7 @@ class Test_Schedule_Change extends Base {
 
 		$this->assertSame( array( 1, 0 ), array( $unfinished, $unsent ), 'The job is still to email them.' );
 		$this->assertEqualsWithDelta( Schedule_Change_Job::CHECK_DELAY, $delay, 5 );
-		$this->assertSame( '20990112T190000', $kept[ $ann ] );
-		$this->assertCount( 2, $kept );
+		$this->assertSame( array( $ann => '20990112T190000' ), $kept, 'Only the batch being moved is noted.' );
 
 		update_post_meta( $post_id, Schedule_Change::UNSENT_META, $kept );
 		Schedule_Change_Job::get_instance()->run( $post_id );
@@ -2480,5 +2479,209 @@ class Test_Schedule_Change extends Base {
 		foreach ( $this->sent as $mail ) {
 			$this->assertStringContainsString( 'Your RSVP is now for', $mail['message'] );
 		}
+	}
+
+	/**
+	 * RSVPs are read and noted a batch at a time, and attendees still move before anyone waiting.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry_out
+	 * @covers ::batch
+	 * @covers ::moves
+	 * @covers ::expect
+	 *
+	 * @return void
+	 */
+	public function test_moves_in_batches(): void {
+		$post_id = $this->series();
+
+		update_post_meta( $post_id, 'gatherpress_capacity', 2 );
+
+		$ann   = $this->respond( $post_id, '12' );
+		$bob   = $this->respond( $post_id, '12' );
+		$waits = $this->respond( $post_id, '12' );
+		$last  = $this->respond( $post_id, '19' );
+
+		$this->leave_all( $post_id );
+
+		$order   = array();
+		$noted   = array();
+		$largest = 0;
+		$moved   = static function ( int $comment_id ) use ( $post_id, &$order, &$noted ): void {
+			$order[] = $comment_id;
+			$noted[] = count( get_post_meta( $post_id, Schedule_Change::UNSENT_META, true ) );
+		};
+		$read    = static function ( array $comments, $query ) use ( &$largest ): array {
+			if ( 'ids' !== $query->query_vars['fields'] && $query->query_vars['number'] ) {
+				$largest = max( $largest, count( $comments ) );
+			}
+
+			return $comments;
+		};
+
+		add_action( 'gatherpress_rsvp_schedule_changed', $moved );
+		add_filter( 'the_comments', $read, 10, 2 );
+		( new Schedule_Change( $post_id, 1 ) )->finish();
+		remove_filter( 'the_comments', $read );
+		remove_action( 'gatherpress_rsvp_schedule_changed', $moved );
+
+		$this->assertSame( array( $ann, $bob, $last, $waits ), $order, 'Attendees go first, across occurrences.' );
+		$this->assertSame( array( 1, 2, 3, 4 ), $noted, 'No RSVP is noted before its batch.' );
+		$this->assertSame( 1, $largest, 'No more than a batch is read at once.' );
+		$this->assertSame( self::NOTHING_LEFT, $this->retry( $post_id )->get_data() );
+	}
+
+	/**
+	 * RSVPs that keep failing don't take more than their time, or keep the ones after them from moving.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry_out
+	 * @covers ::attempt
+	 * @covers ::forget_finished
+	 * @covers ::left
+	 *
+	 * @return void
+	 */
+	public function test_failures_take_their_turn(): void {
+		$post_id = $this->series();
+		$ann     = $this->respond( $post_id, '12' );
+		$bob     = $this->respond( $post_id, '12' );
+		$cat     = $this->respond( $post_id, '12' );
+		$change  = new Schedule_Change( $post_id, 2 );
+
+		$this->leave_all( $post_id );
+
+		$fail = function () use ( $change ): array {
+			return $this->refusing(
+				array( 'UPDATE', Schedule_Change::MOVED ),
+				static fn(): array => $change->finish( 0 )
+			);
+		};
+
+		// Each run tries one, then stops.
+		foreach ( array( 1, 2, 3 ) as $tried ) {
+			$this->assertSame( array(), $fail() );
+			$this->assertTrue( $change->carries_on(), 'There is more to try.' );
+			$this->assertSame(
+				$tried,
+				get_post_meta( $post_id, Schedule_Change::PENDING_META, true )['20990112T190000']['skip']['attending']
+			);
+		}
+
+		$this->assertSame( array(), $fail() );
+		$this->assertFalse( $change->carries_on(), 'Every one was tried, so it stops.' );
+		$this->assertSame( 3, $change->unfinished() );
+		$this->assertArrayNotHasKey(
+			'skip',
+			get_post_meta( $post_id, Schedule_Change::PENDING_META, true )['20990112T190000'],
+			'A retry starts from the top.'
+		);
+
+		// The first still fails, and the ones behind it move.
+		$this->assertSame(
+			array( $bob, $cat ),
+			$this->refusing(
+				array( 'UPDATE', Schedule_Change::MOVED, "`comment_ID` = {$ann}" ),
+				static fn(): array => $change->finish()
+			)
+		);
+		$this->assertSame( 1, $change->unfinished() );
+	}
+
+	/**
+	 * A deleted account's RSVP is stepped past, and counting what is left loads no RSVPs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::carry_out
+	 * @covers ::attempt
+	 * @covers ::unfinished
+	 * @covers ::left
+	 *
+	 * @return void
+	 */
+	public function test_counts_without_loading_rsvps(): void {
+		global $wpdb;
+
+		$post_id = $this->series();
+		$user_id = $this->factory()->user->create();
+		$change  = new Schedule_Change( $post_id, 1 );
+
+		$this->respond( $post_id, '12', $user_id );
+		$bob = $this->respond( $post_id, '12' );
+		wp_delete_user( $user_id );
+		$this->leave_all( $post_id );
+		wp_cache_flush();
+
+		$loaded = 0;
+		$watch  = static function ( string $query ) use ( $wpdb, &$loaded ): string {
+			$loaded += (int) str_contains( $query, $wpdb->commentmeta );
+
+			return $query;
+		};
+
+		add_filter( 'query', $watch );
+		$this->assertSame( 1, $change->unfinished(), 'Only the one a retry can change.' );
+		remove_filter( 'query', $watch );
+		$this->assertSame( 0, $loaded );
+
+		$this->assertSame( array( $bob ), $change->finish() );
+		$this->assertSame( 0, $change->unfinished() );
+		$this->assertFalse( metadata_exists( 'post', $post_id, Schedule_Change::PENDING_META ) );
+	}
+
+	/**
+	 * A batch reads the oldest RSVPs with a status, after those that stay.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::batch
+	 * @covers ::query_args
+	 *
+	 * @return void
+	 */
+	public function test_batch(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12' );
+		$bob    = $this->respond( $post_id, '12' );
+		$change = new Schedule_Change( $post_id, 1 );
+		$read   = static fn( Status $status, int $offset ): array => array_map(
+			static fn( object $comment ): int => (int) $comment->comment_ID,
+			Utility::invoke_hidden_method( $change, 'batch', array( '20990112T190000', $status, $offset ) )
+		);
+
+		$this->assertSame( array( $bob ), $read( Status::ATTENDING, 1 ) );
+		$this->assertSame( array(), $read( Status::ATTENDING, 2 ) );
+		$this->assertSame( array(), $read( Status::WAITING_LIST, 0 ) );
+	}
+
+	/**
+	 * An RSVP that can't be read is noted as one, and stepped past.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::attempt
+	 *
+	 * @return void
+	 */
+	public function test_attempt_unreadable(): void {
+		$entry   = array(
+			'choice' => 'next',
+			'start'  => '2099-01-12 19:00:00 UTC',
+		);
+		$changed = array();
+
+		Utility::invoke_hidden_method(
+			new Schedule_Change( $this->series() ),
+			'attempt',
+			array( 1, null, Status::ATTENDING, &$entry, &$changed )
+		);
+
+		$this->assertSame( 1, $entry['unreadable'] );
+		$this->assertSame( array( 'attending' => 1 ), $entry['skip'] );
+		$this->assertSame( array(), $changed );
 	}
 }
