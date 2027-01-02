@@ -77,6 +77,32 @@ final class Aliases {
 	const WINDOW = '+5 years';
 
 	/**
+	 * How long after its old date an alias is kept.
+	 *
+	 * A link to an occurrence whose old date is further back no longer leads to
+	 * its new one. Applied on each schedule change.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	const RETENTION = '-1 year';
+
+	/**
+	 * The most aliases an event keeps.
+	 *
+	 * They load with the rest of the event's meta, so a long series whose
+	 * schedule changes often can't keep them all. Those with old dates furthest
+	 * from today go first, since links to them are the least likely in use.
+	 * Above `LIMIT`, so one change's aliases always fit.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const MAX_ALIASES = 5000;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
@@ -392,7 +418,8 @@ final class Aliases {
 	 * @param int    $post_id       The event post ID.
 	 * @param string $recurrence_id The recurrence ID it had.
 	 *
-	 * @return string|null The current recurrence ID, or null if the one given was never carried over.
+	 * @return string|null The current recurrence ID, or null if the one given was never carried over, or its alias is
+	 *                     no longer kept.
 	 */
 	public function follow( int $post_id, string $recurrence_id ): ?string {
 		$aliases = get_post_meta( $post_id, self::META_KEY, true );
@@ -430,6 +457,8 @@ final class Aliases {
 	/**
 	 * Save a change's mapping with the event's earlier aliases, so each points at a current recurrence ID.
 	 *
+	 * Every change also drops the aliases no longer kept, even one that moves nothing.
+	 *
 	 * @since TBD
 	 *
 	 * @param int                   $post_id The event post ID.
@@ -440,14 +469,9 @@ final class Aliases {
 	 * @return bool True once saved, or with nothing to save.
 	 */
 	protected function remember( int $post_id, array $map, array $blocked = array() ): bool {
-		$aliases = get_post_meta( $post_id, self::META_KEY, true );
-		$aliases = is_array( $aliases ) ? $aliases : array();
-
-		if ( ! $map && ! array_intersect_key( $aliases, $blocked ) ) {
-			return true;
-		}
-
-		$aliases = array_diff_key( $aliases, $blocked );
+		$saved   = get_post_meta( $post_id, self::META_KEY, true );
+		$saved   = is_array( $saved ) ? $saved : array();
+		$aliases = array_diff_key( $saved, $blocked );
 
 		// An earlier alias to an occurrence this change carried over follows it, so a lookup is one step.
 		$aliases = array_map( static fn( string $to ): string => $map[ $to ] ?? $to, $aliases );
@@ -457,10 +481,51 @@ final class Aliases {
 			static fn( string $to, string $key ): bool => $to !== $key,
 			ARRAY_FILTER_USE_BOTH
 		);
+		$aliases = self::prune( $aliases );
 
-		// False also when nothing changed, so only a value that didn't stick is a failure.
-		return false !== update_post_meta( $post_id, self::META_KEY, $aliases )
+		// An update is false also when nothing changed, so only a value that didn't stick is a failure.
+		return $aliases === $saved
+			|| false !== update_post_meta( $post_id, self::META_KEY, $aliases )
 			|| get_post_meta( $post_id, self::META_KEY, true ) === $aliases;
+	}
+
+	/**
+	 * Drop the aliases past `RETENTION`, and those over `MAX_ALIASES`.
+	 *
+	 * By the old date, which is what an old link has. Each alias points straight
+	 * at a current recurrence ID, so dropping one doesn't affect another.
+	 *
+	 * @since TBD
+	 *
+	 * @param array<string, string> $aliases Old recurrence IDs to current ones.
+	 *
+	 * @return array<string, string> The aliases to keep, in the same order.
+	 */
+	protected static function prune( array $aliases ): array {
+		$today  = new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) );
+		$oldest = $today->modify( self::RETENTION )->format( Occurrences::ALL_DAY_KEY_FORMAT );
+
+		// Both forms of recurrence ID start with the date. An all-day one is a numeric key, which PHP makes an int.
+		$aliases = array_filter(
+			$aliases,
+			static fn( int|string $key ): bool => substr( (string) $key, 0, 8 ) >= $oldest,
+			ARRAY_FILTER_USE_KEY
+		);
+
+		if ( count( $aliases ) <= self::MAX_ALIASES ) {
+			return $aliases;
+		}
+
+		$distances = array();
+
+		foreach ( array_keys( $aliases ) as $key ) {
+			$date              = (int) strtotime( substr( (string) $key, 0, 8 ) . ' UTC' );
+			$distances[ $key ] = abs( $date - $today->getTimestamp() );
+		}
+
+		asort( $distances );
+
+		return array_intersect_key( $aliases, array_slice( $distances, 0, self::MAX_ALIASES, true ) );
 	}
 
 	/**

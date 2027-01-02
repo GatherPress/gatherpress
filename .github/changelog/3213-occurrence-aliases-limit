@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Changing a long repeating event's schedule many times no longer makes its saved data grow without limit. Links to an occurrence's earlier date or time keep working for a year after that date, for up to 5,000 earlier dates per event.
