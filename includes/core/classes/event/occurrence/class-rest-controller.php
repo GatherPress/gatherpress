@@ -37,6 +37,15 @@ use WP_REST_Request;
 final class Rest_Controller extends WP_REST_Posts_Controller {
 
 	/**
+	 * The link relation that offers publishing in the block editor.
+	 *
+	 * @since TBD
+	 *
+	 * @var string
+	 */
+	private const PUBLISH_REL = 'https://api.w.org/action-publish';
+
+	/**
 	 * The event of the override being saved.
 	 *
 	 * Core checks a sent status without saying which post it is for.
@@ -68,13 +77,13 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 * @since TBD
 	 *
 	 * @param WP_REST_Request $request The request.
-	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return stdClass|WP_Error The prepared override, or an error.
 	 */
 	protected function prepare_item_for_database( $request ): stdClass|WP_Error {
-		$this->series = Editor::series_of( get_post( (int) $request['id'] ) );
+		// No ID would make get_post() return the global post.
+		$this->series = $request['id'] ? Editor::series_of( get_post( (int) $request['id'] ) ) : null;
 
 		return parent::prepare_item_for_database( $request );
 	}
@@ -98,19 +107,21 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	/**
 	 * Offer publishing to whoever can publish the override's event.
 	 *
-	 * The block editor shows "Submit for Review" without this link.
+	 * The block editor shows "Submit for Review" without this link. Core's own
+	 * check asks whether the user can publish any event post type, so its link
+	 * is replaced by one for this override's event.
 	 *
 	 * @since TBD
 	 *
 	 * @param WP_Post         $post    The override.
 	 * @param WP_REST_Request $request The request.
-	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return string[] The link relations the user has.
 	 */
 	protected function get_available_actions( $post, $request ): array {
 		$rels   = parent::get_available_actions( $post, $request );
+		$rels   = array_values( array_diff( $rels, array( self::PUBLISH_REL ) ) );
 		$series = Editor::series_of( $post );
 		$type   = $series ? get_post_type_object( $series->post_type ) : null;
 
@@ -118,7 +129,7 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 			&& 'edit' === $request['context']
 			&& current_user_can( $type->cap->publish_posts )
 		) {
-			$rels[] = 'https://api.w.org/action-publish';
+			$rels[] = self::PUBLISH_REL;
 		}
 
 		return $rels;
@@ -128,9 +139,10 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 	 * What the override post type's capabilities take when no override is named.
 	 *
 	 * Hooked to `map_meta_cap`. Some checks, such as the block editor loading
-	 * the type, name no override. Those take the right to edit the posts of any
-	 * event post type, and `Editor::map_meta_cap()` still checks each override
-	 * against its own event.
+	 * the type, or the classic edit screen and XML-RPC checking a status, name
+	 * no override. Those take the right to edit, or publish, the posts of any
+	 * event post type. `Editor::map_meta_cap()` still checks each override
+	 * against its own event, and the REST API checks publishing against it.
 	 *
 	 * @since TBD
 	 *
@@ -144,6 +156,7 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 		$type_caps = array(
 			'edit_gatherpress_overrides'        => 'edit_posts',
 			'edit_others_gatherpress_overrides' => 'edit_others_posts',
+			'publish_gatherpress_overrides'     => 'publish_posts',
 		);
 
 		return isset( $type_caps[ $cap ] ) ? self::event_type_caps( $type_caps[ $cap ], $user_id, $caps ) : $caps;

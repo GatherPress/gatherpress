@@ -2,9 +2,10 @@ const { test, expect } = require( '../helpers/playwright' );
 const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 const { expectNoJoinLink, joinLink, newJoinLink } = require( '../helpers/online-event' );
 const { createPerson, deletePerson, openAs } = require( '../helpers/people' );
+const { scheduleDay } = require( '../helpers/repeating-event' );
 const { createEvent, getRsvpEventContent } = require( '../helpers/rsvp-event' );
 const { attend, closeModal } = require( '../helpers/rsvp-page' );
-const { openPanel, save } = require( '../helpers/schedule-editor' );
+const { openOccurrence, openPanel, publish, save } = require( '../helpers/schedule-editor' );
 
 /**
  * Events of a post type another plugin registers with GatherPress's event supports (#3007).
@@ -15,6 +16,7 @@ test.describe( 'Custom event post type', () => {
 	let requestUtils;
 	let content;
 	let eventId;
+	let meetupId;
 	let userIds;
 	let contexts;
 
@@ -51,6 +53,7 @@ test.describe( 'Custom event post type', () => {
 
 	test.beforeEach( () => {
 		eventId = null;
+		meetupId = null;
 		userIds = [];
 		contexts = [];
 	} );
@@ -61,6 +64,14 @@ test.describe( 'Custom event post type', () => {
 		if ( eventId ) {
 			await requestUtils.rest( {
 				path: `/wp/v2/${ REST_BASE }/${ eventId }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
+
+		if ( meetupId ) {
+			await requestUtils.rest( {
+				path: `/wp/v2/e2e_meetup/${ meetupId }`,
 				method: 'DELETE',
 				params: { force: true },
 			} );
@@ -118,6 +129,82 @@ test.describe( 'Custom event post type', () => {
 			await attend( second, 'You’re Wait Listed' );
 			await closeModal( second );
 			await expectNoJoinLink( second, eventId, link, REST_BASE );
+		} );
+	} );
+
+	test( 'an organizer who can publish the event type, but not posts, publishes one occurrence (#3197)', async ( {
+		browser,
+	} ) => {
+		const { baseURL } = test.info().project.use;
+		const { label } = scheduleDay( 7 );
+		const title = `Meetup ${ Date.now() }`;
+		const own = `Guest speaker ${ Date.now() }`;
+		const meetup = await requestUtils.rest( {
+			path: '/wp/v2/e2e_meetup',
+			method: 'POST',
+			data: {
+				title,
+				status: 'publish',
+				// Without content, the editor covers its sidebar with a pattern chooser.
+				content: '<!-- wp:paragraph --><p>A meetup.</p><!-- /wp:paragraph -->',
+				meta: {
+					gatherpress_datetime: JSON.stringify( {
+						dateTimeStart: `${ scheduleDay( 0 ).iso } 19:00:00`,
+						dateTimeEnd: `${ scheduleDay( 0 ).iso } 20:00:00`,
+						timezone: 'America/New_York',
+					} ),
+				},
+				gatherpress_repeat: { pattern: { frequency: 'WEEKLY', interval: 1, weekdays: [ 'MO' ] } },
+			},
+		} );
+
+		meetupId = meetup.id;
+
+		const manager = await createPerson( requestUtils, 'Mona' );
+
+		userIds.push( manager.id );
+		await requestUtils.rest( {
+			path: `/wp/v2/users/${ manager.id }`,
+			method: 'POST',
+			data: { roles: [ 'e2e_meetup_manager' ] },
+		} );
+
+		const page = await openAs( browser, baseURL, '/wp-admin/', manager );
+		// Meetups have no rewrite rules, so an occurrence is a query arg on the meetup's link.
+		const occurrenceUrl = ( offset ) =>
+			`${ meetup.link }&gatherpress_occurrence=${ scheduleDay( offset ).iso.replaceAll( '-', '' ) }T190000`;
+
+		contexts.push( page.context() );
+
+		await test.step( 'the editor offers to publish the occurrence, not to submit it for review', async () => {
+			// A new account gets the Welcome guide, which hides the sidebar.
+			await page.goto( `/wp-admin/post.php?post=${ meetupId }&action=edit` );
+			await page.waitForFunction( () => window.wp?.data?.select( 'core/preferences' ) );
+
+			const saved = page.waitForResponse(
+				( response ) => response.url().includes( 'users%2Fme' ) || response.url().includes( 'users/me' ),
+			);
+
+			await page.evaluate( () =>
+				window.wp.data.dispatch( 'core/preferences' ).set( 'core/edit-post', 'welcomeGuide', false ),
+			);
+			await saved;
+			await openOccurrence( page, meetupId, `${ label } 7:00 pm` );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'textbox', { name: 'Add title' } )
+				.fill( own );
+			await expect( page.getByRole( 'button', { name: 'Submit for Review' } ) ).toHaveCount( 0 );
+			await publish( page );
+		} );
+
+		await test.step( 'a visitor sees the change on that occurrence only', async () => {
+			const visitor = await openAs( browser, baseURL, occurrenceUrl( 7 ) );
+
+			contexts.push( visitor.context() );
+			await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( own );
+			await visitor.goto( occurrenceUrl( 14 ) );
+			await expect( visitor.getByRole( 'heading', { level: 1 } ) ).toHaveText( title );
 		} );
 	} );
 } );
