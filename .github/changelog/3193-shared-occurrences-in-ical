@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Calendar feeds and downloads of a repeating event now list an occurrence once when two of its repeat rules, such as rules added by code or an import, both produce it.

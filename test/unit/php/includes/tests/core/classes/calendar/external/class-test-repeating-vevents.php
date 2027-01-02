@@ -14,8 +14,10 @@ use GatherPress\Core\Calendar\External\Rule_Vevent;
 use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
+use GatherPress\Core\Event\Occurrence\Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
+use GatherPress\Core\Event\Repeat\Rule;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Venue;
 use GatherPress\Tests\Base;
@@ -433,7 +435,10 @@ class Test_Repeating_Vevents extends Base {
 	public function test_changed_occurrence_of_two_rules(): void {
 		$series = $this->series(
 			array( 'rrule' => null ),
-			array( 'starts_on' => '2030-01-14' ),
+			array(
+				'starts_on' => '2030-01-14',
+				'ends_on'   => '2030-01-28',
+			),
 			array( 'rrule' => 'FREQ=DAILY' )
 		);
 
@@ -447,7 +452,7 @@ class Test_Repeating_Vevents extends Base {
 			array(
 				array(
 					1 => array( '20300107T190000' ),
-					2 => array( '20300121T190000' ),
+					2 => array( '20300121T190000', '20300114T190000', '20300128T190000' ),
 				),
 				array( 1 => array( '20300121T190000' ) ),
 			),
@@ -456,6 +461,297 @@ class Test_Repeating_Vevents extends Base {
 		$this->assertSame(
 			array( 'STATUS:CANCELLED', 'STATUS:CONFIRMED', 'STATUS:CONFIRMED', 'STATUS:CONFIRMED' ),
 			array_merge( ...$this->vevents( $series, array( 'STATUS' ) ) )
+		);
+	}
+
+	/**
+	 * An occurrence that two rules make is in the first one's entry, and the other leaves it out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_vevents
+	 * @covers ::changes
+	 * @covers ::shared
+	 * @covers ::ids_in_both
+	 * @covers \GatherPress\Core\Calendar\External\Rule_Vevent::look_ahead
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_of_two_rules(): void {
+		// Every Tuesday, and the first of each month. In 2030, only January and October start on one.
+		$tuesdays = array(
+			'starts_on' => '2030-01-01',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=TU',
+		);
+		$monthly  = array(
+			'starts_on' => '2030-01-01',
+			'rrule'     => 'FREQ=MONTHLY;BYMONTHDAY=1',
+		);
+		$names    = array( 'RRULE', 'EXDATE', 'RECURRENCE-ID' );
+
+		$this->assertSame(
+			array(
+				array( 'RRULE:FREQ=WEEKLY;BYDAY=TU' ),
+				array(
+					'RRULE:FREQ=MONTHLY;BYMONTHDAY=1',
+					'EXDATE;TZID=America/New_York:20300101T190000,20301001T190000',
+				),
+			),
+			$this->vevents( $this->series( $tuesdays, $monthly ), $names )
+		);
+
+		// A canceled one is left out of both, and a changed one belongs to the first. Neither is left out twice.
+		$ends   = array( 'ends_on' => '2030-01-28' );
+		$series = $this->series( $ends, array( 'rrule' => 'FREQ=DAILY' ) + $ends );
+
+		$this->set_status( $series, '20300114T190000', Status::STATUS_CANCELED );
+		Occurrence_Overrides::get_instance()->save( $series, '20300121T190000' );
+
+		$this->assertSame(
+			array(
+				array(
+					'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20300129T045959Z',
+					'EXDATE;TZID=America/New_York:20300114T190000',
+				),
+				array( 'RECURRENCE-ID;TZID=America/New_York:20300121T190000' ),
+				array(
+					'RRULE:FREQ=DAILY;UNTIL=20300129T045959Z',
+					'EXDATE;TZID=America/New_York:20300107T190000,20300114T190000,20300121T190000,20300128T190000',
+				),
+			),
+			$this->vevents( $series, $names )
+		);
+	}
+
+	/**
+	 * An occurrence of two rules has the length and venue the site shows, which come from the first rule in the list.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::shared
+	 * @covers ::is_alike
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_of_two_rules_with_other_details(): void {
+		// The second rule starts first, so its entry has the shared occurrence.
+		$series = $this->series(
+			array(
+				'starts_on' => '2030-01-14',
+				'rrule'     => null,
+				'duration'  => 120,
+			),
+			array( 'ends_on' => '2030-01-21' )
+		);
+		$site   = ( new Event( $series ) )->occurrences()->find( '20300114T190000' );
+
+		$this->assertSame( '21:00', $site->end->format( 'H:i' ) );
+		$this->assertSame(
+			array(
+				array(
+					'DTSTART;TZID=America/New_York:20300107T190000',
+					'DTEND;TZID=America/New_York:20300107T203000',
+					'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20300122T045959Z',
+					'UID:gatherpress_' . $series,
+				),
+				array(
+					'DTSTART;TZID=America/New_York:20300114T190000',
+					'DTEND;TZID=America/New_York:20300114T210000',
+					'RECURRENCE-ID;TZID=America/New_York:20300114T190000',
+					'UID:gatherpress_' . $series,
+				),
+			),
+			$this->dates( $series ),
+			'The single date is not an entry of its own as well.'
+		);
+
+		$rules = ( new Event( $this->series( array(), array( 'venue' => 5 ) ) ) )->rules()->all();
+
+		foreach ( array( true, false ) as $index => $expected ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method(
+					new Repeating_Vevents( new External( $series ) ),
+					'is_alike',
+					array( $rules[0], $rules[ $index ] )
+				)
+			);
+		}
+	}
+
+	/**
+	 * An imported rule in another timezone keeps its occurrences, and so do the rules that share theirs.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 * @covers ::is_same_moment
+	 *
+	 * @return void
+	 */
+	public function test_shared_occurrence_beside_another_timezone(): void {
+		$ends   = array( 'ends_on' => '2030-01-14' );
+		$series = $this->series( $ends, $ends );
+		$berlin = array_merge(
+			get_post_meta( $series, 'gatherpress_rule', false )[0],
+			array( 'timezone' => 'Europe/Berlin' )
+		);
+
+		// Saving rules refuses this, and an import doesn't.
+		add_filter( 'gatherpress_event_rule_meta_write_allowed', '__return_true' );
+		$this->assertIsInt( add_post_meta( $series, 'gatherpress_rule', $berlin ) );
+
+		// 7:00 pm in Berlin is first.
+		$this->assertSame(
+			array(
+				array( 'DTSTART;TZID=Europe/Berlin:20300107T190000' ),
+				array( 'DTSTART;TZID=America/New_York:20300107T190000' ),
+				array(
+					'DTSTART;TZID=America/New_York:20300107T190000',
+					'EXDATE;TZID=America/New_York:20300107T190000,20300114T190000',
+				),
+			),
+			$this->vevents( $series, array( 'DTSTART', 'EXDATE', 'RECURRENCE-ID' ) )
+		);
+
+		$rules = ( new Event( $series ) )->rules()->all();
+
+		foreach ( array(
+			1 => true,
+			2 => false,
+		) as $index => $expected ) {
+			$this->assertSame(
+				$expected,
+				Utility::invoke_hidden_method(
+					new Repeating_Vevents( new External( $series ) ),
+					'is_same_moment',
+					array( '20300107T190000', $rules[0], $rules[ $index ] )
+				)
+			);
+		}
+	}
+
+	/**
+	 * Two rules with different times share the occurrence that a clock change puts together.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::changes
+	 *
+	 * @return void
+	 */
+	public function test_occurrence_a_clock_change_makes_shared(): void {
+		// Clocks in New York skip from 2:00 to 3:00 am on March 10, 2030.
+		$row    = array(
+			'starts_on' => '2030-03-03',
+			'ends_on'   => '2030-03-17',
+			'rrule'     => 'FREQ=WEEKLY;BYDAY=SU',
+		);
+		$series = $this->series(
+			array( 'times' => array( '02:30' ) ) + $row,
+			array( 'times' => array( '03:30' ) ) + $row
+		);
+
+		$this->assertSame(
+			array( array(), array( 'EXDATE;TZID=America/New_York:20300310T033000' ) ),
+			$this->vevents( $series, array( 'EXDATE', 'RECURRENCE-ID' ) )
+		);
+	}
+
+	/**
+	 * Rules are compared for more dates than one read gives, and only where both run and name the same moment.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::ids_in_both
+	 *
+	 * @return void
+	 */
+	public function test_ids_in_both(): void {
+		$repeating = new Repeating_Vevents( new External( $this->series() ) );
+		$ids       = static function ( array $row, array $other ) use ( $repeating ): array {
+			$rules = array_map(
+				static fn( array $changes ): Rule => Rule::from_meta(
+					array_merge(
+						array(
+							'starts_on'  => '2020-01-01',
+							'ends_on'    => null,
+							'rrule'      => 'FREQ=DAILY',
+							'is_all_day' => false,
+							'times'      => array( '19:00' ),
+							'timezone'   => 'America/New_York',
+							'duration'   => 90,
+						),
+						$changes
+					)
+				),
+				array( $row, $other )
+			);
+
+			return Utility::invoke_hidden_method( $repeating, 'ids_in_both', $rules );
+		};
+
+		// Four years of dates, one of them a leap year.
+		$four_years = $ids( array( 'ends_on' => '2023-12-31' ), array() );
+
+		$this->assertCount( 1461, $four_years );
+		$this->assertCount( 1461, array_unique( $four_years ) );
+		$this->assertSame( '20231231t190000', end( $four_years ) );
+
+		// Without an end, as far ahead as the occurrence index goes.
+		$endless = $ids( array(), array() );
+
+		$this->assertGreaterThan(
+			Index::get_instance()->horizon()->modify( '-3 days' )->format( 'Ymd\THis' ),
+			strtoupper( end( $endless ) )
+		);
+
+		// As after a schedule change.
+		$this->assertSame(
+			array(),
+			$ids( array( 'ends_on' => '2020-01-31' ), array( 'starts_on' => '2020-02-01' ) )
+		);
+		$this->assertSame(
+			array(),
+			$ids( array( 'ends_on' => '2020-01-31' ), array( 'timezone' => 'Europe/Berlin' ) ),
+			'The same local times, at other moments.'
+		);
+
+		$all_day = array(
+			'ends_on'    => '2020-01-02',
+			'is_all_day' => true,
+			'times'      => array(),
+			'duration'   => 1440,
+		);
+
+		$this->assertSame( array( '20200101', '20200102' ), $ids( $all_day, $all_day ) );
+	}
+
+	/**
+	 * Rules that follow each other, as after a schedule change, leave nothing out.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::shared
+	 *
+	 * @return void
+	 */
+	public function test_rules_after_each_other(): void {
+		$series = $this->series(
+			array( 'ends_on' => '2030-02-03' ),
+			array(
+				'starts_on' => '2030-02-04',
+				'rrule'     => 'FREQ=DAILY',
+			)
+		);
+
+		$this->assertSame(
+			array(
+				array( 'RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20300204T045959Z' ),
+				array( 'RRULE:FREQ=DAILY' ),
+			),
+			$this->vevents( $series, array( 'RRULE', 'EXDATE', 'RECURRENCE-ID' ) )
 		);
 	}
 

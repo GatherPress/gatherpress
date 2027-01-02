@@ -146,12 +146,27 @@ final class Rule_Vevent {
 	}
 
 	/**
+	 * How far ahead to look for the occurrences that a repeating entry gets wrong.
+	 *
+	 * As far as the occurrence index goes, and at least a year from the start.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $starts_on The first date to look at, at midnight UTC.
+	 *
+	 * @return DateTimeImmutable The moment to look until.
+	 */
+	public static function look_ahead( DateTimeImmutable $starts_on ): DateTimeImmutable {
+		return max( Occurrence_Index::get_instance()->horizon(), $starts_on->modify( '+1 year' ) );
+	}
+
+	/**
 	 * The recurrence IDs of the rule's occurrences that a clock change makes calendars show wrong.
 	 *
 	 * Calendars give each date of a repeating entry the same length, so an event from 10:00 pm to 4:00 am
 	 * would end an hour off on the night the clocks change. They also read a start the clocks show twice
 	 * as the first of the two, and PHP picks the second in some timezones, such as Berlin's. Looks as far
-	 * ahead as the occurrence index, and at least a year from the rule's start.
+	 * ahead as `look_ahead()` from the rule's start.
 	 *
 	 * @since TBD
 	 *
@@ -164,7 +179,7 @@ final class Rule_Vevent {
 			return array();
 		}
 
-		$until   = max( Occurrence_Index::get_instance()->horizon(), $rule->starts_on->modify( '+1 year' ) );
+		$until   = self::look_ahead( $rule->starts_on );
 		$changes = $rule->timezone->getTransitions(
 			$rule->starts_on->modify( '-1 day' )->getTimestamp(),
 			// An occurrence that starts before the end of the span can cross a change after it. The day

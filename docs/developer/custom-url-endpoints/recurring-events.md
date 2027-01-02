@@ -24,6 +24,7 @@ series runs. Most series have one rule with one time, so they are one `VEVENT`.
 | A rule's venue | `LOCATION` | The event's venue for a rule without its own. |
 | A schedule change | The old `VEVENT` gains an `UNTIL`, and a new `VEVENT` starts | Past occurrences in subscribed calendars do not change. |
 | An occurrence canceled on its own | `EXDATE` | In the `VEVENT` it is left out of. |
+| An occurrence that two rules make | `EXDATE` | In each `VEVENT` but the first that has it. Written as far ahead as the occurrence index goes, 12 months by default, and for at least the first year both rules run. When the site shows it with a different length or venue than the first `VEVENT` has, it also gets a `VEVENT` with a `RECURRENCE-ID`. |
 | An occurrence with other changes | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | `RECURRENCE-ID` is the start the rules give it. `DTSTART` and `DTEND` are its own dates, which differ when it moved. |
 | An occurrence that a clock change makes longer or shorter | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID` | An event from 10pm to 4am lasts five hours, not six, on the night the clocks go forward, and calendars give every date of an `RRULE` the same length. Written as far ahead as the occurrence index goes, 12 months by default, and for at least the rule's first year. |
 | An occurrence that starts in the second of an hour a clock change repeats | A second `VEVENT` with the same `UID` and a `RECURRENCE-ID`, and its `DTSTART` in UTC | Calendars read a repeated local time as the first of the two, and PHP picks the second in some timezones, such as Europe/Berlin. Written as far ahead as the row above. |
@@ -208,9 +209,11 @@ add_filter(
   title in the series' entry. A timezone corrected with the same wall-clock time
   keeps every key, and changes the past occurrences in a subscriber's calendar.
 - **Rules that overlap.** Rules written in code can give the same occurrence twice.
-  GatherPress shows it once, and a calendar app shows one for each rule, unless the
-  occurrence has changes of its own. The same goes for a rule with times such as 2:30
-  and 3:30 am, on the night a clock change moves the first onto the second.
+  GatherPress shows it once, and so does a calendar app, as far ahead as the table
+  above says. After that, the app shows one for each rule until it reads the feed
+  again. A downloaded file isn't read again, so its later dates stay doubled.
+- **Times a clock change puts together.** A rule with times such as 2:30 and 3:30 am
+  has one occurrence on the night the clocks skip the first, and a calendar app shows two.
 - **Venue feeds.** A venue's feed has the whole series, also when some of its rules
   are at another venue. `LOCATION` says where each is.
 

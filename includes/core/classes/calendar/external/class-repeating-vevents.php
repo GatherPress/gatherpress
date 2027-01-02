@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Repeat\Rule;
+use GatherPress\Core\Event\Repeat\Year_Limit;
 use GatherPress\Core\Event\Status;
 
 /**
@@ -32,6 +33,9 @@ use GatherPress\Core\Event\Status;
  * second time the clocks show its time. The download of one occurrence is that
  * second `VEVENT` alone, so it doesn't replace the series, or another of its
  * occurrences, in a calendar that has them.
+ *
+ * An occurrence that two rules make is in one of their entries, and the others
+ * leave it out, as far ahead as `shared()` looks.
  *
  * @since TBD
  */
@@ -92,7 +96,11 @@ final class Repeating_Vevents {
 		$vevents                  = array();
 		list( $excluded, $owned ) = $this->changes();
 
-		$single = array_filter( $this->entries, static fn( Rule_Vevent $entry ): bool => ! $entry->repeats );
+		// Without the single dates that an earlier entry has too.
+		$single = array_filter(
+			array_diff_key( $this->entries, $excluded ),
+			static fn( Rule_Vevent $entry ): bool => ! $entry->repeats
+		);
 		$first  = array_map( static fn( Rule_Vevent $entry ): string => $entry->first_id(), $single );
 		// All at once, since each look reads every occurrence's changes.
 		$found = $this->calendar->event->occurrences()->find_all( array_merge( $first, ...$owned ) );
@@ -104,7 +112,7 @@ final class Repeating_Vevents {
 					$entry->uid,
 					$this->rule_venue( $entry->rule )
 				)
-				: $this->get_own_vevent( $found[ $first[ $index ] ] ?? null );
+				: $this->get_own_vevent( $found[ $first[ $index ] ?? '' ] ?? null );
 
 			foreach ( $owned[ $index ] ?? array() as $recurrence_id ) {
 				$vevents[] = $this->get_own_vevent( $found[ $recurrence_id ] ?? null );
@@ -145,12 +153,14 @@ final class Repeating_Vevents {
 	}
 
 	/**
-	 * What the occurrences with changes of their own do to each entry.
+	 * What the occurrences with changes of their own, and those that rules share, do to each entry.
 	 *
 	 * One that a clock change makes longer or shorter, or that starts in the second of a repeated hour, counts as
 	 * changed, since a repeating entry can't say so.
 	 *
-	 * When two rules make the same occurrence, it belongs to the first entry, and the others leave it out.
+	 * When two rules make the same occurrence, changed or not, it belongs to the first entry, and the others leave it
+	 * out. It gets a `VEVENT` of its own when it's changed, or when the site shows it with the length or venue of
+	 * another entry's rule.
 	 *
 	 * @since TBD
 	 *
@@ -163,18 +173,15 @@ final class Repeating_Vevents {
 		$statuses = Occurrence_Status::of_occurrences( $post_id );
 		$excluded = array();
 		$owned    = array();
+		$shared   = $this->shared();
 		$shifted  = array_map(
 			static fn( Rule_Vevent $entry ): array => $entry->clock_change_ids(),
 			$this->entries
 		);
-		$slugs    = array_unique(
-			array_merge(
-				array_keys( Occurrence_Overrides::get_instance()->published( $post_id ) ),
-				array_map( 'strtolower', array_merge( ...$shifted ) )
-			)
-		);
+		$changed  = Occurrence_Overrides::get_instance()->published( $post_id )
+			+ array_fill_keys( array_map( 'strtolower', array_merge( ...$shifted ) ), true );
 
-		foreach ( $slugs as $slug ) {
+		foreach ( array_keys( $changed + $shared ) as $slug ) {
 			// The slug is the recurrence ID in lowercase.
 			$recurrence_id = strtoupper( (string) $slug );
 			$is_left_out   = Status::STATUS_CANCELED === ( $statuses[ $slug ] ?? '' );
@@ -183,13 +190,21 @@ final class Repeating_Vevents {
 			foreach ( $this->entries as $index => $entry ) {
 				$instance = $entry->instance( $recurrence_id );
 
-				if ( null === $instance ) {
+				// A rule in another timezone can give the recurrence ID to another moment, which isn't the shared one.
+				if (
+					null === $instance
+					|| ( ! isset( $changed[ $slug ] )
+						&& ! self::is_same_moment( $recurrence_id, $entry->rule, $shared[ $slug ] ) )
+				) {
 					continue;
 				}
 
-				if ( $entry->repeats && ( $is_left_out || $is_owned ) ) {
+				if ( $is_owned || ( $is_left_out && $entry->repeats ) ) {
 					$excluded[ $index ][] = $instance;
-				} elseif ( $entry->repeats ) {
+				} elseif (
+					$entry->repeats
+					&& ( isset( $changed[ $slug ] ) || ! self::is_alike( $entry->rule, $shared[ $slug ] ) )
+				) {
 					$owned[ $index ][] = $recurrence_id;
 				}
 
@@ -198,6 +213,107 @@ final class Repeating_Vevents {
 		}
 
 		return array( $excluded, $owned );
+	}
+
+	/**
+	 * The occurrences that more than one rule makes.
+	 *
+	 * A repeating entry can go on forever, so this looks as far ahead as `Rule_Vevent::look_ahead()`. Calendars show
+	 * those after that once for each rule, until the feed is read again. Rules that follow each other, as after a
+	 * schedule change, have no dates to compare.
+	 *
+	 * @since TBD
+	 *
+	 * @return array<int|string, Rule> The rule whose details the site shows, the first in the list, by recurrence ID in
+	 *                                 lowercase.
+	 */
+	private function shared(): array {
+		$rules  = $this->calendar->event->rules()->all();
+		$shared = array();
+
+		foreach ( $rules as $index => $rule ) {
+			foreach ( array_slice( $rules, $index + 1 ) as $other ) {
+				$shared += array_fill_keys( self::ids_in_both( $rule, $other ), $rule );
+			}
+		}
+
+		return $shared;
+	}
+
+	/**
+	 * The recurrence IDs of the occurrences that two rules both make.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule $rule  A rule.
+	 * @param Rule $other Another rule.
+	 *
+	 * @return array<int, int|string> The recurrence IDs, in lowercase.
+	 */
+	private static function ids_in_both( Rule $rule, Rule $other ): array {
+		$starts_on = max( $rule->starts_on, $other->starts_on );
+		$ends_on   = min( Year_Limit::cap( $rule->ends_on ), Year_Limit::cap( $other->ends_on ) );
+		$ids       = array();
+
+		if ( $ends_on < $starts_on ) {
+			return $ids;
+		}
+
+		// The dates are at midnight UTC, so a day more on each side covers every timezone.
+		$from  = $starts_on->modify( '-1 day' );
+		$until = min( Rule_Vevent::look_ahead( $starts_on ), $ends_on->modify( '+2 days' ) );
+
+		// A year at a time, since a rule gives at most `Rule::MAX_DATES` dates at once.
+		while ( $from < $until ) {
+			$to     = min( $from->modify( '+1 year' ), $until );
+			$starts = array();
+
+			foreach ( $rule->starting( $from, $to, 0, '' ) as $occurrence ) {
+				$starts[ $occurrence->recurrence_id ] = $occurrence->start->getTimestamp();
+			}
+
+			foreach ( $other->starting( $from, $to, 0, '' ) as $occurrence ) {
+				// In different timezones, one recurrence ID can name two moments, which are two occurrences.
+				if ( ( $starts[ $occurrence->recurrence_id ] ?? null ) === $occurrence->start->getTimestamp() ) {
+					$ids[] = strtolower( $occurrence->recurrence_id );
+				}
+			}
+
+			$from = $to;
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Whether a recurrence ID names the same moment in two rules' timezones.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The recurrence ID.
+	 * @param Rule   $rule          A rule.
+	 * @param Rule   $other         Another rule.
+	 *
+	 * @return bool True when it does.
+	 */
+	private static function is_same_moment( string $recurrence_id, Rule $rule, Rule $other ): bool {
+		$start = new DateTimeImmutable( $recurrence_id, $rule->timezone );
+
+		return $start->getTimestamp() === ( new DateTimeImmutable( $recurrence_id, $other->timezone ) )->getTimestamp();
+	}
+
+	/**
+	 * Whether two rules give an occurrence the same length and venue.
+	 *
+	 * @since TBD
+	 *
+	 * @param Rule $rule  A rule.
+	 * @param Rule $other Another rule.
+	 *
+	 * @return bool True when they do.
+	 */
+	private static function is_alike( Rule $rule, Rule $other ): bool {
+		return $rule->duration === $other->duration && $rule->venue === $other->venue;
 	}
 
 	/**
