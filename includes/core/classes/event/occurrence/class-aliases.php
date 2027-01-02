@@ -92,9 +92,9 @@ final class Aliases {
 	 * The most aliases an event keeps.
 	 *
 	 * They load with the rest of the event's meta, so a long series whose
-	 * schedule changes often can't keep them all. Those with old dates furthest
-	 * from today go first, since links to them are the least likely in use.
-	 * Above `LIMIT`, so one change's aliases always fit.
+	 * schedule changes often can't keep them all. Those from earlier changes with
+	 * old dates furthest from today go first, since links to them are the least
+	 * likely in use. Above `LIMIT`, so the newest change's aliases always fit.
 	 *
 	 * @since TBD
 	 *
@@ -469,9 +469,10 @@ final class Aliases {
 	 * @return bool True once saved, or with nothing to save.
 	 */
 	protected function remember( int $post_id, array $map, array $blocked = array() ): bool {
-		$saved   = get_post_meta( $post_id, self::META_KEY, true );
-		$saved   = is_array( $saved ) ? $saved : array();
-		$aliases = array_diff_key( $saved, $blocked );
+		$saved = get_post_meta( $post_id, self::META_KEY, true );
+		$saved = is_array( $saved ) ? $saved : array();
+		// Only IDs, so a malformed value, such as an imported one, can't fail the save.
+		$aliases = array_diff_key( array_filter( $saved, 'is_string' ), $blocked );
 
 		// An earlier alias to an occurrence this change carried over follows it, so a lookup is one step.
 		$aliases = array_map( static fn( string $to ): string => $map[ $to ] ?? $to, $aliases );
@@ -481,7 +482,7 @@ final class Aliases {
 			static fn( string $to, string $key ): bool => $to !== $key,
 			ARRAY_FILTER_USE_BOTH
 		);
-		$aliases = self::prune( $aliases );
+		$aliases = self::prune( $aliases, $map );
 
 		// An update is false also when nothing changed, so only a value that didn't stick is a failure.
 		return $aliases === $saved
@@ -498,10 +499,11 @@ final class Aliases {
 	 * @since TBD
 	 *
 	 * @param array<string, string> $aliases Old recurrence IDs to current ones.
+	 * @param array<string, string> $newest  The newest change's own, the last to go when there are too many.
 	 *
 	 * @return array<string, string> The aliases to keep, in the same order.
 	 */
-	protected static function prune( array $aliases ): array {
+	protected static function prune( array $aliases, array $newest = array() ): array {
 		$today  = new DateTimeImmutable( 'today', new DateTimeZone( 'UTC' ) );
 		$oldest = $today->modify( self::RETENTION )->format( Occurrences::ALL_DAY_KEY_FORMAT );
 
@@ -520,7 +522,7 @@ final class Aliases {
 
 		foreach ( array_keys( $aliases ) as $key ) {
 			$date              = (int) strtotime( substr( (string) $key, 0, 8 ) . ' UTC' );
-			$distances[ $key ] = abs( $date - $today->getTimestamp() );
+			$distances[ $key ] = isset( $newest[ $key ] ) ? -1 : abs( $date - $today->getTimestamp() );
 		}
 
 		asort( $distances );

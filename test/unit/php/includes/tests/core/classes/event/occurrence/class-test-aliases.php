@@ -2057,8 +2057,9 @@ class Test_Aliases extends Base {
 	 */
 	public function test_prune_by_age(): void {
 		$today = strtotime( 'today UTC' );
-		$kept  = gmdate( 'Ymd', strtotime( '-1 year', $today ) );
-		$gone  = gmdate( 'Ymd', strtotime( '-1 year -1 day', $today ) );
+		// A day inside the year, so midnight passing during the test doesn't matter.
+		$kept = gmdate( 'Ymd', strtotime( '-1 year +1 day', $today ) );
+		$gone = gmdate( 'Ymd', strtotime( '-1 year -1 day', $today ) );
 
 		$this->assertSame(
 			array(
@@ -2114,6 +2115,82 @@ class Test_Aliases extends Base {
 			array_slice( $aliases, 1, null, true ) + $yesterday,
 			$prune( $aliases + $yesterday ),
 			'The one furthest ahead goes, not the one just past.'
+		);
+
+		$furthest = array_slice( $aliases, 0, 1, true );
+		$second   = array_key_first( array_slice( $aliases, 1, 1, true ) );
+		$kept     = Utility::invoke_hidden_method(
+			Occurrence_Aliases::get_instance(),
+			'prune',
+			array( $aliases + $yesterday, $furthest )
+		);
+
+		$this->assertCount( Occurrence_Aliases::MAX_ALIASES, $kept );
+		$this->assertArrayHasKey( array_key_first( $furthest ), $kept, 'The newest change\'s own stays.' );
+		$this->assertArrayNotHasKey( $second, $kept, 'The furthest ahead of the earlier ones goes instead.' );
+	}
+
+	/**
+	 * A change over the most an event keeps drops earlier changes' aliases, not the ones it just added.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 * @covers ::prune
+	 *
+	 * @return void
+	 */
+	public function test_newest_change_keeps_its_aliases(): void {
+		$post_id = $this->series();
+		$today   = strtotime( 'today UTC' );
+		$earlier = array();
+
+		for ( $day = 1; $day <= Occurrence_Aliases::MAX_ALIASES; $day++ ) {
+			$earlier[ gmdate( 'Ymd', $today + $day * DAY_IN_SECONDS ) ] = '20990105T190000';
+		}
+
+		update_post_meta( $post_id, Occurrence_Aliases::META_KEY, $earlier );
+		$this->change( $post_id, '2099-01-19', array( 'times' => array( '18:00' ) ) );
+
+		$this->assertCount(
+			Occurrence_Aliases::MAX_ALIASES,
+			get_post_meta( $post_id, Occurrence_Aliases::META_KEY, true )
+		);
+		$this->assertSame(
+			'20990119T180000',
+			Occurrence_Aliases::get_instance()->follow( $post_id, '20990119T190000' ),
+			'Further ahead than every earlier one, but just moved.'
+		);
+	}
+
+	/**
+	 * Malformed aliases, such as imported ones, are dropped rather than failing the schedule change.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::remember
+	 *
+	 * @return void
+	 */
+	public function test_change_drops_malformed_aliases(): void {
+		$post_id = $this->series();
+		$next    = gmdate( 'Ymd\THis', strtotime( '+1 week' ) );
+
+		update_post_meta(
+			$post_id,
+			Occurrence_Aliases::META_KEY,
+			array(
+				$next             => '20990119T190000',
+				'20990202T190000' => null,
+				'20990209T190000' => array( '20990210T190000' ),
+			)
+		);
+
+		$this->change( $post_id, '2099-01-19', array() );
+
+		$this->assertSame(
+			array( $next => '20990119T190000' ),
+			get_post_meta( $post_id, Occurrence_Aliases::META_KEY, true )
 		);
 	}
 
