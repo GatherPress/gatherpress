@@ -601,6 +601,7 @@ class Test_Schedule_Change extends Base {
 	 * @since TBD
 	 *
 	 * @covers ::apply
+	 * @covers ::attempt
 	 *
 	 * @return void
 	 */
@@ -2348,6 +2349,7 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @covers ::resume
 	 * @covers ::expect
+	 * @covers ::carry_out
 	 *
 	 * @return void
 	 */
@@ -2597,6 +2599,7 @@ class Test_Schedule_Change extends Base {
 	 *
 	 * @covers ::carry_out
 	 * @covers ::attempt
+	 * @covers ::moves
 	 * @covers ::unfinished
 	 * @covers ::left
 	 *
