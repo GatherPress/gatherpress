@@ -12,6 +12,7 @@ use GatherPress\Core\Event\Event;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Rest_Controller as Occurrence_Rest_Controller;
 use GatherPress\Tests\Base;
+use PMC\Unit_Test\Utility;
 use WP_REST_Request;
 
 /**
@@ -117,7 +118,8 @@ class Test_Rest_Controller extends Base {
 	 * @covers ::handle_status_param
 	 * @covers ::get_available_actions
 	 * @covers \GatherPress\Core\Event\Occurrence\Editor::map_meta_cap
-	 * @covers \GatherPress\Core\Event\Occurrence\Editor::event_type_caps
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Controller::map_type_caps
+	 * @covers \GatherPress\Core\Event\Occurrence\Rest_Controller::event_type_caps
 	 *
 	 * @return void
 	 */
@@ -214,5 +216,61 @@ class Test_Rest_Controller extends Base {
 		$this->assertSame( 403, $load_type(), 'No event post type to edit.' );
 
 		unregister_post_type( 'test_event' );
+	}
+
+	/**
+	 * A check naming no override takes the right to edit an event post type's posts.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::event_type_caps
+	 *
+	 * @return void
+	 */
+	public function test_event_type_caps(): void {
+		$author     = $this->factory()->user->create( array( 'role' => 'author' ) );
+		$subscriber = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		foreach ( array( $author, $subscriber ) as $user_id ) {
+			$this->assertSame(
+				array( 'edit_posts' ),
+				Utility::invoke_hidden_static_method(
+					Occurrence_Rest_Controller::class,
+					'event_type_caps',
+					array( 'edit_posts', $user_id, array( 'custom' ) )
+				)
+			);
+		}
+
+		$type_caps = get_post_type_object( Occurrence_Overrides::POST_TYPE )->cap;
+
+		$this->assertTrue( user_can( $author, $type_caps->edit_posts ) );
+		$this->assertFalse( user_can( $subscriber, $type_caps->edit_posts ) );
+		$this->assertFalse( user_can( $author, $type_caps->edit_others_posts ) );
+	}
+
+	/**
+	 * A post type that declares event support but isn't registered is skipped.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::event_type_caps
+	 *
+	 * @return void
+	 */
+	public function test_event_type_caps_skips_unregistered_post_types(): void {
+		$subscriber = $this->factory()->user->create( array( 'role' => 'subscriber' ) );
+
+		add_post_type_support( 'unregistered_event', Event::SUPPORT );
+
+		$caps = Utility::invoke_hidden_static_method(
+			Occurrence_Rest_Controller::class,
+			'event_type_caps',
+			array( 'edit_posts', $subscriber, array( 'custom' ) )
+		);
+
+		remove_post_type_support( 'unregistered_event', Event::SUPPORT );
+
+		$this->assertSame( array( 'edit_posts' ), $caps );
 	}
 }

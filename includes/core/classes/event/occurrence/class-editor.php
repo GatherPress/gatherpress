@@ -286,10 +286,6 @@ final class Editor {
 	 * the venue and topics of a draft override, or of an occurrence of a
 	 * password-protected event.
 	 *
-	 * Some checks on the override post type name no override, such as the block
-	 * editor loading the type. Those take the right to edit the posts of any
-	 * event post type, and each override is still checked against its own event.
-	 *
 	 * @since TBD
 	 *
 	 * @param string[] $caps    The capabilities required.
@@ -300,49 +296,10 @@ final class Editor {
 	 * @return string[] What editing the event takes, for an override, or the capabilities.
 	 */
 	public function map_meta_cap( array $caps, string $cap, int $user_id, array $args ): array {
-		$type_caps = array(
-			'edit_gatherpress_overrides'        => 'edit_posts',
-			'edit_others_gatherpress_overrides' => 'edit_others_posts',
-		);
-
-		if ( isset( $type_caps[ $cap ] ) ) {
-			return self::event_type_caps( $type_caps[ $cap ], $user_id, $caps );
-		}
-
 		$post_caps = array_flip( array( 'edit_post', 'delete_post', 'read_post' ) );
 		$series    = isset( $post_caps[ $cap ], $args[0] ) ? self::series_of( get_post( (int) $args[0] ) ) : null;
 
 		return $series ? map_meta_cap( 'edit_post', $user_id, $series->ID ) : $caps;
-	}
-
-	/**
-	 * What one of the override post type's capabilities takes, with no override named.
-	 *
-	 * @since TBD
-	 *
-	 * @param string   $type_cap The post type capability to check, such as `edit_posts`.
-	 * @param int      $user_id  The user ID.
-	 * @param string[] $caps     The capabilities required, used when no post type holds events.
-	 *
-	 * @return string[] The capability of an event post type the user has it for, or of the last one checked.
-	 */
-	protected static function event_type_caps( string $type_cap, int $user_id, array $caps ): array {
-		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
-			$type = get_post_type_object( $post_type );
-
-			// Support can be declared for a post type that isn't registered.
-			if ( ! $type ) {
-				continue;
-			}
-
-			$caps = array( $type->cap->$type_cap );
-
-			if ( user_can( $user_id, $caps[0] ) ) {
-				break;
-			}
-		}
-
-		return $caps;
 	}
 
 	/**

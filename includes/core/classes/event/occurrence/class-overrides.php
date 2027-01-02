@@ -210,6 +210,7 @@ final class Overrides {
 		add_filter( 'get_the_excerpt', array( $this, 'excerpt' ), 9, 2 );
 		add_filter( 'get_the_terms', array( $this, 'terms' ), 10, 3 );
 		add_filter( 'get_post_metadata', array( $this, 'meta' ), 10, 3 );
+		add_filter( 'map_meta_cap', array( Rest_Controller::class, 'map_type_caps' ), 10, 3 );
 	}
 
 	/**
@@ -236,7 +237,7 @@ final class Overrides {
 				// Only the occurrence's editor reads overrides over REST.
 				'rest_controller_class' => Rest_Controller::class,
 				'map_meta_cap'          => true,
-				// Its own names, which no role has: `Editor::map_meta_cap()` answers them from the event post types.
+				// Its own names, which no role has. `Rest_Controller::map_type_caps()` answers them.
 				'capability_type'       => array( 'gatherpress_override', 'gatherpress_overrides' ),
 				// Only created for an occurrence its event has, by Editor::open().
 				'capabilities'          => array( 'create_posts' => 'do_not_allow' ),

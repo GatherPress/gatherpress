@@ -11,6 +11,7 @@ namespace GatherPress\Core\Event\Occurrence;
 // Exit if accessed directly.
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
+use GatherPress\Core\Event;
 use stdClass;
 use WP_Error;
 use WP_Post;
@@ -121,5 +122,60 @@ final class Rest_Controller extends WP_REST_Posts_Controller {
 		}
 
 		return $rels;
+	}
+
+	/**
+	 * What the override post type's capabilities take when no override is named.
+	 *
+	 * Hooked to `map_meta_cap`. Some checks, such as the block editor loading
+	 * the type, name no override. Those take the right to edit the posts of any
+	 * event post type, and `Editor::map_meta_cap()` still checks each override
+	 * against its own event.
+	 *
+	 * @since TBD
+	 *
+	 * @param string[] $caps    The capabilities required.
+	 * @param string   $cap     The capability checked.
+	 * @param int      $user_id The user ID.
+	 *
+	 * @return string[] The capability of an event post type, or the capabilities.
+	 */
+	public static function map_type_caps( array $caps, string $cap, int $user_id ): array {
+		$type_caps = array(
+			'edit_gatherpress_overrides'        => 'edit_posts',
+			'edit_others_gatherpress_overrides' => 'edit_others_posts',
+		);
+
+		return isset( $type_caps[ $cap ] ) ? self::event_type_caps( $type_caps[ $cap ], $user_id, $caps ) : $caps;
+	}
+
+	/**
+	 * What one of the override post type's capabilities takes, with no override named.
+	 *
+	 * @since TBD
+	 *
+	 * @param string   $type_cap The post type capability to check, such as `edit_posts`.
+	 * @param int      $user_id  The user ID.
+	 * @param string[] $caps     The capabilities required, used when no post type holds events.
+	 *
+	 * @return string[] The capability of an event post type the user has it for, or of the last one checked.
+	 */
+	protected static function event_type_caps( string $type_cap, int $user_id, array $caps ): array {
+		foreach ( get_post_types_by_support( Event::SUPPORT ) as $post_type ) {
+			$type = get_post_type_object( $post_type );
+
+			// Support can be declared for a post type that isn't registered.
+			if ( ! $type ) {
+				continue;
+			}
+
+			$caps = array( $type->cap->$type_cap );
+
+			if ( user_can( $user_id, $caps[0] ) ) {
+				break;
+			}
+		}
+
+		return $caps;
 	}
 }
