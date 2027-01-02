@@ -957,6 +957,36 @@ class Test_Schedule_Change extends Base {
 	}
 
 	/**
+	 * The button uses the site's own word for RSVP.
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Rsvp\Schedule_Change_Email::compose
+	 * @covers \GatherPress\Core\Event\Email::strings
+	 *
+	 * @return void
+	 */
+	public function test_email_button_uses_filtered_string(): void {
+		$post_id = $this->series();
+
+		$this->respond( $post_id, '12', 'ann@example.test' );
+		$this->change( $post_id, array( 'occurrences' => array( '20990112T190000' => 'next' ) ) );
+
+		// Added after the change is queued: the wording is read when the email is composed, for its recipient.
+		add_filter(
+			'gatherpress_email_strings',
+			static fn( array $strings, int $event_id ): array => $post_id === $event_id
+				? array( 'change_rsvp_button' => 'Change attendance' )
+				: $strings,
+			10,
+			2
+		);
+		$this->run_mail_jobs();
+
+		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $this->sent[0]['message'] );
+	}
+
+	/**
 	 * Someone moved to the waiting list is told so, and a deleted RSVP emails nobody.
 	 *
 	 * @since TBD

@@ -214,7 +214,7 @@ final class Schedule_Change_Email {
 		$sections = array( 'recurrence_id' => $moved_to ?? $removed );
 
 		if ( null !== $moved_to ) {
-			$sections['rsvp_button_label'] = __( 'View or change your RSVP', 'gatherpress' );
+			$sections['rsvp_button_label'] = Event_Email::strings( $post_id )['change_rsvp_button'];
 		}
 
 		return Event_Email::get_instance()->build_event_email(

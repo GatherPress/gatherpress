@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Added a `gatherpress_email_strings` filter that lets a site change the RSVP button and waiting list wording in event emails, such as saying "Attend" instead of "RSVP Now".

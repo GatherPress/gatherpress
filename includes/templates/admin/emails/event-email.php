@@ -13,7 +13,7 @@
  *                                 so a caller that omits it keeps the button.
  * @param bool   $show_online_link    Optional. Whether to show an online event's link. Defaults to false.
  * @param bool   $show_calendar_links Optional. Whether to show add to calendar links. Defaults to false.
- * @param string $rsvp_button_label   Optional. The RSVP button's text. Defaults to "RSVP Now".
+ * @param string $rsvp_button_label   Optional. The RSVP button's text. Defaults to the `rsvp_button` email string.
  * @param bool   $show_date           Optional. Whether to show the event's date and time. Defaults to true.
  * @param array  $changes             Optional. Changes to the recipient's dates, each with its `text` and `url`.
  */
@@ -22,6 +22,7 @@
 defined( 'ABSPATH' ) || exit; // @codeCoverageIgnore
 
 use GatherPress\Core\Event;
+use GatherPress\Core\Event\Email;
 use GatherPress\Core\Event\Status;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Utility;
@@ -42,7 +43,7 @@ $gatherpress_show_rsvp_button = $show_rsvp_button ?? true;
 
 // Outside the RSVP window, the email says when RSVPs open or closed. One with its own label goes to attendees, who can manage theirs.
 $gatherpress_window_message   = isset( $rsvp_button_label ) ? '' : ( new Rsvp( $event_id ) )->window()->message();
-$gatherpress_rsvp_button_text = $rsvp_button_label ?? __( 'RSVP Now', 'gatherpress' );
+$gatherpress_rsvp_button_text = $rsvp_button_label ?? Email::strings( $event_id )['rsvp_button'];
 
 // Only emails to attendees, such as the reminder, show the online link.
 $gatherpress_online_link = ! empty( $show_online_link ) && $gatherpress_event->is_online()
