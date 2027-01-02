@@ -196,11 +196,11 @@ final class Schedule_Notifier {
 	 *
 	 * @param int $post_id The event post ID.
 	 *
-	 * @return bool True for a published event that isn't canceled, on a site that sends these emails.
+	 * @return bool True for a published or private event that isn't canceled, on a site that sends these emails.
 	 */
 	public function notifies( int $post_id ): bool {
 		return $this->is_enabled()
-			&& 'publish' === get_post_status( $post_id )
+			&& in_array( get_post_status( $post_id ), Event::PUBLISHED_STATUSES, true )
 			&& post_type_supports( (string) get_post_type( $post_id ), Rsvp::SUPPORT )
 			&& Status::STATUS_CANCELED !== Occurrence_Status::of_series( $post_id );
 	}
@@ -494,7 +494,7 @@ final class Schedule_Notifier {
 
 		if ( Overrides::POST_TYPE === $post->post_type ) {
 			$this->resume_event( $post->post_parent );
-		} elseif ( 'publish' === $new_status ) {
+		} elseif ( in_array( $new_status, Event::PUBLISHED_STATUSES, true ) ) {
 			$this->resume_event( $post->ID );
 		}
 	}
@@ -578,7 +578,10 @@ final class Schedule_Notifier {
 	 * @return void
 	 */
 	public function notify( int $post_id ): void {
-		if ( 'publish' !== get_post_status( $post_id ) || ( $this->is_enabled() && ! $this->notifies( $post_id ) ) ) {
+		if (
+			! in_array( get_post_status( $post_id ), Event::PUBLISHED_STATUSES, true )
+			|| ( $this->is_enabled() && ! $this->notifies( $post_id ) )
+		) {
 			return;
 		}
 
@@ -1164,7 +1167,10 @@ final class Schedule_Notifier {
 		// With one new date, the email shows it and links to its page. Otherwise the event's own would be another date.
 		$single = 1 === count( $changes ) && $dates ? (string) reset( $dates )['id'] : null;
 
-		list( $subject, $message ) = self::wording( $changes );
+		// As in `build_event_email()`, which leaves out a private event's links.
+		$linked = 'private' !== get_post_status( $post_id );
+
+		list( $subject, $message ) = self::wording( $changes, $linked );
 
 		return Email::get_instance()->build_event_email(
 			$post_id,
@@ -1206,38 +1212,57 @@ final class Schedule_Notifier {
 	 * @since TBD
 	 *
 	 * @param array<int, array<string, mixed>> $changes Each RSVP's old and new occurrence.
+	 * @param bool                             $linked  Whether the email links to the event. Without a link to change
+	 *                                                  an RSVP, as for a private event, it says to ask the organizer.
 	 * @phpstan-param array<int, Moved> $changes
 	 *
 	 * @return array{0: string, 1: string} The subject, with a placeholder for the event's title, and the message.
 	 */
-	protected static function wording( array $changes ): array {
-		$back    = count( array_filter( $changes, self::is_back( ... ) ) );
-		$moved   = count( array_filter( array_column( $changes, 'to' ) ) ) - $back;
-		$message = __( 'The schedule changed, and it affects your RSVP.', 'gatherpress' );
-
-		if ( $moved ) {
-			/* translators: %s: Event title. */
-			$subject = _x( 'New date for your RSVP to %s', 'Schedule change email subject', 'gatherpress' );
-			$message = __(
+	protected static function wording( array $changes, bool $linked ): array {
+		$back     = count( array_filter( $changes, self::is_back( ... ) ) );
+		$moved    = count( array_filter( array_column( $changes, 'to' ) ) ) - $back;
+		$affected = __( 'The schedule changed, and it affects your RSVP.', 'gatherpress' );
+		$new_date = $linked
+			? __(
 				"The schedule changed, and your RSVP moved with it. If a new date doesn't suit you, change your RSVP.",
 				'gatherpress'
-			);
-		} elseif ( ! $back ) {
-			/* translators: %s: Event title. */
-			$subject = _x( 'Your date for %s was removed', 'Schedule change email subject', 'gatherpress' );
-		} elseif ( count( $changes ) === $back ) {
-			/* translators: %s: Event title. */
-			$subject = _x( 'Your date for %s is back on', 'Schedule change email subject', 'gatherpress' );
-			$message = __(
-				"The schedule changed again, and your RSVP still stands. If you can't make it, change your RSVP.",
+			)
+			: __(
+				"The schedule changed, and your RSVP moved with it. If a new date doesn't suit you, ask the organizer.",
 				'gatherpress'
 			);
-		} else {
-			/* translators: %s: Event title. */
-			$subject = _x( 'Your RSVP for %s changed', 'Schedule change email subject', 'gatherpress' );
-		}
+		$returned = $linked
+			? __(
+				"The schedule changed again, and your RSVP still stands. If you can't make it, change your RSVP.",
+				'gatherpress'
+			)
+			: __(
+				"The schedule changed again, and your RSVP still stands. If you can't make it, tell the organizer.",
+				'gatherpress'
+			);
 
-		return array( $subject, $message );
+		return match ( true ) {
+			0 < $moved => array(
+				/* translators: %s: Event title. */
+				_x( 'New date for your RSVP to %s', 'Schedule change email subject', 'gatherpress' ),
+				$new_date,
+			),
+			0 === $back => array(
+				/* translators: %s: Event title. */
+				_x( 'Your date for %s was removed', 'Schedule change email subject', 'gatherpress' ),
+				$affected,
+			),
+			count( $changes ) === $back => array(
+				/* translators: %s: Event title. */
+				_x( 'Your date for %s is back on', 'Schedule change email subject', 'gatherpress' ),
+				$returned,
+			),
+			default => array(
+				/* translators: %s: Event title. */
+				_x( 'Your RSVP for %s changed', 'Schedule change email subject', 'gatherpress' ),
+				$affected,
+			),
+		};
 	}
 
 	/**

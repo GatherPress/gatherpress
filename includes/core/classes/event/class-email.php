@@ -808,6 +808,9 @@ final class Email {
 	 * Runs while the recipient's context is active so the default subject and
 	 * the template are translated in the recipient's locale and timezone.
 	 *
+	 * The email about a private event has no RSVP button, date links or calendar
+	 * links, whatever the caller asks for, since not everyone it reaches can open it.
+	 *
 	 * @since 0.37.0
 	 * @since TBD    Renders the occurrence a section names.
 	 *
@@ -867,6 +870,16 @@ final class Email {
 		$recurrence_id = is_string( $sections['recurrence_id'] ?? null ) ? $sections['recurrence_id'] : null;
 
 		unset( $sections['recurrence_id'] );
+
+		// Not everyone a private event's email reaches can open its page, so it links to none of it.
+		if ( 'private' === get_post_status( $post_id ) ) {
+			$show_rsvp_button                = false;
+			$sections['show_calendar_links'] = false;
+			$sections['changes']             = array_map(
+				static fn( array $change ): array => array( 'url' => '' ) + $change,
+				$sections['changes'] ?? array()
+			);
+		}
 
 		$render = static fn(): string => Utility::render_template(
 			$template,

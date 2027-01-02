@@ -235,6 +235,66 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
+	 * A private event's attendees are emailed their new date, without a link to a page that isn't public (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::notifies
+	 * @covers ::notify
+	 * @covers ::resume
+	 * @covers ::compose
+	 * @covers ::wording
+	 * @covers ::describe
+	 * @covers \GatherPress\Core\Event\Email::build_event_email
+	 *
+	 * @return void
+	 */
+	public function test_private_event(): void {
+		$post_id = $this->series();
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
+		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
+
+		$this->assertTrue( Schedule_Notifier::get_instance()->notifies( $post_id ) );
+
+		// Unpublished before the email, so it waits until the event is private again.
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->deliver( $post_id );
+		$this->assertSame( array(), $this->recipients() );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
+
+		$this->deliver( $post_id );
+
+		$this->assertSame( array( 'moved@example.test' ), $this->recipients() );
+		$this->assertStringContainsString(
+			'January 19, 2099 7:00 pm moved to January 22, 2099 7:00 pm.',
+			$this->sent[0]['message']
+		);
+		$this->assertStringContainsString( 'ask the organizer.', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'change your RSVP', $this->sent[0]['message'] );
+		$this->assertStringNotContainsString( 'T190000', $this->sent[0]['message'], 'No link to the occurrence.' );
+		$this->assertStringNotContainsString( 'Add to calendar:', $this->sent[0]['message'] );
+	}
+
+	/**
 	 * Attendees and the waiting list of a removed occurrence are told so, without another date shown as theirs.
 	 *
 	 * @since TBD
@@ -1504,16 +1564,23 @@ class Test_Schedule_Notifier extends Base {
 			'from' => array( 'start' => 1 ),
 			'to'   => null === $start ? null : array( 'start' => $start ),
 		);
-		$subject = static fn( array $changes ): string => Utility::invoke_hidden_method(
+		$wording = static fn( array $changes, bool $linked = true ): array => Utility::invoke_hidden_method(
 			Schedule_Notifier::get_instance(),
 			'wording',
-			array( $changes )
-		)[0];
+			array( $changes, $linked )
+		);
+		$subject = static fn( array $changes ): string => $wording( $changes )[0];
 
 		$this->assertSame( 'Your date for %s was removed', $subject( array( $change( null ) ) ) );
 		$this->assertSame( 'Your date for %s is back on', $subject( array( $change( 1 ), $change( 1 ) ) ) );
 		$this->assertSame( 'Your RSVP for %s changed', $subject( array( $change( 1 ), $change( null ) ) ) );
 		$this->assertSame( 'New date for your RSVP to %s', $subject( array( $change( 1 ), $change( 2 ) ) ) );
+
+		// A private event's email has no link to change an RSVP, so it says who to ask instead (#3236).
+		$this->assertStringEndsWith( 'change your RSVP.', $wording( array( $change( 2 ) ) )[1] );
+		$this->assertStringEndsWith( 'ask the organizer.', $wording( array( $change( 2 ) ), false )[1] );
+		$this->assertStringEndsWith( 'change your RSVP.', $wording( array( $change( 1 ) ) )[1] );
+		$this->assertStringEndsWith( 'tell the organizer.', $wording( array( $change( 1 ) ), false )[1] );
 	}
 
 	/**

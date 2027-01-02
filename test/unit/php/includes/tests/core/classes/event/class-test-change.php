@@ -468,6 +468,58 @@ class Test_Change extends Base {
 	}
 
 	/**
+	 * A private event's attendees hear of a change as a public event's do (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::is_eligible
+	 * @covers ::store
+	 *
+	 * @return void
+	 */
+	public function test_private_event_date_change_is_stored(): void {
+		$post_id = $this->create_event( 'private' );
+
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$change = Change::get_instance()->get( $post_id );
+
+		$this->assertSame( 'private', get_post_status( $post_id ) );
+		$this->assertNotNull( $change );
+		$this->assertContains( 'datetime_start', $change->keys );
+	}
+
+	/**
+	 * The message about a private event offers no link to its page (#3236).
+	 *
+	 * @since TBD
+	 *
+	 * @covers \GatherPress\Core\Event\Email::build_event_email
+	 *
+	 * @return void
+	 */
+	public function test_private_event_message_has_no_rsvp_button(): void {
+		$post_id = $this->create_event( 'private' );
+
+		( new Rsvp( $post_id ) )->save( 'private@example.test', 'attending' );
+		$this->editor_save( $post_id, HOUR_IN_SECONDS );
+
+		$instance    = Change::get_instance();
+		$description = $instance->describe( $post_id );
+
+		$this->assertTrue( $instance->send( $post_id, false, $description['message'], $description['subject'] ) );
+
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ Mailer::JOB_HOOK ] ?? array() as $job ) {
+				Mailer::get_instance()->process_job( ...$job['args'] );
+			}
+		}
+
+		$this->assertCount( 1, $this->sent );
+		$this->assertStringNotContainsString( 'RSVP Now', $this->sent[0][2] );
+	}
+
+	/**
 	 * A draft, and an event published by this request, never look changed.
 	 *
 	 * @covers ::should_snapshot

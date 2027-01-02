@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Attendees of a private event are now told about changes to it, as for a public one. The editor offers to email them after a change to the date, venue, or status, and they get the email when a schedule change moves or removes their date.

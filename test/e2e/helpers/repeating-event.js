@@ -39,12 +39,13 @@ function scheduleDay( offset ) {
  * @param {string}   options.content  The event's block markup.
  * @param {number}   options.first    The first occurrence's day, as `scheduleDay()` takes it. With -42 it has passed.
  * @param {Object}   options.dates    The first occurrence's local `start` and `end`, in place of its day.
+ * @param {string}   options.status   The event's post status.
  *
  * @return {Promise<number>} The event's post ID.
  */
 async function createRepeatingEvent(
 	requestUtils,
-	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT, first = 0, dates = null },
+	{ title, weekdays = [ 'MO' ], capacity = 0, content = CONTENT, first = 0, dates = null, status = 'publish' },
 ) {
 	const { iso } = scheduleDay( first );
 	const { id } = await requestUtils.rest( {
@@ -52,7 +53,7 @@ async function createRepeatingEvent(
 		method: 'POST',
 		data: {
 			title,
-			status: 'publish',
+			status,
 			content,
 			meta: {
 				gatherpress_datetime: JSON.stringify( {
