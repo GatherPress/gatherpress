@@ -275,14 +275,14 @@ class Test_Setup extends Base {
 	}
 
 	/**
-	 * Coverage for init_taxonomies — bails when the taxonomy has rewrites
-	 * disabled.
+	 * Coverage for init_taxonomies — a taxonomy with rewrites disabled gets an
+	 * endpoint for its query string feed, but no rewrite rule.
 	 *
 	 * @covers ::init_taxonomies
 	 *
 	 * @return void
 	 */
-	public function test_init_taxonomies_bails_on_disabled_rewrite(): void {
+	public function test_init_taxonomies_adds_no_rule_with_disabled_rewrite(): void {
 		register_taxonomy(
 			'gp_no_rewrite_tax',
 			'gatherpress_event',
@@ -295,6 +295,7 @@ class Test_Setup extends Base {
 		$instance = Setup::get_instance();
 		global $wp_rewrite;
 		$before = count( $wp_rewrite->extra_rules_top );
+		remove_all_actions( 'template_redirect' );
 		$instance->init_taxonomies( 'gp_no_rewrite_tax' );
 		$after = count( $wp_rewrite->extra_rules_top );
 
@@ -304,6 +305,10 @@ class Test_Setup extends Base {
 			$before,
 			$after,
 			'Taxonomy with rewrite=false should not add rules.'
+		);
+		$this->assertTrue(
+			has_action( 'template_redirect' ),
+			'Taxonomy with rewrite=false should still get an endpoint.'
 		);
 	}
 
@@ -1351,7 +1356,7 @@ class Test_Setup extends Base {
 					'slug'     => 'alpha',
 				)
 			);
-			$feed = home_url( '/?gp_test_genre=alpha&feed=ical' );
+			$feed = home_url( '/?feed=ical&gp_test_genre=alpha' );
 
 			$this->go_to( home_url( '/?gp_test_genre=alpha' ) );
 

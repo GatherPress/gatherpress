@@ -440,7 +440,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		}
 	} );
 
-	test( 'keeps the feeds of a host, a track, a nested category and a tag to their own events', async ( { browser } ) => {
+	test( 'keeps the feeds of a host, a track, a series without rewrites, a nested category and a tag to their own events', async ( { browser } ) => {
 		const suffix = Date.now();
 		const own = `Own ${ suffix }`;
 		const other = `Other ${ suffix }`;
@@ -450,6 +450,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		await create( 'e2e_host', { title: `Host ${ suffix }`, status: 'publish' } );
 
 		const track = await create( 'e2e_track', { name: `Track ${ suffix }` } );
+		const series = await create( 'e2e_series', { name: `Series ${ suffix }` } );
 		// Nested, so its feed's address has its parent's slug too.
 		const parent = await create( 'categories', { name: `Parent ${ suffix }` } );
 		const category = await create( 'categories', { name: `Category ${ suffix }`, parent } );
@@ -462,7 +463,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		await requestUtils.rest( {
 			path: `/wp/v2/e2e_disabled/${ eventId }`,
 			method: 'POST',
-			data: { _e2e_host: [ host.id ], e2e_track: [ track ], categories: [ category ], tags: [ tag ] },
+			data: { _e2e_host: [ host.id ], e2e_track: [ track ], e2e_series: [ series ], categories: [ category ], tags: [ tag ] },
 		} );
 
 		const visitor = await openAs(
@@ -472,7 +473,7 @@ test.describe( 'Calendars of event types with their own query var', () => {
 		);
 
 		// The feeds the event's page offers to calendar apps.
-		for ( const source of [ 'Host', 'Track', 'Category', 'Tag' ] ) {
+		for ( const source of [ 'Host', 'Track', 'Series', 'Category', 'Tag' ] ) {
 			const link = visitor.locator( `link[type="text/calendar"][title*="${ source } ${ suffix }"]` );
 			const feed = await visitor.context().request.get( await link.getAttribute( 'href' ) );
 			const calendar = await feed.text();

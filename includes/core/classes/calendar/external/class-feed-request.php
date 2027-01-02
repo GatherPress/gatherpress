@@ -59,6 +59,7 @@ final class Feed_Request {
 		add_filter( 'category_feed_link', array( $this, 'fix_query_string_feed_link' ) );
 		add_filter( 'tag_feed_link', array( $this, 'fix_query_string_feed_link' ) );
 		add_filter( 'taxonomy_feed_link', array( $this, 'fix_query_string_feed_link' ) );
+		add_filter( 'taxonomy_feed_link', array( $this, 'name_term_without_query_var' ), 10, 3 );
 	}
 
 	/**
@@ -101,7 +102,9 @@ final class Feed_Request {
 	 * A post type or taxonomy with rewrites disabled has a query string
 	 * permalink, so core appends `/feed/ical/` to it for a post's comment feed
 	 * or a term's feed, such as `/?my_venue=slug/feed/ical/`, which is no feed.
-	 * The feed query arg is what WordPress understands there.
+	 * The feed query arg is what WordPress understands there. It goes first, as
+	 * `redirect_canonical()` moves a term's query arg to the end, and a link in
+	 * any other order would take a redirect each time the feed is fetched.
 	 *
 	 * @since TBD
 	 *
@@ -117,7 +120,32 @@ final class Feed_Request {
 			return $url;
 		}
 
-		return add_query_arg( 'feed', Setup::ICAL_SLUG, substr( $trimmed, 0, -strlen( $suffix ) ) );
+		list( $base, $query ) = explode( '?', substr( $trimmed, 0, -strlen( $suffix ) ), 2 );
+
+		return $base . '?feed=' . Setup::ICAL_SLUG . '&' . $query;
+	}
+
+	/**
+	 * Names the term in the plain permalink feed link of a taxonomy without a query var.
+	 *
+	 * Core puts the query var in that link even when it is turned off, such as
+	 * `/?feed=ical&amp;=alpha`. That names no term, so it would open the
+	 * calendar of the whole site.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $url      The term feed link.
+	 * @param string $feed     The feed type.
+	 * @param string $taxonomy The taxonomy name.
+	 *
+	 * @return string The link with the `taxonomy` and `term` query args, or the link as it is.
+	 */
+	public function name_term_without_query_var( string $url, string $feed, string $taxonomy ): string {
+		if ( Setup::ICAL_SLUG !== $feed ) {
+			return $url;
+		}
+
+		return str_replace( '&amp;=', '&amp;taxonomy=' . $taxonomy . '&amp;term=', $url );
 	}
 
 	/**
