@@ -2092,6 +2092,7 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::finish
 	 * @covers ::resume
 	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
 	 * @covers ::expect
 	 * @covers ::carries_on
 	 * @covers \GatherPress\Core\Event\Repeat\Field::get_value
@@ -2350,6 +2351,7 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::resume
 	 * @covers ::expect
 	 * @covers ::carry_out
+	 * @covers ::carry_out_batches
 	 *
 	 * @return void
 	 */
@@ -2762,6 +2764,8 @@ class Test_Schedule_Change extends Base {
 	 * @covers ::attempt
 	 * @covers ::batch
 	 * @covers ::unfinished
+	 * @covers ::left
+	 * @covers ::count_left
 	 *
 	 * @return void
 	 */
