@@ -1428,11 +1428,22 @@ test.describe( 'Recurring events', () => {
 
 		await expect( entry ).toHaveText( kickoff );
 
+		const editOccurrence = page.locator( '#wpadminbar' ).getByRole( 'menuitem', { name: 'Edit Occurrence' } );
+
+		await page.goto( occurrenceUrl( 0 ) );
+		await expect( editOccurrence ).toBeVisible();
+
 		await requestUtils.rest( {
 			path: `/wp/v2/gatherpress_events/${ event.eventId }`,
 			method: 'POST',
 			data: { gatherpress_repeat: { pattern: null } },
 		} );
+
+		// The organizer edits the event itself, since a change to its one occurrence would show nowhere.
+		await page.goto( occurrenceUrl( 0 ) );
+		await expect( page.locator( '#wp-admin-bar-edit' ) ).toBeVisible();
+		await expect( editOccurrence ).toHaveCount( 0 );
+
 		await visitor.reload();
 		await expect( entry ).toHaveText( event.title );
 

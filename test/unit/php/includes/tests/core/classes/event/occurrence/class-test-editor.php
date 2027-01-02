@@ -527,6 +527,37 @@ class Test_Editor extends Base {
 	}
 
 	/**
+	 * The admin bar has no link to the occurrence's editor once the event stops repeating.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::admin_bar
+	 *
+	 * @return void
+	 */
+	public function test_admin_bar_after_the_event_stops_repeating(): void {
+		require_once ABSPATH . WPINC . '/class-wp-admin-bar.php';
+
+		$series = $this->series();
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		( new Event( $series ) )->rules()->replace( array() );
+
+		$this->go_to( add_query_arg( Occurrence_Pages::QUERY_VAR, self::FIRST, get_permalink( $series ) ) );
+		Occurrence_Pages::get_instance()->resolve();
+
+		$this->assertNotNull(
+			Current_Occurrence::from_post( get_queried_object() ),
+			'The address of its one occurrence still works.'
+		);
+
+		$admin_bar = new WP_Admin_Bar();
+		Occurrence_Editor::get_instance()->admin_bar( $admin_bar );
+
+		$this->assertNull( $admin_bar->get_node( 'gatherpress-edit-occurrence' ) );
+	}
+
+	/**
 	 * Whoever can edit an event can edit, view and remove its occurrences' overrides.
 	 *
 	 * @since TBD
