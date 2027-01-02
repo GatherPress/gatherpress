@@ -38,7 +38,7 @@ The subsystem segment names a single area of the plugin. The current set:
 | `interactive_map_*` | Leaflet client-side basemap **only** (tile URL, attribution). |
 | `static_map_*` | Server-side OSM tile compositor and PNG output **only**. |
 | `static_map_prewarm_*` | Prewarm cron family (batch sizes, run/sweep actions, enqueue short-circuit). |
-| `email_*` | Mailer: consent, queuing and batching email jobs, who each batch goes to, the event update email's subject, and what happened to each job and delivery. Covers notifications an RSVP provider delivers another way too, since they go through the same jobs. |
+| `email_*` | Mailer: consent, queuing and batching email jobs, who each batch goes to, the event update email's subject, the RSVP wording in event emails, and what happened to each job and delivery. Covers notifications an RSVP provider delivers another way too, since they go through the same jobs. |
 | `site_message_*` | Messages sent from the Email page in the Events menu. |
 | `settings_*` | Admin settings UI surfaces. |
 | `network_*` | Multisite network concerns: which settings a site inherits from the network, and network activation. |

@@ -26,6 +26,7 @@ use GatherPress\Core\Rsvp\Response\Identity;
 use GatherPress\Core\Rsvp\Response\Intent;
 use GatherPress\Core\Rsvp\Response\State;
 use GatherPress\Core\Rsvp\Response\Status;
+use WP_Comment;
 use WP_Error;
 
 /**
@@ -46,9 +47,14 @@ use WP_Error;
  * be saved, or that a request cut short never reached, can be counted and
  * finished later.
  *
+ * RSVPs are read and changed in batches. Each choice notes the RSVPs a pass
+ * stepped past because they stay where they are (`skip`, by status), and those
+ * it couldn't read (`unreadable`), by comment ID, so the next run carries on
+ * past them.
+ *
  * @since TBD
  *
- * @phpstan-type Entry array{choice: string, start: string}
+ * @phpstan-type Entry array{choice: string, start: string, skip?: array<string, int[]>, unreadable?: int[]}
  */
 final class Schedule_Change {
 
@@ -93,6 +99,15 @@ final class Schedule_Change {
 	 * @var int
 	 */
 	const TIME_LIMIT = 5;
+
+	/**
+	 * How many RSVPs are read and hydrated at once.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	const BATCH_SIZE = 200;
 
 	/**
 	 * How a removed occurrence's start is saved, with its timezone, since its rule may be gone.
@@ -142,13 +157,28 @@ final class Schedule_Change {
 	const AFFECTED_STATUSES = array( Status::ATTENDING, Status::WAITING_LIST );
 
 	/**
+	 * How many RSVPs are loaded at once.
+	 *
+	 * @since TBD
+	 *
+	 * @var int
+	 */
+	protected readonly int $batch_size;
+
+	/**
 	 * Class constructor.
 	 *
 	 * @since TBD
 	 *
-	 * @param int $post_id The event post ID.
+	 * @param int $post_id    The event post ID.
+	 * @param int $batch_size Optional. How many RSVPs are loaded at once, at least one. Default `BATCH_SIZE`.
 	 */
-	public function __construct( protected readonly int $post_id ) {}
+	public function __construct(
+		protected readonly int $post_id,
+		int $batch_size = self::BATCH_SIZE
+	) {
+		$this->batch_size = max( 1, $batch_size );
+	}
 
 	/**
 	 * Run a schedule change, and carry out the choices for the occurrences it removes once it's saved.
@@ -171,12 +201,12 @@ final class Schedule_Change {
 		};
 
 		// After `Occurrence\Aliases` moves RSVPs with their occurrences at 10, so the rest are the removed ones'.
-		add_filter( 'gatherpress_event_rules_written', $record, 11, 3 );
+		add_filter( 'gatherpress_event_rules_write_result', $record, 11, 3 );
 
 		try {
 			$written = $write();
 		} finally {
-			remove_filter( 'gatherpress_event_rules_written', $record, 11 );
+			remove_filter( 'gatherpress_event_rules_write_result', $record, 11 );
 		}
 
 		// Once the schedule is saved, so an RSVP that can't move doesn't undo it.
@@ -238,22 +268,24 @@ final class Schedule_Change {
 		$changed = array();
 		$paused  = false;
 
-		try {
-			$moves = $pending ? $this->moves( $pending ) : array();
-
-			// Without a note of who to email, they stay as they are, for a retry.
-			if ( $moves && ! $this->expect( $moves ) ) {
-				$moves = array();
+		// A new pass reads every RSVP again, so it counts the unreadable ones afresh.
+		foreach ( $pending as $id => $entry ) {
+			if ( empty( $entry['skip'] ) ) {
+				unset( $pending[ $id ]['unreadable'] );
 			}
+		}
 
-			$paused = ! $this->carry_out( $moves, $seconds, $changed );
+		try {
+			$paused = $pending && ! $this->carry_out( $pending, $seconds, $changed );
 		} finally {
 			// Even when a callback throws partway, the people already moved or canceled are told.
 			if ( $pending ) {
 				wp_update_comment_count( $this->post_id );
 			}
 
-			if ( ! $paused ) {
+			if ( $paused ) {
+				$this->save_pending( $pending );
+			} else {
 				$this->tell( $changed );
 				$this->forget_finished( $pending );
 			}
@@ -271,36 +303,153 @@ final class Schedule_Change {
 	/**
 	 * Move or cancel RSVPs, as many as there is time for.
 	 *
+	 * Several occurrences can move to one, so those of everyone attending go
+	 * before those of anyone waiting.
+	 *
 	 * @since TBD
 	 *
-	 * @param array              $moves   The RSVPs, as `moves()` returns them.
-	 * @param int                $seconds How long it can take.
-	 * @param array<int, string> $changed Filled with the removed occurrence of each RSVP it changed, by comment ID.
-	 * @phpstan-param array<int, array{0: State, 1: Occurrence|null, 2: string}> $moves
+	 * @param array<int|string, array<string, mixed>> $pending The choices, by recurrence ID. Notes how far it got.
+	 * @param int                                     $seconds How long it can take.
+	 * @param array<int, string>                      $changed Filled with the removed occurrence of each RSVP it
+	 *                                                         changed, by comment ID.
+	 * @phpstan-param array<int|string, Entry> $pending
 	 *
 	 * @return bool False when it ran out of time.
 	 */
-	protected function carry_out( array $moves, int $seconds, array &$changed ): bool {
-		$end = microtime( true ) + $seconds;
+	protected function carry_out( array &$pending, int $seconds, array &$changed ): bool {
+		$end     = microtime( true ) + $seconds;
+		$targets = new Schedule_Change_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
+		$tried   = false;
 
-		foreach ( $moves as list( $state, $target, $recurrence_id ) ) {
-			// Not before one has changed, so each run gets further, and one that only fails doesn't go on forever.
-			if ( $changed && microtime( true ) >= $end ) {
+		foreach ( self::AFFECTED_STATUSES as $status ) {
+			foreach ( array_keys( $pending ) as $id ) {
+				$stop = $this->carry_out_batches(
+					(string) $id,
+					$status,
+					$pending[ $id ],
+					$targets,
+					$end,
+					$tried,
+					$changed
+				);
+
+				if ( null !== $stop ) {
+					return $stop;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Move or cancel one removed occurrence's RSVPs with a status, a batch at a time.
+	 *
+	 * @since TBD
+	 *
+	 * @param string                  $recurrence_id The occurrence's recurrence ID.
+	 * @param Status                  $status        The status.
+	 * @param array<string, mixed>    $entry         Its choice, which notes what stays.
+	 * @param Schedule_Change_Targets $targets       Finds where they can move.
+	 * @param float                   $end           When the time is up, as `microtime( true )` gives it.
+	 * @param bool                    $tried         Whether one was tried yet. Set once one is.
+	 * @param array<int, string>      $changed       Gets the removed occurrence of each RSVP it changed, by comment ID.
+	 * @phpstan-param Entry $entry
+	 *
+	 * @return bool|null Null once none is left to try, or what `carry_out()` returns when it stops here.
+	 */
+	protected function carry_out_batches(
+		string $recurrence_id,
+		Status $status,
+		array &$entry,
+		Schedule_Change_Targets $targets,
+		float $end,
+		bool &$tried,
+		array &$changed
+	): ?bool {
+		$full = true;
+
+		while ( $full ) {
+			// Not before one was tried, so each run gets further.
+			if ( $tried && microtime( true ) >= $end ) {
 				return false;
 			}
 
-			$comment_id = (int) $state->comment->comment_ID;
-			$moved_to   = $this->apply( $state, $target );
+			$comments = $this->batch( $recurrence_id, $status, $entry['skip'][ $status->value ] ?? array() );
+			$full     = count( $comments ) === $this->batch_size;
+
+			if ( ! $comments ) {
+				return null;
+			}
+
+			$moves = $this->moves( $recurrence_id, $entry, $comments, $targets );
+
+			// Without a note of who to email, they stay as they are, for a retry.
+			if ( $moves && ! $this->expect( $moves ) ) {
+				return true;
+			}
+
+			foreach ( $comments as $comment ) {
+				if ( $tried && microtime( true ) >= $end ) {
+					return false;
+				}
+
+				$tried = true;
+
+				$comment_id = (int) $comment->comment_ID;
+
+				$this->attempt( $comment_id, $moves[ $comment_id ] ?? null, $status, $entry, $changed );
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Move or cancel one RSVP of a batch, or step past it when it stays where it is.
+	 *
+	 * @since TBD
+	 *
+	 * @param int                  $comment_id The RSVP's comment ID.
+	 * @param array|null           $move       The RSVP as `moves()` returns it, or null when it can't be read.
+	 * @param Status               $status     The status the batch was read by.
+	 * @param array<string, mixed> $entry      Its occurrence's choice, which notes what stays.
+	 * @param array<int, string>   $changed    Gets the removed occurrence of an RSVP it changed, by comment ID.
+	 * @phpstan-param array{0: State, 1: Occurrence|null, 2: string}|null $move
+	 * @phpstan-param Entry $entry
+	 *
+	 * @return void
+	 */
+	protected function attempt(
+		int $comment_id,
+		?array $move,
+		Status $status,
+		array &$entry,
+		array &$changed
+	): void {
+		if ( $move ) {
+			list( $state, $target, $recurrence_id ) = $move;
+
+			$moved_to = $this->apply( $state, $target );
 
 			if ( null !== $moved_to ) {
 				// Before any callback runs, so one that throws doesn't leave its attendee untold.
 				$changed[ $comment_id ] = $recurrence_id;
 
 				$this->announce( $comment_id, $moved_to );
+
+				return;
 			}
+
+			// One that was held or trashed meanwhile has left the query, so it isn't stepped past.
+			if ( 'approved' !== wp_get_comment_status( $comment_id ) ) {
+				return;
+			}
+		} else {
+			$entry['unreadable'][] = $comment_id;
 		}
 
-		return true;
+		$entry['skip'][ $status->value ][] = $comment_id;
 	}
 
 	/**
@@ -520,7 +669,14 @@ final class Schedule_Change {
 	 * @return bool False when the RSVPs can't be read or the choices can't be saved.
 	 */
 	protected function record( array $previous, array $choices ): bool {
-		$pending = $this->pending();
+		// The schedule changes where RSVPs can go, so every one is tried again.
+		$pending = array_map(
+			static fn( array $entry ): array => array(
+				'choice' => $entry['choice'],
+				'start'  => $entry['start'],
+			),
+			$this->pending()
+		);
 		$applies = ( $choices || $pending ) && Occurrence_Link::get_instance()->applies_to( $this->post_id );
 		$counts  = $applies ? $this->counts() : array();
 
@@ -630,20 +786,30 @@ final class Schedule_Change {
 		$left = $pending ? $this->left( $pending ) : null;
 
 		// Without a count, or any to count, none is known to be finished.
-		if ( null !== $left ) {
-			$this->save_pending( array_intersect_key( $pending, $left ) );
+		if ( null === $left ) {
+			return;
 		}
+
+		$unfinished = array_intersect_key( $pending, $left );
+
+		// The next run starts from the top, to try again what stayed.
+		foreach ( array_keys( $unfinished ) as $id ) {
+			unset( $unfinished[ $id ]['skip'] );
+		}
+
+		$this->save_pending( $unfinished );
 	}
 
 	/**
 	 * How many RSVPs each occurrence has left to change.
 	 *
-	 * Without those that can't be read as anyone's, such as from a deleted
-	 * account. They stay as they are, and trying again wouldn't change that.
+	 * Without those the last pass couldn't read as anyone's, such as from a
+	 * deleted account, that are still left. They stay as they are, and trying
+	 * again wouldn't change that. Nothing is loaded to count them.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<int|string, array<string, string>> $pending The choices, by recurrence ID.
+	 * @param array<int|string, array<string, mixed>> $pending The choices, by recurrence ID.
 	 * @phpstan-param array<int|string, Entry> $pending
 	 *
 	 * @return array<int|string, int>|null The counts by recurrence ID, for occurrences that have any left, or null when
@@ -659,27 +825,63 @@ final class Schedule_Change {
 		$left = array_intersect_key( $counts, $pending );
 
 		foreach ( $left as $id => $count ) {
-			$comments = $this->comments( (string) $id );
-
-			// They were just counted, so having none means that they couldn't be read.
-			$left[ $id ] = $comments ? count( Storage::hydrate_many( $comments ) ) : $count;
+			$unreadable  = $this->count_left( (string) $id, $pending[ $id ]['unreadable'] ?? array() );
+			$left[ $id ] = max( 0, $count - $unreadable );
 		}
 
 		return array_filter( $left );
 	}
 
 	/**
-	 * The approved RSVPs to an occurrence that hold a place, as comments.
+	 * How many of some RSVPs to an occurrence are still approved and hold a place.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param int[]  $comment_ids   The RSVPs' comment IDs.
 	 *
-	 * @return array<int, mixed> The comments.
+	 * @return int The number of RSVPs.
 	 */
-	protected function comments( string $recurrence_id ): array {
+	protected function count_left( string $recurrence_id, array $comment_ids ): int {
+		if ( ! $comment_ids ) {
+			return 0;
+		}
+
+		return (int) Query::get_instance()->get_rsvps(
+			array(
+				'count'       => true,
+				'comment__in' => $comment_ids,
+			) + $this->query_args( $recurrence_id, ...self::AFFECTED_STATUSES )
+		);
+	}
+
+	/**
+	 * The next approved RSVPs to an occurrence with a status, in the order they were made.
+	 *
+	 * @since TBD
+	 *
+	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param Status $status        The status.
+	 * @param int[]  $stay          The comment IDs of those to leave out, as they stay where they are.
+	 *
+	 * @return WP_Comment[] Up to a batch of comments.
+	 */
+	protected function batch( string $recurrence_id, Status $status, array $stay ): array {
 		// Not through `Storage`, which reads no RSVPs for an occurrence the event no longer has.
-		return (array) Query::get_instance()->get_rsvps( $this->query_args( $recurrence_id ) );
+		$comments = (array) Query::get_instance()->get_rsvps(
+			array(
+				'number'          => $this->batch_size,
+				'comment__not_in' => $stay,
+				'orderby'         => array(
+					'comment_date' => 'ASC',
+					'comment_ID'   => 'ASC',
+				),
+			) + $this->query_args( $recurrence_id, $status )
+		);
+
+		return array_values(
+			array_filter( $comments, static fn( mixed $comment ): bool => $comment instanceof WP_Comment )
+		);
 	}
 
 	/**
@@ -700,37 +902,42 @@ final class Schedule_Change {
 	}
 
 	/**
-	 * The RSVPs to change, each with the occurrence it moves to, in the order they get the free spots.
+	 * A batch of RSVPs to change, each with the occurrence it moves to.
 	 *
 	 * @since TBD
 	 *
-	 * @param array<int|string, array<string, string>> $pending The choices, by recurrence ID.
-	 * @phpstan-param array<int|string, Entry> $pending
+	 * @param string                  $recurrence_id Their removed occurrence's recurrence ID.
+	 * @param array<string, mixed>    $entry         Its choice.
+	 * @param WP_Comment[]            $comments      The RSVPs.
+	 * @param Schedule_Change_Targets $targets       Finds where they can move.
+	 * @phpstan-param Entry $entry
 	 *
 	 * @return array<int, array{0: State, 1: Occurrence|null, 2: string}> Each RSVP, the occurrence it moves to or null
-	 *                                                                    to cancel it, and its removed occurrence's ID.
+	 *                                                                    to cancel it, and its removed occurrence's ID,
+	 *                                                                    by comment ID. Without those that can't be
+	 *                                                                    read.
 	 */
-	protected function moves( array $pending ): array {
-		$targets = new Schedule_Change_Targets( $this->post_id, ( new Event( $this->post_id ) )->rules()->all() );
-		$moves   = array();
+	protected function moves(
+		string $recurrence_id,
+		array $entry,
+		array $comments,
+		Schedule_Change_Targets $targets
+	): array {
+		$states = Storage::hydrate_many( $comments );
 
-		foreach ( $pending as $id => $entry ) {
-			$id      = (string) $id;
-			$all_day = 8 === strlen( $id );
-			$start   = new DateTimeImmutable( $entry['start'] );
-			$removed = new Occurrence( $this->post_id, $id, $start, $start, $all_day );
-			$states  = $this->affected( $id );
-			$target  = $states ? $targets->find( Schedule_Change_Choice::from( $entry['choice'] ), $removed ) : null;
-
-			foreach ( $states as $state ) {
-				$moves[] = array( $state, $target, $id );
-			}
+		if ( ! $states ) {
+			return array();
 		}
 
-		// Several occurrences can move to one, so everyone attending goes before anyone waiting. The sort is stable.
-		usort( $moves, static fn( array $a, array $b ): int => $a[0]->is_waiting_list() <=> $b[0]->is_waiting_list() );
+		$start   = new DateTimeImmutable( $entry['start'] );
+		$all_day = 8 === strlen( $recurrence_id );
+		$removed = new Occurrence( $this->post_id, $recurrence_id, $start, $start, $all_day );
+		$target  = $targets->find( Schedule_Change_Choice::from( $entry['choice'] ), $removed );
 
-		return $moves;
+		return array_map(
+			static fn( State $state ): array => array( $state, $target, $recurrence_id ),
+			$states
+		);
 	}
 
 	/**
@@ -767,43 +974,16 @@ final class Schedule_Change {
 	}
 
 	/**
-	 * The RSVPs to an occurrence that hold a place, attendees first, each in the order they were made.
+	 * The query for an occurrence's approved RSVPs with any of some statuses.
 	 *
 	 * @since TBD
 	 *
 	 * @param string $recurrence_id The occurrence's recurrence ID.
-	 *
-	 * @return State[] The RSVPs.
-	 */
-	protected function affected( string $recurrence_id ): array {
-		$states = array_values( Storage::hydrate_many( $this->comments( $recurrence_id ) ) );
-
-		usort(
-			$states,
-			static fn( State $a, State $b ): int => array(
-				(int) $a->is_waiting_list(),
-				$a->data->timestamp,
-				(int) $a->comment->comment_ID,
-			) <=> array(
-				(int) $b->is_waiting_list(),
-				$b->data->timestamp,
-				(int) $b->comment->comment_ID,
-			)
-		);
-
-		return $states;
-	}
-
-	/**
-	 * The query for an occurrence's approved RSVPs that hold a place.
-	 *
-	 * @since TBD
-	 *
-	 * @param string $recurrence_id The occurrence's recurrence ID.
+	 * @param Status ...$statuses   The statuses.
 	 *
 	 * @return array<string, mixed> The query arguments.
 	 */
-	protected function query_args( string $recurrence_id ): array {
+	protected function query_args( string $recurrence_id, Status ...$statuses ): array {
 		return array(
 			'post_id'                  => $this->post_id,
 			'status'                   => 'approve',
@@ -813,7 +993,7 @@ final class Schedule_Change {
 				array(
 					'taxonomy' => Status::TAXONOMY,
 					'field'    => 'slug',
-					'terms'    => array_column( self::AFFECTED_STATUSES, 'value' ),
+					'terms'    => array_map( static fn( Status $status ): string => $status->value, $statuses ),
 				),
 			),
 		);

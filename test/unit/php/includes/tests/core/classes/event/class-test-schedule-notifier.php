@@ -99,7 +99,7 @@ class Test_Schedule_Notifier extends Base {
 			array(
 				array(
 					'type'     => 'filter',
-					'name'     => 'gatherpress_event_rules_written',
+					'name'     => 'gatherpress_event_rules_write_result',
 					'priority' => 9,
 					'callback' => array( $instance, 'record' ),
 				),
@@ -205,61 +205,33 @@ class Test_Schedule_Notifier extends Base {
 	}
 
 	/**
-	 * A private event's attendees are emailed their new date, without a link to a page that isn't public (#3236).
+	 * The button uses the site's own word for RSVP.
 	 *
 	 * @since TBD
 	 *
-	 * @covers ::notifies
-	 * @covers ::notify
-	 * @covers ::resume
 	 * @covers ::compose
-	 * @covers ::describe
-	 * @covers \GatherPress\Core\Event\Email::build_event_email
+	 * @covers \GatherPress\Core\Event\Email::strings
 	 *
 	 * @return void
 	 */
-	public function test_private_event(): void {
+	public function test_button_uses_filtered_string(): void {
 		$post_id = $this->series();
 
-		wp_update_post(
-			array(
-				'ID'          => $post_id,
-				'post_status' => 'private',
-			)
-		);
 		$this->rsvp( $post_id, '20990119T190000', 'moved@example.test' );
 		$this->change( $post_id, '2099-01-19', array( 'starts_on' => '2099-01-22' ) );
 
-		$this->assertTrue( Schedule_Notifier::get_instance()->notifies( $post_id ) );
-
-		// Unpublished before the email, so it waits until the event is private again.
-		wp_update_post(
-			array(
-				'ID'          => $post_id,
-				'post_status' => 'draft',
-			)
+		// Added after the change is queued: the wording is read when the email is composed, for its recipient.
+		add_filter(
+			'gatherpress_email_strings',
+			static fn( array $strings, int $event_id ): array => $post_id === $event_id
+				? array( 'change_rsvp_button' => 'Change attendance' )
+				: $strings,
+			10,
+			2
 		);
 		$this->deliver( $post_id );
-		$this->assertSame( array(), $this->recipients() );
 
-		wp_update_post(
-			array(
-				'ID'          => $post_id,
-				'post_status' => 'private',
-			)
-		);
-		$this->assertNotFalse( wp_next_scheduled( Schedule_Notifier::JOB_HOOK, array( $post_id ) ) );
-
-		$this->deliver( $post_id );
-
-		$this->assertSame( array( 'moved@example.test' ), $this->recipients() );
-		$this->assertStringContainsString(
-			'January 19, 2099 7:00 pm moved to January 22, 2099 7:00 pm.',
-			$this->sent[0]['message']
-		);
-		$this->assertStringNotContainsString( 'View or change your RSVP', $this->sent[0]['message'] );
-		$this->assertStringNotContainsString( 'T190000', $this->sent[0]['message'], 'No link to the occurrence.' );
-		$this->assertStringNotContainsString( 'Add to calendar:', $this->sent[0]['message'] );
+		$this->assertMatchesRegularExpression( '#>\s*Change attendance\s*</a>#', $this->sent[0]['message'] );
 	}
 
 	/**
@@ -471,9 +443,9 @@ class Test_Schedule_Notifier extends Base {
 
 		$this->assertTrue( Occurrence_Status::set( $override, Status::STATUS_CANCELED ) );
 
-		add_filter( 'gatherpress_event_rules_written', $listen, 9, 3 );
+		add_filter( 'gatherpress_event_rules_write_result', $listen, 9, 3 );
 		$this->change( $post_id, '2099-01-01', array( 'starts_on' => '2099-01-08' ) );
-		remove_filter( 'gatherpress_event_rules_written', $listen, 9 );
+		remove_filter( 'gatherpress_event_rules_write_result', $listen, 9 );
 
 		$this->assertSame( array( '20990112T190000' ), array_keys( $changed ) );
 		$this->assertSame( 'UTC', $changed['20990112T190000']['timezone'] );

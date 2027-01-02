@@ -613,7 +613,7 @@ class Test_Index extends Base {
 	}
 
 	/**
-	 * The daily run adds a published series' occurrences after its last row, and leaves drafts alone.
+	 * The daily run adds a published series' occurrences after its last row, and leaves drafts and the trash alone.
 	 *
 	 * @since TBD
 	 *
@@ -627,21 +627,25 @@ class Test_Index extends Base {
 	public function test_extend(): void {
 		global $wpdb;
 
-		$index  = Occurrence_Index::get_instance();
-		$series = $this->event( 'publish' );
-		$draft  = $this->event();
-		$start  = $this->soon( -14 );
-		$weekly = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
+		$index   = Occurrence_Index::get_instance();
+		$series  = $this->event( 'publish' );
+		$draft   = $this->event();
+		$trashed = $this->event( 'trash' );
+		$start   = $this->soon( -14 );
+		$weekly  = array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) );
 
 		( new Event( $series ) )->rules()->replace( $weekly );
 		( new Event( $draft ) )->rules()->replace( $weekly );
+		( new Event( $trashed ) )->rules()->replace( $weekly );
 
 		$full = $this->keys( $series );
 
 		// As if the horizon was a month when they were indexed, and a past row was marked.
 		$this->delete_from( $series, $this->soon( 30 ) );
 		$this->delete_from( $draft, $this->soon( 30 ) );
-		$draft_keys = $this->keys( $draft );
+		$this->delete_from( $trashed, $this->soon( 30 ) );
+		$draft_keys   = $this->keys( $draft );
+		$trashed_keys = $this->keys( $trashed );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->update(
 			Occurrence_Index::table(),
@@ -663,6 +667,7 @@ class Test_Index extends Base {
 		);
 		$this->assertSame( 'Marked', $this->rows( $series )[0]['timezone'], 'Earlier rows are left as they were.' );
 		$this->assertSame( $draft_keys, $this->keys( $draft ), 'A draft is skipped.' );
+		$this->assertSame( $trashed_keys, $this->keys( $trashed ), 'A trashed event is skipped.' );
 
 		$month = static fn(): int => 1;
 
@@ -683,6 +688,51 @@ class Test_Index extends Base {
 		$index->extend();
 
 		$this->assertSame( array(), $this->rows( $series ), 'Nothing is written before the index exists.' );
+	}
+
+	/**
+	 * A scheduled event's rows move forward with the horizon, since calendars can show it (#3202).
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::extend
+	 * @covers ::repeating
+	 * @covers ::extend_rows
+	 * @covers \GatherPress\Core\Event\Occurrence\Index_Rows::last_start
+	 * @covers ::rows_end
+	 *
+	 * @return void
+	 */
+	public function test_extend_scheduled_event(): void {
+		$post_id = $this->event();
+		$start   = $this->soon( 1 );
+
+		( new Event( $post_id ) )->rules()->replace(
+			array( $this->row( array( 'starts_on' => $start->format( 'Y-m-d' ) ) ) )
+		);
+
+		$date = gmdate( 'Y-m-d H:i:s', time() + 120 * DAY_IN_SECONDS );
+
+		wp_update_post(
+			array(
+				'ID'            => $post_id,
+				'post_status'   => 'future',
+				'post_date'     => $date,
+				'post_date_gmt' => $date,
+				'edit_date'     => true,
+			)
+		);
+
+		$full = $this->keys( $post_id );
+
+		// As if the horizon was a month when it was indexed.
+		$this->delete_from( $post_id, $this->soon( 30 ) );
+		$this->assertGreaterThan( count( $this->keys( $post_id ) ), count( $full ), 'Later occurrences are missing.' );
+
+		Occurrence_Index::get_instance()->extend();
+
+		$this->assertSame( 'future', get_post_status( $post_id ) );
+		$this->assertSame( $full, $this->keys( $post_id ), 'Every occurrence up to the horizon is back.' );
 	}
 
 	/**
@@ -708,8 +758,10 @@ class Test_Index extends Base {
 			wp_next_scheduled( Occurrence_Index::CRON_ACTION, array( $last ) ),
 			'A full daily batch schedules the next, after its last event.'
 		);
-		$this->assertSame( $last, get_option( Occurrence_Index::EXTEND_OPTION )['after'], 'Noting where it starts.' );
-		$this->assertEqualsWithDelta( time(), get_option( Occurrence_Index::EXTEND_OPTION )['since'], 5, 'And when.' );
+		$note = get_option( 'gatherpress_occurrence_index_extend_state' );
+
+		$this->assertSame( $last, $note['after'], 'Noting where it starts.' );
+		$this->assertEqualsWithDelta( time(), $note['since'], 5, 'And when.' );
 
 		$index->delete( end( $post_ids ) );
 		$index->extend( $last );
@@ -728,7 +780,7 @@ class Test_Index extends Base {
 
 		$this->assertSame(
 			(string) $last,
-			get_option( Occurrence_Index::BUILD_OPTION ),
+			get_option( 'gatherpress_occurrence_index_build_cursor' ),
 			'A full batch moves the cursor.'
 		);
 		$this->assertIsInt( wp_next_scheduled( Occurrence_Index::BUILD_ACTION ), 'And schedules the next batch.' );

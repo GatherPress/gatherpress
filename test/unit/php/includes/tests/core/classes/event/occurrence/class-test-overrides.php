@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Rest_Controller as Occurrence_Rest_Controller;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Rest_Api;
@@ -220,7 +221,7 @@ class Test_Overrides extends Base {
 			array( 'filter', 'the_posts', 10, 'prime' ),
 			array( 'action', 'before_delete_post', 10, 'delete_for_series' ),
 			array( 'action', 'after_delete_post', 10, 'touch_series' ),
-			array( 'filter', 'gatherpress_event_occurrences_carried', 10, 'carry' ),
+			array( 'filter', 'gatherpress_event_occurrences_carry_result', 10, 'carry' ),
 			array( 'filter', 'the_title', PHP_INT_MAX, 'title' ),
 			array( 'filter', 'single_post_title', 9, 'single_title' ),
 			array( 'filter', 'content_pagination', 10, 'content' ),
@@ -231,18 +232,25 @@ class Test_Overrides extends Base {
 			array( 'filter', 'get_post_metadata', 10, 'meta' ),
 		);
 
-		$this->assert_hooks(
-			array_map(
-				static fn( array $hook ): array => array(
-					'type'     => $hook[0],
-					'name'     => $hook[1],
-					'priority' => $hook[2],
-					'callback' => array( $instance, $hook[3] ),
-				),
-				$hooks
+		$hooks = array_map(
+			static fn( array $hook ): array => array(
+				'type'     => $hook[0],
+				'name'     => $hook[1],
+				'priority' => $hook[2],
+				'callback' => array( $instance, $hook[3] ),
 			),
-			$instance
+			$hooks
 		);
+
+		// Answered by the REST controller, not by this class.
+		$hooks[] = array(
+			'type'     => 'filter',
+			'name'     => 'map_meta_cap',
+			'priority' => 10,
+			'callback' => array( Occurrence_Rest_Controller::class, 'map_type_caps' ),
+		);
+
+		$this->assert_hooks( $hooks, $instance );
 	}
 
 	/**
@@ -3035,7 +3043,7 @@ class Test_Overrides extends Base {
 		$fail     = static fn(): bool => false;
 
 		// A listener after the overrides' that can't follow, so the write is rolled back.
-		add_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		add_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 		$refused = ( new Event( $series ) )->rules()->change_from(
 			'2099-01-12',
 			array(
@@ -3048,7 +3056,7 @@ class Test_Overrides extends Base {
 				),
 			)
 		);
-		remove_filter( 'gatherpress_event_occurrences_carried', $fail, 20 );
+		remove_filter( 'gatherpress_event_occurrences_carry_result', $fail, 20 );
 
 		$this->assertInstanceOf( WP_Error::class, $refused );
 		$this->assertSame( 'gatherpress_rules_not_carried', $refused->get_error_code() );

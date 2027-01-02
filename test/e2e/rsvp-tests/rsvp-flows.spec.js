@@ -7,7 +7,7 @@ const { createEvent, getRsvpEventContent, startEventFromPattern } = require( '..
 const { draftDuring, hideNameDuring, moderateDuringPromotion } = require( '../helpers/rsvp-lock' );
 const { scheduleDay, seedEvent: seedRepeatingEvent } = require( '../helpers/repeating-event' );
 const { attend, attendees, closeModal, rsvpBlock, status } = require( '../helpers/rsvp-page' );
-const { openSchedule, repeatEveryFourWeeks, save } = require( '../helpers/schedule-editor' );
+const { openOccurrence, openSchedule, publish, repeatEveryFourWeeks, save } = require( '../helpers/schedule-editor' );
 
 /**
  * RSVPs to an event, as members, visitors and organizers make and see them.
@@ -905,6 +905,49 @@ test.describe( 'RSVP flows', () => {
 			await expect( row ).toHaveCount( 1 );
 			await expect( row ).toContainText( scheduleDay( 7 ).label );
 			await expect( row ).toContainText( 'Pending' );
+		} );
+	} );
+
+	test( 'a visitor can not confirm an RSVP for a date the organizer canceled', async ( { browser, page } ) => {
+		const { eventId, title: seededTitle } = await seedRepeatingEvent( requestUtils, 'RSVP flows', [], { content } );
+
+		title = seededTitle;
+		eventIds.push( eventId );
+
+		const { link } = await requestUtils.rest( { path: `/wp/v2/gatherpress_events/${ eventId }` } );
+		const visitor = await openAs( browser, eventId );
+		const email = `kit-${ Date.now() }@example.test`;
+		const label = `${ scheduleDay( 7 ).label } 7:00 pm`;
+		const canceled = `${ label } has been canceled, so your RSVP wasn't confirmed.`;
+		let confirmUrl;
+
+		await test.step( 'RSVP to the second occurrence, and open the link in the email', async () => {
+			await visitor.goto( `${ link }${ scheduleDay( 7 ).iso.replaceAll( '-', '' ) }T190000/` );
+			await sendForm( visitor, 'Kit', email );
+			confirmUrl = await readConfirmUrl( email );
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toBeVisible();
+		} );
+
+		await test.step( 'cancel that occurrence', async () => {
+			await openOccurrence( page, eventId, label );
+			await page.getByRole( 'combobox', { name: 'Occurrence status' } ).selectOption( 'Canceled' );
+			await publish( page );
+		} );
+
+		await test.step( 'press the button, and open the link again', async () => {
+			await visitor.getByRole( 'button', { name: 'Confirm RSVP' } ).click();
+			await expect( visitor.getByText( canceled ) ).toBeVisible();
+
+			await visitor.goto( confirmUrl );
+			await expect( visitor.getByText( canceled ) ).toBeVisible();
+			await expect( visitor.getByRole( 'button', { name: 'Confirm RSVP' } ) ).toHaveCount( 0 );
+		} );
+
+		await test.step( 'see the canceled occurrence, without the RSVP', async () => {
+			await visitor.getByRole( 'link', { name: 'View event' } ).click();
+			await expect( rsvpBlock( visitor ).getByRole( 'button', { name: 'Canceled' } ) ).toBeVisible();
+			await expect( attendees( visitor ) ).toContainText( 'Attending (0)' );
 		} );
 	} );
 

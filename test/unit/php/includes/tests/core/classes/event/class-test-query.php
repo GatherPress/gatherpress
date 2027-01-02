@@ -15,6 +15,7 @@ use GatherPress\Core\Event\Date_Query;
 use GatherPress\Core\Event\Occurrence\Current as Current_Occurrence;
 use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
+use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
 use GatherPress\Core\Event\Occurrence\Query as Occurrence_Query;
 use GatherPress\Core\Event\Occurrence\Row as Occurrence_Row;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
@@ -3367,6 +3368,69 @@ class Test_Query extends Base {
 		);
 	}
 
+	/**
+	 * A repeating event is never its own previous or next event, on the page of any of its occurrences.
+	 *
+	 * The events table holds an event's first date, so comparing it with a later
+	 * occurrence would make the event come before itself.
+	 *
+	 * @since TBD
+	 *
+	 * @covers ::get_adjacent_post_where
+	 * @covers ::follows_event_datetime
+	 * @covers ::get_adjacent_post_join
+	 * @covers ::get_adjacent_post_sort
+	 *
+	 * @return void
+	 */
+	public function test_adjacent_events_of_an_occurrence(): void {
+		$series = $this->make_dated_event( '2030-01-07 19:00:00', '2020-02-02 00:00:00' );
+
+		( new Event( $series ) )->rules()->replace(
+			array(
+				array(
+					'starts_on' => '2030-01-07',
+					'rrule'     => 'FREQ=WEEKLY;BYDAY=MO',
+					'times'     => array( '19:00' ),
+					'timezone'  => 'UTC',
+					'duration'  => 60,
+				),
+			)
+		);
+
+		$visit = function ( string $key ) use ( $series ): void {
+			$this->go_to( add_query_arg( Occurrence_Pages::QUERY_VAR, $key, get_permalink( $series ) ) );
+			// Runs on `template_redirect`, which `go_to()` doesn't fire.
+			Occurrence_Pages::get_instance()->resolve();
+
+			$this->assertSame(
+				$key,
+				Current_Occurrence::get_instance()->get( $series )['recurrence_id'] ?? '',
+				'The page shows the occurrence.'
+			);
+		};
+		$keys  = array( '20300107T190000', '20300114T190000' );
+
+		foreach ( $keys as $key ) {
+			$visit( $key );
+
+			$this->assertSame( '', get_previous_post(), "Nothing comes before the only event, at {$key}." );
+			$this->assertSame( '', get_next_post(), "Nothing comes after the only event, at {$key}." );
+		}
+
+		$before  = $this->make_dated_event( '2030-01-05 18:00:00', '2020-03-03 00:00:00' );
+		$between = $this->make_dated_event( '2030-01-09 18:00:00', '2020-01-01 00:00:00' );
+
+		foreach ( $keys as $key ) {
+			$visit( $key );
+
+			$this->assertSame( $before, get_previous_post()->ID, "The event that started before this one, at {$key}." );
+			$this->assertSame( $between, get_next_post()->ID, "The event that started after this one, at {$key}." );
+		}
+
+		$this->go_to( get_permalink( $between ) );
+		$this->assertSame( $series, get_previous_post()->ID, 'And back from the one-off event.' );
+	}
 
 	/**
 	 * A post without an event start keeps core's navigation, in all three clauses.
