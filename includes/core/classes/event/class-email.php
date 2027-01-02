@@ -748,6 +748,9 @@ final class Email {
 	 * Runs while the recipient's context is active so the default subject and
 	 * the template are translated in the recipient's locale and timezone.
 	 *
+	 * The email about a private event has no RSVP button, date links or calendar
+	 * links, whatever the caller asks for, since not everyone it reaches can open it.
+	 *
 	 * @since 0.37.0
 	 * @since TBD    Renders the occurrence a section names.
 	 *

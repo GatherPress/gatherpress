@@ -28,7 +28,7 @@ use WP_Post;
  * Compares the logistics of a published or private event before and after a save.
  *
  * When the date, the time, the time zone, the venue, or the status changes
- * on a published event that has not started, or a repeating event whose last
+ * on such an event that has not started, or a repeating event whose last
  * occurrence has not ended, the change is stored on the event as a `Stored_Change`.
  * The editor reads it from the save response and offers to tell the
  * attendees. Until the message is sent, the stored change keeps the values
