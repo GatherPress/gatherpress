@@ -35,7 +35,7 @@
 - [`gatherpress_event_logistics_change_recipients`](gatherpress_event_logistics_change_recipients.md) Filters who gets the message about a change to an event.
 - [`gatherpress_event_logistics_change_send`](gatherpress_event_logistics_change_send.md) Filters whether the message about a change goes out without the organizer.
 - [`gatherpress_event_logistics_change_show_notice`](gatherpress_event_logistics_change_show_notice.md) Filters whether the editor offers to tell attendees about a change.
-- [`gatherpress_event_logistics_changed`](gatherpress_event_logistics_changed.md) Fires after a save changes the date, venue, or status of a published event.
+- [`gatherpress_event_logistics_changed`](gatherpress_event_logistics_changed.md) Fires after a save changes the date, venue, or status of a published or private event.
 
 ## class-check-in-registry.php
 

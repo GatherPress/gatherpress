@@ -29,7 +29,7 @@ add_filter(
 
 ## Files
 
-- [includes/core/classes/event/class-event.php:1425](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1425)
+- [includes/core/classes/event/class-event.php:1437](https://github.com/GatherPress/gatherpress/blob/develop/includes/core/classes/event/class-event.php#L1437)
 ```php
 apply_filters( 'gatherpress_force_online_event_link', false )
 ```
