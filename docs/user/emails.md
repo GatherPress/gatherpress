@@ -42,7 +42,7 @@ It covers different needs:
     * When you change the schedule of a published or private recurring event and someone's date moves or is removed, they get an email with their old and new date, or that their date was removed. [Moving one occurrence](./recurring-events.md#move-one-occurrence) emails its attendees in the same way.
     * If a later change brings a removed date back, the people who were told it was removed get an email that it's back on and their RSVP still stands. Nobody is told about an RSVP that was moved or canceled meanwhile, or that they changed themselves.
     * It goes to people who are attending or on the waiting list, even if they turned event updates off, because it is about their own RSVP. Someone with several affected dates gets one email that lists them all.
-    * The email about a private event has no links to the event or to add it to a calendar, because not everyone who gets it can open a private event.
+    * The email about a private event has no links to the event or to add it to a calendar, because not everyone who gets it can open a private event. When a date moved or is back on, it points people to the organizer instead of asking them to change their RSVP.
     * It is sent about five minutes after your last change to the schedule, so a quick correction doesn't send a second email. If the dates are back where they were by then, or come back before the email goes out, nothing is sent.
     * Before you save, the schedule preview says if people will be emailed.
     * It is on by default, and can be turned off under **Settings → RSVP → Notifications**.

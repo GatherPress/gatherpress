@@ -183,7 +183,7 @@ test.describe( 'Schedule change emails', () => {
 				[
 					event.people.Jan.email,
 					`New date for your RSVP to Private: ${ event.title }`,
-					[ `${ label( 9 ) } moved to ${ label( 10 ) }.` ],
+					[ `${ label( 9 ) } moved to ${ label( 10 ) }.`, 'ask the organizer.' ],
 				],
 			] ),
 		);
