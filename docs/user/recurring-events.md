@@ -121,7 +121,7 @@ An occurrence has the event's status until you give it its own, such as **Cancel
 
 Each status works as it does for an event that doesn't repeat. The occurrence keeps its page and stays in event lists, the Occurrence Selector and the calendar. The date of a canceled or postponed one is struck through.
 
-A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. The event's own link passes it and shows the next one that goes ahead.
+A **Canceled** occurrence also takes no new RSVPs, and no reminder goes out for it. Someone who hasn't confirmed their RSVP yet and opens the link in their confirmation email is told that it's canceled. The event's own link passes it and shows the next one that goes ahead.
 
 Use **Postponed** when you don't have a new date yet. Once you do, [move the occurrence](#move-one-occurrence) to it, and set its status to **Rescheduled** or back to **Same as the event**.
 
