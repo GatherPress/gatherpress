@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: People who can publish a custom event post type can publish changes to one of its dates, without needing to publish posts.

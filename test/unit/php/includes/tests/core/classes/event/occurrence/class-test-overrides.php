@@ -19,6 +19,7 @@ use GatherPress\Core\Event\Occurrence\Editor as Occurrence_Editor;
 use GatherPress\Core\Event\Occurrence\Move as Occurrence_Move;
 use GatherPress\Core\Event\Occurrence\Overrides as Occurrence_Overrides;
 use GatherPress\Core\Event\Occurrence\Pages as Occurrence_Pages;
+use GatherPress\Core\Event\Occurrence\Rest_Controller as Occurrence_Rest_Controller;
 use GatherPress\Core\Event\Occurrence\Rest_Fields as Occurrence_Rest_Fields;
 use GatherPress\Core\Event\Occurrence\Status as Occurrence_Status;
 use GatherPress\Core\Event\Rest_Api;
@@ -231,18 +232,25 @@ class Test_Overrides extends Base {
 			array( 'filter', 'get_post_metadata', 10, 'meta' ),
 		);
 
-		$this->assert_hooks(
-			array_map(
-				static fn( array $hook ): array => array(
-					'type'     => $hook[0],
-					'name'     => $hook[1],
-					'priority' => $hook[2],
-					'callback' => array( $instance, $hook[3] ),
-				),
-				$hooks
+		$hooks = array_map(
+			static fn( array $hook ): array => array(
+				'type'     => $hook[0],
+				'name'     => $hook[1],
+				'priority' => $hook[2],
+				'callback' => array( $instance, $hook[3] ),
 			),
-			$instance
+			$hooks
 		);
+
+		// Answered by the REST controller, not by this class.
+		$hooks[] = array(
+			'type'     => 'filter',
+			'name'     => 'map_meta_cap',
+			'priority' => 10,
+			'callback' => array( Occurrence_Rest_Controller::class, 'map_type_caps' ),
+		);
+
+		$this->assert_hooks( $hooks, $instance );
 	}
 
 	/**
