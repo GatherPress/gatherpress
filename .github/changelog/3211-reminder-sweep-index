@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recurring events: The hourly reminder check reads only the repeating events with a date coming up, so it no longer slows down with every repeating event a site has ever published.

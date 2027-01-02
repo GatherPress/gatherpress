@@ -15,6 +15,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use GatherPress\Core\Event;
 use GatherPress\Core\Event\Occurrence;
+use GatherPress\Core\Event\Occurrence\Index as Occurrence_Index;
+use GatherPress\Core\Event\Occurrence\Index_Retries;
 use GatherPress\Core\Event\Repeat\Rules;
 use GatherPress\Core\Rsvp;
 use GatherPress\Core\Rsvp\Occurrence_Link;
@@ -272,6 +274,11 @@ final class Reminder {
 	/**
 	 * Queue the reminders of repeating events' occurrences starting within a window.
 	 *
+	 * Reads only the events with an occurrence in the window where the
+	 * occurrence index can tell which those are, and every repeating event
+	 * where it can't. Either way, the occurrences themselves come from each
+	 * event's rules.
+	 *
 	 * @since TBD
 	 *
 	 * @param int $now    The current time.
@@ -283,14 +290,21 @@ final class Reminder {
 		$utc  = new DateTimeZone( 'UTC' );
 		$from = ( new DateTimeImmutable( '@' . $now ) )->setTimezone( $utc );
 		$to   = $from->modify( sprintf( '+%d seconds', $window ) );
+		$due  = $this->indexed_in( $from, $to );
 		$page = 1;
 
+		// WP_Query ignores an empty `post__in`, which would read every event.
+		if ( array() === $due ) {
+			return;
+		}
+
 		do {
-			$query    = new WP_Query(
+			$query = new WP_Query(
 				array(
 					'post_type'                 => get_post_types_by_support( Event::SUPPORT ),
 					'post_status'               => 'publish',
 					'fields'                    => 'ids',
+					'post__in'                  => $due ?? array(),
 					'no_found_rows'             => true,
 					'posts_per_page'            => self::BATCH_SIZE,
 					'paged'                     => $page,
@@ -310,6 +324,9 @@ final class Reminder {
 			$post_ids = wp_parse_id_list( $query->posts );
 			$is_full  = self::BATCH_SIZE === count( $post_ids );
 
+			// The query reads only IDs, and each event's post and meta are needed below.
+			_prime_post_caches( $post_ids, false );
+
 			foreach ( array_filter( $post_ids, array( Occurrence_Link::get_instance(), 'applies_to' ) ) as $post_id ) {
 				foreach ( ( new Event( $post_id ) )->occurrences()->starting_in( $from, $to ) as $occurrence ) {
 					$this->queue_occurrence_reminder( $post_id, $occurrence );
@@ -318,6 +335,48 @@ final class Reminder {
 
 			++$page;
 		} while ( $is_full );
+	}
+
+	/**
+	 * The events that can have an occurrence starting in a range, from the occurrence index.
+	 *
+	 * Includes the events whose last write to the index failed, since their
+	 * rows can be missing, and events that don't repeat.
+	 *
+	 * @since TBD
+	 *
+	 * @param DateTimeImmutable $from Start of the range, in UTC.
+	 * @param DateTimeImmutable $to   End of the range, exclusive, in UTC.
+	 *
+	 * @return int[]|null The events' post IDs, or null if the index can't tell: it isn't ready, doesn't reach the end
+	 *                    of the range, or couldn't be read.
+	 */
+	protected function indexed_in( DateTimeImmutable $from, DateTimeImmutable $to ): ?array {
+		global $wpdb;
+
+		$index = Occurrence_Index::get_instance();
+
+		// Rows reach the horizon as it was at the last daily run, so count it from a week ago in case that ran late.
+		if ( ! $index->is_ready() || $to > $index->horizon( $from->modify( '-1 week' ) ) ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading a plugin-owned cache table, once an hour.
+		$post_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT post_id FROM %i
+				WHERE past_horizon = 0 AND datetime_start_gmt >= %s AND datetime_start_gmt < %s',
+				Occurrence_Index::table(),
+				$from->format( Event::DATETIME_FORMAT ),
+				$to->format( Event::DATETIME_FORMAT )
+			)
+		);
+
+		if ( $wpdb->last_error ) {
+			return null;
+		}
+
+		return wp_parse_id_list( array_merge( $post_ids, array_keys( Index_Retries::all() ) ) );
 	}
 
 	/**
